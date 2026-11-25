@@ -1,0 +1,329 @@
+package core
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func imageCard(id, asset string) CanvasCard {
+	return CanvasCard{ID: id, Kind: "image", X: 10, Y: 20, W: 300, H: 200, AssetID: asset}
+}
+
+func newCanvas(t *testing.T, s *Service, name string) Canvas {
+	t.Helper()
+	c, e := s.CreateCanvas(name)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+
+func TestCreateCanvasMakesSameNameProject(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "  春季上新  ")
+	if c.Name != "春季上新" || c.Ratio != "9:16" || c.Revision != 1 || c.Viewport.K != 1 || c.Cards == nil || c.Links == nil || c.CreatedAt == "" || c.UpdatedAt != c.CreatedAt {
+		t.Fatal(c)
+	}
+	projects, _ := s.ListProjects()
+	if len(projects) != 1 || projects[0].ID != c.ProjectID || projects[0].Name != "春季上新" {
+		t.Fatal(projects, c.ProjectID)
+	}
+	got, e := s.GetCanvas(c.ID)
+	if e != nil || got.ProjectID != c.ProjectID || got.Name != "春季上新" {
+		t.Fatal(got, e)
+	}
+	for _, bad := range []string{"", "   ", strings.Repeat("长", 81)} {
+		if _, e = s.CreateCanvas(bad); e == nil {
+			t.Fatalf("name %q accepted", bad)
+		}
+	}
+	if projects, _ = s.ListProjects(); len(projects) != 1 {
+		t.Fatal("a rejected canvas left a project behind")
+	}
+	if _, e = s.CreateCanvas(strings.Repeat("长", 80)); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestSaveCanvasBumpsRevisionAndRejectsStale(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "画布")
+	a := importPNG(t, s, "a.png", tinyPNG())
+	first := c
+	first.Cards = []CanvasCard{imageCard("card-1", a.ID), imageCard("card_2", a.ID)}
+	first.Links = []CanvasLink{{ID: "l1", From: "card-1", To: "card_2", Role: "reference"}}
+	first.Viewport = CanvasViewport{X: -120.5, Y: 40, K: 0.5}
+	first.Ratio = "16:9"
+	saved, e := s.SaveCanvas(first)
+	if e != nil || saved.Revision != 2 || saved.Ratio != "16:9" || len(saved.Cards) != 2 || saved.Viewport.K != 0.5 {
+		t.Fatal(saved, e)
+	}
+	if earlier(saved.UpdatedAt, c.UpdatedAt) || saved.UpdatedAt == c.UpdatedAt || saved.CreatedAt != c.CreatedAt {
+		t.Fatal("times", saved.CreatedAt, saved.UpdatedAt)
+	}
+	got, _ := s.GetCanvas(c.ID)
+	if got.Revision != 2 || len(got.Links) != 1 || got.Cards[1].ID != "card_2" || got.Viewport.X != -120.5 {
+		t.Fatal(got)
+	}
+	// The same stale document (revision 1) is refused, and nothing changes.
+	stale := first
+	stale.Cards, stale.Links = nil, nil
+	_, e = s.SaveCanvas(stale)
+	if e == nil || !errors.Is(e, ErrCanvasConflict) || !strings.HasPrefix(e.Error(), CanvasConflictMarker) {
+		t.Fatal("stale save accepted or unrecognisable", e)
+	}
+	if got, _ = s.GetCanvas(c.ID); got.Revision != 2 || len(got.Cards) != 2 {
+		t.Fatal("stale save changed the canvas", got)
+	}
+	// The page fetches the latest and saves from it.
+	got.Cards = got.Cards[:1]
+	got.Links = nil
+	next, e := s.SaveCanvas(got)
+	if e != nil || next.Revision != 3 || len(next.Cards) != 1 || next.Links == nil || len(next.Links) != 0 {
+		t.Fatal(next, e)
+	}
+	// A revision from the future or none at all is stale too.
+	for _, r := range []int{0, 99} {
+		doc := next
+		doc.Revision = r
+		if _, e = s.SaveCanvas(doc); !errors.Is(e, ErrCanvasConflict) {
+			t.Fatal("revision", r, e)
+		}
+	}
+}
+
+func TestSaveCanvasKeepsNameProjectAndCreationTime(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "原名")
+	doc := c
+	doc.Name, doc.ProjectID, doc.CreatedAt = "被篡改", "other", "2000-01-01T00:00:00Z"
+	saved, e := s.SaveCanvas(doc)
+	if e != nil || saved.Name != "原名" || saved.ProjectID != c.ProjectID || saved.CreatedAt != c.CreatedAt {
+		t.Fatal(saved, e)
+	}
+	doc.ID = NewID()
+	if _, e = s.SaveCanvas(doc); e == nil {
+		t.Fatal("an unknown canvas was created by saving")
+	}
+}
+
+func TestSaveCanvasValidation(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "校验")
+	a := NewID()
+	with := func(f func(*Canvas)) Canvas {
+		d := c
+		d.Cards = []CanvasCard{imageCard("c1", a), imageCard("c2", a)}
+		d.Links = []CanvasLink{{ID: "l1", From: "c1", To: "c2", Role: "reference"}}
+		f(&d)
+		return d
+	}
+	cases := map[string]Canvas{
+		"duplicate card id":  with(func(d *Canvas) { d.Cards[1].ID = "c1" }),
+		"empty card id":      with(func(d *Canvas) { d.Cards[0].ID = "" }),
+		"card id with slash": with(func(d *Canvas) { d.Cards[0].ID = "a/b" }),
+		"long card id":       with(func(d *Canvas) { d.Cards[0].ID = strings.Repeat("x", 65) }),
+		"unknown kind":       with(func(d *Canvas) { d.Cards[0].Kind = "video" }),
+		"no asset":           with(func(d *Canvas) { d.Cards[0].AssetID = "" }),
+		"asset path":         with(func(d *Canvas) { d.Cards[0].AssetID = "../x" }),
+		"zero width":         with(func(d *Canvas) { d.Cards[0].W = 0 }),
+		"negative height":    with(func(d *Canvas) { d.Cards[0].H = -5 }),
+		"huge card":          with(func(d *Canvas) { d.Cards[0].W = 1e9 }),
+		"far away":           with(func(d *Canvas) { d.Cards[0].X = 1e12 }),
+		"link id reused":     with(func(d *Canvas) { d.Links[0].ID = "c1" }),
+		"link to nowhere":    with(func(d *Canvas) { d.Links[0].To = "zzz" }),
+		"link to itself":     with(func(d *Canvas) { d.Links[0].To = "c1" }),
+		"link no role":       with(func(d *Canvas) { d.Links[0].Role = "" }),
+		"zoom zero":          with(func(d *Canvas) { d.Viewport.K = 0 }),
+		"zoom huge":          with(func(d *Canvas) { d.Viewport.K = 1000 }),
+		"viewport far":       with(func(d *Canvas) { d.Viewport.X = 1e12 }),
+		"ratio words":        with(func(d *Canvas) { d.Ratio = "wide" }),
+		"ratio empty":        with(func(d *Canvas) { d.Ratio = "" }),
+		"ratio zero":         with(func(d *Canvas) { d.Ratio = "0:16" }),
+		"ratio long":         with(func(d *Canvas) { d.Ratio = "9:160" }),
+	}
+	for name, doc := range cases {
+		if _, e := s.SaveCanvas(doc); e == nil {
+			t.Error(name, "accepted")
+		} else if errors.Is(e, ErrCanvasConflict) {
+			t.Error(name, "reported as a conflict")
+		}
+	}
+	if got, _ := s.GetCanvas(c.ID); got.Revision != 1 {
+		t.Fatal("a rejected save changed the revision", got.Revision)
+	}
+	// The card limit: 2000 fit, 2001 do not.
+	many := func(n int) Canvas {
+		d := c
+		d.Cards = make([]CanvasCard, n)
+		for i := range d.Cards {
+			d.Cards[i] = imageCard(NewID(), a)
+		}
+		return d
+	}
+	if _, e := s.SaveCanvas(many(2001)); e == nil {
+		t.Fatal("2001 cards accepted")
+	}
+	if saved, e := s.SaveCanvas(many(2000)); e != nil || len(saved.Cards) != 2000 {
+		t.Fatal("2000 cards refused", e)
+	}
+}
+
+func TestRenameAndDeleteCanvas(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "旧名")
+	a := importPNG(t, s, "a.png", tinyPNG())
+	doc := c
+	doc.Cards = []CanvasCard{imageCard("c1", a.ID)}
+	if _, e := s.SaveCanvas(doc); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.UpdateAssets([]string{a.ID}, c.ProjectID, false); e != nil {
+		t.Fatal(e)
+	}
+	renamed, e := s.RenameCanvas(c.ID, " 新名 ")
+	if e != nil || renamed.Name != "新名" || renamed.Revision != 2 || len(renamed.Cards) != 1 {
+		t.Fatal(renamed, e)
+	}
+	// A page still holding revision 2 saves without a conflict.
+	renamed.Cards = nil
+	if _, e = s.SaveCanvas(renamed); e != nil {
+		t.Fatal(e)
+	}
+	projects, _ := s.ListProjects()
+	if len(projects) != 1 || projects[0].Name != "新名" {
+		t.Fatal("project not renamed with the canvas", projects)
+	}
+	// A project the customer renamed on its own keeps its name.
+	projects[0].Name = "我的项目"
+	s.SaveProject(projects[0])
+	if _, e = s.RenameCanvas(c.ID, "第三个名字"); e != nil {
+		t.Fatal(e)
+	}
+	if projects, _ = s.ListProjects(); projects[0].Name != "我的项目" {
+		t.Fatal("renamed project overwritten", projects)
+	}
+	for _, bad := range []string{"", " ", strings.Repeat("a", 81)} {
+		if _, e = s.RenameCanvas(c.ID, bad); e == nil {
+			t.Fatalf("rename to %q accepted", bad)
+		}
+	}
+	if _, e = s.RenameCanvas(NewID(), "x"); e == nil {
+		t.Fatal("renamed an unknown canvas")
+	}
+
+	if e = s.DeleteCanvas(c.ID); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.GetCanvas(c.ID); e == nil {
+		t.Fatal("canvas still there")
+	}
+	if e = s.DeleteCanvas(c.ID); e == nil {
+		t.Fatal("deleting twice succeeded")
+	}
+	if projects, _ = s.ListProjects(); len(projects) != 1 {
+		t.Fatal("the project went with the canvas")
+	}
+	if page, _ := s.ListAssets(c.ProjectID, 0, 10); page.Total != 1 {
+		t.Fatal("the image went with the canvas", page)
+	}
+	if list, _ := s.ListCanvases(); len(list) != 0 {
+		t.Fatal(list)
+	}
+}
+
+func TestListCanvasesSummaries(t *testing.T) {
+	s := testService(t)
+	if list, e := s.ListCanvases(); e != nil || list == nil || len(list) != 0 {
+		t.Fatal("empty list", list, e)
+	}
+	first := newCanvas(t, s, "第一个")
+	second := newCanvas(t, s, "第二个")
+	doc := first
+	doc.Cards = []CanvasCard{imageCard("c1", "asset1"), imageCard("c2", "asset2")}
+	if _, e := s.SaveCanvas(doc); e != nil {
+		t.Fatal(e)
+	}
+	list, e := s.ListCanvases()
+	if e != nil || len(list) != 2 {
+		t.Fatal(list, e)
+	}
+	// The one changed last comes first.
+	if list[0].ID != first.ID || list[0].CardCount != 2 || list[0].CoverAssetID != "asset1" || list[0].Revision != 2 || list[0].ProjectID != first.ProjectID {
+		t.Fatal(list[0])
+	}
+	if list[1].ID != second.ID || list[1].CardCount != 0 || list[1].CoverAssetID != "" {
+		t.Fatal(list[1])
+	}
+}
+
+func TestCanvasSurvivesBackupRestoreAndRestart(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "备份画布")
+	doc := c
+	doc.Cards = []CanvasCard{imageCard("c1", NewID())}
+	saved, _ := s.SaveCanvas(doc)
+	backup := t.TempDir() + "/b.zip"
+	if e := s.CreateBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	s.DeleteCanvas(c.ID)
+	if e := s.RestoreBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.GetCanvas(c.ID)
+	if e != nil || got.Revision != saved.Revision || len(got.Cards) != 1 {
+		t.Fatal(got, e)
+	}
+}
+
+func TestConcurrentSavesFromTheSameRevisionOnlyOneWins(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "并发")
+	var wg sync.WaitGroup
+	results := make([]error, 12)
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			doc := c
+			doc.Cards = []CanvasCard{imageCard("c1", NewID())}
+			doc.Viewport.X = float64(i)
+			_, results[i] = s.SaveCanvas(doc)
+		}()
+	}
+	wg.Wait()
+	won := 0
+	for _, e := range results {
+		if e == nil {
+			won++
+		} else if !errors.Is(e, ErrCanvasConflict) {
+			t.Fatal(e)
+		}
+	}
+	if got, _ := s.GetCanvas(c.ID); won != 1 || got.Revision != 2 {
+		t.Fatal("winners", won, "revision", got.Revision)
+	}
+}
+
+func TestCanvasErrorsFollowInterfaceLanguage(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "语言")
+	for _, lang := range []string{"en", "vi", "ja", "ko"} {
+		if e := s.SetLanguage(lang); e != nil {
+			t.Fatal(e)
+		}
+		_, e := s.RenameCanvas(c.ID, " ")
+		if e == nil || strings.ContainsAny(e.Error(), "画布请填写") {
+			t.Fatal(lang, e)
+		}
+		stale := c
+		stale.Revision = 7
+		_, e = s.SaveCanvas(stale)
+		if e == nil || !strings.HasPrefix(e.Error(), CanvasConflictMarker) || strings.ContainsAny(e.Error(), "画布别处") {
+			t.Fatal(lang, e)
+		}
+	}
+}

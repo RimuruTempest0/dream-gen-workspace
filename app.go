@@ -256,3 +256,16 @@ func (a *App) Restore() (bool, error) {
 func (a *App) ListLogs(level, source, keyword string, offset, limit int) (core.LogPage, error) {
 	return a.service.ListLogs(level, source, keyword, offset, limit)
 }
+
+// Canvases (0.9.0). SaveCanvas refuses a stale revision with an error that starts
+// with core.CanvasConflictMarker; the page then fetches the latest with GetCanvas.
+func (a *App) ListCanvases() ([]core.CanvasSummary, error) { return a.service.ListCanvases() }
+func (a *App) GetCanvas(id string) (core.Canvas, error)    { return a.service.GetCanvas(id) }
+func (a *App) CreateCanvas(name string) (core.Canvas, error) {
+	return a.service.CreateCanvas(name)
+}
+func (a *App) RenameCanvas(id, name string) (core.Canvas, error) {
+	return a.service.RenameCanvas(id, name)
+}
+func (a *App) SaveCanvas(v core.Canvas) (core.Canvas, error) { return a.service.SaveCanvas(v) }
+func (a *App) DeleteCanvas(id string) error                  { return a.service.DeleteCanvas(id) }
