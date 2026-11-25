@@ -12,7 +12,8 @@
     "canvas.card.kind": "不支持这种卡片",
     "canvas.card.asset": "图片卡片缺少图片",
     "canvas.card.range": "卡片的位置或大小超出范围",
-    "canvas.link.invalid": "连线无效：两端必须是画布上不同的卡片"
+    "canvas.link.invalid": "连线无效：两端必须是画布上不同的卡片",
+    "canvas.link.role": "连线的用途无效，只能是参考图或角色图"
   },
   "en": {
     "canvas.name.empty": "Enter a canvas name",
@@ -27,7 +28,8 @@
     "canvas.card.kind": "This kind of card is not supported",
     "canvas.card.asset": "An image card has no image",
     "canvas.card.range": "A card's position or size is out of range",
-    "canvas.link.invalid": "A link is not valid: both ends must be different cards on the canvas"
+    "canvas.link.invalid": "A link is not valid: both ends must be different cards on the canvas",
+    "canvas.link.role": "A link has an invalid purpose; it can only be a reference image or a character image"
   },
   "vi": {
     "canvas.name.empty": "Hãy nhập tên canvas",
@@ -42,7 +44,8 @@
     "canvas.card.kind": "Loại thẻ này chưa được hỗ trợ",
     "canvas.card.asset": "Thẻ ảnh chưa có ảnh",
     "canvas.card.range": "Vị trí hoặc kích thước của thẻ nằm ngoài phạm vi",
-    "canvas.link.invalid": "Đường nối không hợp lệ: hai đầu phải là hai thẻ khác nhau trên canvas"
+    "canvas.link.invalid": "Đường nối không hợp lệ: hai đầu phải là hai thẻ khác nhau trên canvas",
+    "canvas.link.role": "Mục đích của đường nối không hợp lệ, chỉ có thể là ảnh tham chiếu hoặc ảnh nhân vật"
   },
   "ja": {
     "canvas.name.empty": "キャンバスの名前を入力してください",
@@ -57,7 +60,8 @@
     "canvas.card.kind": "この種類のカードには対応していません",
     "canvas.card.asset": "画像カードに画像がありません",
     "canvas.card.range": "カードの位置またはサイズが範囲外です",
-    "canvas.link.invalid": "線が正しくありません。両端はキャンバス上の別々のカードにしてください"
+    "canvas.link.invalid": "線が正しくありません。両端はキャンバス上の別々のカードにしてください",
+    "canvas.link.role": "線の用途が正しくありません。参考画像またはキャラクター画像のみ指定できます"
   },
   "ko": {
     "canvas.name.empty": "캔버스 이름을 입력하세요",
@@ -72,6 +76,7 @@
     "canvas.card.kind": "이 종류의 카드는 지원하지 않습니다",
     "canvas.card.asset": "이미지 카드에 이미지가 없습니다",
     "canvas.card.range": "카드의 위치 또는 크기가 범위를 벗어났습니다",
-    "canvas.link.invalid": "연결선이 올바르지 않습니다. 양 끝은 캔버스의 서로 다른 카드여야 합니다"
+    "canvas.link.invalid": "연결선이 올바르지 않습니다. 양 끝은 캔버스의 서로 다른 카드여야 합니다",
+    "canvas.link.role": "연결선의 용도가 올바르지 않습니다. 참고 이미지 또는 캐릭터 이미지만 지정할 수 있습니다"
   }
 }

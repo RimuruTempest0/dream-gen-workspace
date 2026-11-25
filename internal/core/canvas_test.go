@@ -2,10 +2,21 @@ package core
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
+
+// steppedClock makes every canvas change one millisecond later than the last,
+// whatever the resolution of the machine's clock.
+func steppedClock(s *Service) {
+	var n atomic.Int64
+	base := time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)
+	s.canvasClock = func() string { return base.Add(time.Duration(n.Add(1)) * time.Millisecond).Format(storedTime) }
+}
 
 func imageCard(id, asset string) CanvasCard {
 	return CanvasCard{ID: id, Kind: "image", X: 10, Y: 20, W: 300, H: 200, AssetID: asset}
@@ -49,6 +60,7 @@ func TestCreateCanvasMakesSameNameProject(t *testing.T) {
 
 func TestSaveCanvasBumpsRevisionAndRejectsStale(t *testing.T) {
 	s := testService(t)
+	steppedClock(s)
 	c := newCanvas(t, s, "画布")
 	a := importPNG(t, s, "a.png", tinyPNG())
 	first := c
@@ -136,6 +148,8 @@ func TestSaveCanvasValidation(t *testing.T) {
 		"link to nowhere":    with(func(d *Canvas) { d.Links[0].To = "zzz" }),
 		"link to itself":     with(func(d *Canvas) { d.Links[0].To = "c1" }),
 		"link no role":       with(func(d *Canvas) { d.Links[0].Role = "" }),
+		"link odd role":      with(func(d *Canvas) { d.Links[0].Role = "friend" }),
+		"link role case":     with(func(d *Canvas) { d.Links[0].Role = "Reference" }),
 		"zoom zero":          with(func(d *Canvas) { d.Viewport.K = 0 }),
 		"zoom huge":          with(func(d *Canvas) { d.Viewport.K = 1000 }),
 		"viewport far":       with(func(d *Canvas) { d.Viewport.X = 1e12 }),
@@ -236,6 +250,7 @@ func TestRenameAndDeleteCanvas(t *testing.T) {
 
 func TestListCanvasesSummaries(t *testing.T) {
 	s := testService(t)
+	steppedClock(s)
 	if list, e := s.ListCanvases(); e != nil || list == nil || len(list) != 0 {
 		t.Fatal("empty list", list, e)
 	}
@@ -256,6 +271,42 @@ func TestListCanvasesSummaries(t *testing.T) {
 	}
 	if list[1].ID != second.ID || list[1].CardCount != 0 || list[1].CoverAssetID != "" {
 		t.Fatal(list[1])
+	}
+}
+
+func TestListCanvasesTiesHaveAFixedOrder(t *testing.T) {
+	s := testService(t)
+	// A clock that never moves: every canvas has the same times.
+	s.canvasClock = func() string { return "2026-11-25T08:00:00.000000000Z" }
+	want := []string{}
+	for i := 0; i < 6; i++ {
+		want = append(want, newCanvas(t, s, "同时").ID)
+	}
+	sort.Strings(want)
+	for round := 0; round < 5; round++ {
+		list, e := s.ListCanvases()
+		if e != nil || len(list) != len(want) {
+			t.Fatal(list, e)
+		}
+		for i, c := range list {
+			if c.ID != want[i] {
+				t.Fatal("round", round, "position", i, "got", c.ID, "want", want[i])
+			}
+		}
+	}
+	// Same change time, different creation time: the one made later comes first.
+	times := []string{"2026-11-25T09:00:00.000000000Z", "2026-11-25T10:00:00.000000000Z", "2026-11-25T10:00:00.000000000Z"}
+	s2 := testService(t)
+	var i int
+	s2.canvasClock = func() string { defer func() { i++ }(); return times[min(i, len(times)-1)] }
+	older := newCanvas(t, s2, "先")
+	newer := newCanvas(t, s2, "后")
+	saved, _ := s2.SaveCanvas(older)
+	if saved.UpdatedAt != newer.UpdatedAt {
+		t.Fatal(saved.UpdatedAt, newer.UpdatedAt)
+	}
+	if list, _ := s2.ListCanvases(); list[0].ID != newer.ID || list[1].ID != older.ID {
+		t.Fatal("made later should lead", list)
 	}
 }
 

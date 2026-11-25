@@ -59,6 +59,8 @@ type Service struct {
 	appearance atomic.Value
 	// media is the preview work in flight; see media.go.
 	media mediaState
+	// canvasClock replaces the clock for canvas change times (tests only).
+	canvasClock func() string
 }
 
 const (

@@ -24,6 +24,10 @@ const (
 	minZoom        = 0.01
 	maxZoom        = 100
 	defaultRatio   = "9:16"
+	// The only link roles so far: a reference image of the target, or a character
+	// image that goes into every shot.
+	canvasRoleReference = "reference"
+	canvasRoleCharacter = "character"
 	// CanvasConflictMarker starts the text of the error SaveCanvas returns when the
 	// page saved from an older revision. The text after it is in the interface
 	// language; the marker never changes, so the page can recognise the error
@@ -54,7 +58,7 @@ type CanvasCard struct {
 }
 
 // CanvasLink says that card From is used as a reference of card To; Role names
-// how ("reference" or "character").
+// how: canvasRoleReference or canvasRoleCharacter.
 type CanvasLink struct {
 	ID   string `json:"id"`
 	From string `json:"from"`
@@ -172,8 +176,11 @@ func (s *Service) checkCanvas(c *Canvas) error {
 			return s.fail("canvas.link.invalid")
 		}
 		ids[link.ID] = true
-		if !cards[link.From] || !cards[link.To] || link.From == link.To || !validCanvasID(link.Role) {
+		if !cards[link.From] || !cards[link.To] || link.From == link.To {
 			return s.fail("canvas.link.invalid")
+		}
+		if link.Role != canvasRoleReference && link.Role != canvasRoleCharacter {
+			return s.fail("canvas.link.role")
 		}
 	}
 	return nil
@@ -203,8 +210,33 @@ func (s *Service) ListCanvases() ([]CanvasSummary, error) {
 		}
 		out = append(out, sum)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return earlier(out[j].UpdatedAt, out[i].UpdatedAt) })
+	// Newest change first; canvases changed or made at the same moment keep a fixed
+	// order (newest made first, then by id) whatever the clock resolution.
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if earlier(b.UpdatedAt, a.UpdatedAt) {
+			return true
+		}
+		if earlier(a.UpdatedAt, b.UpdatedAt) {
+			return false
+		}
+		if earlier(b.CreatedAt, a.CreatedAt) {
+			return true
+		}
+		if earlier(a.CreatedAt, b.CreatedAt) {
+			return false
+		}
+		return a.ID < b.ID
+	})
 	return out, nil
+}
+
+// canvasNow is the time stamped on canvas changes; tests replace the clock.
+func (s *Service) canvasNow() string {
+	if s.canvasClock != nil {
+		return s.canvasClock()
+	}
+	return Now()
 }
 
 func (s *Service) GetCanvas(id string) (Canvas, error) {
@@ -226,7 +258,7 @@ func (s *Service) CreateCanvas(name string) (Canvas, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	now := Now()
+	now := s.canvasNow()
 	c := Canvas{ID: NewID(), Name: name, ProjectID: project.ID, Ratio: defaultRatio, Viewport: CanvasViewport{K: 1}, Cards: []CanvasCard{}, Links: []CanvasLink{}, Revision: 1, CreatedAt: now, UpdatedAt: now}
 	if e = s.store.Put("canvas", c.ID, c); e != nil {
 		// Do not leave a project behind that no canvas owns.
@@ -257,7 +289,7 @@ func (s *Service) RenameCanvas(id, name string) (Canvas, error) {
 			return Canvas{}, e
 		}
 	}
-	c.Name, c.UpdatedAt = name, Now()
+	c.Name, c.UpdatedAt = name, s.canvasNow()
 	if e = s.store.Put("canvas", id, c); e != nil {
 		return Canvas{}, e
 	}
@@ -284,7 +316,7 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	}
 	stored.Ratio, stored.Viewport, stored.Cards, stored.Links = c.Ratio, c.Viewport, c.Cards, c.Links
 	stored.Revision++
-	stored.UpdatedAt = Now()
+	stored.UpdatedAt = s.canvasNow()
 	if e = s.store.Put("canvas", stored.ID, stored); e != nil {
 		return Canvas{}, e
 	}
