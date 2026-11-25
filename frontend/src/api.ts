@@ -217,13 +217,11 @@ export type CanvasSummary = {
   createdAt: string;
   updatedAt: string;
 };
-// A save from an older revision is refused with an error whose text starts with
-// this marker (the rest is in the interface language); fetch the latest with
-// GetCanvas.
-export const canvasConflictMarker = "[canvas-conflict] ";
-export function isCanvasConflict(e: unknown) {
-  return errorText(e).startsWith(canvasConflictMarker);
-}
+export {
+  canvasConflictMarker,
+  isCanvasConflict,
+  canvasErrorText,
+} from "./canvas/errors";
 export type Template = {
   id: string;
   name: string;

@@ -112,7 +112,14 @@ export function CanvasList() {
                   </strong>
                   <small>
                     {c.cardCount
-                      ? t("canvas.count", { count: c.cardCount })
+                      ? t(
+                          c.cardCount === 1
+                            ? "canvas.count.one"
+                            : "canvas.count",
+                          {
+                            count: c.cardCount,
+                          },
+                        )
                       : t("canvas.cardsNone")}
                     {" · "}
                     {t("canvas.updated", { time: time(c.updatedAt) })}

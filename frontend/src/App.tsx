@@ -35,6 +35,7 @@ import { Tasks } from "./pages/Tasks";
 import { Assets } from "./pages/Assets";
 import { CanvasList } from "./pages/CanvasList";
 import { CanvasEditor } from "./pages/CanvasEditor";
+import { discardAllCanvases, flushAllCanvases } from "./canvas/useCanvasSaver";
 import { Settings } from "./pages/Settings";
 import { appName, t, useI18n, type MessageKey } from "./i18n";
 import { RailLanguageSwitch } from "./i18n/LanguageSwitch";
@@ -180,8 +181,43 @@ export default function App() {
         okText: t("shell.close.ok"),
         cancelText: t("shell.close.cancel"),
         autoFocusButton: "cancel",
-        onOk: () => call("ForceQuit"),
+        // Unsaved canvas changes go first, as when the window closes.
+        onOk: async () => {
+          await Promise.race([
+            flushAllCanvases(),
+            new Promise((r) => window.setTimeout(r, 4000)),
+          ]);
+          await call("ForceQuit");
+        },
       }),
+    );
+    // The window was asked to close and the program is waiting for the canvases
+    // to be saved (it closes by itself after a few seconds in any case). Saved:
+    // say so and it quits. Not saved (failed, or changed elsewhere): ask here.
+    let asking = false;
+    const flushCanvas = window.runtime?.EventsOn(
+      "app:flush-canvas",
+      async () => {
+        if (asking) return;
+        if (await flushAllCanvases()) return call("CanvasFlushed");
+        asking = true;
+        await call("CanvasCloseHeld");
+        modal.confirm({
+          title: t("canvas.close.title"),
+          content: t("canvas.close.body"),
+          okText: t("canvas.close.ok"),
+          cancelText: t("canvas.close.cancel"),
+          okButtonProps: { danger: true },
+          autoFocusButton: "cancel",
+          afterClose: () => {
+            asking = false;
+          },
+          onOk: () => {
+            discardAllCanvases();
+            return call("CanvasFlushed");
+          },
+        });
+      },
     );
     const err = window.runtime?.EventsOn("files:error", (message: string) =>
       notification.error({
@@ -192,6 +228,7 @@ export default function App() {
     return () => {
       off?.();
       close?.();
+      flushCanvas?.();
       err?.();
     };
   }, []);

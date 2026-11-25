@@ -447,3 +447,79 @@
     outline-color: Highlight;
   }
 }
+
+/* ---- keyboard, narrow windows, saving problems (review fixes) ---- */
+.canvas-loading {
+  min-height: 80px;
+}
+.canvas-card:focus {
+  outline: none;
+}
+.canvas-card:focus-visible {
+  z-index: 2;
+  outline: calc(3px / var(--k)) dashed var(--text);
+  outline-offset: calc(4px / var(--k));
+}
+.canvas-card.is-selected:focus-visible {
+  outline: calc(3px / var(--k)) solid var(--primary);
+  box-shadow:
+    0 0 0 calc(5px / var(--k)) var(--background),
+    0 0 0 calc(7px / var(--k)) var(--text);
+}
+.canvas-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+.canvas-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+}
+.canvas-leave-reason {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* A disabled delete reads as disabled in both appearances, not as a faint red. */
+.canvas-bar .canvas-remove.ant-btn:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 38%, transparent);
+  cursor: not-allowed;
+}
+.canvas-hint-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.canvas-bar.is-narrow {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding-inline: 10px;
+}
+.canvas-bar.is-narrow .canvas-bar-left {
+  flex: 1 1 auto;
+}
+.canvas-bar.is-narrow .canvas-bar-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.canvas-bar.is-narrow .canvas-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 22vw;
+}
+.canvas-bar.is-narrow .canvas-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

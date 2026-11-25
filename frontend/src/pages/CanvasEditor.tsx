@@ -7,6 +7,13 @@
 // Mouse: wheel zooms around the cursor; dragging the background, or anything
 // while Space is held, or the middle button, pans; Shift + drag on the
 // background selects a box; Shift + click adds to the selection.
+// Keyboard: Tab enters the cards (one stop, then the arrow keys move between
+// them); Enter or Space selects the focused card; arrow keys move the selected
+// cards (Shift: farther), Ctrl + arrow moves the focus to the next card,
+// Ctrl + Shift + arrow resizes the selected cards.
+//
+// Gestures keep their start in canvas units (not screen pixels), so zooming
+// with the wheel while dragging cannot throw the maths off.
 import {
   memo,
   useCallback,
@@ -17,9 +24,18 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { App as AntApp, Alert, Button, Modal, Spin, Tooltip } from "antd";
+import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
+import {
+  App as AntApp,
+  Alert,
+  Button,
+  Modal,
+  Popover,
+  Spin,
+  Tooltip,
+} from "antd";
 import {
   ArrowLeftOutlined,
   CheckOutlined,
@@ -29,8 +45,7 @@ import {
   MinusOutlined,
   PictureOutlined,
   PlusOutlined,
-  RedoOutlined,
-  UndoOutlined,
+  QuestionCircleOutlined,
   UploadOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -42,22 +57,26 @@ import {
   type CanvasCard,
 } from "../api";
 import { useActions } from "../ui";
-import { t } from "../i18n";
+import { useI18n } from "../i18n";
 import {
   ZOOM_STEP,
   cardSize,
   centerOf,
   fitView,
   intersects,
+  neighbourInDirection,
   newCardLongSide,
   pickTier,
   placeCards,
   rectFrom,
   resizeFromCorner,
+  sameView,
+  scaleCard,
   visibleRect,
   wheelFactor,
   zoomAround,
   type Corner,
+  type Direction,
   type Rect,
   type Size,
   type Tier,
@@ -72,7 +91,11 @@ import {
   type Doc,
   type History,
 } from "../canvas/history";
-import { useCanvasSaver, type SaveState } from "../canvas/useCanvasSaver";
+import {
+  loadCanvasForEditor,
+  useCanvasSaver,
+  type SaveState,
+} from "../canvas/useCanvasSaver";
 import { CanvasCardView } from "../canvas/CanvasCardView";
 import { AssetPicker } from "../canvas/AssetPicker";
 
@@ -84,10 +107,19 @@ const DRAG_SLOP = 3;
 /** The zoom must rest this long before cards ask for another image size. */
 const SETTLE_MS = 180;
 const NUDGE_MERGE_MS = 700;
+/** Keyboard resizing: one press makes the selected cards this much bigger. */
+const KEY_SCALE = 1.1;
+/** The editor is narrower than this (pixels): icon-only buttons, hints in a popover. */
+const NARROW = 1000;
+/** The screen reader hears a finished save this long after the last change. */
+const SAVED_QUIET_MS = 1500;
+/** And the number of selected cards this long after the selection settled. */
+const SELECTION_QUIET_MS = 300;
 
 // ---- the page: loads the canvas, then hands it to the editor -----------------
 
 export function CanvasEditor() {
+  const { t } = useI18n();
   const { id = "" } = useParams();
   const [canvas, setCanvas] = useState<Canvas | null>(null);
   const [error, setError] = useState("");
@@ -97,7 +129,9 @@ export function CanvasEditor() {
     let dead = false;
     setCanvas(null);
     setError("");
-    call<Canvas>("GetCanvas", id).then(
+    // An earlier visit's save may still be running: wait for it, so its own
+    // result is not taken for a change made elsewhere.
+    loadCanvasForEditor(id).then(
       (c) => !dead && setCanvas(c),
       (e) => !dead && setError(errorText(e)),
     );
@@ -124,7 +158,10 @@ export function CanvasEditor() {
   if (!canvas)
     return (
       <div className="canvas-state">
-        <Spin tip={t("ui.data.loading")} />
+        {/* The tip is drawn only around something (antd 5). */}
+        <Spin tip={t("ui.data.loading")}>
+          <div className="canvas-loading" />
+        </Spin>
       </div>
     );
   return (
@@ -140,16 +177,38 @@ export function CanvasEditor() {
 }
 
 // ---- small parts that must not re-render while the view moves -----------------
+// They read the language through useI18n, so a switch renders them again.
+
+/** Undo and redo: the same curved arrow, pointing the other way. */
+function TurnArrow({ redo }: { redo?: boolean }) {
+  return (
+    <span className="anticon canvas-icon" role="img" aria-hidden="true">
+      <svg
+        viewBox="0 0 16 16"
+        width="1em"
+        height="1em"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        style={redo ? { transform: "scaleX(-1)" } : undefined}
+      >
+        <path d="M5.8 2.6 2.6 5.8l3.2 3.2" />
+        <path d="M2.8 5.8h6.4a3.8 3.8 0 0 1 0 7.6H5.4" />
+      </svg>
+    </span>
+  );
+}
 
 const SaveStatus = memo(function SaveStatus({
   state,
-  error,
   onRetry,
 }: {
   state: SaveState;
-  error: string;
   onRetry: () => void;
 }) {
+  const { t } = useI18n();
   const icon =
     state === "saving" ? (
       <LoadingOutlined aria-hidden="true" />
@@ -158,13 +217,10 @@ const SaveStatus = memo(function SaveStatus({
     ) : state === "failed" || state === "conflict" ? (
       <WarningOutlined aria-hidden="true" />
     ) : null;
+  // Not a live region: it changes on every pan. What the screen reader hears is
+  // in SaveAnnouncement.
   return (
-    <span
-      className={`canvas-status is-${state}`}
-      role="status"
-      aria-live="polite"
-      title={error || undefined}
-    >
+    <span className={`canvas-status is-${state}`}>
       {icon}
       <span>{t(`canvas.status.${state}`)}</span>
       {state === "failed" && (
@@ -176,19 +232,89 @@ const SaveStatus = memo(function SaveStatus({
   );
 });
 
+/**
+ * What a screen reader is told about saving: a failure at once, and "saved" once
+ * after a burst of changes (not "changes / saving / saved" for every pan).
+ */
+function SaveAnnouncement({
+  state,
+  reason,
+}: {
+  state: SaveState;
+  reason: string;
+}) {
+  const { t } = useI18n();
+  const [said, setSaid] = useState<"" | "saved" | "failed" | "conflict">("");
+  const changed = useRef(false);
+  useEffect(() => {
+    if (state === "failed" || state === "conflict") {
+      changed.current = true;
+      setSaid(state);
+      return;
+    }
+    if (state !== "saved") {
+      changed.current = true;
+      setSaid("");
+      return;
+    }
+    if (!changed.current) return;
+    const id = window.setTimeout(() => {
+      changed.current = false;
+      setSaid("saved");
+    }, SAVED_QUIET_MS);
+    return () => window.clearTimeout(id);
+  }, [state]);
+  return (
+    <div className="sr-only" role="status" aria-live="polite">
+      {said ? t(`canvas.status.${said}`) : ""}
+      {said === "failed" && reason ? ` ${reason}` : ""}
+    </div>
+  );
+}
+
+/** The number of selected cards, said after the selection has settled. */
+function SelectionAnnouncement({
+  count,
+  holding,
+}: {
+  count: number;
+  /** A box is being drawn: the selection changes with every move. */
+  holding: boolean;
+}) {
+  const { t } = useI18n();
+  const [said, setSaid] = useState(count);
+  useEffect(() => {
+    if (holding) return;
+    const id = window.setTimeout(() => setSaid(count), SELECTION_QUIET_MS);
+    return () => window.clearTimeout(id);
+  }, [count, holding]);
+  return (
+    <div className="sr-only" aria-live="polite">
+      {said
+        ? t(said === 1 ? "canvas.selection.one" : "canvas.selection", {
+            count: said,
+          })
+        : ""}
+    </div>
+  );
+}
+
 const ZoomControls = memo(function ZoomControls({
   percent,
+  help,
   onOut,
   onIn,
   onFit,
   onReset,
 }: {
   percent: number;
+  help: ReactNode;
   onOut: () => void;
   onIn: () => void;
   onFit: () => void;
   onReset: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div
       className="canvas-zoom"
@@ -230,19 +356,40 @@ const ZoomControls = memo(function ZoomControls({
           onClick={onFit}
         />
       </Tooltip>
+      {help}
     </div>
   );
 });
 
+/** The shortcuts, as a list (beside the canvas, or in the "?" popover). */
+function Shortcuts({ className }: { className?: string }) {
+  const { t } = useI18n();
+  return (
+    <ul className={className} aria-label={t("canvas.hint.label")}>
+      <li>{t("canvas.hint.zoom")}</li>
+      <li>{t("canvas.hint.pan")}</li>
+      <li>{t("canvas.hint.box")}</li>
+      <li>{t("canvas.hint.focus")}</li>
+      <li>{t("canvas.hint.move")}</li>
+      <li>{t("canvas.hint.delete")}</li>
+    </ul>
+  );
+}
+
 // ---- gestures ------------------------------------------------------------------
 
+type Pt = { x: number; y: number };
+// Every gesture keeps where it started in canvas units (wx, wy) and the screen
+// point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
+// position, so a zoom in the middle of it can be applied again.
 type Gesture =
   | {
       kind: "pan";
       sx: number;
       sy: number;
-      vx: number;
-      vy: number;
+      wx: number;
+      wy: number;
+      last: Pt;
       moved: boolean;
       clearOnClick: boolean;
     }
@@ -250,8 +397,11 @@ type Gesture =
       kind: "drag";
       sx: number;
       sy: number;
+      wx: number;
+      wy: number;
+      last: Pt;
       ids: string[];
-      origin: Map<string, { x: number; y: number }>;
+      origin: Map<string, Pt>;
       moved: boolean;
       dx: number;
       dy: number;
@@ -259,11 +409,39 @@ type Gesture =
       toggleOff?: string;
       only?: string;
     }
-  | { kind: "resize"; id: string; corner: Corner; start: Rect; now: Rect }
-  | { kind: "box"; sx: number; sy: number; base: Set<string> };
+  | {
+      kind: "resize";
+      sx: number;
+      sy: number;
+      last: Pt;
+      id: string;
+      corner: Corner;
+      start: Rect;
+      now: Rect;
+      // Pointer to corner, in canvas units: the card does not jump to the pointer.
+      grab: Pt;
+      began: boolean;
+    }
+  | {
+      kind: "box";
+      sx: number;
+      sy: number;
+      wx: number;
+      wy: number;
+      last: Pt;
+      base: Set<string>;
+    };
 
 const same = (a: Set<string>, b: Set<string>) =>
   a.size === b.size && [...a].every((x) => b.has(x));
+
+const sameRect = (a: Rect, b: Rect) =>
+  a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
+const cornerOf = (r: Rect, c: Corner): Pt => ({
+  x: c === "nw" || c === "sw" ? r.x : r.x + r.w,
+  y: c === "nw" || c === "ne" ? r.y : r.y + r.h,
+});
 
 /** Spacing of the background dots in canvas units: coarser when zoomed out. */
 function gridStep(k: number) {
@@ -279,6 +457,7 @@ function Editor({
   initial: Canvas;
   onReload: (latest: Canvas) => void;
 }) {
+  const { t, lang } = useI18n();
   const nav = useNavigate();
   const { notification } = AntApp.useApp();
   const actions = useActions();
@@ -300,6 +479,10 @@ function Editor({
     "" | "pan" | "drag" | "resize" | "box"
   >("");
   const [picker, setPicker] = useState(false);
+  // The card the keyboard is on (the one stop of the cards in the Tab order).
+  const [focusId, setFocusId] = useState("");
+  // Leaving with unsaved changes: the question.
+  const [asking, setAsking] = useState(false);
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -308,8 +491,18 @@ function Editor({
   const tiers = useRef(new Map<string, Tier>());
   const gesture = useRef<Gesture | null>(null);
   const space = useRef(false);
-  const live = useRef({ doc, selected, size, picker: false, conflict: false });
+  const live = useRef({
+    doc,
+    selected,
+    size,
+    picker: false,
+    conflict: false,
+    asking: false,
+  });
   const nudged = useRef({ at: 0, key: "" });
+  const wantFocus = useRef("");
+  const focusRef = useRef(focusId);
+  focusRef.current = focusId;
   const frame = useRef(0);
   const settle = useRef<number | undefined>(undefined);
 
@@ -319,7 +512,38 @@ function Editor({
     links: hist.current.present.links,
   }));
   const conflict = saver.state === "conflict";
-  live.current = { doc, selected, size, picker, conflict };
+  live.current = { doc, selected, size, picker, conflict, asking };
+  const narrow = size.w > 0 && size.w <= NARROW;
+
+  // ---- leaving the page ----
+  // Rail clicks, the back button and the browser's own back all go through the
+  // router, which asks here first: with unsaved changes the page stays, saves,
+  // and goes only when that worked. When it did not, the customer is asked.
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      saver.unsaved() && currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    let dead = false;
+    void saver.flush().then((end) => {
+      if (dead) return;
+      if (end === "saved") blocker.proceed();
+      else setAsking(true);
+    });
+    return () => {
+      dead = true;
+    };
+  }, [blocker.state]);
+  const stay = () => {
+    setAsking(false);
+    if (blocker.state === "blocked") blocker.reset();
+  };
+  const leaveAnyway = () => {
+    saver.discard();
+    setAsking(false);
+    if (blocker.state === "blocked") blocker.proceed();
+  };
 
   // ---- viewport: one frame, one state update ----
   const showView = useCallback(() => {
@@ -343,6 +567,8 @@ function Editor({
   );
   const moveView = useCallback(
     (next: View) => {
+      // Nothing moved (the wheel at a zoom limit): nothing to save.
+      if (sameView(view.current, next)) return;
       view.current = next;
       showView();
       saver.markDirty();
@@ -360,6 +586,20 @@ function Editor({
     return () => ro.disconnect();
   }, []);
 
+  // ---- pointer positions ----
+  const point = (e: { clientX: number; clientY: number }): Pt => {
+    const r = stage.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const world = (p: Pt): Pt => ({
+    x: (p.x - view.current.x) / view.current.k,
+    y: (p.y - view.current.y) / view.current.k,
+  });
+  const screenOf = (w: Pt): Pt => ({
+    x: w.x * view.current.k + view.current.x,
+    y: w.y * view.current.k + view.current.y,
+  });
+
   // The wheel listener is native: React's is passive and could not stop the page.
   useEffect(() => {
     const el = stage.current;
@@ -376,6 +616,9 @@ function Editor({
           e.clientY - r.top,
         ),
       );
+      // A gesture in progress follows the new zoom from its canvas-unit start.
+      const g = gesture.current;
+      if (g) applyGesture(g, g.last);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -464,7 +707,7 @@ function Editor({
       change({ ...d, cards: [...d.cards, ...added] });
       select(new Set(added.map((c) => c.id)));
     },
-    [change, select, notification],
+    [change, select, notification, t],
   );
   const importLocal = async () => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -494,12 +737,41 @@ function Editor({
   );
 
   // ---- keyboard ----
+  /** Move the keyboard to a card, bringing it into view first when it is not. */
+  const focusCard = useCallback(
+    (id: string) => {
+      const c = hist.current.present.cards.find((x) => x.id === id);
+      if (!c) return;
+      const v = view.current;
+      const area = live.current.size;
+      if (!intersects(c, visibleRect(v, area, 0)))
+        moveView({
+          ...v,
+          x: area.w / 2 - (c.x + c.w / 2) * v.k,
+          y: area.h / 2 - (c.y + c.h / 2) * v.k,
+        });
+      wantFocus.current = id;
+      setFocusId(id);
+    },
+    [moveView],
+  );
+  useEffect(() => {
+    // The card the keyboard was sent to may only now be drawn.
+    const id = wantFocus.current;
+    const el = id ? cardEls.current.get(id) : undefined;
+    if (el) {
+      wantFocus.current = "";
+      el.focus({ preventScroll: true });
+    }
+  });
+
   useEffect(() => {
     const typing = (el: Element | null) =>
       !!el?.closest("input, textarea, select, [contenteditable='true']");
     const mine = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
-      if (live.current.picker || live.current.conflict) return false;
+      const l = live.current;
+      if (l.picker || l.conflict || l.asking) return false;
       if (!target || typing(target)) return false;
       return target === document.body || !!root.current?.contains(target);
     };
@@ -508,11 +780,19 @@ function Editor({
       const target = e.target as Element;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      if (key === " ") {
-        // On a button Space still presses the button.
+      const onCard = target.closest<HTMLElement>("[data-card]");
+      if (key === " " || (key === "Enter" && onCard)) {
+        // On a button Space and Enter still press the button.
         if (target.closest("button, a")) return;
         e.preventDefault();
-        if (!space.current) {
+        if (onCard) {
+          // On a card: select it, or take it out of the selection.
+          if (e.repeat) return;
+          const id = onCard.dataset.card!;
+          const next = new Set(live.current.selected);
+          if (!next.delete(id)) next.add(id);
+          select(next);
+        } else if (key === " " && !space.current) {
           space.current = true;
           setPanMode(true);
         }
@@ -527,6 +807,49 @@ function Editor({
       } else if (mod && key === "a") {
         e.preventDefault();
         select(new Set(live.current.doc.cards.map((c) => c.id)));
+      } else if (key.startsWith("Arrow") && !target.closest("button, a")) {
+        const dir: Direction =
+          key === "ArrowLeft"
+            ? "left"
+            : key === "ArrowRight"
+              ? "right"
+              : key === "ArrowUp"
+                ? "up"
+                : "down";
+        const dx = dir === "left" ? -1 : dir === "right" ? 1 : 0;
+        const dy = dir === "up" ? -1 : dir === "down" ? 1 : 0;
+        const ids = live.current.selected;
+        if (e.altKey) return;
+        e.preventDefault();
+        if (mod && e.shiftKey) {
+          // Ctrl + Shift + arrow: the selected cards bigger (right, up) or smaller.
+          if (ids.size) resizeBy(ids, dx - dy > 0 ? KEY_SCALE : 1 / KEY_SCALE);
+        } else if (mod) {
+          // Ctrl + arrow: the keyboard moves to the next card that way.
+          const cards = live.current.doc.cards;
+          const from =
+            cards.find((c) => c.id === onCard?.dataset.card) ??
+            cards.find((c) => c.id === focusRef.current) ??
+            cards.find((c) => ids.has(c.id));
+          const to = from
+            ? neighbourInDirection(cards, from, dir)
+            : (cards[0] ?? null);
+          if (to) focusCard(to.id);
+        } else if (ids.size) {
+          nudge(ids, dx, dy, e.shiftKey ? 50 : 10);
+        } else if (onCard) {
+          // A card has the focus and nothing is selected: the arrows walk the cards.
+          const from = live.current.doc.cards.find(
+            (c) => c.id === onCard.dataset.card,
+          );
+          const to = from
+            ? neighbourInDirection(live.current.doc.cards, from, dir)
+            : null;
+          if (to) focusCard(to.id);
+        } else {
+          const v = view.current;
+          moveView({ ...v, x: v.x - dx * 80, y: v.y - dy * 80 });
+        }
       } else if (mod || e.altKey) {
         return;
       } else if (key === "Delete" || key === "Backspace") {
@@ -542,16 +865,6 @@ function Editor({
         zoomReset();
       } else if (key === "1") {
         zoomFit();
-      } else if (key.startsWith("Arrow") && !target.closest("button, a")) {
-        e.preventDefault();
-        const dx = key === "ArrowLeft" ? -1 : key === "ArrowRight" ? 1 : 0;
-        const dy = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
-        const ids = live.current.selected;
-        if (ids.size) nudge(ids, dx, dy, e.shiftKey ? 50 : 10);
-        else {
-          const v = view.current;
-          moveView({ ...v, x: v.x - dx * 80, y: v.y - dy * 80 });
-        }
       }
     };
     const onUp = (e: KeyboardEvent) => {
@@ -582,6 +895,7 @@ function Editor({
     zoomReset,
     zoomFit,
     moveView,
+    focusCard,
   ]);
 
   // Arrow keys move the selected cards; a run of presses is one undo step.
@@ -593,7 +907,25 @@ function Editor({
         ids.has(c.id) ? { ...c, x: c.x + dx * by, y: c.y + dy * by } : c,
       ),
     };
-    const sig = [...ids].sort().join(",");
+    keyStep(`move:${[...ids].sort().join(",")}`, next);
+  }
+  // Ctrl + Shift + arrow: the selected cards bigger or smaller, about their centres.
+  function resizeBy(ids: Set<string>, factor: number) {
+    const d = hist.current.present;
+    let any = false;
+    const next = {
+      ...d,
+      cards: d.cards.map((c) => {
+        if (!ids.has(c.id)) return c;
+        const scaled = scaleCard(c, factor);
+        if (scaled !== c) any = true;
+        return scaled;
+      }),
+    };
+    if (any) keyStep(`size:${[...ids].sort().join(",")}`, next);
+  }
+  // A run of the same key action is one step in the undo history.
+  function keyStep(sig: string, next: Doc) {
     const n = nudged.current;
     const now = Date.now();
     if (n.key === sig && now - n.at < NUDGE_MERGE_MS) {
@@ -605,33 +937,24 @@ function Editor({
   }
 
   // ---- pointer ----
-  const point = (e: { clientX: number; clientY: number }) => {
-    const r = stage.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-  const world = (p: { x: number; y: number }) => ({
-    x: (p.x - view.current.x) / view.current.k,
-    y: (p.y - view.current.y) / view.current.k,
-  });
-
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.button !== 0 && e.button !== 1) return;
     const target = e.target as HTMLElement;
     if (target.closest("button, a, input, [data-nodrag]")) return;
     const el = e.currentTarget;
     const p = point(e);
-    const v = view.current;
+    const w = world(p);
     const pan = e.button === 1 || space.current;
     const handle = target.closest<HTMLElement>("[data-handle]");
     const cardEl = target.closest<HTMLElement>("[data-card]");
+    const origin = { sx: p.x, sy: p.y, last: p };
     let g: Gesture;
     if (pan) {
       g = {
         kind: "pan",
-        sx: p.x,
-        sy: p.y,
-        vx: v.x,
-        vy: v.y,
+        ...origin,
+        wx: w.x,
+        wy: w.y,
         moved: false,
         clearOnClick: false,
       };
@@ -641,12 +964,17 @@ function Editor({
       );
       if (!card) return;
       const start = { x: card.x, y: card.y, w: card.w, h: card.h };
+      const corner = handle.dataset.handle as Corner;
+      const at = cornerOf(start, corner);
       g = {
         kind: "resize",
+        ...origin,
         id: card.id,
-        corner: handle.dataset.handle as Corner,
+        corner,
         start,
         now: start,
+        grab: { x: at.x - w.x, y: at.y - w.y },
+        began: false,
       };
     } else if (cardEl) {
       const id = cardEl.dataset.card!;
@@ -659,15 +987,16 @@ function Editor({
       } else if (!sel.has(id)) sel = new Set([id]);
       else only = id;
       if (sel !== live.current.selected) select(sel);
-      const origin = new Map<string, { x: number; y: number }>();
+      const starts = new Map<string, Pt>();
       for (const c of live.current.doc.cards)
-        if (sel.has(c.id)) origin.set(c.id, { x: c.x, y: c.y });
+        if (sel.has(c.id)) starts.set(c.id, { x: c.x, y: c.y });
       g = {
         kind: "drag",
-        sx: p.x,
-        sy: p.y,
-        ids: [...origin.keys()],
-        origin,
+        ...origin,
+        wx: w.x,
+        wy: w.y,
+        ids: [...starts.keys()],
+        origin: starts,
         moved: false,
         dx: 0,
         dy: 0,
@@ -677,17 +1006,17 @@ function Editor({
     } else if (e.shiftKey) {
       g = {
         kind: "box",
-        sx: p.x,
-        sy: p.y,
+        ...origin,
+        wx: w.x,
+        wy: w.y,
         base: new Set(live.current.selected),
       };
     } else {
       g = {
         kind: "pan",
-        sx: p.x,
-        sy: p.y,
-        vx: v.x,
-        vy: v.y,
+        ...origin,
+        wx: w.x,
+        wy: w.y,
         moved: false,
         clearOnClick: true,
       };
@@ -697,25 +1026,26 @@ function Editor({
     setGesturing(g.kind === "drag" ? "" : g.kind);
   }
 
-  function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    const g = gesture.current;
-    if (!g) return;
-    const p = point(e);
+  // Applies the pointer at p (stage pixels) to the gesture. Called for every
+  // pointer move, and again after the wheel zoomed in the middle of it.
+  function applyGesture(g: Gesture, p: Pt) {
+    g.last = p;
     const k = view.current.k;
+    const slow = Math.hypot(p.x - g.sx, p.y - g.sy) < DRAG_SLOP;
     if (g.kind === "pan") {
-      if (!g.moved && Math.hypot(p.x - g.sx, p.y - g.sy) < DRAG_SLOP) return;
+      if (!g.moved && slow) return;
       g.moved = true;
-      view.current = {
-        ...view.current,
-        x: g.vx + p.x - g.sx,
-        y: g.vy + p.y - g.sy,
-      };
+      // The point that was grabbed stays under the pointer.
+      view.current = { x: p.x - g.wx * k, y: p.y - g.wy * k, k };
       showView();
     } else if (g.kind === "drag") {
-      if (!g.moved && Math.hypot(p.x - g.sx, p.y - g.sy) < DRAG_SLOP) return;
+      if (!g.moved && slow) return;
       g.moved = true;
-      g.dx = (p.x - g.sx) / k;
-      g.dy = (p.y - g.sy) / k;
+      const w = world(p);
+      // The whole group's offset is rounded once, so the cards keep their
+      // distances and what is shown is what is saved.
+      g.dx = Math.round(w.x - g.wx);
+      g.dy = Math.round(w.y - g.wy);
       for (const id of g.ids) {
         const o = g.origin.get(id)!;
         const el = cardEls.current.get(id);
@@ -723,7 +1053,15 @@ function Editor({
           el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
       }
     } else if (g.kind === "resize") {
-      g.now = resizeFromCorner(g.start, g.corner, world(p));
+      if (!g.began && slow) return;
+      g.began = true;
+      const w = world(p);
+      g.now = resizeFromCorner(
+        g.start,
+        g.corner,
+        { x: w.x + g.grab.x, y: w.y + g.grab.y },
+        true,
+      );
       const el = cardEls.current.get(g.id);
       if (el) {
         el.style.transform = `translate(${g.now.x}px, ${g.now.y}px)`;
@@ -731,7 +1069,8 @@ function Editor({
         el.style.height = `${g.now.h}px`;
       }
     } else if (g.kind === "box") {
-      const r = rectFrom({ x: g.sx, y: g.sy }, p);
+      const from = screenOf({ x: g.wx, y: g.wy });
+      const r = rectFrom(from, p);
       const b = boxEl.current;
       if (b) {
         b.hidden = r.w < DRAG_SLOP && r.h < DRAG_SLOP;
@@ -739,13 +1078,17 @@ function Editor({
         b.style.width = `${r.w}px`;
         b.style.height = `${r.h}px`;
       }
-      const a = world({ x: r.x, y: r.y });
-      const wr = { x: a.x, y: a.y, w: r.w / k, h: r.h / k };
+      const wr = rectFrom({ x: g.wx, y: g.wy }, world(p));
       const hit = new Set(g.base);
       for (const c of live.current.doc.cards)
         if (intersects(c, wr)) hit.add(c.id);
       if (!same(hit, live.current.selected)) select(hit);
     }
+  }
+
+  function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const g = gesture.current;
+    if (g) applyGesture(g, point(e));
   }
 
   function endGesture(
@@ -764,14 +1107,12 @@ function Editor({
       else if (g.clearOnClick && !cancelled && live.current.selected.size)
         select(new Set());
     } else if (g.kind === "drag") {
-      if (g.moved && !cancelled) {
+      if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
         change({
           ...d,
           cards: d.cards.map((c) => {
             const o = g.origin.get(c.id);
-            return o
-              ? { ...c, x: Math.round(o.x + g.dx), y: Math.round(o.y + g.dy) }
-              : c;
+            return o ? { ...c, x: o.x + g.dx, y: o.y + g.dy } : c;
           }),
         });
       } else if (g.moved) {
@@ -789,26 +1130,20 @@ function Editor({
       }
     } else if (g.kind === "resize") {
       const el = cardEls.current.get(g.id);
-      if (cancelled) {
+      // A click on a handle, or a drag that ended where it began, changes
+      // nothing and is no step in the history.
+      if (cancelled || !g.began || sameRect(g.now, g.start)) {
         if (el) {
           el.style.transform = `translate(${g.start.x}px, ${g.start.y}px)`;
           el.style.width = `${g.start.w}px`;
           el.style.height = `${g.start.h}px`;
         }
-      } else if (g.now !== g.start) {
+      } else {
         const r = g.now;
         change({
           ...d,
           cards: d.cards.map((c) =>
-            c.id === g.id
-              ? {
-                  ...c,
-                  x: Math.round(r.x),
-                  y: Math.round(r.y),
-                  w: Math.max(1, Math.round(r.w)),
-                  h: Math.max(1, Math.round(r.h)),
-                }
-              : c,
+            c.id === g.id ? { ...c, x: r.x, y: r.y, w: r.w, h: r.h } : c,
           ),
         });
       }
@@ -827,28 +1162,37 @@ function Editor({
   const area = visibleRect(shown, size, CULL_MARGIN);
   const cards = doc.cards;
   const single = selected.size === 1;
-  const visible = [];
+  const inView: { c: CanvasCard; n: number }[] = [];
+  // Only the cards near the view keep a remembered image size.
+  const nextTiers = new Map<string, Tier>();
   for (let i = 0; i < cards.length; i++) {
     const c = cards[i];
     if (!intersects(c, area)) continue;
-    const tier = pickTier(
-      Math.max(c.w, c.h) * rest * dpr,
-      tiers.current.get(c.id),
+    nextTiers.set(
+      c.id,
+      pickTier(Math.max(c.w, c.h) * rest * dpr, tiers.current.get(c.id)),
     );
-    tiers.current.set(c.id, tier);
-    const on = selected.has(c.id);
-    visible.push(
-      <CanvasCardView
-        key={c.id}
-        card={c}
-        n={i + 1}
-        selected={on}
-        handles={on && single}
-        tier={tier}
-        register={register}
-      />,
-    );
+    inView.push({ c, n: i + 1 });
   }
+  tiers.current = nextTiers;
+  // One card is in the Tab order: the one the keyboard was on, else a selected
+  // one, else the first that is drawn.
+  const tabId =
+    inView.find((v) => v.c.id === focusId)?.c.id ??
+    inView.find((v) => selected.has(v.c.id))?.c.id ??
+    inView[0]?.c.id;
+  const visible = inView.map(({ c, n }) => (
+    <CanvasCardView
+      key={c.id}
+      card={c}
+      n={n}
+      selected={selected.has(c.id)}
+      handles={selected.has(c.id) && single}
+      tabbable={c.id === tabId}
+      tier={nextTiers.get(c.id)!}
+      register={register}
+    />
+  ));
   const onCanvas = useMemo(() => new Set(cards.map((c) => c.assetID)), [cards]);
   const step = gridStep(shown.k);
   const stageStyle: CSSProperties = {
@@ -861,13 +1205,13 @@ function Editor({
   } as CSSProperties;
   const percent = Math.round(shown.k * 100);
 
-  const leave = async () => {
-    await saver.flush();
-    nav("/canvas");
-  };
   const reload = async () => {
     try {
-      onReload(saver.latest ?? (await call<Canvas>("GetCanvas", initial.id)));
+      const latest =
+        saver.latest ?? (await call<Canvas>("GetCanvas", initial.id));
+      // What was not saved is given up: the next page starts from the server's.
+      saver.discard();
+      onReload(latest);
     } catch (e) {
       notification.error({
         message: t("canvas.loadFailed"),
@@ -875,51 +1219,86 @@ function Editor({
       });
     }
   };
+  // The conflict dialog says the unsaved changes are lost, so this needs no
+  // second question.
+  const backToList = () => {
+    saver.discard();
+    nav("/canvas");
+  };
 
   const stageClass =
     "canvas-stage" +
     (panMode ? " is-space" : "") +
     (gesturing === "pan" ? " is-panning" : "");
+  const removeLabel = selected.size
+    ? t("canvas.removeCards", { count: selected.size })
+    : t("canvas.remove");
+  // Narrow: the buttons keep only their icons (the label is the tooltip and the
+  // accessible name), and the shortcuts fold into a "?" button.
+  const label = (text: string) => (narrow ? undefined : text);
+  const tip = (text: string) => (narrow ? text : undefined);
+  // The same element until the width class or the language changes, so the
+  // memoised zoom controls are not drawn again for every frame of a pan.
+  const help = useMemo(
+    () =>
+      narrow ? (
+        <Popover
+          trigger="click"
+          placement="topRight"
+          content={<Shortcuts className="canvas-hint-list" />}
+        >
+          <Button
+            type="text"
+            icon={<QuestionCircleOutlined aria-hidden="true" />}
+            aria-label={t("canvas.hint.label")}
+            className="canvas-help"
+          />
+        </Popover>
+      ) : null,
+    [narrow, lang],
+  );
   return (
     <div className="canvas-editor" ref={root}>
-      <header className="canvas-bar">
+      <header className={narrow ? "canvas-bar is-narrow" : "canvas-bar"}>
         <div className="canvas-bar-left">
           <Tooltip title={t("canvas.back")}>
             <Button
               type="text"
               icon={<ArrowLeftOutlined aria-hidden="true" />}
               aria-label={t("canvas.back")}
-              onClick={leave}
+              onClick={() => nav("/canvas")}
             />
           </Tooltip>
           <h1 className="canvas-title" title={initial.name}>
             {initial.name}
           </h1>
-          <SaveStatus
-            state={saver.state}
-            error={saver.error}
-            onRetry={() => void saver.flush()}
-          />
+          <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
         </div>
         <div className="canvas-bar-actions">
-          <Button
-            icon={<PictureOutlined aria-hidden="true" />}
-            onClick={() => setPicker(true)}
-          >
-            {t("canvas.add")}
-          </Button>
-          <Button
-            icon={<UploadOutlined aria-hidden="true" />}
-            loading={actions.busy}
-            onClick={importLocal}
-          >
-            {t("canvas.import")}
-          </Button>
+          <Tooltip title={tip(t("canvas.add"))}>
+            <Button
+              icon={<PictureOutlined aria-hidden="true" />}
+              aria-label={t("canvas.add")}
+              onClick={() => setPicker(true)}
+            >
+              {label(t("canvas.add"))}
+            </Button>
+          </Tooltip>
+          <Tooltip title={tip(t("canvas.import"))}>
+            <Button
+              icon={<UploadOutlined aria-hidden="true" />}
+              aria-label={t("canvas.import")}
+              loading={actions.busy}
+              onClick={importLocal}
+            >
+              {label(t("canvas.import"))}
+            </Button>
+          </Tooltip>
           <span className="canvas-bar-sep" aria-hidden="true" />
           <Tooltip title={t("canvas.undo")}>
             <Button
               type="text"
-              icon={<UndoOutlined aria-hidden="true" />}
+              icon={<TurnArrow />}
               aria-label={t("canvas.undo")}
               disabled={!steps.undo}
               onClick={doUndo}
@@ -928,27 +1307,43 @@ function Editor({
           <Tooltip title={t("canvas.redo")}>
             <Button
               type="text"
-              icon={<RedoOutlined aria-hidden="true" />}
+              icon={<TurnArrow redo />}
               aria-label={t("canvas.redo")}
               disabled={!steps.redo}
               onClick={doRedo}
             />
           </Tooltip>
-          <Tooltip title={t("canvas.removeNote")}>
+          <Tooltip
+            title={
+              narrow
+                ? `${removeLabel} - ${t("canvas.removeNote")}`
+                : t("canvas.removeNote")
+            }
+          >
             <Button
               danger
               type="text"
+              className="canvas-remove"
               icon={<DeleteOutlined aria-hidden="true" />}
+              aria-label={removeLabel}
               disabled={!selected.size}
               onClick={removeSelected}
             >
-              {selected.size
-                ? t("canvas.removeCards", { count: selected.size })
-                : t("canvas.remove")}
+              {label(removeLabel)}
             </Button>
           </Tooltip>
         </div>
       </header>
+      {saver.state === "failed" && (
+        <div className="canvas-banner">
+          <WarningOutlined aria-hidden="true" />
+          <span>
+            {saver.error
+              ? t("canvas.status.reason", { reason: saver.error })
+              : t("canvas.status.failed")}
+          </span>
+        </div>
+      )}
       <div className="canvas-body">
         <div
           ref={stage}
@@ -961,7 +1356,21 @@ function Editor({
           onPointerMove={onPointerMove}
           onPointerUp={(e) => endGesture(e, false)}
           onPointerCancel={(e) => endGesture(e, true)}
-          onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+          onMouseDown={(e) => {
+            if (e.button === 1) e.preventDefault();
+            // A click does not put the keyboard on a card (Space would then
+            // select it instead of panning); the canvas keeps the focus.
+            else if ((e.target as HTMLElement).closest("[data-card]")) {
+              e.preventDefault();
+              stage.current?.focus({ preventScroll: true });
+            }
+          }}
+          onFocus={(e) => {
+            const card = (e.target as HTMLElement).closest<HTMLElement>(
+              "[data-card]",
+            );
+            if (card?.dataset.card) setFocusId(card.dataset.card);
+          }}
           onAuxClick={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
         >
@@ -978,21 +1387,19 @@ function Editor({
         </div>
         <ZoomControls
           percent={percent}
+          help={help}
           onOut={zoomOut}
           onIn={zoomIn}
           onFit={zoomFit}
           onReset={zoomReset}
         />
-        <ul className="canvas-hint" aria-label={t("canvas.hint.label")}>
-          <li>{t("canvas.hint.zoom")}</li>
-          <li>{t("canvas.hint.pan")}</li>
-          <li>{t("canvas.hint.box")}</li>
-          <li>{t("canvas.hint.delete")}</li>
-        </ul>
+        {!narrow && <Shortcuts className="canvas-hint" />}
       </div>
-      <div className="sr-only" aria-live="polite">
-        {selected.size ? t("canvas.selection", { count: selected.size }) : ""}
-      </div>
+      <SelectionAnnouncement
+        count={selected.size}
+        holding={gesturing === "box"}
+      />
+      <SaveAnnouncement state={saver.state} reason={saver.error} />
       <AssetPicker
         open={picker}
         onClose={() => setPicker(false)}
@@ -1006,12 +1413,32 @@ function Editor({
         maskClosable={false}
         keyboard={false}
         footer={
-          <Button type="primary" onClick={reload}>
-            {t("canvas.conflict.reload")}
-          </Button>
+          <>
+            <Button onClick={backToList}>{t("canvas.back")}</Button>
+            <Button type="primary" onClick={reload}>
+              {t("canvas.conflict.reload")}
+            </Button>
+          </>
         }
       >
         <p>{t("canvas.conflict.body")}</p>
+      </Modal>
+      <Modal
+        open={asking}
+        title={t("canvas.leave.title")}
+        okText={t("canvas.leave.ok")}
+        cancelText={t("canvas.leave.cancel")}
+        okButtonProps={{ danger: true }}
+        maskClosable={false}
+        onOk={leaveAnyway}
+        onCancel={stay}
+      >
+        <p>{t("canvas.leave.body")}</p>
+        {saver.error && (
+          <p className="canvas-leave-reason">
+            {t("canvas.status.reason", { reason: saver.error })}
+          </p>
+        )}
       </Modal>
     </div>
   );

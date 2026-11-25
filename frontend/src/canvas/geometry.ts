@@ -31,6 +31,8 @@ export function zoomAround(
   cy: number,
 ): View {
   const next = clampZoom(k);
+  // Already there (the wheel at a limit): the same view, not one a rounding off.
+  if (next === view.k) return view;
   const ratio = next / view.k;
   return {
     x: cx - (cx - view.x) * ratio,
@@ -39,13 +41,25 @@ export function zoomAround(
   };
 }
 
-/** Wheel movement (deltaY, in pixels) as a zoom factor. */
+/** Ctrl + wheel deltas (pixels) below this are a trackpad pinch. */
+export const PINCH_MAX_DELTA = 40;
+
+/**
+ * Wheel movement (deltaY, in pixels or lines) as a zoom factor. A pinch on a
+ * trackpad arrives as ctrl + wheel with small pixel deltas and zooms faster per
+ * pixel. A mouse wheel held with Ctrl sends whole notches (about 100 pixels, or
+ * lines) and zooms like the plain wheel: one notch is one step either way.
+ */
 export function wheelFactor(deltaY: number, deltaMode = 0, ctrl = false) {
   const px =
     deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;
-  // A pinch on a trackpad arrives as a ctrl+wheel with small deltas.
-  const speed = ctrl ? 0.01 : 0.0015;
+  const pinch = ctrl && deltaMode === 0 && Math.abs(px) < PINCH_MAX_DELTA;
+  const speed = pinch ? 0.01 : 0.0015;
   return Math.exp(-Math.max(-300, Math.min(300, px)) * speed);
+}
+
+export function sameView(a: View, b: View) {
+  return a.x === b.x && a.y === b.y && a.k === b.k;
 }
 
 /** The part of the canvas a viewport of the given size shows. */
@@ -146,14 +160,66 @@ export function cardSize(
   };
 }
 
-function free(r: Rect, others: Rect[]) {
-  const padded = {
+/**
+ * Rectangles in a grid of cells, so "does anything touch this?" looks at a few
+ * cells instead of every card. A rectangle that would fill many cells (a very
+ * large card) is kept in a short list that is always checked.
+ */
+const CELL = 512;
+const MAX_CELLS = 64;
+const CELL_OFFSET = 100_000;
+class RectIndex {
+  private cells = new Map<number, Rect[]>();
+  private big: Rect[] = [];
+  constructor(rects: Rect[]) {
+    for (const r of rects) this.add(r);
+  }
+  private span(r: Rect) {
+    return {
+      x0: Math.floor(r.x / CELL),
+      x1: Math.floor((r.x + r.w) / CELL),
+      y0: Math.floor(r.y / CELL),
+      y1: Math.floor((r.y + r.h) / CELL),
+    };
+  }
+  private key(cx: number, cy: number) {
+    return (cx + CELL_OFFSET) * 400_003 + (cy + CELL_OFFSET);
+  }
+  add(r: Rect) {
+    const s = this.span(r);
+    if ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS) {
+      this.big.push(r);
+      return;
+    }
+    for (let cx = s.x0; cx <= s.x1; cx++)
+      for (let cy = s.y0; cy <= s.y1; cy++) {
+        const k = this.key(cx, cy);
+        const list = this.cells.get(k);
+        if (list) list.push(r);
+        else this.cells.set(k, [r]);
+      }
+  }
+  touches(r: Rect) {
+    for (const o of this.big) if (intersects(r, o)) return true;
+    const s = this.span(r);
+    // A query this large would visit too many cells: call it taken.
+    if ((s.x1 - s.x0 + 1) * (s.y1 - s.y0 + 1) > MAX_CELLS * 4) return true;
+    for (let cx = s.x0; cx <= s.x1; cx++)
+      for (let cy = s.y0; cy <= s.y1; cy++) {
+        const list = this.cells.get(this.key(cx, cy));
+        if (list) for (const o of list) if (intersects(r, o)) return true;
+      }
+    return false;
+  }
+}
+
+function free(r: Rect, others: RectIndex) {
+  return !others.touches({
     x: r.x - GAP,
     y: r.y - GAP,
     w: r.w + 2 * GAP,
     h: r.h + 2 * GAP,
-  };
-  return !others.some((o) => intersects(padded, o));
+  });
 }
 
 /**
@@ -198,20 +264,30 @@ export function placeCards(
     top += rowHeights[i] + GAP;
   });
   // Then each one to a free spot.
-  const taken: Rect[] = [...existing];
+  const taken = new RectIndex(existing);
+  let bounds = boundsOf(existing);
   return sizes.map((s, i) => {
     const want = wanted[i];
-    const at = nearestFree({ ...want, ...s }, taken);
-    taken.push({ x: at.x, y: at.y, w: s.w, h: s.h });
+    const at = nearestFree({ ...want, ...s }, taken, bounds);
+    const placed = { x: at.x, y: at.y, w: s.w, h: s.h };
+    taken.add(placed);
+    bounds = boundsOf(bounds ? [bounds, placed] : [placed]);
     return { x: Math.round(at.x), y: Math.round(at.y) };
   });
 }
 
-function nearestFree(r: Rect, others: Rect[]): { x: number; y: number } {
+/** Rings of candidate places searched around the wished one before giving up. */
+const MAX_RINGS = 40;
+
+function nearestFree(
+  r: Rect,
+  others: RectIndex,
+  bounds: Rect | null,
+): { x: number; y: number } {
   if (free(r, others)) return { x: r.x, y: r.y };
   const step = Math.max(24, Math.round(Math.min(r.w, r.h) / 4));
   // Rings of candidate positions around the wished one, nearest first.
-  for (let ring = 1; ring <= 60; ring++) {
+  for (let ring = 1; ring <= MAX_RINGS; ring++) {
     const found: { x: number; y: number; d: number }[] = [];
     for (let dx = -ring; dx <= ring; dx++) {
       for (let dy = -ring; dy <= ring; dy++) {
@@ -227,8 +303,7 @@ function nearestFree(r: Rect, others: Rect[]): { x: number; y: number } {
     }
   }
   // A crowded canvas: below everything.
-  const b = boundsOf(others);
-  return { x: r.x, y: b ? b.y + b.h + GAP : r.y };
+  return { x: r.x, y: bounds ? bounds.y + bounds.h + GAP : r.y };
 }
 
 export type Corner = "nw" | "ne" | "sw" | "se";
@@ -241,6 +316,7 @@ export function resizeFromCorner(
   card: Rect,
   corner: Corner,
   point: { x: number; y: number },
+  whole = false,
 ): Rect {
   const ax = corner === "nw" || corner === "sw" ? card.x + card.w : card.x;
   const ay = corner === "nw" || corner === "ne" ? card.y + card.h : card.y;
@@ -251,14 +327,91 @@ export function resizeFromCorner(
     MAX_CARD / long,
     Math.max(MIN_CARD / long, Math.max(sx, sy)),
   );
-  const w = card.w * scale;
-  const h = card.h * scale;
+  return scaledRect(card, corner, scale, whole);
+}
+
+/**
+ * The card scaled about the corner that stays put. With whole = true the sizes
+ * are whole numbers and the proportions are kept as exactly as whole numbers
+ * allow: the long side is rounded, the short side follows from it (not rounded
+ * on its own), and the fixed corner does not move.
+ */
+function scaledRect(
+  card: Rect,
+  corner: Corner,
+  scale: number,
+  whole: boolean,
+): Rect {
+  const ax = corner === "nw" || corner === "sw" ? card.x + card.w : card.x;
+  const ay = corner === "nw" || corner === "ne" ? card.y + card.h : card.y;
+  let w = card.w * scale;
+  let h = card.h * scale;
+  if (whole) {
+    if (card.w >= card.h) {
+      w = Math.max(1, Math.round(w));
+      h = Math.max(1, Math.round((w * card.h) / card.w));
+    } else {
+      h = Math.max(1, Math.round(h));
+      w = Math.max(1, Math.round((h * card.w) / card.h));
+    }
+  }
   return {
     x: corner === "nw" || corner === "sw" ? ax - w : ax,
     y: corner === "nw" || corner === "ne" ? ay - h : ay,
     w,
     h,
   };
+}
+
+/**
+ * The card made bigger or smaller by a factor about its centre (a keyboard
+ * resize): whole numbers, proportions kept, between the smallest and largest
+ * card. Returns the card itself when nothing changes.
+ */
+export function scaleCard<T extends Rect>(card: T, factor: number): T {
+  const long = Math.max(card.w, card.h);
+  const scale = Math.min(MAX_CARD / long, Math.max(MIN_CARD / long, factor));
+  const r = scaledRect(card, "nw", scale, true);
+  if (r.w === card.w && r.h === card.h) return card;
+  return {
+    ...card,
+    x: Math.round(card.x + (card.w - r.w) / 2),
+    y: Math.round(card.y + (card.h - r.h) / 2),
+    w: r.w,
+    h: r.h,
+  };
+}
+
+export type Direction = "left" | "right" | "up" | "down";
+/**
+ * The card nearest to `from` in a direction (for moving the focus with the
+ * arrow keys): it lies that way from the centre of `from`, the smallest
+ * distance wins, and a sideways offset counts double. null when there is none.
+ */
+export function neighbourInDirection<T extends Rect & { id: string }>(
+  cards: T[],
+  from: T,
+  dir: Direction,
+): T | null {
+  const cx = from.x + from.w / 2;
+  const cy = from.y + from.h / 2;
+  const horizontal = dir === "left" || dir === "right";
+  let best: T | null = null;
+  let bestScore = Infinity;
+  for (const c of cards) {
+    if (c.id === from.id) continue;
+    const dx = c.x + c.w / 2 - cx;
+    const dy = c.y + c.h / 2 - cy;
+    const along =
+      dir === "left" ? -dx : dir === "right" ? dx : dir === "up" ? -dy : dy;
+    if (along <= 0) continue;
+    const score = along + 2 * Math.abs(horizontal ? dy : dx);
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best;
 }
 
 /** A rectangle from two corner points, in any direction. */
