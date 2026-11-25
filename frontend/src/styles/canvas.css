@@ -523,3 +523,291 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ---- 文字稿 and 镜头 cards (0.9.1) ----
+   A text card is laid out at a fixed design width (--base) and the whole card is
+   scaled with its size (--s), so resizing it scales the text like an image. */
+.canvas-card.is-doc {
+  border-radius: 8px;
+}
+.doc {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: calc(var(--base) * 1px);
+  height: calc(100% / var(--s));
+  padding: 12px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  transform: scale(var(--s));
+  transform-origin: 0 0;
+}
+.doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.doc-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.doc-kind .anticon {
+  color: var(--muted);
+}
+.doc-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.doc-tag.ant-tag {
+  margin: 0;
+  font-size: 12px;
+}
+.doc-stale {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--warningBg);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-stale .anticon {
+  margin-top: 2px;
+}
+.doc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+.doc-field-text {
+  flex: 1 1 auto;
+}
+.doc-field-images {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.doc-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-hint {
+  color: var(--muted);
+}
+.doc .doc-edit.ant-btn {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--muted);
+}
+.doc-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: inherit;
+}
+.doc-body.is-empty {
+  color: var(--muted);
+}
+.doc-field-narration .doc-body {
+  color: var(--text);
+  opacity: 0.86;
+}
+.doc-input {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 84px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  cursor: text;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.doc-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.doc-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.doc-warn {
+  color: var(--danger);
+  font-size: 12px;
+}
+.doc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+.doc-status {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.doc-thumbs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+  min-height: 0;
+}
+.doc-thumbs.is-many {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.doc-thumb {
+  position: relative;
+  box-sizing: border-box;
+  aspect-ratio: var(--ratio, 9 / 16);
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  cursor: pointer;
+}
+.doc-thumb:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-thumb.is-chosen {
+  border-color: var(--primary);
+}
+.doc-chosen {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--background);
+  font-size: 12px;
+}
+/* The notes in the grid (waiting, failed, nothing yet) take a whole row. */
+.doc-thumb.is-waiting,
+.doc-thumb.is-failed,
+.doc-thumb.is-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  aspect-ratio: auto;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: default;
+}
+.doc-thumb.is-failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.doc-thumb.is-failed .ant-btn {
+  margin-left: auto;
+}
+.doc-reason {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.canvas-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.canvas-links line {
+  stroke: var(--muted);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-links line.is-character {
+  stroke: var(--primary);
+}
+.canvas-links line.is-reference {
+  stroke-dasharray: 7 5;
+}
+.canvas-settings-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.canvas-settings-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.canvas-settings-form label {
+  display: block;
+  margin-bottom: 4px;
+}
+@media (forced-colors: active) {
+  .doc-thumb.is-chosen {
+    outline: 2px solid Highlight;
+  }
+  .doc,
+  .doc-input {
+    border: 1px solid CanvasText;
+  }
+}

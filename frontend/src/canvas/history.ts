@@ -46,3 +46,13 @@ export function redo(h: History): History {
 export function amend(h: History, next: Doc): History {
   return { ...h, present: next, future: [] };
 }
+
+/**
+ * A change the program makes by itself (images that arrived for a shot) is made
+ * in every step, so undoing something the customer did never takes it back.
+ */
+export function mapAll(h: History, f: (d: Doc) => Doc): History {
+  const present = f(h.present);
+  if (present === h.present) return h;
+  return { present, past: h.past.map(f), future: h.future.map(f) };
+}

@@ -50,6 +50,10 @@ export function CanvasFlushed() {
   return window['go']['main']['App']['CanvasFlushed']();
 }
 
+export function CanvasImageStates(arg1) {
+  return window['go']['main']['App']['CanvasImageStates'](arg1);
+}
+
 export function ChangeDataDirectory(arg1) {
   return window['go']['main']['App']['ChangeDataDirectory'](arg1);
 }
@@ -142,6 +146,10 @@ export function DeleteTemplate(arg1) {
   return window['go']['main']['App']['DeleteTemplate'](arg1);
 }
 
+export function DismissSplit(arg1) {
+  return window['go']['main']['App']['DismissSplit'](arg1);
+}
+
 export function EstimateSuite(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['EstimateSuite'](arg1, arg2, arg3, arg4);
 }
@@ -188,6 +196,10 @@ export function GatewayHealth() {
 
 export function GatewayMonitor(arg1) {
   return window['go']['main']['App']['GatewayMonitor'](arg1);
+}
+
+export function GenerateShotImages(arg1, arg2) {
+  return window['go']['main']['App']['GenerateShotImages'](arg1, arg2);
 }
 
 export function GetAgentDraft() {
@@ -322,6 +334,10 @@ export function ListSkills() {
   return window['go']['main']['App']['ListSkills']();
 }
 
+export function ListSplits(arg1) {
+  return window['go']['main']['App']['ListSplits'](arg1);
+}
+
 export function ListTasks(arg1, arg2, arg3) {
   return window['go']['main']['App']['ListTasks'](arg1, arg2, arg3);
 }
@@ -336,6 +352,10 @@ export function NudgeMoodImage(arg1) {
 
 export function OpenDataDirectory() {
   return window['go']['main']['App']['OpenDataDirectory']();
+}
+
+export function PlanShotImages(arg1, arg2) {
+  return window['go']['main']['App']['PlanShotImages'](arg1, arg2);
 }
 
 export function PreviewFeedbackPackage(arg1) {
@@ -360,6 +380,10 @@ export function RemoveShopRuleFile(arg1, arg2) {
 
 export function RenameCanvas(arg1, arg2) {
   return window['go']['main']['App']['RenameCanvas'](arg1, arg2);
+}
+
+export function ResolveCanvasImageLine(arg1) {
+  return window['go']['main']['App']['ResolveCanvasImageLine'](arg1);
 }
 
 export function Restore() {
@@ -412,6 +436,10 @@ export function SaveSuitePlan(arg1, arg2) {
 
 export function SaveTemplate(arg1) {
   return window['go']['main']['App']['SaveTemplate'](arg1);
+}
+
+export function ScriptFingerprint(arg1) {
+  return window['go']['main']['App']['ScriptFingerprint'](arg1);
 }
 
 export function SetAgentDraft(arg1) {
@@ -480,6 +508,10 @@ export function StartAgentAnalysis(arg1) {
 
 export function StartSmartGeneration(arg1, arg2) {
   return window['go']['main']['App']['StartSmartGeneration'](arg1, arg2);
+}
+
+export function StartSplit(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartSplit'](arg1, arg2, arg3);
 }
 
 export function StopBatch(arg1) {

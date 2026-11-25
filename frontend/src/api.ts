@@ -179,14 +179,90 @@ export type Asset = {
 export type Project = { id: string; name: string; createdAt: string };
 // Canvas documents (0.9.0; internal/core/canvas.go). SaveCanvas sends the whole
 // document with the revision it was loaded at.
-export type CanvasCard = {
+type CanvasCardBase = {
   id: string;
-  kind: "image";
   x: number;
   y: number;
   w: number;
   h: number;
+};
+export type CanvasImageCard = CanvasCardBase & {
+  kind: "image";
   assetID: string;
+};
+// 文字稿 (0.9.1). The backend leaves out empty fields, so they may be missing.
+export type CanvasScriptCard = CanvasCardBase & {
+  kind: "script";
+  text?: string;
+  look?: string;
+  // Fingerprint of the text the shots were last split from (see canvas/script.ts).
+  splitAt?: string;
+};
+// 镜头 (0.9.1): the 旁白 is read only; candidates are asset ids, chosen is one
+// of them ("" means the first), requests are image request ids not yet merged.
+export type CanvasShotCard = CanvasCardBase & {
+  kind: "shot";
+  scriptID: string;
+  order: number;
+  narration: string;
+  visual: string;
+  seconds: number;
+  check?: boolean;
+  candidates?: string[];
+  chosen?: string;
+  requests?: string[];
+};
+export type CanvasCard = CanvasImageCard | CanvasScriptCard | CanvasShotCard;
+// The result of cutting a script into shots (internal/core/canvas_script.go).
+export type SplitShot = {
+  narration: string;
+  visual: string;
+  seconds: number;
+  check?: boolean;
+};
+export type CanvasSplit = {
+  id: string;
+  canvasID: string;
+  cardID: string;
+  state: "running" | "done" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  splitAt: string;
+  look?: string;
+  shots?: SplitShot[];
+  error?: string;
+};
+export type CanvasImageLine = {
+  ready: boolean;
+  connectionID: string;
+  connectionName: string;
+  model: string;
+  size: string;
+  fromSettings: boolean;
+};
+export type ShotImagePlan = {
+  line: CanvasImageLine;
+  shots: number;
+  images: number;
+  cut: number;
+};
+export type ShotImageRequest = {
+  cardID: string;
+  requestID: string;
+  replaces?: string;
+};
+export type ShotImageSubmitted = {
+  cardID: string;
+  requestID: string;
+  error?: string;
+};
+export type ShotImageState = {
+  requestID: string;
+  state: "waiting" | "done" | "failed" | "unsent";
+  startedAt?: string;
+  assetIDs: string[];
+  failed: number;
+  error?: string;
 };
 export type CanvasLink = {
   id: string;
@@ -202,6 +278,10 @@ export type Canvas = {
   viewport: { x: number; y: number; k: number };
   cards: CanvasCard[];
   links: CanvasLink[];
+  // 出图设置 (0.9.1): the image service and model for 候选图; empty means the
+  // line last used in 专业模式.
+  imageConnectionID?: string;
+  imageModel?: string;
   revision: number;
   createdAt: string;
   updatedAt: string;

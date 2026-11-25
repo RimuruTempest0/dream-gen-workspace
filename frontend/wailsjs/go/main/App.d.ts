@@ -26,6 +26,8 @@ export function CanvasCloseHeld():Promise<void>;
 
 export function CanvasFlushed():Promise<void>;
 
+export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotImageState>>;
+
 export function ChangeDataDirectory(arg1:string):Promise<core.Summary>;
 
 export function CheckForUpdate():Promise<core.UpdateStatus>;
@@ -72,6 +74,8 @@ export function DeleteSkill(arg1:string):Promise<void>;
 
 export function DeleteTemplate(arg1:string):Promise<void>;
 
+export function DismissSplit(arg1:string):Promise<void>;
+
 export function EstimateSuite(arg1:string,arg2:string,arg3:string,arg4:number):Promise<core.SuiteEstimate>;
 
 export function ExportAsset(arg1:string,arg2:string):Promise<boolean>;
@@ -95,6 +99,8 @@ export function ForceQuit():Promise<void>;
 export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
+
+export function GenerateShotImages(arg1:string,arg2:Array<core.ShotImageRequest>):Promise<Array<core.ShotImageSubmitted>>;
 
 export function GetAgentDraft():Promise<core.AgentInput>;
 
@@ -162,6 +168,8 @@ export function ListShopRules():Promise<Array<core.ShopRule>>;
 
 export function ListSkills():Promise<Array<core.SkillRecord>>;
 
+export function ListSplits(arg1:string):Promise<Array<core.CanvasSplit>>;
+
 export function ListTasks(arg1:string,arg2:number,arg3:number):Promise<core.Page>;
 
 export function ListTemplates():Promise<Array<core.Template>>;
@@ -169,6 +177,8 @@ export function ListTemplates():Promise<Array<core.Template>>;
 export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
 
 export function OpenDataDirectory():Promise<void>;
+
+export function PlanShotImages(arg1:string,arg2:Array<string>):Promise<core.ShotImagePlan>;
 
 export function PreviewFeedbackPackage(arg1:string):Promise<core.FeedbackPackagePreview>;
 
@@ -181,6 +191,8 @@ export function RefineAgentImage(arg1:core.RefineInput):Promise<string>;
 export function RemoveShopRuleFile(arg1:string,arg2:string):Promise<core.ShopRule>;
 
 export function RenameCanvas(arg1:string,arg2:string):Promise<core.Canvas>;
+
+export function ResolveCanvasImageLine(arg1:string):Promise<core.CanvasImageLine>;
 
 export function Restore():Promise<boolean>;
 
@@ -207,6 +219,8 @@ export function SaveSuiteFeedback(arg1:core.SuiteFeedback):Promise<core.SuiteFee
 export function SaveSuitePlan(arg1:string,arg2:core.SuitePlan):Promise<core.SuitePlan>;
 
 export function SaveTemplate(arg1:core.Template):Promise<core.Template>;
+
+export function ScriptFingerprint(arg1:string):Promise<string>;
 
 export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
@@ -241,6 +255,8 @@ export function SmartMode():Promise<string>;
 export function StartAgentAnalysis(arg1:core.AgentInput):Promise<string>;
 
 export function StartSmartGeneration(arg1:core.AgentInput,arg2:string):Promise<string>;
+
+export function StartSplit(arg1:string,arg2:string,arg3:string):Promise<core.CanvasSplit>;
 
 export function StopBatch(arg1:string):Promise<void>;
 

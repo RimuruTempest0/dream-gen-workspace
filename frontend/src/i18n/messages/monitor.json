@@ -143,7 +143,8 @@
     "monitor.llm.log.empty": "这段时间没有 AI 模型请求",
     "monitor.llm.retry": "重试",
     "monitor.llm.requestID": "供应商请求 ID",
-    "monitor.llm.noRequestID": "未返回"
+    "monitor.llm.noRequestID": "未返回",
+    "monitor.llm.kind.split": "拆镜头"
   },
   "en": {
     "monitor.state.healthy": "Healthy",
@@ -289,7 +290,8 @@
     "monitor.llm.log.empty": "No AI model requests in this period",
     "monitor.llm.retry": "Retry",
     "monitor.llm.requestID": "Provider request ID",
-    "monitor.llm.noRequestID": "Not returned"
+    "monitor.llm.noRequestID": "Not returned",
+    "monitor.llm.kind.split": "Shot split"
   },
   "vi": {
     "monitor.state.healthy": "Bình thường",
@@ -435,7 +437,8 @@
     "monitor.llm.log.empty": "Trong khoảng này không có yêu cầu tới mô hình AI",
     "monitor.llm.retry": "Thử lại",
     "monitor.llm.requestID": "ID yêu cầu của nhà cung cấp",
-    "monitor.llm.noRequestID": "Không trả về"
+    "monitor.llm.noRequestID": "Không trả về",
+    "monitor.llm.kind.split": "Tách cảnh quay"
   },
   "ja": {
     "monitor.state.healthy": "正常",
@@ -581,7 +584,8 @@
     "monitor.llm.log.empty": "この期間、AI モデルへのリクエストはありません",
     "monitor.llm.retry": "再試行",
     "monitor.llm.requestID": "プロバイダーのリクエスト ID",
-    "monitor.llm.noRequestID": "返されていません"
+    "monitor.llm.noRequestID": "返されていません",
+    "monitor.llm.kind.split": "ショット分割"
   },
   "ko": {
     "monitor.state.healthy": "정상",
@@ -727,6 +731,7 @@
     "monitor.llm.log.empty": "이 기간에 AI 모델 요청이 없습니다",
     "monitor.llm.retry": "재시도",
     "monitor.llm.requestID": "공급자 요청 ID",
-    "monitor.llm.noRequestID": "반환되지 않음"
+    "monitor.llm.noRequestID": "반환되지 않음",
+    "monitor.llm.kind.split": "샷 나누기"
   }
 }

@@ -22,7 +22,10 @@ import {
 } from "./errors";
 
 export type SaveState = "saved" | "dirty" | "saving" | "failed" | "conflict";
-type Snapshot = Pick<Canvas, "viewport" | "cards" | "links">;
+type Snapshot = Pick<
+  Canvas,
+  "viewport" | "cards" | "links" | "ratio" | "imageConnectionID" | "imageModel"
+>;
 
 /** Milliseconds; a variable so a test can run the retries quickly. */
 export const timings = {

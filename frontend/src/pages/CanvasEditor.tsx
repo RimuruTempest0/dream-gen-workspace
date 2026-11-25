@@ -33,6 +33,7 @@ import {
   Button,
   Modal,
   Popover,
+  Select,
   Spin,
   Tooltip,
 } from "antd";
@@ -40,12 +41,16 @@ import {
   ArrowLeftOutlined,
   CheckOutlined,
   DeleteOutlined,
+  DisconnectOutlined,
   ExpandOutlined,
+  FileAddOutlined,
+  LinkOutlined,
   LoadingOutlined,
   MinusOutlined,
   PictureOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
+  SettingOutlined,
   UploadOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -55,9 +60,15 @@ import {
   type Asset,
   type Canvas,
   type CanvasCard,
+  type CanvasImageLine,
+  type CanvasSplit,
+  type Connection,
+  type ShotImagePlan,
+  type ShotImageState,
+  type ShotImageSubmitted,
 } from "../api";
-import { useActions } from "../ui";
-import { useI18n } from "../i18n";
+import { ModelSelect, hostedLineName, useActions, useData } from "../ui";
+import { useI18n, type MessageKey } from "../i18n";
 import {
   ZOOM_STEP,
   cardSize,
@@ -85,6 +96,7 @@ import {
 import {
   amend,
   commit,
+  mapAll,
   redo,
   startHistory,
   undo,
@@ -96,7 +108,30 @@ import {
   useCanvasSaver,
   type SaveState,
 } from "../canvas/useCanvasSaver";
-import { CanvasCardView } from "../canvas/CanvasCardView";
+import {
+  CanvasCardView,
+  type ScriptInfo,
+  type ShotInfo,
+} from "../canvas/CanvasCardView";
+import type { CardOps, Field } from "../canvas/TextCards";
+import {
+  IMAGES_PER_REQUEST,
+  MAX_SCRIPTS,
+  applySplit,
+  candidateCount,
+  forgetRequests,
+  isScript,
+  isShot,
+  linkBetween,
+  mergeRequests,
+  newScriptCard,
+  pendingRequests,
+  recordRequests,
+  removeCards,
+  scriptFootprint,
+  shotsOf,
+  staleScripts,
+} from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
 
 const MAX_CARDS = 2000;
@@ -107,6 +142,12 @@ const DRAG_SLOP = 3;
 /** The zoom must rest this long before cards ask for another image size. */
 const SETTLE_MS = 180;
 const NUDGE_MERGE_MS = 700;
+/** Two presses on the same text this close together open it for editing. */
+const DOUBLE_CLICK_MS = 450;
+/** How often the page asks for finished split jobs and images (events come sooner). */
+const POLL_MS = 4000;
+/** The 画面比例 a canvas can be set to. */
+const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"] as const;
 /** Keyboard resizing: one press makes the selected cards this much bigger. */
 const KEY_SCALE = 1.1;
 /** The editor is narrower than this (pixels): icon-only buttons, hints in a popover. */
@@ -371,6 +412,7 @@ function Shortcuts({ className }: { className?: string }) {
       <li>{t("canvas.hint.box")}</li>
       <li>{t("canvas.hint.focus")}</li>
       <li>{t("canvas.hint.move")}</li>
+      <li>{t("canvas.hint.edit")}</li>
       <li>{t("canvas.hint.delete")}</li>
     </ul>
   );
@@ -483,6 +525,38 @@ function Editor({
   const [focusId, setFocusId] = useState("");
   // Leaving with unsaved changes: the question.
   const [asking, setAsking] = useState(false);
+  // The canvas's 出图设置 and 画面比例 (kept with the canvas, not in the undo history).
+  const [line, setLine] = useState({
+    connectionID: initial.imageConnectionID ?? "",
+    model: initial.imageModel ?? "",
+    ratio: initial.ratio,
+  });
+  const lineRef = useRef(line);
+  lineRef.current = line;
+  const [settings, setSettings] = useState<null | {
+    connectionID: string;
+    model: string;
+    ratio: string;
+  }>(null);
+  // The text being edited, and the key of the undo step the edit is.
+  const [editing, setEditing] = useState<{ id: string; field: Field } | null>(
+    null,
+  );
+  const editSession = useRef("");
+  // Where a press on a text was last, for the double press that opens it.
+  const lastDown = useRef<{ id: string; field: Field; at: number } | null>(
+    null,
+  );
+  // Split jobs that are running, the state of the image requests on the shots,
+  // and what the screen reader is told about them.
+  const [splits, setSplits] = useState<Map<string, CanvasSplit>>(new Map());
+  const [imageStates, setImageStates] = useState<Map<string, ShotImageState>>(
+    new Map(),
+  );
+  const seenStates = useRef("");
+  const sending = useRef(new Set<string>());
+  const appliedSplits = useRef(new Set<string>());
+  const [announcement, setAnnouncement] = useState("");
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -510,7 +584,12 @@ function Editor({
     viewport: view.current,
     cards: hist.current.present.cards,
     links: hist.current.present.links,
+    ratio: lineRef.current.ratio,
+    imageConnectionID: lineRef.current.connectionID,
+    imageModel: lineRef.current.model,
   }));
+  const saverRef = useRef(saver);
+  saverRef.current = saver;
   const conflict = saver.state === "conflict";
   live.current = { doc, selected, size, picker, conflict, asking };
   const narrow = size.w > 0 && size.w <= NARROW;
@@ -605,6 +684,8 @@ function Editor({
     const el = stage.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
+      // A text being edited scrolls by itself.
+      if (!e.ctrlKey && (e.target as Element).closest?.("textarea")) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const v = view.current;
@@ -667,11 +748,8 @@ function Editor({
   const removeSelected = useCallback(() => {
     const ids = live.current.selected;
     if (!ids.size) return;
-    const d = hist.current.present;
-    change({
-      cards: d.cards.filter((c) => !ids.has(c.id)),
-      links: d.links.filter((l) => !ids.has(l.from) && !ids.has(l.to)),
-    });
+    // A script takes its shots with it (a shot cannot be saved without one).
+    change(removeCards(hist.current.present, ids));
     select(new Set());
   }, [change, select]);
 
@@ -712,6 +790,464 @@ function Editor({
   const importLocal = async () => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
     if (assets?.length) addAssets(assets);
+  };
+
+  // ---- 文字稿 and 镜头: editing ----
+  const startEdit = useCallback(
+    (id: string, field: Field) => {
+      const card = hist.current.present.cards.find((c) => c.id === id);
+      if (!card || card.kind === "image") return;
+      editSession.current = "";
+      select(new Set([id]));
+      setEditing({ id, field });
+    },
+    [select],
+  );
+  // Every keystroke goes into the document (so a close in the middle of typing
+  // still saves it); the first one is an undo step and the rest are part of it.
+  const editChange = useCallback(
+    (id: string, field: Field, value: string) => {
+      const d = hist.current.present;
+      const next = {
+        ...d,
+        cards: d.cards.map((c) =>
+          c.id === id && c.kind !== "image"
+            ? ({ ...c, [field]: value } as CanvasCard)
+            : c,
+        ),
+      };
+      nudged.current = { at: 0, key: "" };
+      const key = `${id}:${field}`;
+      if (editSession.current === key) apply(amend(hist.current, next));
+      else {
+        editSession.current = key;
+        apply(commit(hist.current, next));
+      }
+    },
+    [apply],
+  );
+  const endEdit = useCallback((id: string, field: Field, escape: boolean) => {
+    editSession.current = "";
+    setEditing((cur) =>
+      cur && cur.id === id && cur.field === field ? null : cur,
+    );
+    // Escape puts the keyboard back on the card; clicking elsewhere does not.
+    if (escape) cardEls.current.get(id)?.focus({ preventScroll: true });
+  }, []);
+  const choose = useCallback(
+    (id: string, assetID: string) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || card.kind !== "shot" || card.chosen === assetID) return;
+      change({
+        ...d,
+        cards: d.cards.map((c) =>
+          c.id === id ? ({ ...c, chosen: assetID } as CanvasCard) : c,
+        ),
+      });
+    },
+    [change],
+  );
+
+  const addScript = useCallback(() => {
+    const d = hist.current.present;
+    if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
+      notification.warning({
+        message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
+      });
+      return;
+    }
+    if (d.cards.length + 1 > MAX_CARDS) {
+      notification.warning({
+        message: t("canvas.cardsMax", { max: MAX_CARDS }),
+      });
+      return;
+    }
+    const v = view.current;
+    const area = live.current.size;
+    const foot = scriptFootprint();
+    const mid = centerOf(v, area);
+    // Room for the script and the shots to its right: the script itself sits
+    // near the left edge of the view.
+    const wide = area.w / v.k;
+    const [spot] = placeCards(
+      [foot],
+      { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
+      d.cards,
+      foot.w * 2,
+    );
+    const card = newScriptCard(crypto.randomUUID(), spot);
+    change({ ...d, cards: [...d.cards, card] });
+    startEdit(card.id, "text");
+  }, [change, notification, startEdit]);
+
+  // ---- 文字稿: cutting into shots (the request runs in the program) ----
+  const dismissSplit = (id: string) =>
+    void call("DismissSplit", id).catch(() => {});
+  const refreshSplits = useCallback(async () => {
+    let jobs: CanvasSplit[];
+    try {
+      jobs = await call<CanvasSplit[]>("ListSplits", initial.id);
+    } catch {
+      return;
+    }
+    const running = new Map<string, CanvasSplit>();
+    for (const job of jobs) {
+      if (job.state === "running") {
+        running.set(job.cardID, job);
+        continue;
+      }
+      if (appliedSplits.current.has(job.id)) continue;
+      appliedSplits.current.add(job.id);
+      if (job.state === "failed") {
+        notification.error({
+          message: t("canvas.split.failedTitle"),
+          description: job.error,
+          duration: 0,
+        });
+        dismissSplit(job.id);
+        continue;
+      }
+      // Only this script's cards change: whatever else was done meanwhile stays.
+      const next = applySplit(
+        hist.current.present,
+        job,
+        () => crypto.randomUUID(),
+        lineRef.current.ratio,
+      );
+      if (!next) {
+        notification.info({ message: t("canvas.split.gone") });
+        dismissSplit(job.id);
+        continue;
+      }
+      change(next);
+      select(new Set());
+      setAnnouncement(
+        t("canvas.say.splitDone", { count: job.shots?.length ?? 0 }),
+      );
+      // The result stays in the program until what it made is saved.
+      void saverRef.current.flush().then((end) => {
+        if (end === "saved") dismissSplit(job.id);
+      });
+    }
+    setSplits((old) => {
+      const same =
+        old.size === running.size &&
+        [...running].every(([k, v]) => old.get(k)?.id === v.id);
+      return same ? old : running;
+    });
+  }, [initial.id, change, select, notification]);
+  const askSplit = useCallback(
+    (id: string) => {
+      const card = hist.current.present.cards.find((c) => c.id === id);
+      if (!card || card.kind !== "script") return;
+      const text = card.text ?? "";
+      if (!text.trim()) {
+        notification.warning({ message: t("canvas.split.empty") });
+        return;
+      }
+      const have = shotsOf(hist.current.present.cards, id).length;
+      actions.confirm(
+        t("canvas.split.confirmTitle"),
+        <>
+          <p>{t("canvas.split.confirmBody")}</p>
+          {have > 0 && (
+            <p>{t("canvas.split.confirmReplace", { count: have })}</p>
+          )}
+        </>,
+        async () => {
+          // What is on the card now is what is split.
+          const now = hist.current.present.cards.find((c) => c.id === id);
+          const job = await call<CanvasSplit>(
+            "StartSplit",
+            initial.id,
+            id,
+            now?.kind === "script" ? (now.text ?? "") : text,
+          );
+          setSplits((old) => new Map(old).set(id, job));
+        },
+        false,
+        t("canvas.split.confirmOk"),
+      );
+    },
+    [actions, initial.id, notification],
+  );
+  useEffect(() => {
+    void refreshSplits();
+    const timer = window.setInterval(() => void refreshSplits(), POLL_MS);
+    const off = window.runtime?.EventsOn(
+      "tasks:changed",
+      () => void refreshSplits(),
+    );
+    return () => {
+      window.clearInterval(timer);
+      off?.();
+    };
+  }, [refreshSplits]);
+
+  // ---- 镜头: candidate images ----
+  const pollImages = useCallback(async () => {
+    const ids = pendingRequests(hist.current.present.cards);
+    if (!ids.length) return;
+    let states: ShotImageState[];
+    try {
+      states = await call<ShotImageState[]>("CanvasImageStates", ids);
+    } catch {
+      return;
+    }
+    const byID = new Map(states.map((s) => [s.requestID, s]));
+    const seen = JSON.stringify(states);
+    if (seen !== seenStates.current) {
+      seenStates.current = seen;
+      setImageStates(byID);
+    }
+    // Finished requests put their images on the shot; the change is made in every
+    // undo step, so undoing something else never takes the images away.
+    const before = candidateCount(hist.current.present);
+    const merged = mapAll(hist.current, (d) => {
+      let changed = false;
+      const cards = d.cards.map((c) => {
+        if (c.kind !== "shot" || !c.requests?.length) return c;
+        const next = mergeRequests(c, byID, sending.current);
+        if (next !== c) changed = true;
+        return next;
+      });
+      return changed ? { ...d, cards } : d;
+    });
+    if (merged !== hist.current) {
+      apply(merged);
+      const added = candidateCount(merged.present) - before;
+      if (added > 0)
+        setAnnouncement(t("canvas.say.imagesDone", { count: added }));
+    }
+  }, [apply]);
+  const requestKey = pendingRequests(doc.cards).join(",");
+  useEffect(() => {
+    if (!requestKey) {
+      seenStates.current = "";
+      setImageStates((old) => (old.size ? new Map() : old));
+      return;
+    }
+    void pollImages();
+    let wait: number | undefined;
+    const soon = () => {
+      window.clearTimeout(wait);
+      wait = window.setTimeout(() => void pollImages(), 400);
+    };
+    const timer = window.setInterval(() => void pollImages(), POLL_MS);
+    const off = window.runtime?.EventsOn("tasks:changed", soon);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(wait);
+      off?.();
+    };
+  }, [requestKey, pollImages]);
+
+  const submitDraw = useCallback(
+    async (ids: string[], replaces: Record<string, string>) => {
+      const reqs = ids.map((cardID) => ({
+        cardID,
+        requestID: crypto.randomUUID(),
+        ...(replaces[cardID] ? { replaces: replaces[cardID] } : {}),
+      }));
+      for (const r of reqs) sending.current.add(r.requestID);
+      // The requests are written on the shots first and saved: that is how a
+      // program that is closed in between finds the images again.
+      apply(mapAll(hist.current, (d) => recordRequests(d, reqs)));
+      const mine = reqs.map((r) => r.requestID);
+      try {
+        const end = await saverRef.current.flush();
+        if (end !== "saved") throw new Error(t("canvas.images.notSaved"));
+        const out = await call<ShotImageSubmitted[]>(
+          "GenerateShotImages",
+          initial.id,
+          reqs,
+        );
+        const bad = out.filter((r) => r.error);
+        if (bad.length) {
+          apply(
+            mapAll(hist.current, (d) =>
+              forgetRequests(
+                d,
+                bad.map((b) => b.requestID),
+              ),
+            ),
+          );
+          notification.error({
+            message: t("canvas.images.someFailed", { count: bad.length }),
+            description: bad[0].error,
+            duration: 0,
+          });
+        }
+      } catch (e) {
+        apply(mapAll(hist.current, (d) => forgetRequests(d, mine)));
+        throw e;
+      } finally {
+        for (const id of mine) sending.current.delete(id);
+        void pollImages();
+      }
+    },
+    [apply, initial.id, notification, pollImages],
+  );
+  // The second of the three confirmed steps: how many images, with which service.
+  const askDraw = useCallback(
+    async (ids: string[], replaces: Record<string, string> = {}) => {
+      if (!ids.length) return;
+      const end = await saverRef.current.flush();
+      if (end !== "saved") {
+        notification.error({ message: t("canvas.images.notSaved") });
+        return;
+      }
+      let plan: ShotImagePlan;
+      try {
+        plan = await call<ShotImagePlan>("PlanShotImages", initial.id, ids);
+      } catch (e) {
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+        });
+        return;
+      }
+      if (!plan.line.ready) {
+        notification.warning({ message: t("canvas.images.noService") });
+        return;
+      }
+      actions.confirm(
+        t("canvas.images.confirmTitle", { total: plan.images }),
+        <>
+          <p>
+            {t("canvas.images.confirmBody", {
+              shots: plan.shots,
+              per: IMAGES_PER_REQUEST,
+              name: plan.line.connectionName,
+            })}
+          </p>
+          {plan.cut > 0 && (
+            <p>{t("canvas.images.confirmCut", { count: plan.cut })}</p>
+          )}
+        </>,
+        () => submitDraw(ids, replaces),
+        false,
+        t("canvas.images.confirmOk"),
+      );
+    },
+    [actions, initial.id, notification, submitDraw],
+  );
+  /** Shots that are not waiting for images. */
+  const idle = (cards: CanvasCard[], ids: string[]) =>
+    ids.filter((id) => {
+      const c = cards.find((x) => x.id === id);
+      return (
+        c?.kind === "shot" &&
+        !(c.requests ?? []).some((r) => {
+          const s = imageStatesRef.current.get(r);
+          return !s || s.state === "waiting";
+        })
+      );
+    });
+  const imageStatesRef = useRef(imageStates);
+  imageStatesRef.current = imageStates;
+  const handlers = useRef<CardOps>(null as unknown as CardOps);
+  handlers.current = {
+    startEdit,
+    change: editChange,
+    endEdit,
+    split: askSplit,
+    drawScript: (id) => {
+      const cards = hist.current.present.cards;
+      void askDraw(
+        idle(
+          cards,
+          shotsOf(cards, id).map((s) => s.id),
+        ),
+      );
+    },
+    draw: (id, replaces) =>
+      void askDraw([id], replaces ? { [id]: replaces } : {}),
+    choose,
+  };
+  // The same functions for the life of the page, so cards are not rendered again for them.
+  const ops = useMemo<CardOps>(
+    () => ({
+      startEdit: (...a) => handlers.current.startEdit(...a),
+      change: (...a) => handlers.current.change(...a),
+      endEdit: (...a) => handlers.current.endEdit(...a),
+      split: (...a) => handlers.current.split(...a),
+      drawScript: (...a) => handlers.current.drawScript(...a),
+      draw: (...a) => handlers.current.draw(...a),
+      choose: (...a) => handlers.current.choose(...a),
+    }),
+    [],
+  );
+
+  // ---- 出图设置 ----
+  const connections = useData<Connection[]>(["connections"], "ListConnections");
+  const imageConnections = (connections.data ?? []).filter(
+    (c) => c.kind !== "llm" && c.hasKey,
+  );
+  const openSettings = async () => {
+    let resolved: CanvasImageLine | null = null;
+    try {
+      resolved = await call<CanvasImageLine>(
+        "ResolveCanvasImageLine",
+        initial.id,
+      );
+    } catch {
+      // The settings still open, with what the canvas holds.
+    }
+    const now = lineRef.current;
+    setSettings({
+      connectionID:
+        now.connectionID || (resolved?.ready ? resolved.connectionID : ""),
+      model: now.connectionID ? now.model : (resolved?.model ?? ""),
+      ratio: now.ratio,
+    });
+  };
+  const applySettings = () => {
+    if (!settings) return;
+    setLine({
+      connectionID: settings.connectionID,
+      model: settings.model,
+      ratio: settings.ratio,
+    });
+    lineRef.current = { ...settings };
+    saver.markDirty();
+    setSettings(null);
+  };
+
+  // ---- 连线: a character image of a script, a reference image of a shot ----
+  const selectedCards = [...selected]
+    .map((id) => doc.cards.find((c) => c.id === id))
+    .filter((c): c is CanvasCard => !!c);
+  const linkSpec =
+    selectedCards.length === 2
+      ? linkBetween(selectedCards[0], selectedCards[1])
+      : null;
+  const linkNow = linkSpec
+    ? doc.links.find(
+        (l) =>
+          l.from === linkSpec.from &&
+          l.to === linkSpec.to &&
+          l.role === linkSpec.role,
+      )
+    : undefined;
+  const linkText = (role: string, exists: boolean) =>
+    exists
+      ? t("canvas.link.remove")
+      : t(
+          role === "character"
+            ? "canvas.link.character"
+            : "canvas.link.reference",
+        );
+  const toggleLink = () => {
+    if (!linkSpec) return;
+    const d = hist.current.present;
+    change({
+      ...d,
+      links: linkNow
+        ? d.links.filter((l) => l.id !== linkNow.id)
+        : [...d.links, { id: crypto.randomUUID(), ...linkSpec }],
+    });
   };
 
   // ---- zoom buttons and keys ----
@@ -781,6 +1317,18 @@ function Editor({
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const onCard = target.closest<HTMLElement>("[data-card]");
+      if (key === "Enter" && onCard && !target.closest("button, a")) {
+        // On a 文字稿 or 镜头 card Enter edits its text (Space selects it).
+        const card = live.current.doc.cards.find(
+          (c) => c.id === onCard.dataset.card,
+        );
+        if (card && card.kind !== "image") {
+          e.preventDefault();
+          if (!e.repeat)
+            startEdit(card.id, card.kind === "script" ? "text" : "visual");
+          return;
+        }
+      }
       if (key === " " || (key === "Enter" && onCard)) {
         // On a button Space and Enter still press the button.
         if (target.closest("button, a")) return;
@@ -896,6 +1444,7 @@ function Editor({
     zoomFit,
     moveView,
     focusCard,
+    startEdit,
   ]);
 
   // Arrow keys move the selected cards; a run of presses is one undo step.
@@ -940,13 +1489,36 @@ function Editor({
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.button !== 0 && e.button !== 1) return;
     const target = e.target as HTMLElement;
-    if (target.closest("button, a, input, [data-nodrag]")) return;
+    if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
     const el = e.currentTarget;
     const p = point(e);
     const w = world(p);
     const pan = e.button === 1 || space.current;
     const handle = target.closest<HTMLElement>("[data-handle]");
     const cardEl = target.closest<HTMLElement>("[data-card]");
+    if (cardEl && !pan && !handle && e.button === 0) {
+      // A second press on the same text opens it for editing.
+      const field = target.closest<HTMLElement>("[data-field]")?.dataset
+        .field as Field | undefined;
+      const last = lastDown.current;
+      const now = performance.now();
+      if (
+        field &&
+        !e.shiftKey &&
+        last &&
+        last.id === cardEl.dataset.card &&
+        last.field === field &&
+        now - last.at < DOUBLE_CLICK_MS
+      ) {
+        lastDown.current = null;
+        e.preventDefault();
+        startEdit(last.id, field);
+        return;
+      }
+      lastDown.current = field
+        ? { id: cardEl.dataset.card!, field, at: now }
+        : null;
+    }
     const origin = { sx: p.x, sy: p.y, last: p };
     let g: Gesture;
     if (pan) {
@@ -1067,6 +1639,9 @@ function Editor({
         el.style.transform = `translate(${g.now.x}px, ${g.now.y}px)`;
         el.style.width = `${g.now.w}px`;
         el.style.height = `${g.now.h}px`;
+        // A text card scales its contents with its size.
+        const base = Number(el.dataset.base);
+        if (base) el.style.setProperty("--s", String(g.now.w / base));
       }
     } else if (g.kind === "box") {
       const from = screenOf({ x: g.wx, y: g.wy });
@@ -1137,6 +1712,8 @@ function Editor({
           el.style.transform = `translate(${g.start.x}px, ${g.start.y}px)`;
           el.style.width = `${g.start.w}px`;
           el.style.height = `${g.start.h}px`;
+          const base = Number(el.dataset.base);
+          if (base) el.style.setProperty("--s", String(g.start.w / base));
         }
       } else {
         const r = g.now;
@@ -1181,19 +1758,91 @@ function Editor({
     inView.find((v) => v.c.id === focusId)?.c.id ??
     inView.find((v) => selected.has(v.c.id))?.c.id ??
     inView[0]?.c.id;
-  const visible = inView.map(({ c, n }) => (
-    <CanvasCardView
-      key={c.id}
-      card={c}
-      n={n}
-      selected={selected.has(c.id)}
-      handles={selected.has(c.id) && single}
-      tabbable={c.id === tabId}
-      tier={nextTiers.get(c.id)!}
-      register={register}
-    />
-  ));
-  const onCanvas = useMemo(() => new Set(cards.map((c) => c.assetID)), [cards]);
+  // What a text card needs to know besides itself. The objects are kept while
+  // their contents stay the same, so a card is not drawn again for nothing.
+  const stale = useMemo(() => staleScripts(cards), [cards]);
+  const shotCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of cards)
+      if (isShot(c)) m.set(c.scriptID, (m.get(c.scriptID) ?? 0) + 1);
+    return m;
+  }, [cards]);
+  const waitingShots = useMemo(() => {
+    const m = new Set<string>();
+    for (const c of cards)
+      if (
+        isShot(c) &&
+        (c.requests ?? []).some((r) => {
+          const s = imageStates.get(r);
+          return !s || s.state === "waiting";
+        })
+      )
+        m.add(c.id);
+    return m;
+  }, [cards, imageStates]);
+  const infos = useRef({
+    script: new Map<string, ScriptInfo>(),
+    shot: new Map<string, ShotInfo>(),
+  });
+  const keep = <T extends object>(
+    cache: Map<string, T>,
+    id: string,
+    next: T,
+  ) => {
+    const prev = cache.get(id);
+    if (
+      prev &&
+      (Object.keys(next) as (keyof T)[]).every((k) => prev[k] === next[k])
+    )
+      return prev;
+    cache.set(id, next);
+    return next;
+  };
+  const visible = inView.map(({ c, n }) => {
+    let script: ScriptInfo | undefined;
+    let shot: ShotInfo | undefined;
+    if (isScript(c)) {
+      const count = shotCounts.get(c.id) ?? 0;
+      script = keep(infos.current.script, c.id, {
+        split: splits.get(c.id),
+        shotCount: count,
+        stale: stale.has(c.id),
+        canDraw:
+          count > 0 &&
+          cards.some(
+            (x) => isShot(x) && x.scriptID === c.id && !waitingShots.has(x.id),
+          ),
+      });
+    } else if (isShot(c)) {
+      shot = keep(infos.current.shot, c.id, {
+        stale: stale.has(c.scriptID),
+        states: imageStates,
+        ratio: line.ratio,
+      });
+    }
+    return (
+      <CanvasCardView
+        key={c.id}
+        card={c}
+        n={n}
+        selected={selected.has(c.id)}
+        handles={selected.has(c.id) && single}
+        tabbable={c.id === tabId}
+        tier={nextTiers.get(c.id)!}
+        register={register}
+        ops={ops}
+        editing={editing?.id === c.id ? editing.field : null}
+        script={script}
+        shot={shot}
+      />
+    );
+  });
+  const onCanvas = useMemo(
+    () =>
+      new Set(cards.flatMap((c) => (c.kind === "image" ? [c.assetID] : []))),
+    [cards],
+  );
+  const cardAt = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const step = gridStep(shown.k);
   const stageStyle: CSSProperties = {
     backgroundSize: `${step * shown.k}px ${step * shown.k}px`,
@@ -1294,6 +1943,24 @@ function Editor({
               {label(t("canvas.import"))}
             </Button>
           </Tooltip>
+          <Tooltip title={tip(t("canvas.addScript"))}>
+            <Button
+              icon={<FileAddOutlined aria-hidden="true" />}
+              aria-label={t("canvas.addScript")}
+              onClick={addScript}
+            >
+              {label(t("canvas.addScript"))}
+            </Button>
+          </Tooltip>
+          <Tooltip title={tip(t("canvas.imageSettings"))}>
+            <Button
+              icon={<SettingOutlined aria-hidden="true" />}
+              aria-label={t("canvas.imageSettings")}
+              onClick={() => void openSettings()}
+            >
+              {label(t("canvas.imageSettings"))}
+            </Button>
+          </Tooltip>
           <span className="canvas-bar-sep" aria-hidden="true" />
           <Tooltip title={t("canvas.undo")}>
             <Button
@@ -1313,6 +1980,24 @@ function Editor({
               onClick={doRedo}
             />
           </Tooltip>
+          {linkSpec && (
+            <Tooltip title={tip(linkText(linkSpec.role, !!linkNow))}>
+              <Button
+                type="text"
+                icon={
+                  linkNow ? (
+                    <DisconnectOutlined aria-hidden="true" />
+                  ) : (
+                    <LinkOutlined aria-hidden="true" />
+                  )
+                }
+                aria-label={linkText(linkSpec.role, !!linkNow)}
+                onClick={toggleLink}
+              >
+                {label(linkText(linkSpec.role, !!linkNow))}
+              </Button>
+            </Tooltip>
+          )}
           <Tooltip
             title={
               narrow
@@ -1375,6 +2060,23 @@ function Editor({
           onDragStart={(e) => e.preventDefault()}
         >
           <div className="canvas-layer" style={layerStyle}>
+            <svg className="canvas-links" aria-hidden="true">
+              {doc.links.map((l) => {
+                const a = cardAt.get(l.from);
+                const b = cardAt.get(l.to);
+                if (!a || !b) return null;
+                return (
+                  <line
+                    key={l.id}
+                    className={`is-${l.role}`}
+                    x1={a.x + a.w / 2}
+                    y1={a.y + a.h / 2}
+                    x2={b.x + b.w / 2}
+                    y2={b.y + b.h / 2}
+                  />
+                );
+              })}
+            </svg>
             {visible}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
@@ -1400,6 +2102,67 @@ function Editor({
         holding={gesturing === "box"}
       />
       <SaveAnnouncement state={saver.state} reason={saver.error} />
+      <div className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </div>
+      <Modal
+        open={!!settings}
+        title={t("canvas.settings.title")}
+        okText={t("canvas.settings.ok")}
+        cancelText={t("canvas.settings.cancel")}
+        onOk={applySettings}
+        onCancel={() => setSettings(null)}
+      >
+        {settings && (
+          <div className="canvas-settings-form">
+            <div>
+              <label htmlFor="canvas-image-service">
+                {t("canvas.settings.service")}
+              </label>
+              <Select
+                id="canvas-image-service"
+                className="full-width"
+                value={settings.connectionID || undefined}
+                placeholder={t("canvas.settings.servicePlaceholder")}
+                options={imageConnections.map((c) => ({
+                  value: c.id,
+                  label: hostedLineName(c),
+                }))}
+                onChange={(id) =>
+                  setSettings({ ...settings, connectionID: id, model: "" })
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="canvas-image-model">
+                {t("canvas.settings.model")}
+              </label>
+              <ModelSelect
+                id="canvas-image-model"
+                connection={imageConnections.find(
+                  (c) => c.id === settings.connectionID,
+                )}
+                value={settings.model}
+                onChange={(model) => setSettings({ ...settings, model })}
+              />
+            </div>
+            <div>
+              <label htmlFor="canvas-ratio">{t("canvas.settings.ratio")}</label>
+              <Select
+                id="canvas-ratio"
+                className="full-width"
+                value={settings.ratio}
+                options={RATIOS.map((r) => ({
+                  value: r,
+                  label: t(`canvas.ratio.${r.replace(":", "x")}` as MessageKey),
+                }))}
+                onChange={(ratio) => setSettings({ ...settings, ratio })}
+              />
+            </div>
+            <p className="canvas-settings-note">{t("canvas.settings.note")}</p>
+          </div>
+        )}
+      </Modal>
       <AssetPicker
         open={picker}
         onClose={() => setPicker(false)}

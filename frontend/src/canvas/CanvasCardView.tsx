@@ -1,99 +1,35 @@
-// One image card on the canvas (0.9.0). Memoised: while the viewport moves, a
-// card is rendered again only when its own props change (its place, selection
-// or the size of image it needs). Dragging and resizing write the card's style
-// straight to the element (see CanvasEditor) and commit once at the end.
-import { memo, useEffect, useRef, useState } from "react";
-import { Button } from "antd";
-import { mediaURL } from "../ui";
+// One card on the canvas: an image (0.9.0), a 文字稿 or a 镜头 (0.9.1). Memoised:
+// while the viewport moves, a card is rendered again only when its own props
+// change (its place, selection or the size of image it needs). Dragging and
+// resizing write the card's style straight to the element (see CanvasEditor) and
+// commit once at the end.
+import { memo, type CSSProperties } from "react";
 import { useI18n } from "../i18n";
-import type { CanvasCard } from "../api";
+import type { CanvasCard, ShotImageState } from "../api";
 import type { Corner, Tier } from "./geometry";
-
-// Addresses already shown in this session: a card that comes back into view
-// (or a tier already fetched) appears at once, without the placeholder.
-const shown = new Set<string>();
-const RETRY_DELAY = 1200;
-
-// The image of a card. The size on screen decides which of the three sizes the
-// server is asked for; a new size is fetched and decoded in the background and
-// swapped in when it is ready, so zooming never blanks a card.
-function CanvasImage({ assetID, tier }: { assetID: string; tier: Tier }) {
-  const { t } = useI18n();
-  const base = mediaURL(assetID, tier);
-  // Tries for this address. A new size (another address) starts again from
-  // none, so an earlier failure never carries over to it.
-  const [tries, setTries] = useState({ base, n: 0, failed: false });
-  const own = tries.base === base ? tries : { base, n: 0, failed: false };
-  const want = own.n ? `${base}&retry=${own.n}` : base;
-  const [current, setCurrent] = useState<string | null>(() =>
-    shown.has(want) ? want : null,
-  );
-  const waited = useRef(current === null);
-  useEffect(() => {
-    if (current === want) return;
-    if (shown.has(want)) {
-      setCurrent(want);
-      return;
-    }
-    let dead = false;
-    let timer: number | undefined;
-    const img = new Image();
-    img.decoding = "async";
-    img.src = want;
-    // decode() settles when the picture is ready to paint, so the swap does not
-    // show a half-decoded image.
-    img.decode().then(
-      () => {
-        if (dead) return;
-        shown.add(want);
-        setTries((s) => (s.base === base ? { ...s, failed: false } : s));
-        setCurrent(want);
-      },
-      () => {
-        if (dead) return;
-        // Once more after a moment (the app may be busy); then say so.
-        if (own.n === 0)
-          timer = window.setTimeout(
-            () => setTries({ base, n: 1, failed: false }),
-            RETRY_DELAY,
-          );
-        else setTries({ base, n: own.n, failed: true });
-      },
-    );
-    return () => {
-      dead = true;
-      window.clearTimeout(timer);
-    };
-  }, [want]);
-  return (
-    <div className="canvas-image">
-      {current && (
-        <img
-          src={current}
-          alt=""
-          draggable={false}
-          decoding="async"
-          onDragStart={(e) => e.preventDefault()}
-          className={waited.current ? "is-waited" : undefined}
-        />
-      )}
-      {!current && own.failed && (
-        <span className="canvas-image-error" data-nodrag>
-          {t("ui.image.unreadable")}
-          <Button
-            type="link"
-            size="small"
-            onClick={() => setTries({ base, n: own.n + 1, failed: false })}
-          >
-            {t("ui.image.retry")}
-          </Button>
-        </span>
-      )}
-    </div>
-  );
-}
+import { CanvasImage } from "./CanvasImage";
+import { SCRIPT_SIZE, SHOT_SIZE } from "./script";
+import {
+  ScriptDoc,
+  ShotDoc,
+  type CardOps,
+  type Field,
+  type ScriptProps,
+} from "./TextCards";
 
 const corners: Corner[] = ["nw", "ne", "sw", "se"];
+
+/** What a 文字稿 card needs to know besides itself. */
+export type ScriptInfo = Pick<
+  ScriptProps,
+  "split" | "shotCount" | "stale" | "canDraw"
+>;
+/** And a 镜头 card. */
+export type ShotInfo = {
+  stale: boolean;
+  states: Map<string, ShotImageState>;
+  ratio: string;
+};
 
 export type CardViewProps = {
   card: CanvasCard;
@@ -107,7 +43,16 @@ export type CardViewProps = {
   tabbable: boolean;
   tier: Tier;
   register: (id: string, el: HTMLElement | null) => void;
+  /** Text cards only. */
+  ops: CardOps;
+  editing: Field | null;
+  script?: ScriptInfo;
+  shot?: ShotInfo;
 };
+
+/** The width a text card is laid out at; the page scales it to the card's. */
+export const designWidth = (kind: CanvasCard["kind"]) =>
+  kind === "script" ? SCRIPT_SIZE.w : SHOT_SIZE.w;
 
 export const CanvasCardView = memo(function CanvasCardView({
   card,
@@ -117,27 +62,68 @@ export const CanvasCardView = memo(function CanvasCardView({
   tabbable,
   tier,
   register,
+  ops,
+  editing,
+  script,
+  shot,
 }: CardViewProps) {
   // Read for the language: a switch renders the card again in the new one.
   const { t } = useI18n();
-  const label =
-    t("canvas.card.label", { n }) +
-    (selected ? `, ${t("canvas.card.selected")}` : "");
+  const name =
+    card.kind === "script"
+      ? t("canvas.card.labelScript", { n })
+      : card.kind === "shot"
+        ? t("canvas.card.labelShot", { n: card.order })
+        : t("canvas.card.label", { n });
+  const label = name + (selected ? `, ${t("canvas.card.selected")}` : "");
+  const text = card.kind !== "image";
+  const base = designWidth(card.kind);
+  const style: CSSProperties & Record<string, string | number> = {
+    transform: `translate(${card.x}px, ${card.y}px)`,
+    width: card.w,
+    height: card.h,
+  };
+  if (text) {
+    style["--base"] = base;
+    style["--s"] = card.w / base;
+  }
   return (
     <div
       ref={(el) => register(card.id, el)}
-      className={selected ? "canvas-card is-selected" : "canvas-card"}
+      className={
+        "canvas-card" +
+        (text ? ` is-doc is-${card.kind}` : "") +
+        (selected ? " is-selected" : "")
+      }
       data-card={card.id}
+      data-base={text ? base : undefined}
       role="group"
       aria-label={label}
       tabIndex={tabbable ? 0 : -1}
-      style={{
-        transform: `translate(${card.x}px, ${card.y}px)`,
-        width: card.w,
-        height: card.h,
-      }}
+      style={style}
     >
-      <CanvasImage assetID={card.assetID} tier={tier} />
+      {card.kind === "image" && (
+        <CanvasImage assetID={card.assetID} tier={tier} />
+      )}
+      {card.kind === "script" && script && (
+        <ScriptDoc
+          card={card}
+          editing={editing}
+          active={tabbable || selected}
+          ops={ops}
+          {...script}
+        />
+      )}
+      {card.kind === "shot" && shot && (
+        <ShotDoc
+          card={card}
+          editing={editing}
+          active={tabbable || selected}
+          tier={tier}
+          ops={ops}
+          {...shot}
+        />
+      )}
       {handles &&
         corners.map((c) => (
           <span

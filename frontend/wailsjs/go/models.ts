@@ -713,6 +713,18 @@ export namespace core {
 	    w: number;
 	    h: number;
 	    assetID: string;
+	    text: string;
+	    look: string;
+	    splitAt: string;
+	    scriptID: string;
+	    order: number;
+	    narration: string;
+	    visual: string;
+	    seconds: number;
+	    check: boolean;
+	    candidates: string[];
+	    chosen: string;
+	    requests: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasCard(source);
@@ -727,6 +739,18 @@ export namespace core {
 	        this.w = source["w"];
 	        this.h = source["h"];
 	        this.assetID = source["assetID"];
+	        this.text = source["text"];
+	        this.look = source["look"];
+	        this.splitAt = source["splitAt"];
+	        this.scriptID = source["scriptID"];
+	        this.order = source["order"];
+	        this.narration = source["narration"];
+	        this.visual = source["visual"];
+	        this.seconds = source["seconds"];
+	        this.check = source["check"];
+	        this.candidates = source["candidates"];
+	        this.chosen = source["chosen"];
+	        this.requests = source["requests"];
 	    }
 	}
 	export class CanvasViewport {
@@ -753,6 +777,8 @@ export namespace core {
 	    viewport: CanvasViewport;
 	    cards: CanvasCard[];
 	    links: CanvasLink[];
+	    imageConnectionID: string;
+	    imageModel: string;
 	    revision: number;
 	    createdAt: string;
 	    updatedAt: string;
@@ -770,6 +796,8 @@ export namespace core {
 	        this.viewport = this.convertValues(source["viewport"], CanvasViewport);
 	        this.cards = this.convertValues(source["cards"], CanvasCard);
 	        this.links = this.convertValues(source["links"], CanvasLink);
+	        this.imageConnectionID = source["imageConnectionID"];
+	        this.imageModel = source["imageModel"];
 	        this.revision = source["revision"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
@@ -821,6 +849,191 @@ export namespace core {
 	        this.revision = source["revision"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	
+	export class SplitShot {
+	    narration: string;
+	    visual: string;
+	    seconds: number;
+	    check: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SplitShot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.narration = source["narration"];
+	        this.visual = source["visual"];
+	        this.seconds = source["seconds"];
+	        this.check = source["check"];
+	    }
+	}
+	
+	export class CanvasSplit {
+	    id: string;
+	    canvasID: string;
+	    cardID: string;
+	    state: string;
+	    startedAt: string;
+	    finishedAt: string;
+	    splitAt: string;
+	    look: string;
+	    shots: SplitShot[];
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasSplit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.canvasID = source["canvasID"];
+	        this.cardID = source["cardID"];
+	        this.state = source["state"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.splitAt = source["splitAt"];
+	        this.look = source["look"];
+	        this.shots = this.convertValues(source["shots"], SplitShot);
+	        this.error = source["error"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class CanvasImageLine {
+	    ready: boolean;
+	    connectionID: string;
+	    connectionName: string;
+	    model: string;
+	    size: string;
+	    fromSettings: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasImageLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ready = source["ready"];
+	        this.connectionID = source["connectionID"];
+	        this.connectionName = source["connectionName"];
+	        this.model = source["model"];
+	        this.size = source["size"];
+	        this.fromSettings = source["fromSettings"];
+	    }
+	}
+	
+	export class ShotImagePlan {
+	    line: CanvasImageLine;
+	    shots: number;
+	    images: number;
+	    cut: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImagePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasImageLine);
+	        this.shots = source["shots"];
+	        this.images = source["images"];
+	        this.cut = source["cut"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ShotImageRequest {
+	    cardID: string;
+	    requestID: string;
+	    replaces: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImageRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	        this.replaces = source["replaces"];
+	    }
+	}
+	
+	export class ShotImageSubmitted {
+	    cardID: string;
+	    requestID: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImageSubmitted(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	        this.error = source["error"];
+	    }
+	}
+	
+	export class ShotImageState {
+	    requestID: string;
+	    state: string;
+	    startedAt: string;
+	    assetIDs: string[];
+	    failed: number;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImageState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.state = source["state"];
+	        this.startedAt = source["startedAt"];
+	        this.assetIDs = source["assetIDs"];
+	        this.failed = source["failed"];
+	        this.error = source["error"];
 	    }
 	}
 	
