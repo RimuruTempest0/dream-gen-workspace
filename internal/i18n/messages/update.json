@@ -47,7 +47,8 @@
     "update.command.fatal": "更新失败，已恢复原来的程序文件：{error}",
     "update.redirect.tooMany": "更新地址跳转次数过多",
     "update.redirect.insecure": "更新地址从 https 跳转到了不安全的地址，已停止",
-    "update.qa.noInstall": "测试环境不安装更新"
+    "update.qa.noInstall": "测试环境不安装更新",
+    "update.wait.clips": "还有视频片段没发完，完成后才能重启更新"
   },
   "en": {
     "update.manifest.invalid": "The update manifest is invalid or has been changed",
@@ -97,7 +98,8 @@
     "update.command.fatal": "Update failed; the original program files were restored: {error}",
     "update.redirect.tooMany": "The update address redirected too many times",
     "update.redirect.insecure": "The update address redirected from https to an insecure address; stopped",
-    "update.qa.noInstall": "The test environment does not install updates"
+    "update.qa.noInstall": "The test environment does not install updates",
+    "update.wait.clips": "Some clips are not sent yet; the update restarts the software after they are"
   },
   "vi": {
     "update.manifest.invalid": "Danh sách cập nhật không hợp lệ hoặc đã bị sửa",
@@ -147,7 +149,8 @@
     "update.command.fatal": "Cập nhật thất bại, đã khôi phục tệp chương trình gốc: {error}",
     "update.redirect.tooMany": "Địa chỉ cập nhật chuyển hướng quá nhiều lần",
     "update.redirect.insecure": "Địa chỉ cập nhật chuyển từ https sang một địa chỉ không an toàn, đã dừng",
-    "update.qa.noInstall": "Môi trường thử nghiệm không cài bản cập nhật"
+    "update.qa.noInstall": "Môi trường thử nghiệm không cài bản cập nhật",
+    "update.wait.clips": "Vẫn còn clip chưa gửi xong; cần chờ xong mới khởi động lại để cập nhật"
   },
   "ja": {
     "update.manifest.invalid": "更新マニフェストが無効か、変更されています",
@@ -197,7 +200,8 @@
     "update.command.fatal": "更新に失敗したため、元のプログラムファイルに戻しました：{error}",
     "update.redirect.tooMany": "更新先のリダイレクトが多すぎます",
     "update.redirect.insecure": "更新先が https から安全でないアドレスへリダイレクトしたため、停止しました",
-    "update.qa.noInstall": "テスト環境では更新をインストールしません"
+    "update.qa.noInstall": "テスト環境では更新をインストールしません",
+    "update.wait.clips": "まだ送信が終わっていないクリップがあります。完了してから再起動して更新します"
   },
   "ko": {
     "update.manifest.invalid": "업데이트 목록이 올바르지 않거나 변경되었습니다",
@@ -247,6 +251,7 @@
     "update.command.fatal": "업데이트에 실패해 원래 프로그램 파일로 되돌렸습니다: {error}",
     "update.redirect.tooMany": "업데이트 주소가 너무 많이 리디렉션되었습니다",
     "update.redirect.insecure": "업데이트 주소가 https에서 안전하지 않은 주소로 리디렉션되어 중지했습니다",
-    "update.qa.noInstall": "테스트 환경에서는 업데이트를 설치하지 않습니다"
+    "update.qa.noInstall": "테스트 환경에서는 업데이트를 설치하지 않습니다",
+    "update.wait.clips": "아직 전송이 끝나지 않은 클립이 있습니다. 끝난 뒤에 다시 시작해 업데이트합니다"
   }
 }

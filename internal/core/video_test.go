@@ -825,13 +825,15 @@ func TestRestartKeepsPollingAcceptedRequestsAndNeverSendsThemAgain(t *testing.T)
 	for _, r := range requests {
 		waitClip(t, s2, r, "done")
 	}
-	// The accepted ones were asked for, not sent; the half-sent one is unknown and went again once.
-	waitClip(t, s2, "stuck", "done")
-	if n := fake.postCount(); n != 3 {
-		t.Fatal("posts after the restart:", n)
-	}
-	if got := clipState(t, s2, "stuck"); got.Resends != 1 {
+	// The accepted ones were asked for, not sent; the half-sent one is unknown and is
+	// NOT sent again by itself (it may have been taken and charged).
+	got := waitClip(t, s2, "stuck", "unknown")
+	if got.Resends != 0 || !strings.Contains(got.Error, "后台") {
 		t.Fatal(got)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := fake.postCount(); n != 2 {
+		t.Fatal("posts after the restart:", n)
 	}
 }
 

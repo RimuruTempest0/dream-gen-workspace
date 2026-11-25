@@ -368,10 +368,17 @@ type ClipState struct {
 	State     string `json:"state"`
 	Stage     string `json:"stage,omitempty"`
 	StartedAt string `json:"startedAt,omitempty"`
-	ClipID    string `json:"clipID,omitempty"`
-	Seconds   int    `json:"seconds,omitempty"`
-	Resends   int    `json:"resends"`
-	Error     string `json:"error,omitempty"`
+	// ClipID is the first finished clip of the request; ClipIDs are all of them (more
+	// than one when a resend was made and the first try came through after all).
+	ClipID  string   `json:"clipID,omitempty"`
+	ClipIDs []string `json:"clipIDs,omitempty"`
+	// Watching: some attempt of the request is still being worked on or asked about
+	// (it may bring a clip or be billed). The page keeps the request on its card
+	// meanwhile, and the request cannot be retried or dismissed.
+	Watching bool   `json:"watching"`
+	Seconds  int    `json:"seconds,omitempty"`
+	Resends  int    `json:"resends"`
+	Error    string `json:"error,omitempty"`
 	// LastUnknown is the reason the result of an earlier attempt was unknown, while a resend is under way.
 	LastUnknown string `json:"lastUnknown,omitempty"`
 	// Problem is why the last look at the request failed (no network, a bad answer):
@@ -445,9 +452,12 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			continue
 		}
 		first := list[0]
-		// A finished clip of any attempt is the clip of the request (the earliest one):
-		// a task given up on as unknown may still have come through.
-		var won *VideoTask
+		// What the request stands at is all of its attempts together: a finished
+		// clip of any attempt is a clip of the request (a task given up on as
+		// unknown may still have come through); while any attempt is being worked on
+		// or asked about, the request is not over, whatever the newest one did.
+		var won []VideoTask
+		var downloading, downloadFailed, lost, running *VideoTask
 		for i, t := range list {
 			if t.Attempt < first.Attempt {
 				first = t
@@ -459,38 +469,62 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			if (t.Status == "unknown" || t.Lost) && t.Attempt < latest.Attempt && t.Error != "" {
 				st.LastUnknown = t.Error
 			}
-			if t.Status == "succeeded" && (won == nil || t.Attempt < won.Attempt) {
-				won = &list[i]
+			switch t.Status {
+			case "succeeded":
+				won = append(won, t)
+			case "downloading":
+				downloading = &list[i]
+			case "download_failed":
+				downloadFailed = &list[i]
+			case "queued", "submitting":
+				if running == nil || t.Attempt > running.Attempt {
+					running = &list[i]
+				}
+			case "polling":
+				if t.Lost {
+					if lost == nil || t.Attempt > lost.Attempt {
+						lost = &list[i]
+					}
+				} else if running == nil || t.Attempt > running.Attempt {
+					running = &list[i]
+				}
+			}
+			if t.Status == "queued" || t.Status == "submitting" || t.Status == "polling" || t.Status == "downloading" {
+				st.Watching = true
 			}
 		}
 		st.StartedAt, st.Resends, st.Seconds = first.CreatedAt, latest.Attempt, latest.Seconds
 		if latest.CheckErrors > 0 {
 			st.Problem = latest.CheckProblem
 		}
-		if won != nil {
-			st.State, st.ClipID, st.Seconds, st.Resends = "done", won.ID, won.Seconds, latest.Attempt
-			out = append(out, st)
-			continue
-		}
-		switch latest.Status {
-		case "failed":
-			st.State, st.Error = "failed", latest.Error
-		case "download_failed":
-			st.State, st.Stage, st.Error = "failed", "downloadFailed", latest.Error
-		case "unknown":
-			st.State, st.Error = "unknown", latest.Error
-		case "queued":
-			st.State, st.Stage = "waiting", "queued"
-		case "submitting":
-			st.State, st.Stage = "waiting", "sending"
-		case "polling":
-			st.State, st.Stage = "waiting", "making"
-			if latest.Lost {
-				// Given up on (and still asked about, free): shown as unknown.
-				st.State, st.Stage, st.Error = "unknown", "", latest.Error
+		switch {
+		case len(won) > 0:
+			sort.Slice(won, func(i, j int) bool { return won[i].Attempt < won[j].Attempt })
+			st.State, st.ClipID, st.Seconds = "done", won[0].ID, won[0].Seconds
+			for _, w := range won {
+				st.ClipIDs = append(st.ClipIDs, w.ID)
 			}
-		default:
+		case downloading != nil:
 			st.State, st.Stage = "waiting", "downloading"
+		case downloadFailed != nil:
+			st.State, st.Stage, st.Error = "failed", "downloadFailed", downloadFailed.Error
+		case running != nil:
+			st.State = "waiting"
+			switch running.Status {
+			case "queued":
+				st.Stage = "queued"
+			case "submitting":
+				st.Stage = "sending"
+			default:
+				st.Stage = "making"
+			}
+		case lost != nil:
+			// Given up on (and still asked about, free): shown as unknown.
+			st.State, st.Error = "unknown", lost.Error
+		case latest.Status == "failed":
+			st.State, st.Error = "failed", latest.Error
+		default:
+			st.State, st.Error = "unknown", latest.Error
 		}
 		if len(st.Error) > 600 {
 			st.Error = string([]rune(st.Error)[:600]) + "…"

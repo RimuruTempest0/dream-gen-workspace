@@ -164,7 +164,7 @@ func (s *Service) videoUsesConnectionLocked(id string) bool {
 		return false
 	}
 	for _, t := range tasks {
-		if t.ConnectionID == id && !t.Lost {
+		if t.ConnectionID == id {
 			return true
 		}
 	}
@@ -354,6 +354,21 @@ func (s *Service) requestHeldLocked(t VideoTask) bool {
 	return false
 }
 
+// requestHasClipLocked says whether an earlier attempt of the request has its
+// video (finished, on its way, or only waiting to be downloaded again).
+func (s *Service) requestHasClipLocked(t VideoTask) bool {
+	all, e := s.videoTasksOf([]string{t.RequestID})
+	if e != nil {
+		return false
+	}
+	for _, x := range all[t.RequestID] {
+		if x.ID != t.ID && (x.Status == "succeeded" || x.Status == "downloading" || x.Status == "download_failed") {
+			return true
+		}
+	}
+	return false
+}
+
 // videoUnknownLocked records that the result of a task cannot be learned. Unless
 // noResend is set, it has been resent twice already, or the shot is gone, a new
 // task of the same request is queued for it, to be sent after videoResendWait
@@ -431,7 +446,10 @@ func (s *Service) recoverVideoTasks() error {
 				return e
 			}
 		case t.Status == "submitting" && t.RemoteID == "":
-			s.videoUnknownLocked(&t, s.msg("video.err.interrupted"), false)
+			// The program stopped while it was sending: whether the provider took it is
+			// not known, and it is not sent again by itself (that could be a second charge
+			// after an update or a quit); the customer checks the provider's console.
+			s.videoUnknownLocked(&t, s.msg("video.err.interrupted"), true)
 			s.videoLedgerLocked(t, false, "interrupted")
 		case t.Status == "download_failed" && t.RemoteID != "":
 			// A recent result that could not be saved is fetched again (a free GET).
@@ -532,6 +550,7 @@ func (s *Service) videoSubmit(id string) {
 	}
 	conn, key, e := s.videoConnKeyLocked(t.ConnectionID)
 	root := s.store.Root
+	resend := t.Attempt > 0 && e == nil
 	paths := []string{}
 	for _, assetID := range t.References {
 		var a Asset
@@ -544,6 +563,9 @@ func (s *Service) videoSubmit(id string) {
 	s.mu.Unlock()
 	if e != nil {
 		s.videoFail(id, s.redact(s.errText(e), key), 0)
+		return
+	}
+	if resend && s.beforeResend(t, conn, key) != "send" {
 		return
 	}
 	// The 参考图 are read and shrunk before the task is marked as sent: a picture
@@ -579,6 +601,12 @@ func (s *Service) videoSubmit(id string) {
 		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.msg("video.err.cardGone"), Now(), Now()
 		_ = s.store.Put("video_task", cur.ID, cur)
 		_ = s.store.appendLog("warn", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
+		s.mu.Unlock()
+		return
+	}
+	if cur.Attempt > 0 && s.requestHasClipLocked(cur) {
+		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.msg("video.err.notNeeded"), Now(), Now()
+		_ = s.store.Put("video_task", cur.ID, cur)
 		s.mu.Unlock()
 		return
 	}
@@ -747,6 +775,9 @@ func (s *Service) videoCheckFailed(id, problem string) {
 		return
 	}
 	wait := checkBackoff(cur.CheckErrors)
+	if cur.Lost {
+		wait = max(wait, videoLostPollEvery)
+	}
 	cur.NextPollAt = time.Now().Add(wait).UTC().Format(time.RFC3339Nano)
 	_ = s.store.Put("video_task", cur.ID, cur)
 	if cur.CheckErrors <= 3 || cur.CheckErrors%10 == 0 {
@@ -770,7 +801,7 @@ func (s *Service) videoStillRunning(id string) {
 	switch {
 	case accepted.IsZero():
 	case since > videoWatchMax:
-		s.videoStopWatchingLocked(&cur, s.msg("video.err.tooLong", "minutes", int(videoWatchMax/time.Minute)))
+		s.videoStopWatchingLocked(&cur, s.msg("video.err.watchEnded", "hours", int(videoWatchMax/time.Hour)))
 		return
 	case since > videoGiveUp && !cur.Lost:
 		s.videoUnknownLocked(&cur, s.msg("video.err.tooLong", "minutes", int(videoGiveUp/time.Minute)), false)
@@ -782,6 +813,103 @@ func (s *Service) videoStillRunning(id string) {
 	}
 	cur.NextPollAt = time.Now().Add(every).UTC().Format(time.RFC3339Nano)
 	_ = s.store.Put("video_task", cur.ID, cur)
+}
+
+// cancelQueuedSiblingsLocked fails the resends of a request that were not sent
+// yet: the request has a clip (or a finished video on its way), so another paid
+// try is not needed. The caller holds the lock.
+func (s *Service) cancelQueuedSiblingsLocked(t VideoTask) {
+	siblings, e := s.videoTasksOf([]string{t.RequestID})
+	if e != nil {
+		return
+	}
+	for _, x := range siblings[t.RequestID] {
+		if x.ID != t.ID && x.Status == "queued" {
+			x.Status, x.Error, x.FinishedAt, x.UpdatedAt = "failed", s.msg("video.err.notNeeded"), Now(), Now()
+			_ = s.store.Put("video_task", x.ID, x)
+		}
+	}
+}
+
+// videoCompleted records that the provider says a task is finished: it goes to
+// downloading, and in the same step the resends that were not sent yet are
+// cancelled (a slow or failing download must not let a second paid try go out).
+func (s *Service) videoCompleted(id string) bool {
+	t, ok := s.updateVideo(id, func(cur *VideoTask) bool {
+		if cur.Status != "polling" {
+			return false
+		}
+		cur.Status, cur.NextPollAt, cur.DownloadRetryAt, cur.Error = "downloading", "", "", ""
+		cur.Lost, cur.CheckErrors, cur.CheckProblem = false, 0, ""
+		s.cancelQueuedSiblingsLocked(*cur)
+		return true
+	})
+	if ok {
+		s.mu.Lock()
+		_ = s.store.appendLog("info", "video", t.RequestID, s.msg("video.log.completed", "attempt", t.Attempt+1))
+		s.mu.Unlock()
+		s.videoChanged()
+	}
+	return ok
+}
+
+// beforeResend looks at the earlier attempts of a request once more, for free,
+// right before a resend would go out: if one of them has finished (or its video
+// is on its way) the resend is not needed ("skip"); if an earlier attempt cannot
+// be asked about now, the resend waits ("defer") rather than go out blind. After
+// a few deferrals it goes anyway. Otherwise "send".
+func (s *Service) beforeResend(t VideoTask, conn Connection, key string) string {
+	s.mu.Lock()
+	all, e := s.videoTasksOf([]string{t.RequestID})
+	s.mu.Unlock()
+	if e != nil {
+		return "send"
+	}
+	for _, x := range all[t.RequestID] {
+		if x.Attempt >= t.Attempt {
+			continue
+		}
+		switch x.Status {
+		case "succeeded", "downloading", "download_failed":
+			s.videoFail(t.ID, s.msg("video.err.notNeeded"), 0)
+			return "skip"
+		case "polling":
+			ctx, cancel := context.WithTimeout(s.ctx, time.Minute)
+			status, resp, err := s.videoRequest(ctx, http.MethodGet, conn.BaseURL+"/videos/"+url.PathEscape(x.RemoteID), key, nil)
+			cancel()
+			if s.ctx.Err() != nil {
+				return "skip"
+			}
+			var r struct {
+				Status string `json:"status"`
+			}
+			switch {
+			case err != nil || status < 200 || status >= 300 || json.Unmarshal(resp, &r) != nil:
+				if status == 404 {
+					s.videoFail(x.ID, s.msg("video.err.taskGone"), status)
+					continue
+				}
+				if t.CheckErrors >= 5 {
+					continue
+				}
+				s.updateVideo(t.ID, func(cur *VideoTask) bool {
+					if cur.Status != "queued" {
+						return false
+					}
+					cur.CheckErrors++
+					cur.NotBefore = time.Now().Add(checkBackoff(cur.CheckErrors)).UTC().Format(time.RFC3339Nano)
+					return true
+				})
+				return "defer"
+			case asyncState(r.Status) == "done":
+				s.videoCompleted(x.ID) // also cancels this resend
+				return "skip"
+			case asyncState(r.Status) == "failed":
+				s.videoFail(x.ID, s.msg("video.err.failedRemote"), status)
+			}
+		}
+	}
+	return "send"
 }
 
 // videoPoll asks for an accepted task once.
@@ -828,18 +956,7 @@ func (s *Service) videoPoll(id string) {
 	case problem != "":
 		s.videoCheckFailed(id, problem)
 	case state == "done":
-		_, ok := s.updateVideo(id, func(cur *VideoTask) bool {
-			if cur.Status != "polling" {
-				return false
-			}
-			cur.Status, cur.NextPollAt, cur.DownloadRetryAt, cur.Error = "downloading", "", "", ""
-			cur.Lost, cur.CheckErrors, cur.CheckProblem = false, 0, ""
-			return true
-		})
-		if ok {
-			s.mu.Lock()
-			_ = s.store.appendLog("info", "video", t.RequestID, s.msg("video.log.completed", "attempt", t.Attempt+1))
-			s.mu.Unlock()
+		if s.videoCompleted(id) {
 			s.videoDownload(id)
 		}
 	case state == "failed":
@@ -908,15 +1025,6 @@ func (s *Service) videoDownload(id string) {
 	if ok {
 		s.mu.Lock()
 		_ = s.store.appendLog("info", "video", done.RequestID, s.msg("video.log.downloaded", "attempt", done.Attempt+1, "kb", len(data)/1024))
-		// The request has its clip: a resend that was not sent yet is not needed.
-		if siblings, err := s.videoTasksOf([]string{done.RequestID}); err == nil {
-			for _, x := range siblings[done.RequestID] {
-				if x.Status == "queued" {
-					x.Status, x.Error, x.FinishedAt, x.UpdatedAt = "failed", s.msg("video.err.notNeeded"), Now(), Now()
-					_ = s.store.Put("video_task", x.ID, x)
-				}
-			}
-		}
 		s.mu.Unlock()
 	}
 }
