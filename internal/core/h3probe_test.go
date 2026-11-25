@@ -135,7 +135,7 @@ func TestH3Probe(t *testing.T) {
 	client := &http.Client{Timeout: 3 * time.Minute}
 	if want["0"] {
 		// Free: model list (H3 lines only) and balance.
-		for _, path := range []string{"/models", "/balance"} {
+		for _, path := range []string{"/models", "/balance", "/videos?limit=10"} {
 			req, _ := http.NewRequest("GET", base+path, nil)
 			req.Header.Set("Authorization", "Bearer "+key)
 			res, e := client.Do(req)
@@ -160,7 +160,7 @@ func TestH3Probe(t *testing.T) {
 				}
 				t.Logf("GET /models HTTP %d: %d models, H3 lines: %v", res.StatusCode, len(m.Data), h3)
 			} else {
-				t.Logf("GET /balance HTTP %d: %s", res.StatusCode, clip(b))
+				t.Logf("GET %s HTTP %d: %s", path, res.StatusCode, clip(b))
 			}
 		}
 	}
