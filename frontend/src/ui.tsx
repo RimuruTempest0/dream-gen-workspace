@@ -691,9 +691,49 @@ export function taskWorking(task: Task) {
 /** The three sizes the backend serves a saved image in (internal/core/media.go):
  *  thumb 320px PNG, preview 1024px JPEG made on first use, full the original. */
 export type MediaSize = "thumb" | "preview" | "full";
+/** Bump together with previewVersion in internal/core/media.go whenever the
+ *  preview tier changes (size, quality, look): the version is part of the
+ *  address, so images cached under the old tier are fetched again. */
+const PREVIEW_VERSION = 1;
 /** The address of a saved image; the browser loads and caches it by itself. */
 export function mediaURL(id: string, size: MediaSize) {
-  return `/media/${encodeURIComponent(id)}?size=${size}`;
+  const tier = size === "preview" ? `&v=${PREVIEW_VERSION}` : "";
+  return `/media/${encodeURIComponent(id)}?size=${size}${tier}`;
+}
+// An image that fails to load is asked for once more after a moment (the
+// request can fail while the app is busy, e.g. during a restore); a second
+// failure shows the error with a button to try again. The extra parameter keeps
+// the browser from replaying the failed response; the server ignores it.
+const IMAGE_RETRY_DELAY = 1200;
+function useImageRetry(src: string, fail: () => void) {
+  const [attempt, setAttempt] = useState(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return {
+    url: attempt === 0 ? src : `${src}&retry=${attempt}`,
+    // Called when the image fails: retry quietly the first time.
+    failed: () => {
+      if (attempt > 0) return fail();
+      timer.current = window.setTimeout(() => setAttempt(1), IMAGE_RETRY_DELAY);
+    },
+    // The customer asks again.
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+function ImageError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <span className="image-error">
+      {t("ui.image.unreadable")}
+      <Button
+        type="link"
+        size="small"
+        className="image-retry"
+        onClick={onRetry}
+      >
+        {t("ui.image.retry")}
+      </Button>
+    </span>
+  );
 }
 // Addresses already loaded in this session. A saved image never changes, so one
 // shown before is simply there when its page is opened again, without the
@@ -724,6 +764,7 @@ function LoadedImage({ src, arrived }: { src: string; arrived: boolean }) {
   );
   // Only an image the user actually waited for fades in.
   const waited = useRef(state === "loading");
+  const { url, failed, retry } = useImageRetry(src, () => setState("error"));
   const ready = () => {
     loadedImages.add(src);
     setState("ready");
@@ -736,16 +777,21 @@ function LoadedImage({ src, arrived }: { src: string; arrived: boolean }) {
     <div className="image-frame">
       {state === "loading" && <Spin />}
       {state === "error" ? (
-        <span>{t("ui.image.unreadable")}</span>
+        <ImageError
+          onRetry={() => {
+            setState("loading");
+            retry();
+          }}
+        />
       ) : (
         <img
           ref={ref}
-          src={src}
+          src={url}
           alt={t("ui.image.alt")}
           decoding="async"
           loading="lazy"
           onLoad={ready}
-          onError={() => setState("error")}
+          onError={failed}
           className={
             state === "loading"
               ? "image-loading"
@@ -825,20 +871,28 @@ function ViewerImage({
   onClick: () => void;
 }) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const { url, failed, retry } = useImageRetry(mediaURL(id, "full"), () =>
+    setState("error"),
+  );
   return (
     <>
       {state === "loading" && <Spin />}
       {state === "error" ? (
-        <span>{t("ui.image.unreadable")}</span>
+        <ImageError
+          onRetry={() => {
+            setState("loading");
+            retry();
+          }}
+        />
       ) : (
         <img
-          src={mediaURL(id, "full")}
+          src={url}
           alt={alt}
           title={title}
           hidden={state === "loading"}
           decoding="async"
           onLoad={() => setState("ready")}
-          onError={() => setState("error")}
+          onError={failed}
           onClick={onClick}
         />
       )}

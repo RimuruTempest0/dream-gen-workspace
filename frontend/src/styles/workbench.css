@@ -128,6 +128,20 @@
   height: 100%;
   object-fit: contain;
 }
+/* A saved image that could not be read: the message and a button to try again. */
+.image-frame .image-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  text-align: center;
+}
+.image-frame .image-retry {
+  height: auto;
+  padding: 0 4px;
+  font-size: 12px;
+}
 /* 0.9.0: images load by address. One that is still loading stays in place but
    invisible (a lazy image needs a box to start loading) under the spinner. */
 .image-frame img.image-loading {

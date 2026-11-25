@@ -3,6 +3,7 @@ import {
   expect,
   chromium,
   type Browser,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -442,6 +443,21 @@ test("prompt templates: saved once, used from both generation pages without losi
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(docs, "templates-0.6.22.png") });
 });
+// The image element has really loaded a picture from /media/<id>?size=thumb.
+async function expectLoadedFromMedia(img: Locator) {
+  await expect
+    .poll(() =>
+      img.evaluate((el: HTMLImageElement) => {
+        const url = new URL(el.currentSrc || el.src, location.href);
+        return {
+          decoded: el.complete && el.naturalWidth > 0,
+          path: url.pathname.startsWith("/media/"),
+          size: url.searchParams.get("size"),
+        };
+      }),
+    )
+    .toEqual({ decoded: true, path: true, size: "thumb" });
+}
 test("assets show images at once when coming back and keep readable names", async () => {
   await page.getByRole("link", { name: "作品与素材", exact: true }).click();
   await expect(page.getByRole("button", { name: /预览/ })).toHaveCount(1);
@@ -449,22 +465,16 @@ test("assets show images at once when coming back and keep readable names", asyn
   await expect(page.locator(".asset-card-copy strong").first()).toHaveText(
     /^\d\d\/\d\d \d\d:\d\d$/,
   );
-  await expect(page.locator(".asset-card img").first()).toBeVisible();
-  // Saved images load by address (0.9.0), not as base64 through ReadAsset...
-  await expect(page.locator(".asset-card img").first()).toHaveAttribute(
+  // Saved images load by address (0.9.0), not as base64 through ReadAsset: the
+  // first card's image really arrived from /media as a thumbnail. (An image
+  // still fading in sits at opacity 0, which Playwright counts as visible, so
+  // ask the browser what it decoded.)
+  const firstImage = page.locator(".asset-card img").first();
+  await expect(firstImage).toHaveAttribute(
     "src",
     /^\/media\/[\w-]+\?size=thumb$/,
   );
-  // ...and going away and back reads none through the binding again.
-  await page.evaluate(() => {
-    const app = window.go!.main!.App! as any;
-    const read = app.ReadAsset;
-    (window as any).__reads = 0;
-    app.ReadAsset = (...a: unknown[]) => {
-      (window as any).__reads++;
-      return read(...a);
-    };
-  });
+  await expectLoadedFromMedia(firstImage);
   await page.getByRole("link", { name: /生成记录/ }).click();
   await expect(page.locator(".task-thumb img").first()).toBeVisible();
   await page.getByRole("combobox", { name: "任务状态" }).focus();
@@ -472,8 +482,8 @@ test("assets show images at once when coming back and keep readable names", asyn
   await expect(page.locator(".ant-select-dropdown:visible")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "作品与素材", exact: true }).click();
-  await expect(page.locator(".asset-card img").first()).toBeVisible();
-  expect(await page.evaluate(() => (window as any).__reads)).toBe(0);
+  // Coming back, the same image is there again, loaded from /media...
+  await expectLoadedFromMedia(page.locator(".asset-card img").first());
   // ...and an image already in memory does not fade in again.
   await expect(page.locator(".asset-card img").first()).not.toHaveClass(
     /image-/,
