@@ -510,6 +510,8 @@ func (s *Service) ExportLLMCalls(q MonitorQuery, path string) (int, error) {
 			kind = s.msg("monitor.llm.kind.rewrite")
 		case "check":
 			kind = s.msg("monitor.llm.kind.check")
+		case "split":
+			kind = s.msg("monitor.llm.kind.split")
 		}
 		status := ""
 		if c.HTTPStatus != 0 {

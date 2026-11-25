@@ -313,3 +313,27 @@ func (a *App) RenameCanvas(id, name string) (core.Canvas, error) {
 }
 func (a *App) SaveCanvas(v core.Canvas) (core.Canvas, error) { return a.service.SaveCanvas(v) }
 func (a *App) DeleteCanvas(id string) error                  { return a.service.DeleteCanvas(id) }
+
+// Script, shots and 候选图 on the canvas (0.9.1; see internal/core/canvas_script.go
+// and canvas_images.go). The result of StartSplit waits in ListSplits until the
+// page has put it on the canvas and calls DismissSplit.
+func (a *App) StartSplit(canvasID, cardID, text string) (core.CanvasSplit, error) {
+	return a.service.StartSplit(canvasID, cardID, text)
+}
+func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
+	return a.service.ListSplits(canvasID)
+}
+func (a *App) DismissSplit(id string) error { return a.service.DismissSplit(id) }
+func (a *App) ResolveCanvasImageLine(canvasID string) (core.CanvasImageLine, error) {
+	return a.service.ResolveCanvasImageLine(canvasID)
+}
+func (a *App) PlanShotImages(canvasID string, cardIDs []string) (core.ShotImagePlan, error) {
+	return a.service.PlanShotImages(canvasID, cardIDs)
+}
+func (a *App) GenerateShotImages(canvasID string, reqs []core.ShotImageRequest) ([]core.ShotImageSubmitted, error) {
+	return a.service.GenerateShotImages(canvasID, reqs)
+}
+func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
+	return a.service.CanvasImageStates(requestIDs)
+}
+func (a *App) ScriptFingerprint(text string) string { return core.ScriptFingerprint(text) }

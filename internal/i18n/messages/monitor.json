@@ -49,7 +49,8 @@
     "monitor.llm.outcome.recovered": "已自动重试",
     "monitor.llm.kind.creation": "创作分析",
     "monitor.llm.kind.rewrite": "改写提示词",
-    "monitor.llm.kind.check": "核对样板"
+    "monitor.llm.kind.check": "核对样板",
+    "monitor.llm.kind.split": "拆镜头"
   },
   "en": {
     "monitor.csv.failReason": " ({reason})",
@@ -101,7 +102,8 @@
     "monitor.llm.outcome.recovered": "Retried automatically",
     "monitor.llm.kind.creation": "Creation analysis",
     "monitor.llm.kind.rewrite": "Prompt rewrite",
-    "monitor.llm.kind.check": "Sample check"
+    "monitor.llm.kind.check": "Sample check",
+    "monitor.llm.kind.split": "Shot split"
   },
   "vi": {
     "monitor.csv.failReason": " ({reason})",
@@ -153,7 +155,8 @@
     "monitor.llm.outcome.recovered": "Đã tự thử lại",
     "monitor.llm.kind.creation": "Phân tích sáng tạo",
     "monitor.llm.kind.rewrite": "Viết lại câu lệnh",
-    "monitor.llm.kind.check": "Kiểm tra ảnh mẫu"
+    "monitor.llm.kind.check": "Kiểm tra ảnh mẫu",
+    "monitor.llm.kind.split": "Tách cảnh quay"
   },
   "ja": {
     "monitor.csv.failReason": "（{reason}）",
@@ -205,7 +208,8 @@
     "monitor.llm.outcome.recovered": "自動で再試行",
     "monitor.llm.kind.creation": "制作の分析",
     "monitor.llm.kind.rewrite": "プロンプトの書き換え",
-    "monitor.llm.kind.check": "見本の確認"
+    "monitor.llm.kind.check": "見本の確認",
+    "monitor.llm.kind.split": "ショット分割"
   },
   "ko": {
     "monitor.csv.failReason": " ({reason})",
@@ -257,6 +261,7 @@
     "monitor.llm.outcome.recovered": "자동 재시도",
     "monitor.llm.kind.creation": "창작 분석",
     "monitor.llm.kind.rewrite": "프롬프트 고쳐 쓰기",
-    "monitor.llm.kind.check": "샘플 확인"
+    "monitor.llm.kind.check": "샘플 확인",
+    "monitor.llm.kind.split": "샷 나누기"
   }
 }

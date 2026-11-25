@@ -1,0 +1,573 @@
+package core
+
+// 文字稿 and 镜头 on the canvas (0.9.1). The customer writes or pastes a 文字稿;
+// the AI 模型 only cuts it into 镜头 and writes a 画面说明 for each and one
+// 人物与画风 for the whole script. The 旁白 of the shots is the script itself:
+// this file makes sure, in code, that the AI changed no character of it.
+//
+// The request runs here, in the program, as a job that outlives the page: the
+// result waits in the store (kind "canvas_split") until a page picks it up and
+// puts the cards on the canvas in one undoable step (see docs/canvas/spec.md).
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"math"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const splitTimeout = 5 * time.Minute
+
+// ---- the fingerprint of a script's text ---------------------------------------
+
+// normalizeScript makes the line breaks of a pasted text the same everywhere.
+func normalizeScript(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+}
+
+// ScriptFingerprint says which text the shots were cut from: the number of
+// characters and an FNV-1a hash of the UTF-8 text, "12:9f8e7d6c". The page makes
+// the same value (frontend/src/canvas/script.ts) to tell that the text changed.
+func ScriptFingerprint(text string) string {
+	text = normalizeScript(text)
+	h := fnv.New32a()
+	h.Write([]byte(text))
+	return fmt.Sprintf("%d:%08x", utf8.RuneCountInString(text), h.Sum32())
+}
+
+var fingerprintForm = regexp.MustCompile(`^[0-9]{1,5}:[0-9a-f]{8}$`)
+
+func validFingerprint(f string) bool { return f == "" || fingerprintForm.MatchString(f) }
+
+// ---- how long a narration takes ------------------------------------------------
+
+const (
+	cjkPerSecond   = 4.5  // Chinese, Japanese and Korean characters
+	wordsPerSecond = 2.5  // words of other scripts
+	strongPause    = 0.5  // seconds: a sentence end or a line break
+	weakPause      = 0.25 // seconds: a comma or a colon
+)
+
+func isCJK(r rune) bool {
+	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
+}
+
+const (
+	strongPunct = "。！？.!?；;…\n"
+	weakPunct   = "，、,：:—–-"
+)
+
+// narrationSeconds is the time a narration takes to say aloud: about 4.5
+// characters a second for Chinese (and Japanese, Korean), 2.5 words a second
+// for other languages, and a pause for each piece of punctuation.
+func narrationSeconds(text string) float64 {
+	var cjk, words, strong, weak float64
+	inWord := false
+	runes := []rune(text)
+	for i, r := range runes {
+		switch {
+		case inNumber(runes, i):
+			// the point in 3.5 or the comma in 1,200 is no pause
+		case isCJK(r):
+			cjk++
+			inWord = false
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			if !inWord {
+				words++
+			}
+			inWord = true
+		case (r == '\'' || r == '’') && inWord:
+			// don't, it's: one word
+		case strings.ContainsRune(strongPunct, r):
+			strong++
+			inWord = false
+		case strings.ContainsRune(weakPunct, r):
+			weak++
+			inWord = false
+		default:
+			inWord = false
+		}
+	}
+	return cjk/cjkPerSecond + words/wordsPerSecond + strong*strongPause + weak*weakPause
+}
+
+// inNumber is true for a point or comma between two digits.
+func inNumber(runes []rune, i int) bool {
+	return (runes[i] == '.' || runes[i] == ',') && i > 0 && i+1 < len(runes) && unicode.IsDigit(runes[i-1]) && unicode.IsDigit(runes[i+1])
+}
+
+// shotSeconds is the estimate kept on a shot: whole seconds between 3 and 15.
+func shotSeconds(text string) int {
+	return min(maxShotSeconds, max(minShotSeconds, int(math.Ceil(narrationSeconds(text)-1e-9))))
+}
+
+// ---- cutting a narration that is too long ----------------------------------------
+
+// pieces cuts text after every character of marks (and the closing quotes and
+// spaces that follow it), keeping every byte: the pieces joined are the text.
+func pieces(text, marks string) []string {
+	out := []string{}
+	start := 0
+	runes := []rune(text)
+	bytePos := make([]int, len(runes)+1)
+	pos := 0
+	for i, r := range runes {
+		bytePos[i] = pos
+		pos += utf8.RuneLen(r)
+	}
+	bytePos[len(runes)] = pos
+	for i := 0; i < len(runes); i++ {
+		if !strings.ContainsRune(marks, runes[i]) || inNumber(runes, i) {
+			continue
+		}
+		j := i + 1
+		for j < len(runes) && (strings.ContainsRune(marks, runes[j]) || strings.ContainsRune("”’\"')）」』 \t", runes[j])) {
+			j++
+		}
+		out = append(out, text[start:bytePos[j]])
+		start, i = bytePos[j], j-1
+	}
+	if start < len(text) {
+		out = append(out, text[start:])
+	}
+	return out
+}
+
+// packPieces joins neighbouring pieces while the result still fits in the limit.
+func packPieces(parts []string) []string {
+	out := []string{}
+	cur := ""
+	for _, p := range parts {
+		if cur != "" && narrationSeconds(cur+p) > maxShotSeconds {
+			out = append(out, cur)
+			cur = ""
+		}
+		cur += p
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// breakLong cuts a narration that takes longer than 15 seconds: at sentence
+// ends, and a sentence that is still too long at commas. The parts joined are
+// the narration (up to the white space around them); ok is false when some part
+// cannot be cut any more.
+func breakLong(text string) (parts []string, ok bool) {
+	ok = true
+	for _, sentence := range packPieces(pieces(text, strongPunct)) {
+		if narrationSeconds(sentence) <= maxShotSeconds {
+			parts = append(parts, sentence)
+			continue
+		}
+		for _, clause := range packPieces(pieces(sentence, weakPunct)) {
+			if narrationSeconds(clause) > maxShotSeconds {
+				ok = false
+			}
+			parts = append(parts, clause)
+		}
+	}
+	trimmed := parts[:0]
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			trimmed = append(trimmed, p)
+		}
+	}
+	return trimmed, ok
+}
+
+// ---- checking that the narrations are the script ------------------------------------
+
+type splitProblemKind string
+
+const (
+	problemJSON     splitProblemKind = "json"
+	problemEmpty    splitProblemKind = "empty"
+	problemNotFound splitProblemKind = "notFound"
+	problemGap      splitProblemKind = "gap"
+	problemTail     splitProblemKind = "tail"
+	problemVisual   splitProblemKind = "visual"
+	problemTooMany  splitProblemKind = "tooMany"
+	problemTooLong  splitProblemKind = "tooLong"
+)
+
+// splitProblem is what is wrong with a reply: it goes back to the AI 模型 as the
+// reason to try again, and to the customer when the second reply is wrong too.
+type splitProblem struct {
+	Kind    splitProblemKind
+	N       int    // shot number from 1
+	Excerpt string // the script text around the problem
+}
+
+func excerpt(text string, n int) string {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) <= n {
+		return text
+	}
+	return string([]rune(text)[:n]) + "…"
+}
+
+// matchNarrations finds the narrations in the script, one after the other. Only
+// white space may lie between them (or before the first, after the last): a
+// word the AI left out, added, changed or moved makes the match fail.
+func matchNarrations(script string, narrations []string) ([]string, *splitProblem) {
+	out := make([]string, 0, len(narrations))
+	pos := 0
+	for i, n := range narrations {
+		n = strings.TrimSpace(n)
+		if n == "" {
+			return nil, &splitProblem{Kind: problemEmpty, N: i + 1}
+		}
+		at := strings.Index(script[pos:], n)
+		if at < 0 {
+			return nil, &splitProblem{Kind: problemNotFound, N: i + 1, Excerpt: excerpt(script[pos:], 40)}
+		}
+		if gap := script[pos : pos+at]; strings.TrimSpace(gap) != "" {
+			return nil, &splitProblem{Kind: problemGap, N: i + 1, Excerpt: excerpt(gap, 40)}
+		}
+		out = append(out, script[pos+at:pos+at+len(n)])
+		pos += at + len(n)
+	}
+	if tail := script[pos:]; strings.TrimSpace(tail) != "" {
+		return nil, &splitProblem{Kind: problemTail, N: len(narrations), Excerpt: excerpt(tail, 40)}
+	}
+	return out, nil
+}
+
+// ---- the request ------------------------------------------------------------------
+
+// splitInstruction is the request to the AI 模型 (the script and the language
+// line follow it).
+const splitInstruction = `你是视频分镜助手。下面是顾客写好的一段文字稿，它就是这条视频的旁白。请把它切成若干个镜头，为整条视频写一份“人物与画风”，并为每个镜头写画面说明。
+
+规则：
+1. 切分：只在句子或意思的自然停顿处切开。把各镜头的 narration 按顺序连起来，必须与原文逐字相同：一个字、一个标点都不能改、不能增、不能删、不能调换顺序；不润色、不翻译、不纠正错字，也不要在 narration 里加引号或序号。
+2. 每个镜头的旁白念出来不超过 15 秒（中文约每秒 4.5 个字，英文约每秒 2.5 个词，标点算停顿），也不要切得太碎：通常一两句话、5 到 12 秒一个镜头。镜头最多 30 个。
+3. look（人物与画风）：这条视频所有镜头共用的说明，两到四句。写主要人物的长相、年龄、发型、穿着（没有人物就写主体和场景的特征），再写整体画风、色调和光线。要具体、可以画出来，不要写“好看”“高级”这类空话。
+4. visual（画面说明）：这个镜头里看到什么、怎么动，一到两句。写清景别、主体、动作、环境和镜头运动；人物按 look 里写的样子出现，但每条 visual 都要能单独看懂，不写“同上”“如前”。不写字幕，不写画面里出现的任何文字、标题或水印；不要复述旁白的话。
+5. 只输出一个 JSON 对象，不要解释，不要代码块：{"look":"…","shots":[{"narration":"…","visual":"…"}]}
+`
+
+// splitLanguageRule says which language look and visual are written in.
+func splitLanguageRule(lang string) string {
+	if zhPrompt(lang) {
+		return "语言：look 和 visual 用中文写。narration 保持原文的语言和文字，不翻译。"
+	}
+	return "语言：look 和 visual 用英文（English）写。narration 保持原文的语言和文字，不翻译。"
+}
+
+func splitRequest(lang, script string) string {
+	return splitInstruction + splitLanguageRule(lang) + "\n\n文字稿：\n" + script
+}
+
+// splitRetryNote is added to the request when the first reply did not do.
+func splitRetryNote(p splitProblem) string {
+	why := ""
+	switch p.Kind {
+	case problemJSON:
+		why = "你的回复不是要求的 JSON 对象。"
+	case problemEmpty:
+		why = fmt.Sprintf("第 %d 个镜头的 narration 是空的。", p.N)
+	case problemNotFound:
+		why = fmt.Sprintf("第 %d 个镜头的 narration 在原文里对不上（被改了字、标点或顺序）。原文这一处是：%s", p.N, p.Excerpt)
+	case problemGap:
+		why = fmt.Sprintf("第 %d 个镜头之前，原文的这一段没有出现在任何镜头里（被漏掉或改写了）：%s", p.N, p.Excerpt)
+	case problemTail:
+		why = fmt.Sprintf("原文末尾的这一段没有出现在任何镜头里：%s", p.Excerpt)
+	case problemVisual:
+		why = fmt.Sprintf("第 %d 个镜头的 visual 是空的。", p.N)
+	case problemTooMany:
+		why = "镜头超过了 30 个，请合并成不超过 30 个。"
+	}
+	return "\n\n你上一次的回复有问题：" + why + "\n请重新输出完整的 JSON：narration 逐字取自原文（连起来必须等于原文），其余要求不变。"
+}
+
+// SplitShot is one shot of a split script.
+type SplitShot struct {
+	Narration string `json:"narration"`
+	Visual    string `json:"visual"`
+	Seconds   int    `json:"seconds"`
+	// Check marks a 画面说明 shared by the parts of a shot that was too long.
+	Check bool `json:"check,omitempty"`
+}
+
+// SplitResult is a script cut into shots.
+type SplitResult struct {
+	Look  string      `json:"look"`
+	Shots []SplitShot `json:"shots"`
+}
+
+func clipRunes(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
+}
+
+// parseSplit reads the AI 模型's reply and checks it against the script.
+func parseSplit(reply, script string) (SplitResult, *splitProblem) {
+	start, end := strings.Index(reply, "{"), strings.LastIndex(reply, "}")
+	var v struct {
+		Look  string `json:"look"`
+		Shots []struct {
+			Narration string `json:"narration"`
+			Visual    string `json:"visual"`
+		} `json:"shots"`
+	}
+	if start < 0 || end < start || json.Unmarshal([]byte(reply[start:end+1]), &v) != nil || len(v.Shots) == 0 {
+		return SplitResult{}, &splitProblem{Kind: problemJSON}
+	}
+	if len(v.Shots) > maxShotsPerScript*2 {
+		return SplitResult{}, &splitProblem{Kind: problemTooMany}
+	}
+	narrations := make([]string, len(v.Shots))
+	for i, sh := range v.Shots {
+		narrations[i] = sh.Narration
+	}
+	exact, problem := matchNarrations(script, narrations)
+	if problem != nil {
+		return SplitResult{}, problem
+	}
+	res := SplitResult{Look: clipRunes(v.Look, maxLookRunes)}
+	for i, sh := range v.Shots {
+		visual := clipRunes(sh.Visual, maxVisualRunes)
+		if visual == "" {
+			return SplitResult{}, &splitProblem{Kind: problemVisual, N: i + 1}
+		}
+		if narrationSeconds(exact[i]) <= maxShotSeconds {
+			res.Shots = append(res.Shots, SplitShot{Narration: exact[i], Visual: visual, Seconds: shotSeconds(exact[i])})
+			continue
+		}
+		// Too long for one clip: cut it ourselves, the parts share the 画面说明.
+		parts, ok := breakLong(exact[i])
+		if !ok {
+			return SplitResult{}, &splitProblem{Kind: problemTooLong, N: i + 1, Excerpt: excerpt(exact[i], 40)}
+		}
+		for _, part := range parts {
+			res.Shots = append(res.Shots, SplitShot{Narration: part, Visual: visual, Seconds: shotSeconds(part), Check: true})
+		}
+	}
+	if len(res.Shots) > maxShotsPerScript {
+		return SplitResult{}, &splitProblem{Kind: problemTooMany}
+	}
+	return res, nil
+}
+
+// problemText is the reason in the interface language, for the customer.
+func (s *Service) problemText(p splitProblem) string {
+	switch p.Kind {
+	case problemJSON:
+		return s.msg("canvas.split.problem.json")
+	case problemEmpty:
+		return s.msg("canvas.split.problem.empty", "n", p.N)
+	case problemNotFound:
+		return s.msg("canvas.split.problem.notFound", "n", p.N)
+	case problemGap:
+		return s.msg("canvas.split.problem.gap", "n", p.N)
+	case problemVisual:
+		return s.msg("canvas.split.problem.visual", "n", p.N)
+	case problemTooLong:
+		return s.msg("canvas.split.problem.tooLong", "n", p.N)
+	case problemTail:
+		return s.msg("canvas.split.problem.tail")
+	}
+	return s.msg("canvas.split.problem.tooMany", "max", maxShotsPerScript)
+}
+
+// splitScript sends the script to the AI 模型 and returns the shots. The first
+// reply that does not match the script (or is not the JSON asked for) is sent
+// back once with the reason; a second one fails and nothing is returned.
+func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script string) (SplitResult, error) {
+	script = normalizeScript(script)
+	request := splitRequest(lang, script)
+	note := ""
+	var last splitProblem
+	for attempt := 0; attempt < 2; attempt++ {
+		var result SplitResult
+		var problem *splitProblem
+		_, e := s.llmAsk(ctx, c, key, "split", s.msg("canvas.split.llmStage"), request+note, func(reply string) error {
+			var p *splitProblem
+			if result, p = parseSplit(reply, script); p != nil {
+				problem = p
+				return s.fail("canvas.split.badReply", "reason", s.problemText(*p))
+			}
+			return nil
+		})
+		if e == nil {
+			return result, nil
+		}
+		if problem == nil {
+			return SplitResult{}, e
+		}
+		last, note = *problem, splitRetryNote(*problem)
+	}
+	return SplitResult{}, s.fail("canvas.split.failed", "reason", s.problemText(last))
+}
+
+// ---- the job ------------------------------------------------------------------------
+
+// CanvasSplit is one request to cut a script into shots. It is kept in the
+// store until the page that asked (or another page of the same canvas) has put
+// the result on the canvas and dismissed it, so a result is never lost with the
+// page. State is running, done or failed.
+type CanvasSplit struct {
+	ID         string `json:"id"`
+	CanvasID   string `json:"canvasID"`
+	CardID     string `json:"cardID"`
+	State      string `json:"state"`
+	StartedAt  string `json:"startedAt"`
+	FinishedAt string `json:"finishedAt,omitempty"`
+	// SplitAt is the fingerprint of the text that was split.
+	SplitAt string      `json:"splitAt"`
+	Look    string      `json:"look,omitempty"`
+	Shots   []SplitShot `json:"shots,omitempty"`
+	Error   string      `json:"error,omitempty"`
+}
+
+// StartSplit starts cutting the script text of card cardID on a canvas into
+// shots, and returns at once. It is the first of the three confirmed steps: it
+// costs a little AI 模型 money and draws no images. The text is what the page
+// shows now (it may not be saved yet); the shots are cut from exactly that.
+func (s *Service) StartSplit(canvasID, cardID, text string) (CanvasSplit, error) {
+	text = normalizeScript(text)
+	if !validCanvasID(canvasID) || !validCanvasID(cardID) {
+		return CanvasSplit{}, s.fail("canvas.card.id")
+	}
+	switch n := utf8.RuneCountInString(strings.TrimSpace(text)); {
+	case n < 1:
+		return CanvasSplit{}, s.fail("canvas.script.empty")
+	case utf8.RuneCountInString(text) > maxScriptRunes:
+		return CanvasSplit{}, s.fail("canvas.script.long", "max", maxScriptRunes)
+	}
+	lang := s.Language()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Same licence rule as the concept stage: an expired or invalid licence
+	// blocks the AI 模型, and a trial only uses the main line. Without a usable
+	// AI 模型 nothing is cut (there is no template to fall back to).
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		return CanvasSplit{}, errors.New(msg)
+	}
+	c, key, ok := s.rewordLLMLocked(Task{})
+	if ok && s.trialLocked() && !mainLine(c) {
+		ok = false
+	}
+	if !ok {
+		return CanvasSplit{}, s.fail("canvas.split.noLLM")
+	}
+	if _, e := s.loadCanvas(canvasID); e != nil {
+		return CanvasSplit{}, e
+	}
+	jobs, e := List[CanvasSplit](s.store, "canvas_split")
+	if e != nil {
+		return CanvasSplit{}, e
+	}
+	for _, j := range jobs {
+		if j.CanvasID != canvasID || j.CardID != cardID {
+			continue
+		}
+		if j.State == "running" && s.splits[j.ID] {
+			return CanvasSplit{}, s.fail("canvas.split.running")
+		}
+		// An earlier result nobody took is replaced by this one.
+		if e = s.store.Delete("canvas_split", j.ID); e != nil {
+			return CanvasSplit{}, e
+		}
+	}
+	job := CanvasSplit{ID: NewID(), CanvasID: canvasID, CardID: cardID, State: "running", StartedAt: Now(), SplitAt: ScriptFingerprint(text)}
+	if e = s.store.Put("canvas_split", job.ID, job); e != nil {
+		return CanvasSplit{}, e
+	}
+	if s.splits == nil {
+		s.splits = map[string]bool{}
+	}
+	s.splits[job.ID] = true
+	_ = s.store.appendLog("info", "image", "", s.msg("canvas.log.splitStarted"))
+	s.workers.Add(1)
+	go s.runSplit(job, c, key, lang, text)
+	return job, nil
+}
+
+func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text string) {
+	defer s.workers.Done()
+	ctx, cancel := context.WithTimeout(s.ctx, splitTimeout)
+	result, e := s.splitScript(ctx, c, key, lang, text)
+	cancel()
+	if s.ctx.Err() != nil {
+		return // closing: the job is shown as interrupted when the program starts again
+	}
+	s.mu.Lock()
+	var stored CanvasSplit
+	if _, gone := s.loadCanvas(job.CanvasID); gone != nil {
+		// The canvas was deleted meanwhile: nobody is waiting for the result.
+		_ = s.store.Delete("canvas_split", job.ID)
+	} else if s.store.Get("canvas_split", job.ID, &stored) == nil {
+		stored.FinishedAt = Now()
+		if e != nil {
+			stored.State, stored.Error = "failed", s.redact(e.Error(), key)
+			_ = s.store.appendLog("warn", "image", "", s.msg("canvas.log.splitFailed"))
+		} else {
+			stored.State, stored.Look, stored.Shots = "done", result.Look, result.Shots
+			_ = s.store.appendLog("info", "image", "", s.msg("canvas.log.splitDone", "count", len(result.Shots)))
+		}
+		_ = s.store.Put("canvas_split", stored.ID, stored)
+	}
+	delete(s.splits, job.ID)
+	s.mu.Unlock()
+	if s.emit != nil {
+		s.emit()
+	}
+}
+
+// ListSplits lists the split jobs of a canvas that nobody has dismissed yet. A
+// job that was running when the program last closed is shown as failed.
+func (s *Service) ListSplits(canvasID string) ([]CanvasSplit, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	jobs, e := List[CanvasSplit](s.store, "canvas_split")
+	if e != nil {
+		return nil, e
+	}
+	out := []CanvasSplit{}
+	for _, j := range jobs {
+		if j.CanvasID != canvasID {
+			continue
+		}
+		if j.State == "running" && !s.splits[j.ID] {
+			j.State, j.FinishedAt, j.Error = "failed", Now(), s.msg("canvas.split.interrupted")
+			_ = s.store.Put("canvas_split", j.ID, j)
+		}
+		out = append(out, j)
+	}
+	return out, nil
+}
+
+// DismissSplit forgets a split job once its result is on the canvas (and saved)
+// or its failure has been shown. A running job stays.
+func (s *Service) DismissSplit(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.splits[id] {
+		return nil
+	}
+	return s.store.Delete("canvas_split", id)
+}
+
+// forgetSplitsLocked removes the split jobs of a canvas that is deleted.
+func (s *Service) forgetSplitsLocked(canvasID string) {
+	jobs, _ := List[CanvasSplit](s.store, "canvas_split")
+	for _, j := range jobs {
+		if j.CanvasID == canvasID && !s.splits[j.ID] {
+			_ = s.store.Delete("canvas_split", j.ID)
+		}
+	}
+}

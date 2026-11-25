@@ -22,6 +22,14 @@ func imageCard(id, asset string) CanvasCard {
 	return CanvasCard{ID: id, Kind: "image", X: 10, Y: 20, W: 300, H: 200, AssetID: asset}
 }
 
+func scriptCard(id, text string) CanvasCard {
+	return CanvasCard{ID: id, Kind: "script", X: 0, Y: 0, W: 380, H: 480, Text: text}
+}
+
+func shotCard(id, script string, order int) CanvasCard {
+	return CanvasCard{ID: id, Kind: "shot", X: 500, Y: 0, W: 340, H: 420, ScriptID: script, Order: order, Narration: "旁白", Visual: "画面", Seconds: 3}
+}
+
 func newCanvas(t *testing.T, s *Service, name string) Canvas {
 	t.Helper()
 	c, e := s.CreateCanvas(name)
@@ -64,8 +72,8 @@ func TestSaveCanvasBumpsRevisionAndRejectsStale(t *testing.T) {
 	c := newCanvas(t, s, "画布")
 	a := importPNG(t, s, "a.png", tinyPNG())
 	first := c
-	first.Cards = []CanvasCard{imageCard("card-1", a.ID), imageCard("card_2", a.ID)}
-	first.Links = []CanvasLink{{ID: "l1", From: "card-1", To: "card_2", Role: "reference"}}
+	first.Cards = []CanvasCard{imageCard("card-1", a.ID), scriptCard("card_2", "一段文字稿")}
+	first.Links = []CanvasLink{{ID: "l1", From: "card-1", To: "card_2", Role: "character"}}
 	first.Viewport = CanvasViewport{X: -120.5, Y: 40, K: 0.5}
 	first.Ratio = "16:9"
 	saved, e := s.SaveCanvas(first)
@@ -127,8 +135,8 @@ func TestSaveCanvasValidation(t *testing.T) {
 	a := NewID()
 	with := func(f func(*Canvas)) Canvas {
 		d := c
-		d.Cards = []CanvasCard{imageCard("c1", a), imageCard("c2", a)}
-		d.Links = []CanvasLink{{ID: "l1", From: "c1", To: "c2", Role: "reference"}}
+		d.Cards = []CanvasCard{imageCard("c1", a), imageCard("c2", a), scriptCard("s1", "稿"), shotCard("h1", "s1", 1)}
+		d.Links = []CanvasLink{{ID: "l1", From: "c1", To: "h1", Role: "reference"}}
 		f(&d)
 		return d
 	}

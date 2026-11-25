@@ -12,7 +12,26 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+)
+
+// The kinds of card, and the limits that belong to the text cards (0.9.1).
+const (
+	cardImage  = "image"
+	cardScript = "script"
+	cardShot   = "shot"
+
+	maxScriptCards    = 5
+	maxShotsPerScript = 30
+	maxScriptRunes    = 3000
+	maxLookRunes      = 1000
+	maxVisualRunes    = 1000
+	minShotSeconds    = 3
+	maxShotSeconds    = 15
+	maxCandidates     = 8
+	maxShotRequests   = 8
+	maxImageModelLen  = 200
 )
 
 const (
@@ -57,15 +76,45 @@ type CanvasViewport struct {
 	K float64 `json:"k"`
 }
 
-// CanvasCard is one thing on the canvas. Only image cards exist so far.
+// CanvasCard is one thing on the canvas: an image (0.9.0), a 文字稿 or a 镜头
+// (0.9.1). The first six fields belong to every card; the others to one kind
+// only, and SaveCanvas refuses a card that fills in another kind's fields.
 type CanvasCard struct {
-	ID      string  `json:"id"`
-	Kind    string  `json:"kind"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	W       float64 `json:"w"`
-	H       float64 `json:"h"`
-	AssetID string  `json:"assetID"`
+	ID   string  `json:"id"`
+	Kind string  `json:"kind"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	W    float64 `json:"w"`
+	H    float64 `json:"h"`
+	// image
+	AssetID string `json:"assetID,omitempty"`
+	// script (文字稿): the text, 人物与画风, and the fingerprint of the text the
+	// shots were last split from (see ScriptFingerprint).
+	Text    string `json:"text,omitempty"`
+	Look    string `json:"look,omitempty"`
+	SplitAt string `json:"splitAt,omitempty"`
+	// shot (镜头): the script card it belongs to, its number from 1, the 旁白
+	// (read only), the 画面说明, the estimated seconds, whether the 画面说明 needs
+	// checking, the 候选图 (asset ids), the chosen one ("" means the first), and
+	// the image requests that may still bring candidates.
+	ScriptID   string   `json:"scriptID,omitempty"`
+	Order      int      `json:"order,omitempty"`
+	Narration  string   `json:"narration,omitempty"`
+	Visual     string   `json:"visual,omitempty"`
+	Seconds    int      `json:"seconds,omitempty"`
+	Check      bool     `json:"check,omitempty"`
+	Candidates []string `json:"candidates,omitempty"`
+	Chosen     string   `json:"chosen,omitempty"`
+	Requests   []string `json:"requests,omitempty"`
+}
+
+// same compares every field (a card holds lists, so == does not apply).
+func (a CanvasCard) same(b CanvasCard) bool {
+	return a.ID == b.ID && a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H &&
+		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt &&
+		a.ScriptID == b.ScriptID && a.Order == b.Order && a.Narration == b.Narration && a.Visual == b.Visual &&
+		a.Seconds == b.Seconds && a.Check == b.Check && a.Chosen == b.Chosen &&
+		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests)
 }
 
 // CanvasLink says that card From is used as a reference of card To; Role names
@@ -85,9 +134,14 @@ type Canvas struct {
 	Viewport  CanvasViewport `json:"viewport"`
 	Cards     []CanvasCard   `json:"cards"`
 	Links     []CanvasLink   `json:"links"`
-	Revision  int            `json:"revision"`
-	CreatedAt string         `json:"createdAt"`
-	UpdatedAt string         `json:"updatedAt"`
+	// ImageConnectionID and ImageModel are the 出图设置 (0.9.1): the image
+	// service and model the canvas draws its 候选图 with. Both may be empty; the
+	// canvas then takes the line last used in 专业模式 (see ResolveCanvasImageLine).
+	ImageConnectionID string `json:"imageConnectionID,omitempty"`
+	ImageModel        string `json:"imageModel,omitempty"`
+	Revision          int    `json:"revision"`
+	CreatedAt         string `json:"createdAt"`
+	UpdatedAt         string `json:"updatedAt"`
 }
 
 // CanvasSummary is a row of the canvas list: no cards, so the list stays light.
@@ -97,7 +151,7 @@ type CanvasSummary struct {
 	ProjectID string `json:"projectID"`
 	Ratio     string `json:"ratio"`
 	CardCount int    `json:"cardCount"`
-	// CoverAssetID is the image of the first card, for a list thumbnail ("" when empty).
+	// CoverAssetID is the image of the first image card, for a list thumbnail ("" when none).
 	CoverAssetID string `json:"coverAssetID"`
 	Revision     int    `json:"revision"`
 	CreatedAt    string `json:"createdAt"`
@@ -164,22 +218,43 @@ func (s *Service) checkCanvas(c *Canvas) error {
 	if c.Links == nil {
 		c.Links = []CanvasLink{}
 	}
+	if len(c.ImageConnectionID) > maxCanvasIDLen || len(c.ImageModel) > maxImageModelLen || strings.ContainsFunc(c.ImageConnectionID+c.ImageModel, unicode.IsControl) {
+		return s.fail("canvas.imageLine.invalid")
+	}
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
-	cards := make(map[string]bool, len(c.Cards))
+	kinds := make(map[string]string, len(c.Cards))
+	scripts, shots := 0, map[string]int{}
 	for _, card := range c.Cards {
 		if !validCanvasID(card.ID) || ids[card.ID] {
 			return s.fail("canvas.card.id")
 		}
 		ids[card.ID] = true
-		cards[card.ID] = true
-		if card.Kind != "image" {
-			return s.fail("canvas.card.kind")
-		}
-		if !validMediaID(card.AssetID) {
-			return s.fail("canvas.card.asset")
-		}
+		kinds[card.ID] = card.Kind
 		if !finite(card.X, card.Y, card.W, card.H) || math.Abs(card.X) > maxCanvasCoord || math.Abs(card.Y) > maxCanvasCoord || card.W <= 0 || card.H <= 0 || card.W > maxCardSize || card.H > maxCardSize {
 			return s.fail("canvas.card.range")
+		}
+		if e := s.checkCardFields(card); e != nil {
+			return e
+		}
+		switch card.Kind {
+		case cardScript:
+			scripts++
+		case cardShot:
+			shots[card.ScriptID]++
+		}
+	}
+	if scripts > maxScriptCards {
+		return s.fail("canvas.script.max", "max", maxScriptCards)
+	}
+	for _, card := range c.Cards {
+		if card.Kind != cardShot {
+			continue
+		}
+		if kinds[card.ScriptID] != cardScript {
+			return s.fail("canvas.shot.script")
+		}
+		if shots[card.ScriptID] > maxShotsPerScript {
+			return s.fail("canvas.shot.max", "max", maxShotsPerScript)
 		}
 	}
 	for _, link := range c.Links {
@@ -187,11 +262,80 @@ func (s *Service) checkCanvas(c *Canvas) error {
 			return s.fail("canvas.link.invalid")
 		}
 		ids[link.ID] = true
-		if !cards[link.From] || !cards[link.To] || link.From == link.To {
+		if kinds[link.From] == "" || kinds[link.To] == "" || link.From == link.To {
 			return s.fail("canvas.link.invalid")
 		}
 		if link.Role != canvasRoleReference && link.Role != canvasRoleCharacter {
 			return s.fail("canvas.link.role")
+		}
+		// A 角色图 goes to a 文字稿 and a 参考图 to a 镜头; both start at an image.
+		want := cardShot
+		if link.Role == canvasRoleCharacter {
+			want = cardScript
+		}
+		if kinds[link.From] != cardImage || kinds[link.To] != want {
+			return s.fail("canvas.link.kinds")
+		}
+	}
+	return nil
+}
+
+// checkCardFields checks what is particular to one kind of card: its own fields
+// are in range and the fields of the other kinds are empty.
+func (s *Service) checkCardFields(card CanvasCard) error {
+	isImage, isScript, isShot := card.Kind == cardImage, card.Kind == cardScript, card.Kind == cardShot
+	if !isImage && !isScript && !isShot {
+		return s.fail("canvas.card.kind")
+	}
+	foreign := (!isImage && card.AssetID != "") ||
+		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "")) ||
+		(!isShot && (card.ScriptID != "" || card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0))
+	if foreign {
+		return s.fail("canvas.card.fields")
+	}
+	runes := utf8.RuneCountInString
+	switch {
+	case isImage:
+		if !validMediaID(card.AssetID) {
+			return s.fail("canvas.card.asset")
+		}
+	case isScript:
+		// An empty text is a card the customer has not written in yet; it cannot
+		// be split (SplitScript asks for at least one character).
+		if runes(card.Text) > maxScriptRunes {
+			return s.fail("canvas.script.long", "max", maxScriptRunes)
+		}
+		if runes(card.Look) > maxLookRunes {
+			return s.fail("canvas.script.lookLong", "max", maxLookRunes)
+		}
+		if !validFingerprint(card.SplitAt) {
+			return s.fail("canvas.script.splitAt")
+		}
+	case isShot:
+		if !validCanvasID(card.ScriptID) || card.Order < 1 || card.Order > maxShotsPerScript || card.Seconds < minShotSeconds || card.Seconds > maxShotSeconds {
+			return s.fail("canvas.shot.fields")
+		}
+		if n := runes(card.Narration); n < 1 || n > maxScriptRunes {
+			return s.fail("canvas.shot.narration", "max", maxScriptRunes)
+		}
+		if n := runes(card.Visual); n < 1 || n > maxVisualRunes {
+			return s.fail("canvas.shot.visual", "max", maxVisualRunes)
+		}
+		if len(card.Candidates) > maxCandidates || len(card.Requests) > maxShotRequests {
+			return s.fail("canvas.shot.lists", "candidates", maxCandidates, "requests", maxShotRequests)
+		}
+		for i, id := range card.Candidates {
+			if !validMediaID(id) || slices.Contains(card.Candidates[:i], id) {
+				return s.fail("canvas.shot.lists", "candidates", maxCandidates, "requests", maxShotRequests)
+			}
+		}
+		for i, id := range card.Requests {
+			if !validCanvasID(id) || slices.Contains(card.Requests[:i], id) {
+				return s.fail("canvas.shot.lists", "candidates", maxCandidates, "requests", maxShotRequests)
+			}
+		}
+		if card.Chosen != "" && !slices.Contains(card.Candidates, card.Chosen) {
+			return s.fail("canvas.shot.chosen")
 		}
 	}
 	return nil
@@ -219,8 +363,11 @@ func (s *Service) ListCanvases() ([]CanvasSummary, error) {
 	out := make([]CanvasSummary, 0, len(all))
 	for _, c := range all {
 		sum := CanvasSummary{ID: c.ID, Name: c.Name, ProjectID: c.ProjectID, Ratio: c.Ratio, CardCount: len(c.Cards), Revision: c.Revision, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
-		if len(c.Cards) > 0 {
-			sum.CoverAssetID = c.Cards[0].AssetID
+		for _, card := range c.Cards {
+			if card.Kind == cardImage {
+				sum.CoverAssetID = card.AssetID
+				break
+			}
 		}
 		out = append(out, sum)
 	}
@@ -330,8 +477,12 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	}
 	// Looking around (pan, zoom) is saved but is not a change of the canvas: it
 	// must not move the canvas to the top of the list.
-	layoutSame := stored.Ratio == c.Ratio && slices.Equal(stored.Cards, c.Cards) && slices.Equal(stored.Links, c.Links)
+	// Every field of every card counts as a change (a card holds lists, which
+	// == cannot compare), and so do the 出图设置.
+	layoutSame := stored.Ratio == c.Ratio && stored.ImageConnectionID == c.ImageConnectionID && stored.ImageModel == c.ImageModel &&
+		slices.EqualFunc(stored.Cards, c.Cards, CanvasCard.same) && slices.Equal(stored.Links, c.Links)
 	stored.Ratio, stored.Viewport, stored.Cards, stored.Links = c.Ratio, c.Viewport, c.Cards, c.Links
+	stored.ImageConnectionID, stored.ImageModel = c.ImageConnectionID, c.ImageModel
 	stored.Revision++
 	if !layoutSame {
 		stored.UpdatedAt = s.canvasNow()
@@ -349,5 +500,6 @@ func (s *Service) DeleteCanvas(id string) error {
 	if _, e := s.loadCanvas(id); e != nil {
 		return e
 	}
+	s.forgetSplitsLocked(id)
 	return s.store.Delete("canvas", id)
 }

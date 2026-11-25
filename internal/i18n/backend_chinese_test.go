@@ -47,6 +47,13 @@ var chineseAllowed = map[string]map[string]string{
 		"autoSelfAnswer":      "Agent prompt",
 		"questionRule":        "Agent prompt",
 	},
+	"canvas_images.go": {"shotNoTextLine": "Chinese image-prompt line (English: shotNoTextLineEn)"},
+	"canvas_script.go": {
+		"splitInstruction":  "request sent to the AI",
+		"splitLanguageRule": "language rule sent to the AI",
+		"splitRequest":      "request sent to the AI",
+		"splitRetryNote":    "request sent to the AI",
+	},
 	"concepts.go": {
 		"conceptFallback":    "Chinese image-prompt lines (English: enConceptFallback)",
 		"conceptForms":       "zh-CN fixed list and its AI rules",

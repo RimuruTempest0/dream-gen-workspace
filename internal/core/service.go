@@ -61,6 +61,8 @@ type Service struct {
 	media mediaState
 	// canvasClock replaces the clock for canvas change times (tests only).
 	canvasClock func() string
+	// splits marks the canvas split jobs that are running now (see canvas_script.go).
+	splits map[string]bool
 }
 
 const (
