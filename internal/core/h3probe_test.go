@@ -118,7 +118,7 @@ func TestH3Probe(t *testing.T) {
 		t.Fatal("key could not be decrypted")
 	}
 	key := string(plain)
-	base := strings.TrimRight(c.BaseURL, "/")
+	base := strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/videos")
 	if !strings.HasSuffix(base, "/v1") {
 		base += "/v1"
 	}
@@ -133,6 +133,37 @@ func TestH3Probe(t *testing.T) {
 		}
 	}
 	client := &http.Client{Timeout: 3 * time.Minute}
+	if want["0"] {
+		// Free: model list (H3 lines only) and balance.
+		for _, path := range []string{"/models", "/balance"} {
+			req, _ := http.NewRequest("GET", base+path, nil)
+			req.Header.Set("Authorization", "Bearer "+key)
+			res, e := client.Do(req)
+			if e != nil {
+				t.Logf("GET %s network error: %v", path, e)
+				continue
+			}
+			b, _ := io.ReadAll(res.Body)
+			res.Body.Close()
+			if path == "/models" {
+				var m struct {
+					Data []struct {
+						ID string `json:"id"`
+					} `json:"data"`
+				}
+				json.Unmarshal(b, &m)
+				var h3 []string
+				for _, d := range m.Data {
+					if strings.HasPrefix(d.ID, "h3-") {
+						h3 = append(h3, d.ID)
+					}
+				}
+				t.Logf("GET /models HTTP %d: %d models, H3 lines: %v", res.StatusCode, len(m.Data), h3)
+			} else {
+				t.Logf("GET /balance HTTP %d: %s", res.StatusCode, clip(b))
+			}
+		}
+	}
 	for _, pc := range probeCases() {
 		if !want[pc.id] {
 			continue
