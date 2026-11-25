@@ -154,6 +154,10 @@ test.beforeAll(async () => {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   page.on("console", (m) => {
+    // The tests open pages by changing the address, which the router did not
+    // make, and say so when the editor holds unsaved changes; the program never
+    // changes the address by itself.
+    if (m.text().startsWith("You are trying to use a blocker on a POP")) return;
     if (m.type() === "error" || m.type() === "warning")
       problems.push(`${m.type()}: ${m.text()}`);
   });
@@ -822,6 +826,16 @@ test("keyboard focus is visible and the pages pass the accessibility check", asy
   await openEditor();
   await expect(cards()).toHaveCount(2);
   await page.locator(".canvas-stage").focus();
+  await page.keyboard.press("Tab"); // into the cards: one stop
+  const onCard = await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement;
+    return {
+      card: el.hasAttribute("data-card"),
+      outline: getComputedStyle(el).outlineStyle,
+    };
+  });
+  expect(onCard.card).toBe(true);
+  expect(onCard.outline).not.toBe("none");
   await page.keyboard.press("Tab"); // leaves the area, to the zoom buttons
   const outline = await page.evaluate(() => {
     const el = document.activeElement as HTMLElement;
@@ -872,39 +886,873 @@ test("both appearances look right", async () => {
   await go("SetAppearance", "dark");
 });
 
+// ---- review fixes: leaving, closing, language, keyboard, gestures, narrow ----
+
+type AppFn = (...a: unknown[]) => Promise<unknown>;
+// Make SaveCanvas refuse (or answer slowly) from now on; the page looks the
+// binding up on every call, so this takes effect at once. Reloading undoes it.
+async function saves(mode: "fail" | "slow" | "ok", text = "磁盘已满") {
+  await page.evaluate(
+    ({ mode, text }) => {
+      const app = window.go!.main!.App as unknown as Record<string, AppFn>;
+      const w = window as unknown as {
+        __save?: AppFn;
+        __saveCalls: number;
+      };
+      w.__save ??= app.SaveCanvas;
+      w.__saveCalls = 0;
+      const real = w.__save;
+      app.SaveCanvas = async (...a: unknown[]) => {
+        w.__saveCalls++;
+        if (mode === "fail") throw new Error(text);
+        if (mode === "slow") await new Promise((r) => setTimeout(r, 1500));
+        return real(...a);
+      };
+    },
+    { mode, text },
+  );
+}
+const saveCalls = () =>
+  page.evaluate(
+    () => (window as unknown as { __saveCalls: number }).__saveCalls,
+  );
+
+// A canvas with three cards at known places: right of the first, below it.
+async function keyboardCanvas(name = "键盘") {
+  const made = await go<{ id: string }>("CreateCanvas", name);
+  const base = await go<Record<string, unknown>>("GetCanvas", made.id);
+  const at = [
+    [0, 0],
+    [400, 0],
+    [0, 400],
+  ];
+  await go("SaveCanvas", {
+    ...base,
+    cards: at.map(([x, y], i) => ({
+      id: `k${i}`,
+      kind: "image",
+      x,
+      y,
+      w: 240,
+      h: 180,
+      assetID: assets[i].id,
+    })),
+    viewport: { x: 120, y: 120, k: 1 },
+  });
+  canvasID = made.id;
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await saved();
+  return made.id;
+}
+const rail = (name: string) =>
+  page.getByRole("link", { name, exact: true }).first();
+// A place on the canvas background (no card under it), found by looking.
+async function emptyPoint() {
+  const p = await page.evaluate(() => {
+    const r = document.querySelector(".canvas-stage")!.getBoundingClientRect();
+    for (let fy = 0.92; fy > 0.1; fy -= 0.08)
+      for (let fx = 0.92; fx > 0.1; fx -= 0.08) {
+        const x = r.left + r.width * fx;
+        const y = r.top + r.height * fy;
+        const el = document.elementFromPoint(x, y);
+        if (
+          el &&
+          !el.closest("[data-card], button, .canvas-zoom, .canvas-hint")
+        )
+          return { x, y };
+      }
+    return null;
+  });
+  if (!p) throw new Error("no empty place on the canvas");
+  return p;
+}
+
+test("leaving through the rail right after a change keeps the change", async () => {
+  await keyboardCanvas("离开");
+  const card = cards().first();
+  const p0 = await place(card);
+  const { k } = await view();
+  // No waiting for the debounce: the rail is clicked at once.
+  await drag(await centerOf(card), { x: 33, y: 21 });
+  await rail("画布").click();
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible();
+  const server = await stored();
+  expect(server.cards[0].x).toBeCloseTo(p0.x + 33 / k, 0);
+  // And straight back: no "changed elsewhere", and the change is there.
+  await page.locator(".canvas-tile-link", { hasText: "离开" }).click();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(cards()).toHaveCount(3);
+  expect((await place(cards().first())).x).toBeCloseTo(p0.x + 33 / k, 0);
+  await saved();
+});
+
+test("coming back while the save is still running does not look like a change made elsewhere", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await saves("slow");
+  const card = cards().first();
+  const p0 = await place(card);
+  const { k } = await view();
+  await drag(await centerOf(card), { x: -27, y: 15 });
+  // The save is slow (1.5 s): the rail click waits for it, then leaves.
+  await rail("画布").click();
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible({ timeout: 8000 });
+  await page.locator(".canvas-tile-link", { hasText: "离开" }).click();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await expect(cards()).toHaveCount(3);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect((await place(cards().first())).x).toBeCloseTo(p0.x - 27 / k, 0);
+  await saves("ok");
+  // The next change saves from the right revision.
+  await drag(await centerOf(cards().first()), { x: 10, y: 0 });
+  await saved();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("leaving while saves fail stays on the page and asks; the reason is on the page", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await saved();
+  const before = await stored();
+  await saves("fail", "磁盘已满，写不进去");
+  await drag(await centerOf(cards().first()), { x: 30, y: 30 });
+  // The failure is on the page itself, in words, not only in a tooltip.
+  const banner = page.locator(".canvas-banner");
+  await expect(banner).toBeVisible({ timeout: 8000 });
+  await expect(banner).toContainText("磁盘已满，写不进去");
+  await expect(page.locator(".canvas-status")).toContainText("保存失败");
+  await shot("editor-save-failed-dark.png");
+  // Back button: the page stays and asks.
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("有改动还没保存，仍要离开吗？")).toBeVisible();
+  await expect(dialog.getByText("磁盘已满，写不进去")).toBeVisible();
+  await shot("editor-leave-ask-dark.png");
+  await dialog.getByRole("button", { name: "留在画布" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  // The rail asks the same.
+  await rail("创作").click();
+  await expect(dialog.getByText("有改动还没保存，仍要离开吗？")).toBeVisible();
+  await dialog.getByRole("button", { name: "留在画布" }).click();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  // Nothing was written, and the page keeps trying in the background.
+  expect((await stored()).cards[0].x).toBe(before.cards[0].x);
+  expect(await saveCalls()).toBeGreaterThan(1);
+  // Saving works again: the retry saves it, and leaving is free.
+  await saves("ok");
+  await page.getByRole("button", { name: "立即重试" }).click();
+  await saved();
+  await expect(banner).toBeHidden();
+  expect((await stored()).cards[0].x).toBeCloseTo(before.cards[0].x + 30, -1);
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible();
+});
+
+test("choosing to leave without saving drops the changes and stops the retries", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  const before = await stored();
+  await saves("fail");
+  await drag(await centerOf(cards().first()), { x: 40, y: 0 });
+  await expect(page.locator(".canvas-banner")).toBeVisible({ timeout: 8000 });
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "不保存，离开" }).click();
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible();
+  const calls = await saveCalls();
+  await page.waitForTimeout(1500);
+  expect(await saveCalls()).toBe(calls);
+  await saves("ok");
+  expect((await stored()).cards[0].x).toBe(before.cards[0].x);
+  // Opening it again shows the saved version, not the dropped change.
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  expect((await place(cards().first())).x).toBe(before.cards[0].x);
+});
+
+test("the conflict dialog can also go back to the list", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  const other = await stored();
+  await go("SaveCanvas", { ...other, cards: other.cards.slice(0, 2) });
+  await drag(await centerOf(cards().first()), { x: 20, y: 20 });
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("这块画布在别处被改过")).toBeVisible({
+    timeout: 8000,
+  });
+  // The marker of the error is not shown anywhere.
+  expect(await page.locator("body").innerText()).not.toContain(
+    "canvas-conflict",
+  );
+  expect(await page.locator(".canvas-status").getAttribute("title")).toBeNull();
+  await shot("editor-conflict-two-buttons-dark.png");
+  await dialog.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible();
+  expect((await stored()).cards).toHaveLength(2);
+  await openEditor();
+  await expect(cards()).toHaveCount(2);
+});
+
+test("closing the window saves the canvas first, without blocking the window", async () => {
+  await keyboardCanvas("关闭");
+  await go("QACloseProbe", 3000);
+  try {
+    // Nothing unsaved: the window just closes.
+    expect(await go("QACloseAttempt")).toBe(false);
+    const p0 = await place(cards().first());
+    const { k } = await view();
+    // A slow save, so the change is still unsaved when the close comes.
+    await saves("slow");
+    await drag(await centerOf(cards().first()), { x: 50, y: 0 });
+    // The program was told there are changes; a close is held, the page saves
+    // and answers, and the program quits (here: counts the quit).
+    await expect
+      .poll(() => go<boolean>("QACloseAttempt"), { timeout: 3000 })
+      .toBe(true);
+    await expect
+      .poll(() => go<number>("QAQuitCount"), { timeout: 8000 })
+      .toBe(1);
+    expect((await stored()).cards[0].x).toBeCloseTo(p0.x + 50 / k, 0);
+    // That quit goes through the close check again and is not held.
+    expect(await go("QACloseAttempt")).toBe(false);
+  } finally {
+    await go("QACloseDone");
+    await saves("ok");
+  }
+});
+
+test("closing while saves fail asks in the page, keeps the window open, and never loops", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await go("QACloseProbe", 300);
+  try {
+    await saves("fail", "网络断了");
+    await drag(await centerOf(cards().first()), { x: 0, y: 40 });
+    await expect(page.locator(".canvas-banner")).toBeVisible({ timeout: 8000 });
+    await expect
+      .poll(() => go<boolean>("QACloseAttempt"), { timeout: 3000 })
+      .toBe(true);
+    const dialog = page.getByRole("dialog");
+    await expect(
+      dialog.locator(".ant-modal-confirm-title", {
+        hasText: "有改动还没保存，仍要关闭吗？",
+      }),
+    ).toBeVisible();
+    await shot("editor-close-ask-dark.png");
+    // The question outlasts the program's own few seconds of patience.
+    await page.waitForTimeout(900);
+    expect(await go<number>("QAQuitCount")).toBe(0);
+    await dialog.getByRole("button", { name: "继续编辑" }).click();
+    await expect(dialog).toBeHidden();
+    expect(await go<number>("QAQuitCount")).toBe(0);
+    // Asked again at the next close; this time the customer closes anyway.
+    expect(await go("QACloseAttempt")).toBe(true);
+    await dialog.getByRole("button", { name: "不保存，关闭" }).click();
+    await expect.poll(() => go<number>("QAQuitCount")).toBe(1);
+    await saves("ok");
+    // The dropped changes do not hold the next close.
+    expect(await go("QACloseAttempt")).toBe(false);
+  } finally {
+    await go("QACloseDone");
+    await saves("ok");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
+});
+
+test("switching the language inside the editor changes every text without a reload", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await saved();
+  await page.evaluate(
+    () => ((window as unknown as { __kept: number }).__kept = 1),
+  );
+  // A card selected and a save status: both are memoised parts.
+  await cards().first().click();
+  await page
+    .getByRole("button", { name: "界面语言：中文", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "English" }).click();
+  await expect(page.locator(".canvas-status")).toHaveText("Saved");
+  await expect(page.locator(".canvas-zoom")).toHaveAttribute(
+    "aria-label",
+    "Zoom",
+  );
+  await expect(page.getByRole("button", { name: "Zoom in" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Fit all cards" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(cards().first()).toHaveAttribute(
+    "aria-label",
+    "Image card 1, selected",
+  );
+  await expect(cards().nth(1)).toHaveAttribute("aria-label", "Image card 2");
+  await expect(page.locator(".canvas-hint")).toContainText("Wheel: zoom");
+  await expect(
+    page.getByRole("button", { name: /Reset|back to 100%/ }),
+  ).toBeVisible();
+  // The page was not reloaded or mounted again.
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __kept?: number }).__kept,
+    ),
+  ).toBe(1);
+  await expect(cards()).toHaveCount(3);
+  // The status text follows too while it is not "saved".
+  await saves("fail", "disk full");
+  await drag(await centerOf(cards().nth(1)), { x: 20, y: 0 });
+  await expect(page.locator(".canvas-status")).toContainText("Could not save", {
+    timeout: 8000,
+  });
+  await expect(page.locator(".canvas-banner")).toContainText(
+    "Reason: disk full",
+  );
+  await page
+    .getByRole("button", { name: "Display language: English", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "中文" }).click();
+  await expect(page.locator(".canvas-status")).toContainText("保存失败");
+  await expect(page.locator(".canvas-banner")).toContainText("原因：disk full");
+  await expect(page.getByRole("button", { name: "撤销" })).toBeVisible();
+  await expect(cards().nth(1)).toHaveAttribute(
+    "aria-label",
+    "图片卡片 2, 已选中",
+  );
+  await saves("ok");
+  await page.getByRole("button", { name: "立即重试" }).click();
+  await saved();
+  // One card says "1 card" in English, not "1 cards".
+  const solo = await go<{ id: string }>("CreateCanvas", "单张");
+  const base = await go<Record<string, unknown>>("GetCanvas", solo.id);
+  await go("SaveCanvas", {
+    ...base,
+    cards: [
+      {
+        id: "s0",
+        kind: "image",
+        x: 0,
+        y: 0,
+        w: 200,
+        h: 150,
+        assetID: assets[0].id,
+      },
+    ],
+  });
+  await go("SetInterfaceLanguage", "en");
+  await page.goto("http://wails.localhost/#/canvas");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  const tile = page.locator(".canvas-tile", { hasText: "单张" });
+  await expect(tile).toContainText("1 card ·");
+  await expect(tile).not.toContainText("1 cards");
+  await tile.locator(".canvas-tile-link").click();
+  await expect(cards()).toHaveCount(1);
+  await cards().first().click();
+  await expect(page.locator(".sr-only[aria-live]").first()).toHaveText(
+    "1 card selected",
+  );
+  await go("SetInterfaceLanguage", "zh-CN");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await go("DeleteCanvas", solo.id);
+});
+
+test("the keyboard reaches the cards: Tab, Enter or Space, arrows, Ctrl + arrows, resizing", async () => {
+  await keyboardCanvas("键盘操作");
+  const [c0, c1, c2] = [cards().nth(0), cards().nth(1), cards().nth(2)];
+  await page.locator(".canvas-stage").focus();
+  // One card is in the Tab order, not all of them.
+  expect(await page.locator('[data-card][tabindex="0"]').count()).toBe(1);
+  expect(await page.locator('[data-card][tabindex="-1"]').count()).toBe(2);
+  await page.keyboard.press("Tab");
+  await expect(c0).toBeFocused();
+  // Enter selects, Enter again lets go; Space does the same and is not a pan.
+  await page.keyboard.press("Enter");
+  await expect(c0).toHaveClass(/is-selected/);
+  await expect(c0).toHaveAttribute("aria-label", /已选中/);
+  await page.keyboard.press("Enter");
+  await expect(c0).not.toHaveClass(/is-selected/);
+  await page.keyboard.press(" ");
+  await expect(c0).toHaveClass(/is-selected/);
+  await expect(page.locator(".canvas-stage")).not.toHaveClass(/is-space/);
+  await page.keyboard.press("Enter");
+  // With nothing selected, the arrow keys walk from card to card.
+  await page.keyboard.press("ArrowRight");
+  await expect(c1).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(c1).toBeFocused(); // nothing further right
+  await page.keyboard.press("ArrowDown");
+  await expect(c2).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(c0).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(c2).toBeFocused();
+  // The roving stop followed: Tab out and back in lands on the same card.
+  expect(
+    await page.locator('[data-card][tabindex="0"]').getAttribute("data-card"),
+  ).toBe("k2");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "缩小" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(c2).toBeFocused();
+  // Ctrl + arrows walk even with a selection.
+  await page.keyboard.press("Enter");
+  await expect(c2).toHaveClass(/is-selected/);
+  await page.keyboard.press("Control+ArrowUp");
+  await expect(c0).toBeFocused();
+  await page.keyboard.press("Control+ArrowRight");
+  await expect(c1).toBeFocused();
+  // Arrows with a selection move the selection (card 2), not the focus.
+  const p2 = await place(c2);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  expect((await place(c2)).x).toBe(p2.x + 20);
+  await expect(c1).toBeFocused();
+  await page.keyboard.press("Control+z");
+  expect((await place(c2)).x).toBe(p2.x);
+  // Resize the selection with Ctrl + Shift + arrows: one press 10 %, a run one step.
+  await page.keyboard.press("Control+Shift+ArrowUp");
+  await page.keyboard.press("Control+Shift+ArrowRight");
+  const big = await place(c2);
+  expect(big.w).toBe(290);
+  expect(Math.abs(big.h - (290 * 180) / 240)).toBeLessThanOrEqual(0.5);
+  expect(big.x + big.w / 2).toBeCloseTo(p2.x + 120, 0);
+  await page.keyboard.press("Control+z");
+  expect((await place(c2)).w).toBe(240);
+  await page.keyboard.press("Control+Shift+ArrowDown");
+  expect((await place(c2)).w).toBe(218);
+  // Many presses stay within the limits.
+  for (let i = 0; i < 60; i++)
+    await page.keyboard.press("Control+Shift+ArrowDown");
+  expect(
+    Math.max((await place(c2)).w, (await place(c2)).h),
+  ).toBeGreaterThanOrEqual(48);
+  await page.keyboard.press("Escape");
+  // Focus ring on a card is visible, and the page passes the accessibility check.
+  await c0.focus();
+  expect(await c0.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe(
+    "none",
+  );
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+  await shot("editor-card-focus-dark.png");
+  // Space on the canvas itself is still the pan key.
+  await page.locator(".canvas-stage").focus();
+  await page.keyboard.down(" ");
+  await expect(page.locator(".canvas-stage")).toHaveClass(/is-space/);
+  await page.keyboard.up(" ");
+  // A mouse click on a card does not put the keyboard on it.
+  await c1.click();
+  await expect(page.locator(".canvas-stage")).toBeFocused();
+  await saved();
+});
+
+test("zooming with the wheel in the middle of a gesture keeps it on the pointer", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  // Dragging a card: it stays under the pointer through a zoom.
+  const card = cards().first();
+  const start = await centerOf(card);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 60, start.y + 40, { steps: 5 });
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(80);
+  const mid = await centerOf(card);
+  expect(Math.abs(mid.x - (start.x + 60))).toBeLessThan(3);
+  expect(Math.abs(mid.y - (start.y + 40))).toBeLessThan(3);
+  await page.mouse.move(start.x + 90, start.y + 60, { steps: 5 });
+  await page.mouse.wheel(0, 200);
+  await page.mouse.move(start.x + 100, start.y + 70, { steps: 3 });
+  const end = await centerOf(card);
+  expect(Math.abs(end.x - (start.x + 100))).toBeLessThan(3);
+  expect(Math.abs(end.y - (start.y + 70))).toBeLessThan(3);
+  await page.mouse.up();
+  await page.keyboard.press("Control+z");
+  // Panning: the grabbed point of the canvas stays under the pointer.
+  const bg = await emptyPoint();
+  const worldAt = async (p: { x: number; y: number }) => {
+    const v = await view();
+    const s = (await page.locator(".canvas-stage").boundingBox())!;
+    return { x: (p.x - s.x - v.x) / v.k, y: (p.y - s.y - v.y) / v.k };
+  };
+  await page.mouse.move(bg.x, bg.y);
+  const w0 = await worldAt(bg);
+  await page.mouse.down();
+  await page.mouse.move(bg.x - 40, bg.y - 30, { steps: 4 });
+  await page.mouse.wheel(0, -240);
+  await page.waitForTimeout(80);
+  await page.mouse.move(bg.x - 70, bg.y - 50, { steps: 4 });
+  const w1 = await worldAt({ x: bg.x - 70, y: bg.y - 50 });
+  expect(Math.abs(w1.x - w0.x)).toBeLessThan(1);
+  expect(Math.abs(w1.y - w0.y)).toBeLessThan(1);
+  await page.mouse.up();
+  // Box selection: its first corner stays on the same place of the canvas.
+  const a = await emptyPoint();
+  a.x -= 220;
+  a.y -= 170;
+  const k0 = (await view()).k;
+  await page.keyboard.down("Shift");
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 200, a.y + 150, { steps: 5 });
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(80);
+  const k1 = (await view()).k;
+  const box = (await page.locator(".canvas-box").boundingBox())!;
+  const ratio = k1 / k0;
+  const p = { x: a.x + 200, y: a.y + 150 };
+  expect(box.x).toBeCloseTo(p.x + (a.x - p.x) * ratio, 0);
+  expect(box.y).toBeCloseTo(p.y + (a.y - p.y) * ratio, 0);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await page.keyboard.press("Escape");
+  await saved();
+});
+
+test("a resize starts from where the pointer is, and clicking a handle changes nothing", async () => {
+  await keyboardCanvas("缩放手柄");
+  const card = cards().first();
+  await expect(page.getByRole("button", { name: "撤销" })).toBeDisabled();
+  await card.click();
+  const handle = card.locator('[data-handle="se"]');
+  await expect(handle).toBeVisible();
+  const hb = (await handle.boundingBox())!;
+  // A click on the handle: no resize, no undo step, nothing to save.
+  const p0 = await place(card);
+  await page.mouse.click(hb.x + hb.width / 2, hb.y + hb.height / 2);
+  expect(await place(card)).toEqual(p0);
+  await expect(page.getByRole("button", { name: "撤销" })).toBeDisabled();
+  await expect(page.locator(".canvas-status")).toHaveText("已保存");
+  // A press at the edge of the handle (not its middle) and a small drag: the
+  // card grows by about as much as the pointer moved, with no jump to the corner.
+  const { k } = await view();
+  const grab = { x: hb.x + hb.width - 1, y: hb.y + hb.height - 1 };
+  await page.mouse.move(grab.x, grab.y);
+  await page.mouse.down();
+  await page.mouse.move(grab.x + 1, grab.y + 1);
+  expect((await place(card)).w).toBe(p0.w); // under the slop: nothing yet
+  await page.mouse.move(grab.x + 6, grab.y + 4, { steps: 3 });
+  const grown = (await place(card)).w - p0.w;
+  expect(grown).toBeGreaterThan(2 / k);
+  expect(grown).toBeLessThan(8 / k);
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "撤销" })).toBeEnabled();
+  // Whole numbers, the same proportions.
+  const after = await place(card);
+  expect(Number.isInteger(after.w) && Number.isInteger(after.h)).toBe(true);
+  expect(Math.abs(after.h - (after.w * p0.h) / p0.w)).toBeLessThanOrEqual(0.5);
+  // A drag that ends where it began is no step either.
+  await page.keyboard.press("Control+z");
+  await expect(page.getByRole("button", { name: "撤销" })).toBeDisabled();
+  const hb2 = (await handle.boundingBox())!;
+  const g2 = { x: hb2.x + hb2.width / 2, y: hb2.y + hb2.height / 2 };
+  await page.mouse.move(g2.x, g2.y);
+  await page.mouse.down();
+  await page.mouse.move(g2.x + 30, g2.y + 20, { steps: 4 });
+  await page.mouse.move(g2.x, g2.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "撤销" })).toBeDisabled();
+  expect(await place(card)).toEqual(p0);
+});
+
+test("a dragged group keeps its distances, and what is shown is what is saved", async () => {
+  await openEditor();
+  await expect(cards()).toHaveCount(3);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  // Zoomed so that a pixel is not a whole canvas unit.
+  const at = await centerOf(cards().first());
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.wheel(0, 130);
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Control+a");
+  const before = [] as { x: number; y: number }[];
+  for (let i = 0; i < 3; i++) before.push(await place(cards().nth(i)));
+  const c = await centerOf(cards().first());
+  await drag(c, { x: 37, y: 23 });
+  const after = [] as { x: number; y: number }[];
+  for (let i = 0; i < 3; i++) after.push(await place(cards().nth(i)));
+  const dx = after[0].x - before[0].x;
+  const dy = after[0].y - before[0].y;
+  expect(Number.isInteger(dx) && Number.isInteger(dy)).toBe(true);
+  for (let i = 1; i < 3; i++) {
+    expect(after[i].x - before[i].x).toBe(dx);
+    expect(after[i].y - before[i].y).toBe(dy);
+  }
+  await saved();
+  const server = await stored();
+  for (let i = 0; i < 3; i++) {
+    expect(server.cards[i].x).toBe(after[i].x);
+    expect(server.cards[i].y).toBe(after[i].y);
+  }
+});
+
+test("Ctrl + wheel zooms a notch like the plain wheel, and a zoom that changes nothing is not saved", async () => {
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+  const s = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  const k0 = (await view()).k;
+  await page.mouse.wheel(0, -100);
+  await expect.poll(async () => (await view()).k).toBeGreaterThan(k0);
+  const plain = (await view()).k / k0;
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await view()).k).toBeGreaterThan(1.01);
+  const withCtrl = (await view()).k;
+  expect(withCtrl).toBeCloseTo(plain, 1);
+  expect(withCtrl).toBeLessThan(1.3);
+  // At 400 % another notch in changes nothing: no "changes", no new revision.
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -120);
+  await expect.poll(async () => (await view()).k).toBeCloseTo(4, 3);
+  await saved();
+  const rev = (await stored()).revision;
+  await page.mouse.wheel(0, -120);
+  await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(1500);
+  await expect(page.locator(".canvas-status")).toHaveText("已保存");
+  expect((await stored()).revision).toBe(rev);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+});
+
+test("panning does not make the canvas jump to the top of the list, and is not announced", async () => {
+  // Two canvases; the older one is panned.
+  const older = await go<{ id: string }>("CreateCanvas", "较早");
+  await page.waitForTimeout(30);
+  await go("CreateCanvas", "较晚");
+  const base = await go<Record<string, unknown>>("GetCanvas", older.id);
+  await go("SaveCanvas", { ...base, cards: [] });
+  canvasID = older.id;
+  const listOrder = async () =>
+    (await go<{ name: string }[]>("ListCanvases")).map((c) => c.name);
+  const order = await listOrder();
+  expect(order.slice(0, 2)).toEqual(["较晚", "较早"]);
+  await openEditor();
+  const updated = (await stored()) as unknown as { updatedAt: string };
+  // What a screen reader hears while panning: every text a live region held.
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    (window as unknown as { __heard: string[] }).__heard = heard;
+    const watch = () => {
+      for (const el of document.querySelectorAll(
+        "[aria-live], [role=status]",
+      )) {
+        const text = (el.textContent ?? "").trim();
+        if (text && heard.at(-1) !== text) heard.push(text);
+      }
+    };
+    new MutationObserver(watch).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+  const s = (await page.locator(".canvas-stage").boundingBox())!;
+  for (let burst = 0; burst < 3; burst++) {
+    await page.mouse.move(s.x + 300, s.y + 300);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i++)
+      await page.mouse.move(s.x + 300 + i * 9, s.y + 300 + i * 4);
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  }
+  await saved();
+  await page.waitForTimeout(2200);
+  const heard = await page.evaluate(
+    () => (window as unknown as { __heard: string[] }).__heard,
+  );
+  // Neither "changes will be saved" nor "saving" is read out; "saved" once.
+  expect(heard.filter((h) => /有改动|正在保存/.test(h))).toEqual([]);
+  expect(heard.filter((h) => h === "已保存")).toHaveLength(1);
+  // The pan was saved, but it did not touch the time of the canvas.
+  const now = (await stored()) as unknown as {
+    updatedAt: string;
+    viewport: { x: number };
+  };
+  expect(now.updatedAt).toBe(updated.updatedAt);
+  expect(now.viewport.x).not.toBe(0);
+  expect(await listOrder()).toEqual(order);
+});
+
+test("the loading text shows while the canvas is being opened", async () => {
+  await page.goto("http://wails.localhost/#/canvas");
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    const app = window.go!.main!.App as unknown as Record<string, AppFn>;
+    const real = app.GetCanvas;
+    app.GetCanvas = async (...a: unknown[]) => {
+      await new Promise((r) => setTimeout(r, 900));
+      return real(...a);
+    };
+  });
+  await page.locator(".canvas-tile-link").first().click();
+  await expect(page.locator(".canvas-state")).toContainText("正在读取本地数据");
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("in a narrow window the toolbar is one row and the shortcuts are behind a ? button", async () => {
+  await keyboardCanvas("窄窗口");
+  const cdp = await browser.contexts()[0].newCDPSession(page);
+  try {
+    // Wide: the shortcuts are listed, the buttons have words.
+    await expect(page.locator(".canvas-hint")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "从作品添加" }),
+    ).toContainText("从作品添加");
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1000,
+      height: 700,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await expect(page.locator(".canvas-hint")).toBeHidden();
+    const help = page.getByRole("button", { name: "操作提示" });
+    await expect(help).toBeVisible();
+    // Icon only, still named, and the name is the tooltip.
+    const add = page.getByRole("button", { name: "从作品添加" });
+    await expect(add).not.toContainText("从作品添加");
+    await expect(
+      page.getByRole("button", { name: "导入本机图片" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^删除所选/ }),
+    ).toBeDisabled();
+    // One row: every control's top is within the bar's height.
+    const bar = (await page.locator(".canvas-bar").boundingBox())!;
+    expect(bar.height).toBeLessThan(72);
+    for (const b of await page.locator(".canvas-bar button").all()) {
+      const r = (await b.boundingBox())!;
+      expect(r.y + r.height).toBeLessThanOrEqual(bar.y + bar.height + 1);
+    }
+    await help.click();
+    const pop = page.locator(".ant-popover");
+    await expect(pop).toContainText("滚轮缩放");
+    await expect(pop).toContainText("Ctrl+Shift+方向键");
+    await shot("editor-narrow-dark.png");
+    await page.keyboard.press("Escape");
+    // Fits at the smallest the program allows, too.
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 800,
+      height: 600,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    const bar2 = (await page.locator(".canvas-bar").boundingBox())!;
+    expect(bar2.height).toBeLessThan(72);
+    const doc = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 1,
+    );
+    expect(doc).toBe(true);
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await cdp.detach();
+  }
+  await expect(page.locator(".canvas-hint")).toBeVisible();
+});
+
+test("undo and redo look different, and a disabled delete reads as disabled in both appearances", async () => {
+  await keyboardCanvas("外观");
+  const undoIcon = page.getByRole("button", { name: "撤销" }).locator("svg");
+  const redoIcon = page.getByRole("button", { name: "重做" }).locator("svg");
+  const tf = (l: Locator) => l.evaluate((el) => getComputedStyle(el).transform);
+  // The same arrow, mirrored: one has the transform, the other none.
+  expect(await tf(undoIcon)).toBe("none");
+  expect(await tf(redoIcon)).not.toBe("none");
+  const del = page.getByRole("button", { name: "删除所选" });
+  await expect(del).toBeDisabled();
+  for (const mode of ["dark", "light"] as const) {
+    await go("SetAppearance", mode);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(del).toBeDisabled();
+    const style = async (l: Locator) =>
+      l.evaluate((el) => {
+        const c = getComputedStyle(el);
+        return { color: c.color, cursor: c.cursor, opacity: c.opacity };
+      });
+    const off = await style(del);
+    expect(off.cursor).toBe("not-allowed");
+    // Not the red of an enabled delete, and clearly dimmer than the title.
+    await cards().first().click();
+    const on = await style(page.getByRole("button", { name: /^删除所选/ }));
+    expect(off.color).not.toBe(on.color);
+    const title = await style(page.locator(".canvas-title"));
+    expect(off.color).not.toBe(title.color);
+    await page.keyboard.press("Escape");
+    await shot(`editor-toolbar-${mode}.png`);
+  }
+  await go("SetAppearance", "dark");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
 test("the page logged no errors or warnings", () => {
   expect(problems).toEqual([]);
 });
 
 test("100 images on one canvas: panning and zooming stay smooth", async () => {
-  test.setTimeout(240000);
+  test.setTimeout(300000);
   const many = await seed(100, [1400, 1000], 100);
-  const fresh = await go<{ id: string }>("CreateCanvas", "一百张");
   const cols = 10;
-  const cardsOn = many.map((a, i) => {
-    const long = 300;
-    const ratio = a.w / a.h;
-    const w = ratio >= 1 ? long : Math.round(long * ratio);
-    const h = ratio >= 1 ? Math.round(long / ratio) : long;
-    return {
-      id: `p${i}`,
-      kind: "image",
-      x: (i % cols) * 340,
-      y: Math.floor(i / cols) * 340,
-      w,
-      h,
-      assetID: a.id,
-    };
-  });
-  const base = await go<Record<string, unknown>>("GetCanvas", fresh.id);
-  await go("SaveCanvas", {
-    ...base,
-    cards: cardsOn,
-    viewport: { x: 40, y: 40, k: 0.4 },
-  });
-  canvasID = fresh.id;
-  await openEditor();
-  await expect(page.locator(".canvas-status")).toHaveText("已保存");
+  // 100 cards in a grid: `long` is the long side of every card, `gap` the spacing.
+  const grid = (long: number, gap: number) =>
+    many.map((a, i) => {
+      const ratio = a.w / a.h;
+      return {
+        id: `p${i}`,
+        kind: "image",
+        x: (i % cols) * (long + gap),
+        y: Math.floor(i / cols) * (long + gap),
+        w: ratio >= 1 ? long : Math.round(long * ratio),
+        h: ratio >= 1 ? Math.round(long / ratio) : long,
+        assetID: a.id,
+      };
+    });
+  const make = async (
+    name: string,
+    cardsOn: unknown[],
+    viewport: { x: number; y: number; k: number },
+  ) => {
+    const fresh = await go<{ id: string }>("CreateCanvas", name);
+    const base = await go<Record<string, unknown>>("GetCanvas", fresh.id);
+    await go("SaveCanvas", { ...base, cards: cardsOn, viewport });
+    canvasID = fresh.id;
+    await openEditor();
+    await expect(page.locator(".canvas-status")).toHaveText("已保存");
+  };
+  await make("一百张", grid(300, 40), { x: 40, y: 40, k: 0.4 });
   await page.getByRole("button", { name: "显示全部卡片" }).click();
   // Let the first images arrive.
   await page.waitForFunction(
@@ -917,30 +1765,53 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
   );
   const stage = (await page.locator(".canvas-stage").boundingBox())!;
   const mid = { x: stage.x + stage.width / 2, y: stage.y + stage.height / 2 };
-  // A recorder of animation frames: the time between frames, and the frames
-  // that took longer than 50 ms.
-  await page.evaluate(() => {
-    const w = window as unknown as {
-      __frames: number[];
-      __rec: boolean;
-      __long: number[];
-    };
-    w.__frames = [];
-    w.__long = [];
-    // Stretches where the page's main thread was busy for over 50 ms.
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__long.push(e.duration);
-    }).observe({ entryTypes: ["longtask"] });
-    w.__rec = true;
-    let last = performance.now();
-    const tick = (now: number) => {
-      if (!w.__rec) return;
-      w.__frames.push(now - last);
-      last = now;
+  // The page records every animation frame (the time since the one before) and
+  // every stretch where its main thread was busy for over 50 ms.
+  const record = () =>
+    page.evaluate(() => {
+      const w = window as unknown as {
+        __frames: number[];
+        __rec: boolean;
+        __long: number[];
+      };
+      w.__frames = [];
+      w.__long = [];
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) w.__long.push(e.duration);
+      }).observe({ entryTypes: ["longtask"] });
+      // The full-size images asked for: distinct addresses (the browser's own
+      // resource list holds only the last 250 and would miss them).
+      const win = window as unknown as { __full: Set<string> };
+      win.__full = new Set();
+      const seeFull = () => {
+        for (const i of document.querySelectorAll<HTMLImageElement>(
+          ".canvas-card img",
+        ))
+          if (i.src.includes("size=full")) win.__full.add(i.src);
+      };
+      new MutationObserver(seeFull).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ["src"],
+      });
+      seeFull();
+      w.__rec = true;
+      let last = performance.now();
+      const tick = (now: number) => {
+        if (!w.__rec) return;
+        w.__frames.push(now - last);
+        last = now;
+        requestAnimationFrame(tick);
+      };
       requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  });
+    });
+  await record();
+  // Input is paced by the screen: one event, then wait for the next frame.
+  const nextFrame = () =>
+    page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => r())),
+    );
   // How long the page's main thread was busy (seconds), from the browser itself.
   const meter = await browser.contexts()[0].newCDPSession(page);
   await meter.send("Performance.enable");
@@ -953,16 +1824,26 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
       layout: get("LayoutDuration") + get("RecalcStyleDuration"),
     };
   };
-  const measure = async (label: string, run: () => Promise<void>) => {
+  const fullRequests = () =>
+    page.evaluate(
+      () => (window as unknown as { __full: Set<string> }).__full.size,
+    );
+  // The frames and busy time are those between the first and the last input: no
+  // idle wait before or after.
+  const measure = async (
+    label: string,
+    run: (step: () => Promise<void>) => Promise<void>,
+  ) => {
+    await nextFrame();
     await page.evaluate(() => {
       const w = window as unknown as { __frames: number[]; __long: number[] };
       w.__frames.length = 0;
       w.__long.length = 0;
     });
     const b0 = await busy();
+    const full0 = await fullRequests();
     const t0 = Date.now();
-    await run();
-    await page.waitForTimeout(250);
+    await run(nextFrame);
     const ms = Date.now() - t0;
     const b1 = await busy();
     const { frames, long } = await page.evaluate(() => {
@@ -982,12 +1863,12 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
       max: +Math.max(...frames).toFixed(1),
       over50: frames.filter((f) => f > 50).length,
       longTasks: long.length,
-      // Share of the time the main thread was busy, and the part spent in script
-      // and in style/layout.
+      longest: long.length ? +Math.max(...long).toFixed(0) : 0,
       busyPct: +(((b1.task - b0.task) / (ms / 1000)) * 100).toFixed(1),
       scriptPct: +(((b1.script - b0.script) / (ms / 1000)) * 100).toFixed(1),
       layoutPct: +(((b1.layout - b0.layout) / (ms / 1000)) * 100).toFixed(1),
       cards: await cards().count(),
+      fullImages: (await fullRequests()) - full0,
     };
     console.log("PERF " + JSON.stringify(stats));
     test
@@ -995,90 +1876,145 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
       .annotations.push({ type: "perf", description: JSON.stringify(stats) });
     return stats;
   };
-  const results = [];
+  const panFrom = async (
+    step: () => Promise<void>,
+    at: { x: number; y: number },
+    moves: number,
+    by: (i: number) => { x: number; y: number },
+  ) => {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    for (let i = 0; i < moves; i++) {
+      const d = by(i);
+      await page.mouse.move(at.x + d.x, at.y + d.y);
+      await step();
+    }
+    await page.mouse.up();
+  };
+  const wheel = async (step: () => Promise<void>, ticks: number) => {
+    await page.mouse.move(mid.x, mid.y);
+    for (let i = 0; i < ticks / 2; i++) {
+      await page.mouse.wheel(0, -120);
+      await step();
+    }
+    for (let i = 0; i < ticks / 2; i++) {
+      await page.mouse.wheel(0, 120);
+      await step();
+    }
+  };
+  // Unthrottled and throttled results are judged separately.
+  const results: Awaited<ReturnType<typeof measure>>[] = [];
+  const slow: Awaited<ReturnType<typeof measure>>[] = [];
   const v0 = await view();
   results.push(
-    await measure("pan (background drag, 60 moves)", async () => {
-      await page.mouse.move(mid.x, mid.y);
-      await page.mouse.down();
-      for (let i = 0; i < 60; i++)
-        await page.mouse.move(mid.x + Math.sin(i / 6) * 220, mid.y + i * 3);
-      await page.mouse.up();
-    }),
+    await measure("pan, all 100 in view (90 moves)", (step) =>
+      panFrom(step, mid, 90, (i) => ({
+        x: Math.sin(i / 6) * 220,
+        y: i * 2,
+      })),
+    ),
   );
   // The drags really moved the view (this is not a still page being timed).
   const v1 = await view();
   expect(Math.hypot(v1.x - v0.x, v1.y - v0.y)).toBeGreaterThan(100);
   results.push(
-    await measure("zoom in/out (wheel, 40 ticks)", async () => {
-      await page.mouse.move(mid.x, mid.y);
-      for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -120);
-      for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 120);
-    }),
+    await measure("zoom, all 100 in view (60 wheel ticks)", (step) =>
+      wheel(step, 60),
+    ),
   );
   await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page.getByRole("button", { name: "回到 100%" }).click();
   results.push(
-    await measure(
-      "zoomed in at 100% (cards in view, pan 60 moves)",
-      async () => {
-        await page.getByRole("button", { name: "回到 100%" }).click();
-        await page.mouse.move(mid.x, mid.y);
-        await page.mouse.down();
-        for (let i = 0; i < 60; i++)
-          await page.mouse.move(mid.x - i * 8, mid.y + Math.cos(i / 5) * 40);
-        await page.mouse.up();
-      },
+    await measure("pan at 100% (90 moves)", (step) =>
+      panFrom(step, mid, 90, (i) => ({
+        x: -i * 6,
+        y: Math.cos(i / 5) * 40,
+      })),
     ),
   );
   results.push(
-    await measure("drag one card (60 moves)", async () => {
-      const c = cards().first();
-      const at = await centerOf(c);
-      await drag(at, { x: 200, y: 120 });
+    await measure("drag one card (90 moves)", async (step) => {
+      const at = await centerOf(cards().first());
+      await panFrom(step, at, 90, (i) => ({ x: i * 2, y: i }));
     }),
   );
-  // The same pan on a CPU four times slower, for the margin on a weaker machine.
+  // The same on a CPU four times slower, for the margin on a weaker machine.
   const cdpSession = await browser.contexts()[0].newCDPSession(page);
   await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   try {
     await page.getByRole("button", { name: "显示全部卡片" }).click();
-    results.push(
-      await measure(
-        "all 100 in view, 4x slower CPU (pan 60 moves)",
-        async () => {
-          await page.mouse.move(mid.x, mid.y);
-          await page.mouse.down();
-          for (let i = 0; i < 60; i++)
-            await page.mouse.move(mid.x + Math.sin(i / 6) * 220, mid.y + i * 3);
-          await page.mouse.up();
-        },
+    slow.push(
+      await measure("all 100 in view, CPU 4x slower (pan, 90 moves)", (step) =>
+        panFrom(step, mid, 90, (i) => ({
+          x: Math.sin(i / 6) * 220,
+          y: i * 2,
+        })),
       ),
     );
-    results.push(
-      await measure(
-        "all 100 in view, 4x slower CPU (zoom 40 ticks)",
-        async () => {
-          await page.mouse.move(mid.x, mid.y);
-          for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -120);
-          for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 120);
-        },
+    slow.push(
+      await measure("all 100 in view, CPU 4x slower (zoom, 60 ticks)", (step) =>
+        wheel(step, 60),
       ),
     );
   } finally {
     await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   }
-  await page.evaluate(() => {
-    (window as unknown as { __rec: boolean }).__rec = false;
-  });
   // Cards far outside are not rendered at all.
   await page.getByRole("button", { name: "回到 100%" }).click();
   await expect.poll(() => cards().count()).toBeLessThan(100);
   const rendered = await cards().count();
   console.log("PERF rendered while zoomed in: " + rendered + " of 100 cards");
-  // A generous floor: a 60 Hz screen gives 16.7 ms; the p95 must stay far from a stall.
-  for (const r of results) expect(r.p95, r.label).toBeLessThan(60);
   await shot("editor-100-dark.png");
+
+  // 400 %: cards a little over 258 units across are above the preview size on
+  // screen (258 x 4 > 1024 device pixels), so every card that comes into view
+  // fetches and decodes its full image. Panning along the grid brings new ones in
+  // on almost every frame.
+  await page.evaluate(() => {
+    (window as unknown as { __rec: boolean }).__rec = false;
+  });
+  await make("四倍", grid(260, 20), { x: 40, y: 40, k: 4 });
+  await record();
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll<HTMLImageElement>(".canvas-card img").length >
+      0,
+    undefined,
+    { timeout: 30000 },
+  );
+  expect((await view()).k).toBeCloseTo(4, 3);
+  // At 400 % the cards fill the screen, so the pan is made with Space held.
+  const four = await measure(
+    "400%, panning over cards that load full images (120 moves)",
+    async (step) => {
+      await page.keyboard.down(" ");
+      try {
+        await panFrom(step, mid, 120, (i) => ({ x: -i * 40, y: -i * 12 }));
+      } finally {
+        await page.keyboard.up(" ");
+      }
+    },
+  );
+  results.push(four);
+  expect(four.fullImages).toBeGreaterThan(3);
+  expect(
+    Math.hypot((await view()).x - 40, (await view()).y - 40),
+  ).toBeGreaterThan(1500);
+  // Frames and stalls: unthrottled, the screen's own rhythm; no stall over 100 ms.
+  for (const r of results) {
+    expect(r.p95, `${r.label}: p95 frame gap (ms)`).toBeLessThan(25);
+    expect(r.longest, `${r.label}: longest task (ms)`).toBeLessThan(100);
+  }
+  // On the slower CPU a stall must still not freeze the page.
+  for (const r of slow) {
+    expect(r.p95, `${r.label}: p95 frame gap (ms)`).toBeLessThan(60);
+    expect(r.longest, `${r.label}: longest task (ms)`).toBeLessThan(250);
+  }
+  await page.evaluate(() => {
+    (window as unknown as { __rec: boolean }).__rec = false;
+  });
   // All 100 in view, in both appearances.
+  await make("一百张外观", grid(300, 40), { x: 40, y: 40, k: 0.4 });
   for (const mode of ["dark", "light"] as const) {
     await go("SetAppearance", mode);
     await page.reload();

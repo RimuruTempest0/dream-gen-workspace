@@ -11,10 +11,13 @@ import {
   centerOf,
   fitView,
   intersects,
+  neighbourInDirection,
   newCardLongSide,
   pickTier,
   placeCards,
   resizeFromCorner,
+  sameView,
+  scaleCard,
   visibleRect,
   wheelFactor,
   zoomAround,
@@ -195,6 +198,125 @@ test("a corner resizes in proportion and the opposite corner stays", () => {
   expect(Math.max(r.w, r.h)).toBeCloseTo(MIN_CARD, 6);
   r = resizeFromCorner(card, "se", { x: 1e7, y: 1e7 });
   expect(Math.max(r.w, r.h)).toBeCloseTo(MAX_CARD, 6);
+});
+
+test("a Ctrl + wheel notch zooms like a plain notch; only small deltas are a pinch", () => {
+  const plain = wheelFactor(-100);
+  // A mouse wheel held with Ctrl: whole notches (pixels or lines), same step.
+  expect(wheelFactor(-100, 0, true)).toBeCloseTo(plain, 10);
+  expect(wheelFactor(-3, 1, true)).toBeCloseTo(wheelFactor(-3, 1), 10);
+  expect(wheelFactor(-100, 0, true)).toBeLessThan(1.3);
+  // A trackpad pinch: small pixel deltas, faster per pixel than the plain wheel.
+  expect(wheelFactor(-4, 0, true)).toBeCloseTo(Math.exp(0.04), 10);
+  expect(wheelFactor(-4, 0, true)).toBeGreaterThan(wheelFactor(-4));
+  // The two meet without a jump of more than one step.
+  expect(wheelFactor(-39, 0, true)).toBeGreaterThan(1);
+  expect(sameView({ x: 1, y: 2, k: 3 }, { x: 1, y: 2, k: 3 })).toBe(true);
+  expect(sameView({ x: 1, y: 2, k: 3 }, { x: 1, y: 2, k: 3.1 })).toBe(false);
+});
+
+test("a resize in whole numbers keeps the proportions as exactly as whole numbers allow", () => {
+  const card: Rect = { x: 100, y: 200, w: 301, h: 199 };
+  for (const corner of ["nw", "ne", "sw", "se"] as const) {
+    for (const f of [0.37, 0.8, 1.013, 1.9, 2.77]) {
+      const p = {
+        x:
+          corner === "nw" || corner === "sw"
+            ? 100 + 301 - 301 * f
+            : 100 + 301 * f,
+        y:
+          corner === "nw" || corner === "ne"
+            ? 200 + 199 - 199 * f
+            : 200 + 199 * f,
+      };
+      const r = resizeFromCorner(card, corner, p, true);
+      expect(Number.isInteger(r.x) && Number.isInteger(r.y)).toBe(true);
+      expect(Number.isInteger(r.w) && Number.isInteger(r.h)).toBe(true);
+      // The short side follows the rounded long side, to within half a unit.
+      expect(Math.abs(r.h - (r.w * 199) / 301)).toBeLessThanOrEqual(0.5);
+      // The corner opposite to the one dragged did not move.
+      const ax = corner === "nw" || corner === "sw" ? 401 : 100;
+      const ay = corner === "nw" || corner === "ne" ? 399 : 200;
+      expect(corner === "nw" || corner === "sw" ? r.x + r.w : r.x).toBe(ax);
+      expect(corner === "nw" || corner === "ne" ? r.y + r.h : r.y).toBe(ay);
+    }
+  }
+  // Pointing at the very corner is no change at all (a click on a handle).
+  expect(resizeFromCorner(card, "se", { x: 401, y: 399 }, true)).toEqual(card);
+});
+
+test("the keyboard scales a card about its centre, in whole numbers, within the limits", () => {
+  const card = { id: "a", x: 100, y: 100, w: 300, h: 200 };
+  const bigger = scaleCard(card, 1.1);
+  expect(bigger.w).toBe(330);
+  expect(bigger.h).toBe(220);
+  expect(bigger.x + bigger.w / 2).toBeCloseTo(250, 0);
+  expect(bigger.y + bigger.h / 2).toBeCloseTo(200, 0);
+  const smaller = scaleCard(card, 1 / 1.1);
+  expect(smaller.w).toBe(273);
+  expect(Math.abs(smaller.h - (273 * 2) / 3)).toBeLessThanOrEqual(0.5);
+  // At the limits it stays put and returns the card itself (no history step).
+  const tiny = { id: "t", x: 0, y: 0, w: MIN_CARD, h: MIN_CARD };
+  expect(scaleCard(tiny, 0.5)).toBe(tiny);
+  const huge = { id: "h", x: 0, y: 0, w: MAX_CARD, h: MAX_CARD / 2 };
+  expect(scaleCard(huge, 2)).toBe(huge);
+});
+
+test("arrow keys move the focus to the nearest card that way", () => {
+  const c = (id: string, x: number, y: number) => ({
+    id,
+    x,
+    y,
+    w: 100,
+    h: 100,
+  });
+  const cards = [
+    c("mid", 300, 300),
+    c("left", 100, 300),
+    c("right", 500, 310),
+    c("up", 300, 100),
+    c("down", 300, 500),
+    c("far", 900, 300),
+  ];
+  const mid = cards[0];
+  expect(neighbourInDirection(cards, mid, "left")?.id).toBe("left");
+  expect(neighbourInDirection(cards, mid, "right")?.id).toBe("right");
+  expect(neighbourInDirection(cards, mid, "up")?.id).toBe("up");
+  expect(neighbourInDirection(cards, mid, "down")?.id).toBe("down");
+  // Nothing further that way: no neighbour (the focus stays).
+  expect(neighbourInDirection(cards, cards[5], "right")).toBeNull();
+  // Sideways offset counts: a card straight ahead beats a nearer one far to the side.
+  const side = [c("a", 0, 0), c("ahead", 400, 0), c("aside", 150, 400)];
+  expect(neighbourInDirection(side, side[0], "right")?.id).toBe("ahead");
+});
+
+test("adding to a canvas of about 2000 cards stays fast", () => {
+  // 50 x 40 cards in a grid with small gaps, so the middle is densely taken.
+  const existing: Rect[] = [];
+  for (let x = 0; x < 50; x++)
+    for (let y = 0; y < 40; y++)
+      existing.push({ x: x * 330, y: y * 330, w: 300, h: 300 });
+  const sizes = Array.from({ length: 24 }, (_, i) => ({
+    w: 300 - (i % 3) * 30,
+    h: 220 + (i % 4) * 30,
+  }));
+  const center = { x: 25 * 330, y: 20 * 330 };
+  const t0 = performance.now();
+  const spots = placeCards(sizes, center, existing, 1200);
+  const took = performance.now() - t0;
+  expect(took).toBeLessThan(200);
+  // Still correct: nothing lands on an existing card or on another new one.
+  const placed = spots.map((p, i) => ({ ...p, ...sizes[i] }));
+  for (const p of placed) {
+    for (const e of existing) expect(intersects(p, e)).toBe(false);
+  }
+  for (let i = 0; i < placed.length; i++)
+    for (let j = i + 1; j < placed.length; j++)
+      expect(intersects(placed[i], placed[j])).toBe(false);
+  // And the same for a search that finds nothing near: below everything.
+  const t1 = performance.now();
+  placeCards(sizes.slice(0, 4), { x: 0, y: 0 }, existing, 1200);
+  expect(performance.now() - t1).toBeLessThan(200);
 });
 
 const doc = (n: number): Doc => ({
