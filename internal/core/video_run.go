@@ -21,14 +21,20 @@ package core
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -67,6 +73,16 @@ type VideoTask struct {
 	// AutoDownloads counts the automatic downloads again; DownloadRetryAt is when the next is due.
 	AutoDownloads   int    `json:"autoDownloads,omitempty"`
 	DownloadRetryAt string `json:"downloadRetryAt,omitempty"`
+	// NotBefore is when a resend may first be sent.
+	NotBefore string `json:"notBefore,omitempty"`
+	// Lost: the result is unknown (shown so), but the provider accepted the task,
+	// so it is still asked about now and then; a clip that turns out finished is kept.
+	Lost bool `json:"lost,omitempty"`
+	// CheckErrors counts the checks in a row that could not be made or read, and
+	// CheckProblem says why the last one failed (nothing is resent for these).
+	CheckErrors  int    `json:"checkErrors,omitempty"`
+	CheckProblem string `json:"checkProblem,omitempty"`
+	LastCheckAt  string `json:"lastCheckAt,omitempty"`
 }
 
 // activeVideo says whether a task is still being worked on (download_failed waits
@@ -79,6 +95,10 @@ func activeVideo(status string) bool {
 func startedVideo(status string) bool {
 	return status == "submitting" || status == "polling" || status == "downloading"
 }
+
+// underWay is a task that counts against the limit: started, and not one that is
+// only being asked about for a result nobody expects any more.
+func underWay(t VideoTask) bool { return startedVideo(t.Status) && !t.Lost }
 
 // clipFile is where the finished video of a task is kept.
 func clipFile(id string) string { return videoDir + "/" + id + ".mp4" }
@@ -144,7 +164,7 @@ func (s *Service) videoUsesConnectionLocked(id string) bool {
 		return false
 	}
 	for _, t := range tasks {
-		if t.ConnectionID == id {
+		if t.ConnectionID == id && !t.Lost {
 			return true
 		}
 	}
@@ -155,7 +175,26 @@ func (s *Service) videoUsesConnectionLocked(id string) bool {
 // cannot be moved or replaced meanwhile).
 func (s *Service) videoBusyLocked() bool {
 	tasks, e := s.listVideoTasks("queued", "submitting", "polling", "downloading")
-	return e == nil && len(tasks) > 0
+	if e != nil {
+		return false
+	}
+	for _, t := range tasks {
+		if !t.Lost {
+			return true
+		}
+	}
+	return false
+}
+
+// videoUnsentLocked counts the requests that would be lost if the program closed
+// now: queued ones (never sent) and ones being sent (the answer with the task id
+// would not be seen). Accepted ones are asked about again after a restart.
+func (s *Service) videoUnsentLocked() int {
+	tasks, e := s.listVideoTasks("queued", "submitting")
+	if e != nil {
+		return 0
+	}
+	return len(tasks)
 }
 
 // videoConnKeyLocked is the 视频服务 a task goes to, with its key.
@@ -219,7 +258,7 @@ func (s *Service) videoPass() {
 	for _, t := range tasks {
 		// A queued task a goroutine has just taken is under way too, though it is
 		// not marked "submitting" yet.
-		if startedVideo(t.Status) || s.videoBusy[t.ID] {
+		if underWay(t) || (s.videoBusy[t.ID] && !t.Lost) {
 			started++
 		}
 	}
@@ -239,7 +278,7 @@ func (s *Service) videoPass() {
 		}
 		switch t.Status {
 		case "queued":
-			if started < maxVideoInflight {
+			if started < maxVideoInflight && due(t.NotBefore) {
 				started++
 				run = append(run, job{t.ID, s.videoSubmit})
 			}
@@ -299,22 +338,58 @@ func (s *Service) videoFail(id, reason string, status int) {
 	}
 }
 
-// videoUnknownLocked ends a task whose result cannot be learned. Unless it has
-// been resent twice already, a new task of the same request is queued for it
-// (the customer is told it may be billed twice). The caller holds the lock.
-func (s *Service) videoUnknownLocked(t *VideoTask, reason string) {
-	t.Status, t.Error, t.FinishedAt, t.UpdatedAt = "unknown", reason, Now(), Now()
-	if t.Attempt >= maxVideoResends {
+// requestHeldLocked says whether the shot card still holds the request: a request
+// of a canvas or shot that was deleted meanwhile is never sent, and never sent
+// again. The caller holds the lock.
+func (s *Service) requestHeldLocked(t VideoTask) bool {
+	c, e := s.loadCanvas(t.CanvasID)
+	if e != nil {
+		return false
+	}
+	for _, card := range c.Cards {
+		if card.ID == t.CardID && card.Kind == cardShot && slices.Contains(card.ClipRequests, t.RequestID) {
+			return true
+		}
+	}
+	return false
+}
+
+// videoUnknownLocked records that the result of a task cannot be learned. Unless
+// noResend is set, it has been resent twice already, or the shot is gone, a new
+// task of the same request is queued for it, to be sent after videoResendWait
+// (the customer is told it may be billed twice). A task the provider accepted is
+// still asked about now and then (free): if it turns out finished, its clip is
+// kept. A task that never got a task id is "unknown" for good. The caller holds
+// the lock.
+func (s *Service) videoUnknownLocked(t *VideoTask, reason string, noResend bool) {
+	t.Error, t.UpdatedAt = reason, Now()
+	if t.RemoteID != "" {
+		t.Lost = true
+		t.NextPollAt = time.Now().Add(videoLostPollEvery).UTC().Format(time.RFC3339Nano)
+	} else {
+		t.Status, t.FinishedAt = "unknown", Now()
+	}
+	if noResend || t.Attempt >= maxVideoResends || !s.requestHeldLocked(*t) {
 		_ = s.store.Put("video_task", t.ID, *t)
-		_ = s.store.appendLog("warn", "video", t.RequestID, s.msg("video.log.unknownFinal", "n", maxVideoResends, "reason", reason))
+		key := "video.log.unknownStop"
+		if t.Attempt >= maxVideoResends {
+			key = "video.log.unknownFinal"
+		}
+		if key == "video.log.unknownFinal" {
+			_ = s.store.appendLog("warn", "video", t.RequestID, s.msg(key, "n", t.Attempt, "reason", reason))
+		} else {
+			_ = s.store.appendLog("warn", "video", t.RequestID, s.msg(key, "reason", reason))
+		}
 		return
 	}
 	next := *t
 	next.ID, next.Attempt, next.ResendOf, next.ResentAs = NewID(), t.Attempt+1, t.ID, ""
 	next.RemoteID, next.Error, next.HTTPStatus, next.File, next.Bytes = "", "", 0, "", 0
 	next.Status, next.CreatedAt, next.UpdatedAt = "queued", Now(), Now()
+	next.NotBefore = time.Now().Add(videoResendWait).UTC().Format(time.RFC3339Nano)
 	next.SubmittedAt, next.AcceptedAt, next.FinishedAt, next.NextPollAt = "", "", "", ""
 	next.AutoDownloads, next.DownloadRetryAt = 0, ""
+	next.Lost, next.CheckErrors, next.CheckProblem, next.LastCheckAt = false, 0, "", ""
 	t.ResentAs = next.ID
 	// The old task first: a task that says "resent" while the new one is missing
 	// is harmless; two live tasks for one request would not be.
@@ -323,16 +398,32 @@ func (s *Service) videoUnknownLocked(t *VideoTask, reason string) {
 	_ = s.store.appendLog("warn", "video", t.RequestID, s.msg("video.log.resend", "n", next.Attempt, "reason", reason))
 }
 
+// videoStopWatchingLocked ends a task the program has asked about for a day
+// without learning anything: "unknown", and never sent again. The caller holds
+// the lock.
+func (s *Service) videoStopWatchingLocked(t *VideoTask, reason string) {
+	t.Status, t.Lost, t.Error, t.FinishedAt, t.UpdatedAt = "unknown", false, reason, Now(), Now()
+	_ = s.store.Put("video_task", t.ID, *t)
+	_ = s.store.appendLog("warn", "video", t.RequestID, s.msg("video.log.unknownStop", "reason", reason))
+}
+
 // recoverVideoTasks runs when the program starts: a task that was being sent has
-// no task id, so its result is unknown; the rest go on where they were (accepted
-// tasks are polled again, never sent again).
+// no task id, so its result is unknown; a request that was only queued was never
+// sent, and is not sent now (the customer asked for it in another session: it
+// fails, free, and can be asked for again); the rest go on where they were
+// (accepted tasks are asked about again, never sent again).
 func (s *Service) recoverVideoTasks() error {
-	tasks, e := s.listVideoTasks("submitting", "download_failed", "polling")
+	tasks, e := s.listVideoTasks("queued", "submitting", "download_failed", "polling")
 	if e != nil {
 		return e
 	}
 	for _, t := range tasks {
 		switch {
+		case t.Status == "queued":
+			t.Status, t.Error, t.FinishedAt, t.UpdatedAt = "failed", s.msg("video.err.notSentOnExit"), Now(), Now()
+			if e = s.store.Put("video_task", t.ID, t); e != nil {
+				return e
+			}
 		case t.Status == "polling":
 			// Asked for again at once, not at the time the closed program had set.
 			t.NextPollAt, t.UpdatedAt = "", Now()
@@ -340,7 +431,8 @@ func (s *Service) recoverVideoTasks() error {
 				return e
 			}
 		case t.Status == "submitting" && t.RemoteID == "":
-			s.videoUnknownLocked(&t, s.msg("video.err.interrupted"))
+			s.videoUnknownLocked(&t, s.msg("video.err.interrupted"), false)
+			s.videoLedgerLocked(t, false, "interrupted")
 		case t.Status == "download_failed" && t.RemoteID != "":
 			// A recent result that could not be saved is fetched again (a free GET).
 			if when, err := time.Parse(time.RFC3339Nano, t.UpdatedAt); err == nil && time.Since(when) < autoDownloadWindow {
@@ -377,6 +469,56 @@ func (s *Service) videoRequest(ctx context.Context, method, address, key string,
 	defer resp.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	return resp.StatusCode, b, e
+}
+
+// notSent says whether an error of the POST proves that nothing was sent: the
+// connection was never made (dial, proxy, DNS) or never got past the TLS
+// handshake. Such a request cannot have been received, so it is a clear failure
+// (nothing to charge, nothing to send again by itself), not an unknown result.
+func notSent(err error) bool {
+	if err == nil {
+		return false
+	}
+	var op *net.OpError
+	if errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect") {
+		return true
+	}
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return true
+	}
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var verify *tls.CertificateVerificationError
+	var header tls.RecordHeaderError
+	if errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid) || errors.As(err, &verify) || errors.As(err, &header) {
+		return true
+	}
+	text := err.Error()
+	return strings.Contains(text, "TLS handshake") || strings.Contains(text, "proxyconnect") || strings.Contains(text, "tls: failed to verify")
+}
+
+// bodyError is the message of a JSON answer that carries an "error" (a 2xx answer
+// with an error and no task id is a refusal), or "".
+func bodyError(b []byte, key, lang string) string {
+	var r struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(b, &r) != nil || len(r.Error) == 0 || string(r.Error) == "null" || string(r.Error) == "false" {
+		return ""
+	}
+	if m := videoFailText(b, key, lang); m != "" {
+		return m
+	}
+	return redactIn(lang, strings.Trim(string(r.Error), `"`), key)
+}
+
+// maybeAccepted says whether a refusal status leaves it open that the request was
+// received after all: a gateway (502, 504, 520-524) may answer for a provider
+// that took the request. These are still never sent again by themselves.
+func maybeAccepted(status int) bool {
+	return status == 502 || status == 504 || (status >= 520 && status <= 524)
 }
 
 // videoSubmit sends a queued task once. Before anything leaves the program the
@@ -425,26 +567,36 @@ func (s *Service) videoSubmit(id string) {
 		s.videoFail(id, s.redact(e.Error(), key), 0)
 		return
 	}
-	// The moment of no return: after this the request may have been billed.
-	_, ok := s.updateVideo(id, func(cur *VideoTask) bool {
-		if cur.Status != "queued" || s.paused {
-			return false
-		}
-		cur.Status, cur.SubmittedAt = "submitting", Now()
-		return true
-	})
-	if !ok {
+	// The moment of no return: after this the request may have been billed. A
+	// request whose canvas or shot is gone (deleted while it waited) is not sent.
+	s.mu.Lock()
+	var cur VideoTask
+	if s.store.Get("video_task", id, &cur) != nil || cur.Status != "queued" || s.paused {
+		s.mu.Unlock()
 		return
 	}
-	s.mu.Lock()
+	if !s.requestHeldLocked(cur) {
+		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.msg("video.err.cardGone"), Now(), Now()
+		_ = s.store.Put("video_task", cur.ID, cur)
+		_ = s.store.appendLog("warn", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
+		s.mu.Unlock()
+		return
+	}
+	cur.Status, cur.SubmittedAt, cur.UpdatedAt = "submitting", Now(), Now()
+	if s.store.Put("video_task", cur.ID, cur) != nil {
+		s.mu.Unlock()
+		return
+	}
 	_ = s.store.appendLog("info", "video", t.RequestID, s.msg("video.log.submit", "attempt", t.Attempt+1, "model", t.Model, "seconds", t.Seconds, "refs", len(refs), "size", len(body)/1024))
 	s.mu.Unlock()
 	s.videoChanged()
 	ctx, cancel := context.WithTimeout(s.ctx, videoPostTimeout)
 	status, resp, err := s.videoRequest(ctx, http.MethodPost, conn.BaseURL+"/videos", key, body)
 	cancel()
-	if s.ctx.Err() != nil {
-		return // closing: the task stays "submitting" and is unknown when the program starts
+	// Closing: an answer that came is still recorded (it carries the task id); with
+	// none, the task stays "submitting" and is unknown when the program starts.
+	if s.ctx.Err() != nil && err != nil {
+		return
 	}
 	s.videoSent(t, key, status, resp, err)
 }
@@ -477,23 +629,43 @@ func (s *Service) videoSent(t VideoTask, key string, status int, resp []byte, er
 		return
 	}
 	cur.HTTPStatus = status
+	fail := func(reason string, accepted bool) {
+		cur.Status, cur.FinishedAt, cur.Error = "failed", Now(), reason
+		_ = s.store.appendLog("error", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
+		s.videoLedgerLocked(cur, accepted, reason)
+	}
 	switch {
 	case status >= 300:
 		// Refused: the provider does not charge for 4xx and 5xx (its published rule);
-		// a redirect was not accepted either.
-		cur.Status, cur.FinishedAt = "failed", Now()
-		cur.Error = s.msg("video.err.refused", "status", status, "error", apiMessage(resp, key, lang))
-		_ = s.store.appendLog("error", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
+		// a redirect was not accepted either. A gateway's 502 or 504 may have been
+		// answered for a provider that took the request: it is not sent again, and
+		// the customer is told to look at the provider's own page first.
+		if maybeAccepted(status) {
+			fail(s.msg("video.err.refusedMaybe", "status", status, "error", apiMessage(resp, key, lang)), false)
+		} else {
+			fail(s.msg("video.err.refused", "status", status, "error", apiMessage(resp, key, lang)), false)
+		}
+	case err != nil && status == 0 && notSent(err):
+		fail(s.msg("video.err.notSent", "error", s.redact(err.Error(), key)), false)
 	case err != nil && status == 0:
-		s.videoUnknownLocked(&cur, s.msg("video.err.noReply", "error", s.redact(err.Error(), key)))
+		s.videoLedgerLocked(cur, false, "no reply")
+		s.videoUnknownLocked(&cur, s.msg("video.err.noReply", "error", s.redact(err.Error(), key)), false)
+		return
 	case remoteID(resp) == "":
-		s.videoUnknownLocked(&cur, s.msg("video.err.noTaskID"))
+		if m := bodyError(resp, key, lang); m != "" {
+			// An error in the body of a 2xx answer is a refusal like any other.
+			fail(s.msg("video.err.refused", "status", status, "error", m), false)
+			break
+		}
+		s.videoLedgerLocked(cur, false, "no task id")
+		s.videoUnknownLocked(&cur, s.msg("video.err.noTaskID"), false)
+		return
 	default:
 		cur.Status, cur.RemoteID, cur.AcceptedAt, cur.Error = "polling", remoteID(resp), Now(), ""
 		cur.NextPollAt = time.Now().Add(videoFirstPoll).UTC().Format(time.RFC3339Nano)
 		cur.UpdatedAt = Now()
 		_ = s.store.Put("video_task", cur.ID, cur)
-		s.videoLedgerLocked(cur)
+		s.videoLedgerLocked(cur, true, "")
 		_ = s.store.appendLog("info", "video", cur.RequestID, s.msg("video.log.accepted", "attempt", cur.Attempt+1, "status", status))
 		return
 	}
@@ -501,10 +673,12 @@ func (s *Service) videoSent(t VideoTask, key string, status int, resp []byte, er
 	_ = s.store.Put("video_task", cur.ID, cur)
 }
 
-// videoLedgerLocked adds an accepted request, with its estimated cost, to
+// videoLedgerLocked adds a sent request, with its estimated cost, to
 // videos/video-ledger.jsonl (kept in the data folder, for checking against the
-// provider's own account page during the test phase).
-func (s *Service) videoLedgerLocked(t VideoTask) {
+// provider's own account page during the test phase). Requests the provider did
+// not clearly accept are written too (accepted: false, with the note): they may
+// still have been billed.
+func (s *Service) videoLedgerLocked(t VideoTask, accepted bool, note string) {
 	dir := filepath.Join(s.store.Root, videoDir)
 	if os.MkdirAll(dir, 0700) != nil {
 		return
@@ -514,7 +688,7 @@ func (s *Service) videoLedgerLocked(t VideoTask) {
 		return
 	}
 	defer f.Close()
-	line, _ := json.Marshal(map[string]any{"at": Now(), "request": t.RequestID, "task": t.ID, "attempt": t.Attempt, "canvas": t.CanvasID, "shot": t.CardID, "model": t.Model, "seconds": t.Seconds, "resolution": t.Resolution, "estimatedYuan": t.EstimateYuan})
+	line, _ := json.Marshal(map[string]any{"at": Now(), "request": t.RequestID, "task": t.ID, "attempt": t.Attempt, "canvas": t.CanvasID, "shot": t.CardID, "model": t.Model, "seconds": t.Seconds, "resolution": t.Resolution, "estimatedYuan": t.EstimateYuan, "accepted": accepted, "status": t.HTTPStatus, "note": note})
 	fmt.Fprintln(f, string(line))
 }
 
@@ -544,6 +718,70 @@ func videoFailText(b []byte, key, lang string) string {
 		}
 	}
 	return ""
+}
+
+// checkBackoff is the wait after the n-th failed check in a row: the usual
+// interval, doubling up to videoCheckBackoffMax.
+func checkBackoff(n int) time.Duration {
+	wait := videoPollEvery
+	for i := 1; i < n && wait < videoCheckBackoffMax; i++ {
+		wait *= 2
+	}
+	return min(wait, videoCheckBackoffMax)
+}
+
+// videoCheckFailed records a check that could not be made or read (no network, a
+// bad answer): nothing is learned from it, so nothing is resent. The program
+// asks again later, with a growing wait, for up to a day.
+func (s *Service) videoCheckFailed(id, problem string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var cur VideoTask
+	if s.store.Get("video_task", id, &cur) != nil || cur.Status != "polling" {
+		return
+	}
+	cur.CheckErrors++
+	cur.CheckProblem, cur.LastCheckAt, cur.UpdatedAt = problem, Now(), Now()
+	if accepted, _ := time.Parse(time.RFC3339Nano, cur.AcceptedAt); !accepted.IsZero() && time.Since(accepted) > videoWatchMax {
+		s.videoStopWatchingLocked(&cur, s.msg("video.err.checkGaveUp", "hours", int(videoWatchMax/time.Hour), "reason", problem))
+		return
+	}
+	wait := checkBackoff(cur.CheckErrors)
+	cur.NextPollAt = time.Now().Add(wait).UTC().Format(time.RFC3339Nano)
+	_ = s.store.Put("video_task", cur.ID, cur)
+	if cur.CheckErrors <= 3 || cur.CheckErrors%10 == 0 {
+		_ = s.store.appendLog("warn", "video", cur.RequestID, s.msg("video.log.checkFailed", "attempt", cur.Attempt+1, "n", cur.CheckErrors, "seconds", int(wait.Seconds()), "reason", problem))
+	}
+}
+
+// videoStillRunning handles a check that succeeded and said "not finished". Only
+// this can make the result unknown by waiting: more than videoGiveUp since the
+// request was accepted, and the provider says it is still not done.
+func (s *Service) videoStillRunning(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var cur VideoTask
+	if s.store.Get("video_task", id, &cur) != nil || cur.Status != "polling" {
+		return
+	}
+	cur.CheckErrors, cur.CheckProblem, cur.LastCheckAt, cur.UpdatedAt = 0, "", Now(), Now()
+	accepted, _ := time.Parse(time.RFC3339Nano, cur.AcceptedAt)
+	since := time.Since(accepted)
+	switch {
+	case accepted.IsZero():
+	case since > videoWatchMax:
+		s.videoStopWatchingLocked(&cur, s.msg("video.err.tooLong", "minutes", int(videoWatchMax/time.Minute)))
+		return
+	case since > videoGiveUp && !cur.Lost:
+		s.videoUnknownLocked(&cur, s.msg("video.err.tooLong", "minutes", int(videoGiveUp/time.Minute)), false)
+		return
+	}
+	every := videoPollEvery
+	if cur.Lost {
+		every = videoLostPollEvery
+	}
+	cur.NextPollAt = time.Now().Add(every).UTC().Format(time.RFC3339Nano)
+	_ = s.store.Put("video_task", cur.ID, cur)
 }
 
 // videoPoll asks for an accepted task once.
@@ -587,12 +825,15 @@ func (s *Service) videoPoll(id string) {
 		}
 	}
 	switch {
-	case problem == "" && state == "done":
+	case problem != "":
+		s.videoCheckFailed(id, problem)
+	case state == "done":
 		_, ok := s.updateVideo(id, func(cur *VideoTask) bool {
 			if cur.Status != "polling" {
 				return false
 			}
 			cur.Status, cur.NextPollAt, cur.DownloadRetryAt, cur.Error = "downloading", "", "", ""
+			cur.Lost, cur.CheckErrors, cur.CheckProblem = false, 0, ""
 			return true
 		})
 		if ok {
@@ -601,30 +842,14 @@ func (s *Service) videoPoll(id string) {
 			s.mu.Unlock()
 			s.videoDownload(id)
 		}
-	case problem == "" && state == "failed":
+	case state == "failed":
 		reason := videoFailText(resp, key, lang)
 		if reason == "" {
 			reason = s.msg("video.err.failedRemote")
 		}
 		s.videoFail(id, reason, status)
 	default:
-		accepted, _ := time.Parse(time.RFC3339Nano, t.AcceptedAt)
-		if !accepted.IsZero() && time.Since(accepted) > videoGiveUp {
-			s.mu.Lock()
-			var cur VideoTask
-			if s.store.Get("video_task", id, &cur) == nil && cur.Status == "polling" {
-				s.videoUnknownLocked(&cur, s.msg("video.err.tooLong", "minutes", int(videoGiveUp/time.Minute)))
-			}
-			s.mu.Unlock()
-			return
-		}
-		s.updateVideo(id, func(cur *VideoTask) bool {
-			if cur.Status != "polling" {
-				return false
-			}
-			cur.NextPollAt = time.Now().Add(videoPollEvery).UTC().Format(time.RFC3339Nano)
-			return true
-		})
+		s.videoStillRunning(id)
 	}
 }
 
@@ -683,6 +908,15 @@ func (s *Service) videoDownload(id string) {
 	if ok {
 		s.mu.Lock()
 		_ = s.store.appendLog("info", "video", done.RequestID, s.msg("video.log.downloaded", "attempt", done.Attempt+1, "kb", len(data)/1024))
+		// The request has its clip: a resend that was not sent yet is not needed.
+		if siblings, err := s.videoTasksOf([]string{done.RequestID}); err == nil {
+			for _, x := range siblings[done.RequestID] {
+				if x.Status == "queued" {
+					x.Status, x.Error, x.FinishedAt, x.UpdatedAt = "failed", s.msg("video.err.notNeeded"), Now(), Now()
+					_ = s.store.Put("video_task", x.ID, x)
+				}
+			}
+		}
 		s.mu.Unlock()
 	}
 }
@@ -758,8 +992,14 @@ func (s *Service) RetryClipDownload(requestID string) error {
 	if e != nil {
 		return e
 	}
-	t, ok := latestVideoTask(tasks[requestID])
-	if !ok || t.Status != "download_failed" {
+	var t VideoTask
+	ok := false
+	for _, x := range tasks[requestID] {
+		if x.Status == "download_failed" && (!ok || x.Attempt > t.Attempt) {
+			t, ok = x, true
+		}
+	}
+	if !ok {
 		return s.fail("canvas.clips.nothingToDownload")
 	}
 	t.Status, t.Error, t.AutoDownloads, t.DownloadRetryAt, t.UpdatedAt = "downloading", "", 0, "", Now()

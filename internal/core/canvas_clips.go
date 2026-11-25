@@ -373,7 +373,10 @@ type ClipState struct {
 	Resends   int    `json:"resends"`
 	Error     string `json:"error,omitempty"`
 	// LastUnknown is the reason the result of an earlier attempt was unknown, while a resend is under way.
-	LastUnknown  string  `json:"lastUnknown,omitempty"`
+	LastUnknown string `json:"lastUnknown,omitempty"`
+	// Problem is why the last look at the request failed (no network, a bad answer):
+	// the program keeps asking, and nothing is resent for it.
+	Problem      string  `json:"problem,omitempty"`
 	EstimateYuan float64 `json:"estimateYuan,omitempty"`
 }
 
@@ -442,7 +445,10 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			continue
 		}
 		first := list[0]
-		for _, t := range list {
+		// A finished clip of any attempt is the clip of the request (the earliest one):
+		// a task given up on as unknown may still have come through.
+		var won *VideoTask
+		for i, t := range list {
 			if t.Attempt < first.Attempt {
 				first = t
 			}
@@ -450,14 +456,23 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			if t.AcceptedAt != "" {
 				st.EstimateYuan += t.EstimateYuan
 			}
-			if t.Status == "unknown" && t.Attempt < latest.Attempt && t.Error != "" {
+			if (t.Status == "unknown" || t.Lost) && t.Attempt < latest.Attempt && t.Error != "" {
 				st.LastUnknown = t.Error
+			}
+			if t.Status == "succeeded" && (won == nil || t.Attempt < won.Attempt) {
+				won = &list[i]
 			}
 		}
 		st.StartedAt, st.Resends, st.Seconds = first.CreatedAt, latest.Attempt, latest.Seconds
+		if latest.CheckErrors > 0 {
+			st.Problem = latest.CheckProblem
+		}
+		if won != nil {
+			st.State, st.ClipID, st.Seconds, st.Resends = "done", won.ID, won.Seconds, latest.Attempt
+			out = append(out, st)
+			continue
+		}
 		switch latest.Status {
-		case "succeeded":
-			st.State, st.ClipID = "done", latest.ID
 		case "failed":
 			st.State, st.Error = "failed", latest.Error
 		case "download_failed":
@@ -470,6 +485,10 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			st.State, st.Stage = "waiting", "sending"
 		case "polling":
 			st.State, st.Stage = "waiting", "making"
+			if latest.Lost {
+				// Given up on (and still asked about, free): shown as unknown.
+				st.State, st.Stage, st.Error = "unknown", "", latest.Error
+			}
 		default:
 			st.State, st.Stage = "waiting", "downloading"
 		}

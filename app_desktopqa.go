@@ -163,6 +163,6 @@ func (a *App) QACloseDone() {
 }
 
 // SetQAVideoTimes shortens the waits of the video queue (milliseconds).
-func (a *App) SetQAVideoTimes(firstMs, everyMs int) {
-	core.SetTestVideoTimes(time.Duration(firstMs)*time.Millisecond, time.Duration(everyMs)*time.Millisecond)
+func (a *App) SetQAVideoTimes(firstMs, everyMs, resendMs int) {
+	core.SetTestVideoTimes(time.Duration(firstMs)*time.Millisecond, time.Duration(everyMs)*time.Millisecond, time.Duration(resendMs)*time.Millisecond)
 }

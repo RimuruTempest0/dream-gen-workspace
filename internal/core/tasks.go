@@ -473,6 +473,8 @@ func (s *Service) Dashboard() (Summary, error) {
 	if s.agentRunID != "" {
 		r.Active++
 	}
+	// Clip requests not sent yet, or being sent, would be lost by closing now.
+	r.Active += s.videoUnsentLocked()
 	for status, n := range counts {
 		r.Tasks += n
 		if active(status) {

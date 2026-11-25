@@ -61,6 +61,17 @@ var (
 	// videoPostTimeout is how long the request that carries the 参考图 may take.
 	videoPostTimeout = 10 * time.Minute
 	videoTick        = time.Second
+	// videoResendWait is the least time between a request whose result is unknown
+	// and the automatic resend of it (a network that is only just back must not
+	// burn both resends in seconds).
+	videoResendWait = time.Minute
+	// A request whose result is unknown (or that cannot be asked about) is still
+	// asked about, which is free: every videoLostPollEvery, and with a growing
+	// wait (up to videoCheckBackoffMax) while the asking itself fails. After
+	// videoWatchMax the program stops asking.
+	videoLostPollEvery   = 5 * time.Minute
+	videoCheckBackoffMax = 10 * time.Minute
+	videoWatchMax        = 24 * time.Hour
 )
 
 var resolutionForm = regexp.MustCompile(`^[0-9]{3,4}p$`)
@@ -142,12 +153,17 @@ const (
 	clipNegativePrompt = "字幕, 文字, 标题, 水印, subtitles, captions, text"
 )
 
+// vietnameseOnly are letters that no other Latin-script language uses: ă đ ơ ư,
+// and the forms with a dot below, a hook or a tone mark on â ê ô. (Plain â ê ô ã õ
+// are French or Portuguese too.)
+const vietnameseOnly = "ăđơưĩũạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ"
+
 // narrationLanguage names the language of a 旁白 for the sentence that has it
 // said aloud: "zh" (said in Mandarin) or an English name; "" when it is a
 // language the sentence cannot name (the line then points at the quoted text).
 func narrationLanguage(text string) string {
 	var han, kana, hangul, latin, ascii, vi int
-	for _, r := range text {
+	for _, r := range strings.ToLower(text) {
 		switch {
 		case unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r):
 			kana++
@@ -159,7 +175,7 @@ func narrationLanguage(text string) string {
 			latin++
 			if r < 128 {
 				ascii++
-			} else if strings.ContainsRune("ăâđêôơưĂÂĐÊÔƠƯạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ", r) {
+			} else if strings.ContainsRune(vietnameseOnly, r) {
 				vi++
 			}
 		}
@@ -351,7 +367,7 @@ type clipJob struct {
 // numbers that are sent.
 func planToken(line CanvasVideoLine, ratio string, jobs []clipJob) string {
 	h := fnv.New64a()
-	fmt.Fprintf(h, "%s|%s|%s|%s|%s", line.ConnectionID, line.Model, line.Resolution, line.Voice, ratio)
+	fmt.Fprintf(h, "%s|%s|%s|%s|%s|%v|%v", line.ConnectionID, line.Model, line.Resolution, line.Voice, ratio, line.Priced, line.PerSecond)
 	for _, j := range jobs {
 		fmt.Fprintf(h, "\x00%s|%d|%s|%s", j.shot.ID, j.seconds, j.prompt, strings.Join(j.refs, ","))
 	}

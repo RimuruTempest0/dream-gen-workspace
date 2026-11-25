@@ -34,6 +34,12 @@ func (s *Service) CreateBackup(destination string) error {
 		snapshot.Close()
 		return e
 	}
+	// Only the clips a card uses go into the backup (what sanitizeBackup left).
+	keep, e := keptClips(snapshot)
+	if e != nil {
+		snapshot.Close()
+		return e
+	}
 	if e = snapshot.Close(); e != nil {
 		return e
 	}
@@ -50,7 +56,12 @@ func (s *Service) CreateBackup(destination string) error {
 			return e
 		}
 		defer f.Close()
-		w, e := writer.Create(entry)
+		// A video is compressed already: it is stored, not deflated again.
+		method := zip.Deflate
+		if strings.HasSuffix(entry, ".mp4") {
+			method = zip.Store
+		}
+		w, e := writer.CreateHeader(&zip.FileHeader{Name: entry, Method: method, Modified: time.Now()})
 		if e != nil {
 			return e
 		}
@@ -68,6 +79,11 @@ func (s *Service) CreateBackup(destination string) error {
 					return s.fail("data.backup.symlink")
 				}
 				if d.IsDir() || strings.HasPrefix(d.Name(), ".partial-") {
+					return nil
+				}
+				// A clip no card holds any more (trimmed, abandoned, of a deleted canvas)
+				// stays in the live folder only.
+				if dir == videoDir && strings.HasSuffix(d.Name(), ".mp4") && !keep[strings.TrimSuffix(d.Name(), ".mp4")] {
 					return nil
 				}
 				rel, e := filepath.Rel(s.store.Root, path)
@@ -95,6 +111,52 @@ func (s *Service) CreateBackup(destination string) error {
 	}
 	return os.Rename(name, destination)
 }
+// heldClipTasks are the clips cards use: the clips on the shots, and the finished
+// tasks of requests still on a shot (not merged yet).
+func heldClipTasks(st *Store) (map[string]bool, error) {
+	canvases, e := List[Canvas](st, "canvas")
+	if e != nil {
+		return nil, e
+	}
+	clips, requests := map[string]bool{}, map[string]bool{}
+	for _, c := range canvases {
+		for _, card := range c.Cards {
+			for _, id := range card.Clips {
+				clips[id] = true
+			}
+			for _, id := range card.ClipRequests {
+				requests[id] = true
+			}
+		}
+	}
+	tasks, e := List[VideoTask](st, "video_task")
+	if e != nil {
+		return nil, e
+	}
+	held := map[string]bool{}
+	for _, t := range tasks {
+		if clips[t.ID] || requests[t.RequestID] {
+			held[t.ID] = true
+		}
+	}
+	return held, nil
+}
+
+// keptClips are the finished clips a backup carries.
+func keptClips(st *Store) (map[string]bool, error) {
+	tasks, e := List[VideoTask](st, "video_task")
+	if e != nil {
+		return nil, e
+	}
+	keep := map[string]bool{}
+	for _, t := range tasks {
+		if t.Status == "succeeded" {
+			keep[t.ID] = true
+		}
+	}
+	return keep, nil
+}
+
 func sanitizeBackup(st *Store, lang string) error {
 	runs, e := List[AgentRun](st, "agent_run")
 	if e != nil {
@@ -154,10 +216,21 @@ func sanitizeBackup(st *Store, lang string) error {
 	if e != nil {
 		return e
 	}
+	held, e := heldClipTasks(st)
+	if e != nil {
+		return e
+	}
 	for _, v := range vs {
+		// A finished clip no card uses is not carried along (its file is not either).
+		if v.Status == "succeeded" && !held[v.ID] {
+			if e = st.Delete("video_task", v.ID); e != nil {
+				return e
+			}
+			continue
+		}
 		// A request that was under way is not continued from a copy (its key is gone too).
 		if activeVideo(v.Status) {
-			v.Status, v.Error, v.NextPollAt, v.DownloadRetryAt = "unknown", i18n.T(lang, "data.backup.videoInterrupted"), "", ""
+			v.Status, v.Error, v.NextPollAt, v.DownloadRetryAt, v.Lost = "unknown", i18n.T(lang, "data.backup.videoInterrupted"), "", "", false
 			if e = st.Put("video_task", v.ID, v); e != nil {
 				return e
 			}

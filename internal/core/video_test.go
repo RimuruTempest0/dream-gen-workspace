@@ -37,6 +37,10 @@ type videoFake struct {
 	mode func(n int) string
 	// processing keeps every task unfinished while true.
 	processing bool
+	// pollCode, when not 0, answers every look at a task with that status.
+	pollCode int
+	// times are the moments the POSTs came.
+	times []time.Time
 	// failTask makes the poll of these task ids say "failed".
 	failTask map[string]bool
 	// contentFails is how many downloads are answered with a 500 first.
@@ -66,6 +70,7 @@ func newVideoFake(t *testing.T) (*videoFake, *httptest.Server) {
 			json.Unmarshal(raw, &body)
 			n := len(f.posts)
 			f.posts, f.sizes, f.auth = append(f.posts, body), append(f.sizes, len(raw)), append(f.auth, r.Header.Get("Authorization"))
+			f.times = append(f.times, time.Now())
 			mode := ""
 			if f.mode != nil {
 				mode = f.mode(n)
@@ -76,6 +81,11 @@ func newVideoFake(t *testing.T) (*videoFake, *httptest.Server) {
 				conn.Close()
 			case "noid":
 				io.WriteString(w, `{"status":"queued"}`)
+			case "errbody":
+				io.WriteString(w, `{"error":{"message":"quota exceeded"}}`)
+			case "gateway":
+				w.WriteHeader(504)
+				io.WriteString(w, `{"error":{"message":"gateway timeout"}}`)
 			case "refuse":
 				w.WriteHeader(400)
 				io.WriteString(w, `{"error":{"message":"bad prompt"}}`)
@@ -97,6 +107,8 @@ func newVideoFake(t *testing.T) (*videoFake, *httptest.Server) {
 			id := strings.TrimPrefix(path, "/videos/")
 			f.polls[id]++
 			switch {
+			case f.pollCode != 0:
+				w.WriteHeader(f.pollCode)
 			case f.failTask[id]:
 				io.WriteString(w, `{"id":"`+id+`","status":"failed","error":{"message":"content refused"}}`)
 			case f.processing:
@@ -122,10 +134,14 @@ func (f *videoFake) postCount() int {
 func fastVideo(t *testing.T) {
 	t.Helper()
 	a, b, c, d := videoFirstPoll, videoPollEvery, videoTick, autoDownloadDelays
-	g := videoGiveUp
+	g, h, i, j, k := videoGiveUp, videoResendWait, videoLostPollEvery, videoCheckBackoffMax, videoWatchMax
 	videoFirstPoll, videoPollEvery, videoTick, videoGiveUp = 20*time.Millisecond, 20*time.Millisecond, 10*time.Millisecond, 30*time.Minute
+	videoResendWait, videoLostPollEvery, videoCheckBackoffMax = 20*time.Millisecond, 20*time.Millisecond, 40*time.Millisecond
 	autoDownloadDelays = []time.Duration{30 * time.Millisecond, 30 * time.Millisecond, 30 * time.Millisecond}
-	t.Cleanup(func() { videoFirstPoll, videoPollEvery, videoTick, autoDownloadDelays, videoGiveUp = a, b, c, d, g })
+	t.Cleanup(func() {
+		videoFirstPoll, videoPollEvery, videoTick, autoDownloadDelays, videoGiveUp = a, b, c, d, g
+		videoResendWait, videoLostPollEvery, videoCheckBackoffMax, videoWatchMax = h, i, j, k
+	})
 }
 
 func saveVideoService(t *testing.T, s *Service, base string) Connection {
@@ -432,7 +448,7 @@ func TestClipSecondsPromptAndPriceRules(t *testing.T) {
 			t.Errorf("clipSeconds(%d) = %d, want %d", in, got, want)
 		}
 	}
-	for text, want := range map[string]string{"清晨的海边。": "zh", "朝の海辺です。": "Japanese", "아침 바다": "Korean", "Buổi sáng ở bờ biển": "Vietnamese", "The sea at dawn.": "English", "Bonjour à tous": ""} {
+	for text, want := range map[string]string{"清晨的海边。": "zh", "朝の海辺です。": "Japanese", "아침 바다": "Korean", "Buổi sáng ở bờ biển": "Vietnamese", "The sea at dawn.": "English", "Bonjour à tous": "", "Une forêt, très épaisse": "", "Ô Canada, côté près du château": "", "Não há ninguém aqui, é verdade": "", "Chào bạn, hôm nay thế nào": "Vietnamese"} {
 		if got := narrationLanguage(text); got != want {
 			t.Errorf("narrationLanguage(%q) = %q, want %q", text, got, want)
 		}
@@ -787,6 +803,15 @@ func TestRestartKeepsPollingAcceptedRequestsAndNeverSendsThemAgain(t *testing.T)
 	}
 	// A third request is left half sent: written as "submitting" without a task id.
 	st, _ := Open(root)
+	// The half-sent request is on its shot, as every request is.
+	var saved Canvas
+	st.Get("canvas", c.ID, &saved)
+	for i := range saved.Cards {
+		if saved.Cards[i].ID == "h1" {
+			saved.Cards[i].ClipRequests = append(saved.Cards[i].ClipRequests, "stuck")
+		}
+	}
+	st.Put("canvas", saved.ID, saved)
 	stuck := VideoTask{ID: "stuck", RequestID: "stuck", CanvasID: c.ID, CardID: "h1", ConnectionID: conn.ID, Model: "h3-enhanced-fast", Resolution: "768p", Ratio: "9:16", Seconds: 5, Prompt: "p", Status: "submitting", CreatedAt: Now(), UpdatedAt: Now()}
 	st.Put("video_task", stuck.ID, stuck)
 	st.Close()

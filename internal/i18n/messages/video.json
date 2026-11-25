@@ -24,7 +24,15 @@
     "video.log.resend": "结果未知，已自动重发第 {n} 次，可能重复扣费。原因：{reason}",
     "video.log.unknownFinal": "结果未知，已自动重发 {n} 次仍没有结果，不再重发，可能已被扣费。原因：{reason}",
     "video.log.downloaded": "第 {attempt} 次提交的片段已下载（{kb} KB）",
-    "video.log.downloadFailed": "第 {attempt} 次提交的片段下载失败：{reason}"
+    "video.log.downloadFailed": "第 {attempt} 次提交的片段下载失败：{reason}",
+    "video.err.cardGone": "这个片段所在的画布或镜头已经不在了，没有发出请求，也没有扣费",
+    "video.err.notSent": "没能连上视频服务，请求没有发出，也没有扣费：{error}",
+    "video.err.refusedMaybe": "视频服务的网关回复了 HTTP {status}：{error}。请求有可能已经被接收并扣费，程序不会自动重发；请先到视频服务的后台确认，再决定要不要重试。",
+    "video.err.notSentOnExit": "程序关闭时这个片段还在排队，没有发出请求，也没有扣费",
+    "video.err.checkGaveUp": "{hours} 小时内一直查不到这个片段的结果（{reason}），程序不再查询，也不会自动重发。请到视频服务的后台确认是否已扣费。",
+    "video.err.notNeeded": "这个镜头的片段已经有了，这次重发不需要了，没有发出",
+    "video.log.unknownStop": "结果未知，不会自动重发，可能已被扣费，请到视频服务后台确认。原因：{reason}",
+    "video.log.checkFailed": "第 {attempt} 次提交的片段查询失败（连续第 {n} 次），{seconds} 秒后再查，不会重发：{reason}"
   },
   "en": {
     "video.err.serviceDeleted": "This video service was deleted or is not a video service, so nothing was sent",
@@ -51,7 +59,15 @@
     "video.log.resend": "Result unknown; sent again automatically (resend {n}), which may be charged twice. Reason: {reason}",
     "video.log.unknownFinal": "Result unknown; resent automatically {n} times without a result, so it is not resent again and may have been charged. Reason: {reason}",
     "video.log.downloaded": "The clip of attempt {attempt} was downloaded ({kb} KB)",
-    "video.log.downloadFailed": "Downloading the clip of attempt {attempt} failed: {reason}"
+    "video.log.downloadFailed": "Downloading the clip of attempt {attempt} failed: {reason}",
+    "video.err.cardGone": "The canvas or shot of this clip is gone, so nothing was sent and nothing was charged",
+    "video.err.notSent": "Could not reach the video service, so the request was not sent and nothing was charged: {error}",
+    "video.err.refusedMaybe": "The video service's gateway answered HTTP {status}: {error}. The request may have been received and charged anyway. It is not sent again by itself; check the video service's own console before you retry.",
+    "video.err.notSentOnExit": "The program closed while this clip was still waiting, so nothing was sent and nothing was charged",
+    "video.err.checkGaveUp": "The result of this clip could not be looked up for {hours} hours ({reason}). The program stops asking and does not send it again by itself. Check the video service's console to see whether it was charged.",
+    "video.err.notNeeded": "This shot already has its clip, so this resend was not needed and was not sent",
+    "video.log.unknownStop": "Result unknown; it is not sent again by itself and may have been charged. Check the video service's console. Reason: {reason}",
+    "video.log.checkFailed": "Looking up the clip of attempt {attempt} failed ({n} in a row); asking again in {seconds} s, nothing is resent: {reason}"
   },
   "vi": {
     "video.err.serviceDeleted": "Dịch vụ video này đã bị xóa hoặc không phải dịch vụ video nên chưa gửi yêu cầu",
@@ -78,7 +94,15 @@
     "video.log.resend": "Chưa rõ kết quả; đã tự gửi lại (lần gửi lại {n}), có thể bị tính phí hai lần. Lý do: {reason}",
     "video.log.unknownFinal": "Chưa rõ kết quả; đã tự gửi lại {n} lần vẫn chưa có kết quả, sẽ không gửi lại nữa và có thể đã bị tính phí. Lý do: {reason}",
     "video.log.downloaded": "Đã tải clip của lần gửi {attempt} ({kb} KB)",
-    "video.log.downloadFailed": "Tải clip của lần gửi {attempt} thất bại: {reason}"
+    "video.log.downloadFailed": "Tải clip của lần gửi {attempt} thất bại: {reason}",
+    "video.err.cardGone": "Canvas hoặc cảnh quay của clip này không còn nữa nên chưa gửi yêu cầu và không bị tính phí",
+    "video.err.notSent": "Không kết nối được dịch vụ video nên yêu cầu chưa được gửi và không bị tính phí: {error}",
+    "video.err.refusedMaybe": "Cổng của dịch vụ video trả về HTTP {status}: {error}. Yêu cầu có thể đã được nhận và tính phí. Chương trình không tự gửi lại; hãy kiểm tra trang quản trị của dịch vụ video trước khi thử lại.",
+    "video.err.notSentOnExit": "Chương trình đóng khi clip này còn đang xếp hàng nên chưa gửi yêu cầu và không bị tính phí",
+    "video.err.checkGaveUp": "Không tra được kết quả của clip này trong {hours} giờ ({reason}). Chương trình ngừng hỏi và không tự gửi lại. Hãy kiểm tra trang quản trị của dịch vụ video xem đã bị tính phí chưa.",
+    "video.err.notNeeded": "Cảnh quay này đã có clip nên lần gửi lại này không cần và chưa được gửi",
+    "video.log.unknownStop": "Chưa rõ kết quả; sẽ không tự gửi lại và có thể đã bị tính phí. Hãy kiểm tra trang quản trị của dịch vụ video. Lý do: {reason}",
+    "video.log.checkFailed": "Tra cứu clip của lần gửi {attempt} thất bại (liên tiếp lần {n}); sẽ hỏi lại sau {seconds} giây, không gửi lại: {reason}"
   },
   "ja": {
     "video.err.serviceDeleted": "この動画サービスは削除されたか動画サービスではないため、何も送信していません",
@@ -105,7 +129,15 @@
     "video.log.resend": "結果が不明のため自動で再送しました（{n} 回目）。二重に課金される可能性があります。理由：{reason}",
     "video.log.unknownFinal": "結果が不明で、自動で {n} 回再送しても結果がないため、これ以上は再送しません。課金されている可能性があります。理由：{reason}",
     "video.log.downloaded": "{attempt} 回目のクリップをダウンロードしました（{kb} KB）",
-    "video.log.downloadFailed": "{attempt} 回目のクリップのダウンロードに失敗しました：{reason}"
+    "video.log.downloadFailed": "{attempt} 回目のクリップのダウンロードに失敗しました：{reason}",
+    "video.err.cardGone": "このクリップのキャンバスまたはショットがなくなったため、何も送信しておらず、課金もされていません",
+    "video.err.notSent": "動画サービスに接続できなかったため、依頼は送信されておらず、課金もされていません：{error}",
+    "video.err.refusedMaybe": "動画サービスのゲートウェイが HTTP {status} を返しました：{error}。依頼は受け付けられて課金されている可能性があります。自動では再送しません。再試行する前に動画サービスの管理画面で確認してください。",
+    "video.err.notSentOnExit": "このクリップは順番待ちのままプログラムが終了したため、何も送信しておらず、課金もされていません",
+    "video.err.checkGaveUp": "{hours} 時間のあいだ、このクリップの結果を確認できませんでした（{reason}）。確認を打ち切り、自動での再送もしません。課金されたかどうかは動画サービスの管理画面で確認してください。",
+    "video.err.notNeeded": "このショットのクリップはすでにあるため、この再送は不要となり送信していません",
+    "video.log.unknownStop": "結果が不明で、自動では再送しません。課金されている可能性があるため、動画サービスの管理画面で確認してください。理由：{reason}",
+    "video.log.checkFailed": "{attempt} 回目のクリップの確認に失敗しました（{n} 回連続）。{seconds} 秒後にもう一度確認します。再送はしません：{reason}"
   },
   "ko": {
     "video.err.serviceDeleted": "이 동영상 서비스가 삭제되었거나 동영상 서비스가 아니어서 아무것도 보내지 않았습니다",
@@ -132,6 +164,14 @@
     "video.log.resend": "결과를 알 수 없어 자동으로 다시 보냈습니다({n}번째). 요금이 두 번 청구될 수 있습니다. 이유: {reason}",
     "video.log.unknownFinal": "결과를 알 수 없어 {n}번 자동으로 다시 보냈지만 결과가 없습니다. 더 이상 다시 보내지 않으며 요금이 청구되었을 수 있습니다. 이유: {reason}",
     "video.log.downloaded": "{attempt}번째 전송의 클립을 내려받았습니다({kb}KB)",
-    "video.log.downloadFailed": "{attempt}번째 전송의 클립 내려받기에 실패했습니다: {reason}"
+    "video.log.downloadFailed": "{attempt}번째 전송의 클립 내려받기에 실패했습니다: {reason}",
+    "video.err.cardGone": "이 클립의 캔버스 또는 샷이 없어져서 아무것도 보내지 않았고 요금도 청구되지 않았습니다",
+    "video.err.notSent": "동영상 서비스에 연결할 수 없어 요청을 보내지 않았고 요금도 청구되지 않았습니다: {error}",
+    "video.err.refusedMaybe": "동영상 서비스의 게이트웨이가 HTTP {status}을(를) 반환했습니다: {error}. 요청이 접수되어 요금이 청구되었을 수 있습니다. 자동으로 다시 보내지 않으니 다시 시도하기 전에 동영상 서비스의 콘솔에서 확인하세요.",
+    "video.err.notSentOnExit": "이 클립이 대기 중일 때 프로그램이 종료되어 아무것도 보내지 않았고 요금도 청구되지 않았습니다",
+    "video.err.checkGaveUp": "{hours}시간 동안 이 클립의 결과를 조회하지 못했습니다({reason}). 조회를 멈추며 자동으로 다시 보내지도 않습니다. 요금이 청구되었는지 동영상 서비스의 콘솔에서 확인하세요.",
+    "video.err.notNeeded": "이 샷의 클립이 이미 있어 이번 재전송은 필요 없어 보내지 않았습니다",
+    "video.log.unknownStop": "결과를 알 수 없으며 자동으로 다시 보내지 않습니다. 요금이 청구되었을 수 있으니 동영상 서비스의 콘솔에서 확인하세요. 이유: {reason}",
+    "video.log.checkFailed": "{attempt}번째 전송의 클립 조회에 실패했습니다({n}번 연속). {seconds}초 뒤에 다시 조회하며 다시 보내지는 않습니다: {reason}"
   }
 }
