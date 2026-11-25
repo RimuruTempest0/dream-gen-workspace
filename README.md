@@ -8,6 +8,8 @@ Windows x64 便携桌面应用，采用 Wails v2、React、Go、SQLite。Base UR
 
 画布（0.9.0 起，画布线，本机分支开发、暂不发布，见 [决策记录](docs/adr/0006-canvas-line-on-local-branch.md)）：左侧导航的“画布”可以新建、改名、删除画布，把作品里的图片或本机图片摆成卡片，拖动、多选、按比例缩放、撤销重做，自动保存；离开页面或关闭窗口前先保存。以后在画布上接文字稿、片段和成片，设计见 `docs/canvas/spec.md`。
 
+文字稿与镜头（0.9.1 起）：画布上可以添加文字稿，由 AI 模型拆成镜头（旁白逐字取自原文，程序核对；每个镜头另有可改的画面说明，文字稿共用一份人物与画风），每个镜头出 2 张候选图供挑选；图片卡片可连成角色图或参考图。出图走现有生图队列，进画布同名的项目。
+
 1. 完整解压 `release/ImageWorkbench-portable-x64-0.9.0.zip`，保留 EXE 同级的 `runtime`、`agent` 目录和 `product-browser.exe`。
 2. 双击 `ImageWorkbench.exe`，打开“连接与设置”，分别添加生图连接与 LLM 连接。
 3. 填写 API 前缀地址（例如 `https://example.com/v1`）、API Key 和默认模型 ID。测试连接只查询模型，不提交付费生成。
