@@ -22,6 +22,7 @@ import concept from "./concept.json";
 import workbench from "./workbench.json";
 import tasks from "./tasks.json";
 import assets from "./assets.json";
+import canvas from "./canvas.json";
 import feedback from "./feedback.json";
 import feedbackImages from "./feedbackImages.json";
 
@@ -45,6 +46,7 @@ export const areas = [
   workbench,
   tasks,
   assets,
+  canvas,
   feedback,
   feedbackImages,
 ] as const;

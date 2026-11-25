@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App as AntApp, Empty, Tooltip, Progress } from "antd";
 import {
   AppstoreOutlined,
+  BlockOutlined,
   ClockCircleOutlined,
   SettingOutlined,
   FileTextOutlined,
@@ -32,6 +33,8 @@ import { GatewayMonitorPage, LLMMonitorPage } from "./Monitor";
 import { Workbench } from "./pages/Workbench";
 import { Tasks } from "./pages/Tasks";
 import { Assets } from "./pages/Assets";
+import { CanvasList } from "./pages/CanvasList";
+import { CanvasEditor } from "./pages/CanvasEditor";
 import { Settings } from "./pages/Settings";
 import { appName, t, useI18n, type MessageKey } from "./i18n";
 import { RailLanguageSwitch } from "./i18n/LanguageSwitch";
@@ -112,6 +115,7 @@ type RailLink = readonly [string, MessageKey, ReactNode];
 const links: readonly (RailLink | null)[] = [
   ["/", "shell.nav.create", <StarOutlined aria-hidden="true" />],
   ["/pro", "shell.nav.pro", <SlidersOutlined aria-hidden="true" />],
+  ["/canvas", "shell.nav.canvas", <BlockOutlined aria-hidden="true" />],
   [
     "/templates",
     "shell.nav.templates",
@@ -123,7 +127,10 @@ const links: readonly (RailLink | null)[] = [
   null,
   ["/settings", "shell.nav.system", <SettingOutlined aria-hidden="true" />],
 ];
+// /canvas/<id> (the editor) belongs to the 画布 entry of the rail.
+const isCanvasPath = (path: string) => /^\/canvas(\/|$)/.test(path);
 function pageName(path: string) {
+  if (isCanvasPath(path)) path = "/canvas";
   const tab = systemTabs.find((s) => s[0] === path);
   if (tab) return t(tab[1]);
   return t(links.find((l) => l && l[0] === path)?.[1] || "shell.nav.create");
@@ -150,6 +157,8 @@ export default function App() {
       return !c;
     });
   const inSystem = systemTabs.some((s) => s[0] === loc.pathname);
+  // The canvas editor fills the whole area beside the rail.
+  const editing = /^\/canvas\/[^/]+/.test(loc.pathname);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [loc.pathname]);
@@ -223,7 +232,7 @@ export default function App() {
               >
                 <NavLink
                   to={l[0]}
-                  end
+                  end={l[0] !== "/canvas"}
                   className={({ isActive }) =>
                     "rail-item" +
                     (isActive || (l[0] === "/settings" && inSystem)
@@ -259,7 +268,7 @@ export default function App() {
         </div>
       </aside>
       <main className="shell-main">
-        <div className="page">
+        <div className={editing ? "page page-bleed" : "page"}>
           {inSystem && <SystemTabs />}
           <Routes>
             <Route path="/" element={<SmartImages />} />
@@ -267,6 +276,8 @@ export default function App() {
             <Route path="/pro" element={<Workbench />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/assets" element={<Assets />} />
+            <Route path="/canvas" element={<CanvasList />} />
+            <Route path="/canvas/:id" element={<CanvasEditor />} />
             <Route path="/monitor/gateways" element={<GatewayMonitorPage />} />
             <Route path="/monitor/llm" element={<LLMMonitorPage />} />
             <Route path="/templates" element={<TemplatesPage />} />
