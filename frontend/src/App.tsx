@@ -35,7 +35,11 @@ import { Tasks } from "./pages/Tasks";
 import { Assets } from "./pages/Assets";
 import { CanvasList } from "./pages/CanvasList";
 import { CanvasEditor } from "./pages/CanvasEditor";
-import { discardAllCanvases, flushAllCanvases } from "./canvas/useCanvasSaver";
+import {
+  anyCanvasUnsaved,
+  discardAllCanvases,
+  flushAllCanvases,
+} from "./canvas/useCanvasSaver";
 import { Settings } from "./pages/Settings";
 import { appName, t, useI18n, type MessageKey } from "./i18n";
 import { RailLanguageSwitch } from "./i18n/LanguageSwitch";
@@ -174,6 +178,24 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ["summary"] });
     });
     const off = window.runtime?.EventsOn("tasks:changed", refresh);
+    // "Unsaved changes, close anyway?" Resolves true when the customer chooses to
+    // close without saving (what is unsaved is then given up), false otherwise.
+    const askCloseUnsaved = () =>
+      new Promise<boolean>((resolve) =>
+        modal.confirm({
+          title: t("canvas.close.title"),
+          content: t("canvas.close.body"),
+          okText: t("canvas.close.ok"),
+          cancelText: t("canvas.close.cancel"),
+          okButtonProps: { danger: true },
+          autoFocusButton: "cancel",
+          onOk: () => {
+            discardAllCanvases();
+            resolve(true);
+          },
+          afterClose: () => resolve(false),
+        }),
+      );
     const close = window.runtime?.EventsOn("app:close-requested", () =>
       modal.confirm({
         title: t("shell.close.title"),
@@ -181,12 +203,18 @@ export default function App() {
         okText: t("shell.close.ok"),
         cancelText: t("shell.close.cancel"),
         autoFocusButton: "cancel",
-        // Unsaved canvas changes go first, as when the window closes.
+        // Unsaved canvas changes go first, as when the window closes. ForceQuit
+        // skips the program's own canvas check, so a save that failed, was
+        // refused, or is still not done after a few seconds is asked about here.
         onOk: async () => {
-          await Promise.race([
+          const saved = await Promise.race([
             flushAllCanvases(),
-            new Promise((r) => window.setTimeout(r, 4000)),
+            new Promise<boolean>((r) =>
+              window.setTimeout(() => r(false), 4000),
+            ),
           ]);
+          if (!saved && anyCanvasUnsaved() && !(await askCloseUnsaved()))
+            return;
           await call("ForceQuit");
         },
       }),
@@ -198,25 +226,17 @@ export default function App() {
     const flushCanvas = window.runtime?.EventsOn(
       "app:flush-canvas",
       async () => {
-        if (asking) return;
+        // Closed again while the question is open: it stays, and the program is
+        // told once more to keep its timer off.
+        if (asking) return call("CanvasCloseHeld");
         if (await flushAllCanvases()) return call("CanvasFlushed");
         asking = true;
-        await call("CanvasCloseHeld");
-        modal.confirm({
-          title: t("canvas.close.title"),
-          content: t("canvas.close.body"),
-          okText: t("canvas.close.ok"),
-          cancelText: t("canvas.close.cancel"),
-          okButtonProps: { danger: true },
-          autoFocusButton: "cancel",
-          afterClose: () => {
-            asking = false;
-          },
-          onOk: () => {
-            discardAllCanvases();
-            return call("CanvasFlushed");
-          },
-        });
+        try {
+          await call("CanvasCloseHeld");
+          if (await askCloseUnsaved()) await call("CanvasFlushed");
+        } finally {
+          asking = false;
+        }
       },
     );
     const err = window.runtime?.EventsOn("files:error", (message: string) =>

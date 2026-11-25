@@ -12,6 +12,7 @@ let stored = new Map<string, Canvas>();
 let saveDelay = 0;
 let failures: string[] = [];
 let pending: boolean[] = [];
+let pendingSeq: number[] = [];
 
 function install() {
   const g = globalThis as unknown as Record<string, unknown>;
@@ -35,8 +36,9 @@ function install() {
           calls.push({ name: "GetCanvas", args: [id] });
           return stored.get(id)!;
         },
-        async SetCanvasPending(on: boolean) {
+        async SetCanvasPending(on: boolean, seq: number) {
           pending.push(on);
+          pendingSeq.push(seq);
         },
       },
     },
@@ -79,6 +81,7 @@ test.beforeEach(async () => {
   saveDelay = 0;
   failures = [];
   pending = [];
+  pendingSeq = [];
 });
 
 // A page's side of it: a document the test changes, and the job it saves for.
@@ -226,4 +229,92 @@ test("pending is reported once for several unsaved canvases and cleared when all
   one.job.discard();
   one.job.detach();
   two.job.detach();
+});
+
+test("every report to the program carries a rising sequence number", async () => {
+  const p = await page("b1");
+  p.change({ cards: [card(1)] });
+  expect(await p.job.flush()).toBe("saved");
+  p.change({ cards: [card(2)] });
+  expect(await p.job.flush()).toBe("saved");
+  expect(pending).toEqual([true, false, true, false]);
+  expect(pendingSeq).toHaveLength(4);
+  for (let i = 1; i < pendingSeq.length; i++)
+    expect(pendingSeq[i]).toBeGreaterThan(pendingSeq[i - 1]);
+  p.job.detach();
+});
+
+test("changes after giving up are still tracked, saved and asked about", async () => {
+  // The customer chose to close without saving, then the close was cancelled
+  // (the running-tasks question): the page goes on being edited.
+  const p = await page("b2");
+  failures = Array(50).fill("offline");
+  p.change({ cards: [card(1)] });
+  await sleep(60);
+  expect(p.job.state).toBe("failed");
+  p.job.discard();
+  expect(p.job.unsaved()).toBe(false);
+  expect(p.job.state).toBe("saved");
+  expect(pending.at(-1)).toBe(false);
+  failures = [];
+  p.change({ cards: [card(2)] });
+  expect(p.job.state).toBe("dirty");
+  expect(p.job.unsaved()).toBe(true);
+  expect(pending.at(-1)).toBe(true);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("b2")!.cards[0].x).toBe(2);
+  expect(pending.at(-1)).toBe(false);
+  p.job.detach();
+});
+
+test("a save that was running when the customer gave up cannot bring the job back", async () => {
+  const p = await page("b3");
+  saveDelay = 80;
+  failures = ["offline"];
+  p.change({ cards: [card(1)] });
+  await sleep(40);
+  expect(p.job.state).toBe("saving");
+  p.job.discard();
+  expect(p.job.unsaved()).toBe(false);
+  const seen = calls.length;
+  await sleep(200); // the running save fails now; it must not retry or ask
+  expect(calls.length).toBe(seen);
+  expect(p.job.unsaved()).toBe(false);
+  expect(pending.at(-1)).toBe(false);
+  // New changes work again.
+  p.change({ cards: [card(3)] });
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("b3")!.cards[0].x).toBe(3);
+  p.job.detach();
+});
+
+test("a canvas that was deleted is given up: no retries, nothing pending", async () => {
+  const { flushAllCanvases, anyCanvasUnsaved } = await import(
+    "../src/canvas/useCanvasSaver"
+  );
+  const p = await page("b4");
+  failures = Array(50).fill("[canvas-missing] This canvas no longer exists");
+  p.change({ cards: [card(1)] });
+  p.job.detach(); // the customer left; the save runs on its own
+  await expect.poll(() => pending.at(-1)).toBe(false);
+  const seen = calls.filter((c) => c.name === "SaveCanvas").length;
+  await sleep(150); // retries would have come by now
+  expect(calls.filter((c) => c.name === "SaveCanvas")).toHaveLength(seen);
+  expect(seen).toBe(1);
+  expect(p.job.unsaved()).toBe(false);
+  expect(anyCanvasUnsaved()).toBe(false);
+  expect(await flushAllCanvases()).toBe(true);
+});
+
+test("a deleted canvas that is still open says why, and does not hold the program", async () => {
+  const { flushAllCanvases } = await import("../src/canvas/useCanvasSaver");
+  const p = await page("b5");
+  failures = Array(50).fill("[canvas-missing] This canvas no longer exists");
+  p.change({ cards: [card(1)] });
+  await sleep(60);
+  expect(p.job.error).toBe("This canvas no longer exists");
+  expect(p.job.unsaved()).toBe(false);
+  expect(pending.at(-1)).toBe(false);
+  expect(await flushAllCanvases()).toBe(true);
+  p.job.detach();
 });

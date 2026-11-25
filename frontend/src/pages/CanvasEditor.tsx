@@ -51,7 +51,7 @@ import {
 } from "@ant-design/icons";
 import {
   call,
-  errorText,
+  canvasErrorText,
   type Asset,
   type Canvas,
   type CanvasCard,
@@ -133,7 +133,7 @@ export function CanvasEditor() {
     // result is not taken for a change made elsewhere.
     loadCanvasForEditor(id).then(
       (c) => !dead && setCanvas(c),
-      (e) => !dead && setError(errorText(e)),
+      (e) => !dead && setError(canvasErrorText(e)),
     );
     return () => {
       dead = true;
@@ -1215,7 +1215,7 @@ function Editor({
     } catch (e) {
       notification.error({
         message: t("canvas.loadFailed"),
-        description: errorText(e),
+        description: canvasErrorText(e),
       });
     }
   };

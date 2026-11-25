@@ -219,7 +219,9 @@ export type CanvasSummary = {
 };
 export {
   canvasConflictMarker,
+  canvasMissingMarker,
   isCanvasConflict,
+  isCanvasMissing,
   canvasErrorText,
 } from "./canvas/errors";
 export type Template = {

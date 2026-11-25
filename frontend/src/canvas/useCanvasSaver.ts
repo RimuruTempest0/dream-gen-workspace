@@ -18,6 +18,7 @@ import {
   callDesktop as call,
   canvasErrorText,
   isCanvasConflict,
+  isCanvasMissing,
 } from "./errors";
 
 export type SaveState = "saved" | "dirty" | "saving" | "failed" | "conflict";
@@ -44,7 +45,11 @@ export type Saver = {
   markDirty: () => void;
   /** Save now (when something changed); resolves to the state it ended in. */
   flush: () => Promise<SaveState>;
-  /** Give up what is unsaved (the customer chose to), so nothing retries. */
+  /**
+   * Give up what is unsaved (the customer chose to), so nothing retries. The job
+   * stays usable: if the customer then goes on (a cancelled close), the next
+   * change is tracked and saved again.
+   */
   discard: () => void;
   /** Something is not saved yet (read it when deciding, not from a render). */
   unsaved: () => boolean;
@@ -55,12 +60,17 @@ const jobs = new Map<string, SaveJob>();
 // ---- what the program is told about unsaved canvases -----------------------------
 
 let reported = false;
+// Every report carries a rising number: the program runs each call in its own
+// goroutine, so two reports can arrive reversed and it ignores the older one.
+// The clock keeps the numbers rising across a reloaded page too.
+let seq = 0;
 function reportPending() {
   const on = [...jobs.values()].some((j) => j.unsaved());
   if (on === reported) return;
   reported = on;
+  seq = Math.max(seq + 1, Date.now());
   // Without the desktop (a plain browser) there is nobody to tell.
-  void call("SetCanvasPending", on).catch(() => {});
+  void call("SetCanvasPending", on, seq).catch(() => {});
 }
 
 export class SaveJob {
@@ -69,12 +79,16 @@ export class SaveJob {
   state: SaveState = "saved";
   error = "";
   latest: Canvas | null = null;
-  discarded = false;
   private snap: (() => Snapshot) | null = null;
   private frozen: Snapshot | null = null;
   private dirty = false;
   private stopped = false;
   private failed = false;
+  /** The canvas was deleted: saving it can never work, so it is not pending. */
+  private gone = false;
+  /** Bumped when the customer gives up; a save started before it is forgotten. */
+  private epoch = 0;
+  private inflightEpoch = 0;
   private tries = 0;
   private inflight: Promise<void> | null = null;
   private timer: number | undefined;
@@ -114,14 +128,14 @@ export class SaveJob {
     return { ...this.base, ...this.current() };
   }
   unsaved() {
-    return !this.discarded && this.state !== "saved";
+    return !this.gone && this.state !== "saved";
   }
 
   // ---- state ----
   private publish() {
     const next: SaveState = this.stopped
       ? "conflict"
-      : this.inflight
+      : this.inflight && this.inflightEpoch === this.epoch
         ? "saving"
         : this.failed
           ? "failed"
@@ -138,7 +152,7 @@ export class SaveJob {
   private release() {
     if (
       !this.snap &&
-      (this.discarded || this.state === "saved") &&
+      (this.gone || this.state === "saved") &&
       jobs.get(this.base.id) === this
     ) {
       jobs.delete(this.base.id);
@@ -159,7 +173,6 @@ export class SaveJob {
   }
 
   readonly markDirty = () => {
-    if (this.discarded) return;
     this.dirty = true;
     if (this.stopped) return;
     this.publish();
@@ -173,6 +186,7 @@ export class SaveJob {
       this.publish();
     });
     this.inflight = p;
+    this.inflightEpoch = this.epoch;
     this.publish();
     return p;
   }
@@ -180,6 +194,7 @@ export class SaveJob {
   /** One save of the whole document; never rejects. */
   private async send() {
     const doc = { ...this.base, ...this.current() };
+    const epoch = this.epoch;
     this.dirty = false;
     this.failed = false;
     try {
@@ -189,8 +204,18 @@ export class SaveJob {
       this.tries = 0;
       void this.qc.invalidateQueries({ queryKey: ["canvases"] });
     } catch (e) {
+      // The customer gave up while this was running: it is of no concern now.
+      if (epoch !== this.epoch) return;
       this.dirty = true;
       this.error = canvasErrorText(e);
+      if (isCanvasMissing(e)) {
+        // The canvas was deleted. No retry can work, and nobody can be asked
+        // about changes that have nowhere to go.
+        this.gone = true;
+        this.dirty = false;
+        this.failed = true;
+        return;
+      }
       if (isCanvasConflict(e)) {
         this.stopped = true;
         try {
@@ -203,7 +228,7 @@ export class SaveJob {
       this.failed = true;
       this.tries++;
       // The customer keeps working; try again without being asked.
-      if (!this.discarded) this.schedule(this.retryDelay());
+      this.schedule(this.retryDelay());
     }
   }
 
@@ -217,9 +242,9 @@ export class SaveJob {
       if (this.dirty && !this.stopped && !this.failed) return this.run();
       return;
     }
-    if (!this.dirty || this.stopped || this.discarded) return;
+    if (!this.dirty || this.stopped) return;
     await this.attempt();
-    if (this.dirty && !this.stopped && !this.failed && !this.discarded)
+    if (this.dirty && !this.stopped && !this.failed)
       this.schedule(timings.debounce);
   }
 
@@ -233,12 +258,12 @@ export class SaveJob {
     let asked = true;
     for (let i = 0; i < 6; i++) {
       if (this.inflight) await this.inflight;
-      if (this.stopped || this.discarded || !this.dirty) break;
+      if (this.stopped || !this.dirty) break;
       if (this.failed && !asked) break;
       asked = false;
       await this.attempt();
     }
-    if (this.dirty && !this.stopped && !this.discarded)
+    if (this.dirty && !this.stopped)
       this.schedule(this.failed ? this.retryDelay() : timings.debounce);
     return this.state;
   };
@@ -252,10 +277,16 @@ export class SaveJob {
   }
 
   readonly discard = () => {
-    this.discarded = true;
+    // Not a latch: the customer may change their mind (the close is cancelled by
+    // the running-tasks question) and go on editing. The job starts over from
+    // what the server has; later changes are saved and asked about as before.
+    this.epoch++;
     this.dirty = false;
     this.failed = false;
     this.stopped = false;
+    this.error = "";
+    this.latest = null;
+    this.tries = 0;
     window.clearTimeout(this.timer);
     this.publish();
     this.release();
@@ -273,8 +304,7 @@ export function openSaveJob(
   qc: Pick<QueryClient, "invalidateQueries">,
 ): SaveJob {
   const old = jobs.get(initial.id);
-  if (old && !old.discarded && (old.unsaved() || old.origin === initial))
-    return old;
+  if (old && (old.unsaved() || old.origin === initial)) return old;
   const job = new SaveJob(initial, qc);
   jobs.set(initial.id, job);
   return job;
@@ -301,8 +331,9 @@ export function anyCanvasUnsaved() {
 
 /** Save every canvas that has changes; true when all of them are saved. */
 export async function flushAllCanvases(): Promise<boolean> {
-  const states = await Promise.all([...jobs.values()].map((j) => j.flush()));
-  return states.every((s) => s === "saved");
+  await Promise.all([...jobs.values()].map((j) => j.flush()));
+  // A deleted canvas cannot be saved and is not counted.
+  return !anyCanvasUnsaved();
 }
 
 /** The customer chose to close without saving. */

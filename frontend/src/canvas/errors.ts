@@ -6,6 +6,9 @@
 // GetCanvas.
 export const canvasConflictMarker = "[canvas-conflict] ";
 
+// The canvas does not exist (any more): it was deleted. Saving it can never work.
+export const canvasMissingMarker = "[canvas-missing] ";
+
 function plainText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -14,12 +17,16 @@ export function isCanvasConflict(e: unknown) {
   return plainText(e).startsWith(canvasConflictMarker);
 }
 
+export function isCanvasMissing(e: unknown) {
+  return plainText(e).startsWith(canvasMissingMarker);
+}
+
 /** The text of a canvas error for the customer, without the technical marker. */
 export function canvasErrorText(e: unknown) {
   const text = plainText(e);
-  return text.startsWith(canvasConflictMarker)
-    ? text.slice(canvasConflictMarker.length)
-    : text;
+  for (const marker of [canvasConflictMarker, canvasMissingMarker])
+    if (text.startsWith(marker)) return text.slice(marker.length);
+  return text;
 }
 
 /** A call into the desktop program (the bindings Wails puts on window.go). */

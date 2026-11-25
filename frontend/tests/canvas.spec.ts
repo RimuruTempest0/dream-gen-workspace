@@ -1157,6 +1157,12 @@ test("closing while saves fail asks in the page, keeps the window open, and neve
     // The question outlasts the program's own few seconds of patience.
     await page.waitForTimeout(900);
     expect(await go<number>("QAQuitCount")).toBe(0);
+    // The customer clicks the window's X again with the question still open: the
+    // close is cancelled again and no new timer runs under the question.
+    expect(await go("QACloseAttempt")).toBe(true);
+    await page.waitForTimeout(900);
+    expect(await go<number>("QAQuitCount")).toBe(0);
+    await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "继续编辑" }).click();
     await expect(dialog).toBeHidden();
     expect(await go<number>("QAQuitCount")).toBe(0);
