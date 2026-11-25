@@ -10,6 +10,8 @@ Windows x64 便携桌面应用，采用 Wails v2、React、Go、SQLite。Base UR
 
 文字稿与镜头（0.9.1 起）：画布上可以添加文字稿，由 AI 模型拆成镜头（旁白逐字取自原文，程序核对；每个镜头另有可改的画面说明，文字稿共用一份人物与画风），每个镜头出 2 张候选图供挑选；图片卡片可连成角色图或参考图。出图走现有生图队列，进画布同名的项目。
 
+片段（0.9.2 起）：“系统 → 连接”新增视频服务（TOKEN 源头 H3 等，`POST /videos` 异步任务）。镜头用旁白、画面说明和挑中的图生成片段，片段自带念旁白的声音、画面不出现字幕；同时提交（最多 6 个在途），结果未知时自动重发最多 2 次，重启后继续等待；片段存在数据目录的 `videos/`，可截最后一帧作为下一个镜头的参考图。设计见 `docs/canvas/spec.md` 里程碑 3。
+
 1. 完整解压 `release/ImageWorkbench-portable-x64-0.9.0.zip`，保留 EXE 同级的 `runtime`、`agent` 目录和 `product-browser.exe`。
 2. 双击 `ImageWorkbench.exe`，打开“连接与设置”，分别添加生图连接与 LLM 连接。
 3. 填写 API 前缀地址（例如 `https://example.com/v1`）、API Key 和默认模型 ID。测试连接只查询模型，不提交付费生成。
