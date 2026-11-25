@@ -8,6 +8,7 @@ package core
 import (
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -314,9 +315,14 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	if c.Revision != stored.Revision {
 		return Canvas{}, localizedError{CanvasConflictMarker + s.msg("canvas.conflict"), ErrCanvasConflict}
 	}
+	// Looking around (pan, zoom) is saved but is not a change of the canvas: it
+	// must not move the canvas to the top of the list.
+	layoutSame := stored.Ratio == c.Ratio && slices.Equal(stored.Cards, c.Cards) && slices.Equal(stored.Links, c.Links)
 	stored.Ratio, stored.Viewport, stored.Cards, stored.Links = c.Ratio, c.Viewport, c.Cards, c.Links
 	stored.Revision++
-	stored.UpdatedAt = s.canvasNow()
+	if !layoutSame {
+		stored.UpdatedAt = s.canvasNow()
+	}
 	if e = s.store.Put("canvas", stored.ID, stored); e != nil {
 		return Canvas{}, e
 	}

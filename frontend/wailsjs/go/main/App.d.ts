@@ -22,6 +22,10 @@ export function CancelTask(arg1:string):Promise<void>;
 
 export function CancelUpdateWait():Promise<void>;
 
+export function CanvasCloseHeld():Promise<void>;
+
+export function CanvasFlushed():Promise<void>;
+
 export function ChangeDataDirectory(arg1:string):Promise<core.Summary>;
 
 export function CheckForUpdate():Promise<core.UpdateStatus>;
@@ -207,6 +211,8 @@ export function SaveTemplate(arg1:core.Template):Promise<core.Template>;
 export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
 export function SetAppearance(arg1:string):Promise<void>;
+
+export function SetCanvasPending(arg1:boolean):Promise<void>;
 
 export function SetDraft(arg1:core.GenerateInput):Promise<void>;
 

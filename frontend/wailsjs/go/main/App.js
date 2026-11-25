@@ -42,6 +42,14 @@ export function CancelUpdateWait() {
   return window['go']['main']['App']['CancelUpdateWait']();
 }
 
+export function CanvasCloseHeld() {
+  return window['go']['main']['App']['CanvasCloseHeld']();
+}
+
+export function CanvasFlushed() {
+  return window['go']['main']['App']['CanvasFlushed']();
+}
+
 export function ChangeDataDirectory(arg1) {
   return window['go']['main']['App']['ChangeDataDirectory'](arg1);
 }
@@ -412,6 +420,10 @@ export function SetAgentDraft(arg1) {
 
 export function SetAppearance(arg1) {
   return window['go']['main']['App']['SetAppearance'](arg1);
+}
+
+export function SetCanvasPending(arg1) {
+  return window['go']['main']['App']['SetCanvasPending'](arg1);
 }
 
 export function SetDraft(arg1) {

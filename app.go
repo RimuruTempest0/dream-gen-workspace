@@ -19,6 +19,10 @@ type App struct {
 	service    *core.Service
 	force      atomic.Bool
 	configRoot string
+	// canvas is the closing handshake with the canvas page (see canvas_close.go).
+	canvas canvasGate
+	// quitHook replaces runtime.Quit in desktop QA, which must not end the program.
+	quitHook func()
 }
 
 // msg is a backend message in the current interface language.
@@ -35,6 +39,17 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if a.force.Load() {
 		return false
 	}
+	// Unsaved canvas changes first: ask the page to save and keep the window open
+	// for a moment. Nothing here waits (this runs on the window's own thread,
+	// which the page needs in order to answer); the answer or the timeout quits
+	// again, and that quit comes back through here for the running-tasks question
+	// below.
+	if hold, flush := a.canvas.begin(a.quit); hold {
+		if flush {
+			runtime.EventsEmit(ctx, "app:flush-canvas")
+		}
+		return true
+	}
 	s, e := a.service.Dashboard()
 	if e == nil && s.Active > 0 {
 		runtime.EventsEmit(ctx, "app:close-requested")
@@ -42,7 +57,30 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	}
 	return false
 }
-func (a *App) QuitNow() { runtime.Quit(a.ctx) }
+// quit asks the window to close again (through beforeClose).
+func (a *App) quit() {
+	if a.quitHook != nil {
+		a.quitHook()
+		return
+	}
+	runtime.Quit(a.ctx)
+}
+func (a *App) QuitNow() { a.quit() }
+
+// SetCanvasPending is the canvas page reporting whether it holds changes that
+// are not saved yet; closing the window waits for them (see canvasGate).
+func (a *App) SetCanvasPending(pending bool) { a.canvas.setPending(pending) }
+
+// CanvasFlushed is the canvas page answering app:flush-canvas: everything is
+// saved, or the customer chose to close without saving.
+func (a *App) CanvasFlushed() {
+	a.canvas.finish()
+	a.quit()
+}
+
+// CanvasCloseHeld is the canvas page asking for time: it is asking the customer
+// whether to close with unsaved changes, so the safety timeout must not fire.
+func (a *App) CanvasCloseHeld() { a.canvas.hold() }
 func (a *App) ForceQuit() {
 	a.force.Store(true)
 	a.service.StopAllQueued()

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // Isolate desktop test files without deleting data or exposing a reset API in shipping builds.
@@ -134,4 +136,28 @@ func (a *App) StartTestUpdate(base string) (map[string]string, error) {
 		return nil, e
 	}
 	return map[string]string{"manifest": base64.StdEncoding.EncodeToString(manifest), "package": base64.StdEncoding.EncodeToString(pkg)}, nil
+}
+
+// The closing handshake with the canvas page, exercised without closing the QA
+// program: QACloseProbe makes quit count instead of ending the program and sets
+// how long the window waits for the page (milliseconds).
+var qaQuits atomic.Int32
+
+func (a *App) QACloseProbe(graceMs int) {
+	qaQuits.Store(0)
+	a.canvas.grace = time.Duration(graceMs) * time.Millisecond
+	a.quitHook = func() { qaQuits.Add(1) }
+}
+
+// QACloseAttempt is the window's close button: true means the close was held.
+func (a *App) QACloseAttempt() bool { return a.beforeClose(a.ctx) }
+
+// QAQuitCount is how many times the program would have quit since QACloseProbe.
+func (a *App) QAQuitCount() int { return int(qaQuits.Load()) }
+
+// QACloseDone puts the real quit back.
+func (a *App) QACloseDone() {
+	a.quitHook = nil
+	a.canvas.grace = 0
+	a.canvas.setPending(false)
 }

@@ -301,6 +301,7 @@ func TestListCanvasesTiesHaveAFixedOrder(t *testing.T) {
 	s2.canvasClock = func() string { defer func() { i++ }(); return times[min(i, len(times)-1)] }
 	older := newCanvas(t, s2, "先")
 	newer := newCanvas(t, s2, "后")
+	older.Cards = []CanvasCard{imageCard("card-1", "asset-1")}
 	saved, _ := s2.SaveCanvas(older)
 	if saved.UpdatedAt != newer.UpdatedAt {
 		t.Fatal(saved.UpdatedAt, newer.UpdatedAt)
@@ -376,5 +377,45 @@ func TestCanvasErrorsFollowInterfaceLanguage(t *testing.T) {
 		if e == nil || !strings.HasPrefix(e.Error(), CanvasConflictMarker) || strings.ContainsAny(e.Error(), "画布别处") {
 			t.Fatal(lang, e)
 		}
+	}
+}
+
+func TestSaveCanvasViewportOnlyKeepsUpdatedAt(t *testing.T) {
+	s := testService(t)
+	steppedClock(s)
+	c := newCanvas(t, s, "画布")
+	a := importPNG(t, s, "a.png", tinyPNG())
+	other := newCanvas(t, s, "另一个")
+	c.Cards = []CanvasCard{imageCard("card-1", a.ID)}
+	saved, e := s.SaveCanvas(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Panning and zooming: the revision and the view change, the time does not.
+	saved.Viewport = CanvasViewport{X: -300, Y: 12, K: 2}
+	moved, e := s.SaveCanvas(saved)
+	if e != nil || moved.Revision != saved.Revision+1 || moved.Viewport.K != 2 || moved.UpdatedAt != saved.UpdatedAt {
+		t.Fatal(moved, e)
+	}
+	got, _ := s.GetCanvas(c.ID)
+	if got.Viewport != moved.Viewport || got.UpdatedAt != saved.UpdatedAt || got.Revision != moved.Revision {
+		t.Fatal("not stored", got)
+	}
+	// The list order did not change either: 'other' was made later, but the canvas
+	// that was last edited is still the newer one.
+	list, _ := s.ListCanvases()
+	if list[0].ID != c.ID || list[1].ID != other.ID {
+		t.Fatal("a viewport change reordered the list", list)
+	}
+	// A real change (a card moved, a link, the ratio) does move the time.
+	moved.Cards = []CanvasCard{{ID: "card-1", Kind: "image", X: 11, Y: 20, W: 300, H: 200, AssetID: a.ID}}
+	edited, e := s.SaveCanvas(moved)
+	if e != nil || !earlier(moved.UpdatedAt, edited.UpdatedAt) {
+		t.Fatal("a card change kept the old time", edited, e)
+	}
+	edited.Ratio = "1:1"
+	again, e := s.SaveCanvas(edited)
+	if e != nil || !earlier(edited.UpdatedAt, again.UpdatedAt) {
+		t.Fatal("a ratio change kept the old time", again, e)
 	}
 }
