@@ -419,3 +419,25 @@ func TestSaveCanvasViewportOnlyKeepsUpdatedAt(t *testing.T) {
 		t.Fatal("a ratio change kept the old time", again, e)
 	}
 }
+
+func TestMissingCanvasErrorsCarryTheMarker(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "删掉")
+	if e := s.DeleteCanvas(c.ID); e != nil {
+		t.Fatal(e)
+	}
+	// Whatever is asked of a canvas that is gone, the page can recognise it and
+	// give up what it wanted to save (a retry could never work).
+	_, getErr := s.GetCanvas(c.ID)
+	_, saveErr := s.SaveCanvas(c)
+	_, renameErr := s.RenameCanvas(c.ID, "x")
+	deleteErr := s.DeleteCanvas(c.ID)
+	for _, e := range []error{getErr, saveErr, renameErr, deleteErr} {
+		if e == nil || !errors.Is(e, ErrCanvasMissing) || !strings.HasPrefix(e.Error(), CanvasMissingMarker) {
+			t.Fatal("not recognisable as missing", e)
+		}
+		if errors.Is(e, ErrCanvasConflict) || strings.HasPrefix(e.Error(), CanvasConflictMarker) {
+			t.Fatal("taken for a conflict", e)
+		}
+	}
+}

@@ -422,8 +422,8 @@ export function SetAppearance(arg1) {
   return window['go']['main']['App']['SetAppearance'](arg1);
 }
 
-export function SetCanvasPending(arg1) {
-  return window['go']['main']['App']['SetCanvasPending'](arg1);
+export function SetCanvasPending(arg1, arg2) {
+  return window['go']['main']['App']['SetCanvasPending'](arg1, arg2);
 }
 
 export function SetDraft(arg1) {

@@ -159,5 +159,5 @@ func (a *App) QAQuitCount() int { return int(qaQuits.Load()) }
 func (a *App) QACloseDone() {
 	a.quitHook = nil
 	a.canvas.grace = 0
-	a.canvas.setPending(false)
+	a.canvas.reset()
 }

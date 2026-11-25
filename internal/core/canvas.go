@@ -6,6 +6,7 @@ package core
 // overwriting a newer save.
 
 import (
+	"database/sql"
 	"errors"
 	"math"
 	"slices"
@@ -35,11 +36,20 @@ const (
 	// (a rejected binding call carries only text) and then fetch the latest
 	// document with GetCanvas.
 	CanvasConflictMarker = "[canvas-conflict] "
+	// CanvasMissingMarker starts the text of the error a canvas call returns when
+	// the canvas no longer exists (it was deleted). The page recognises it for the
+	// same reason as the conflict marker: a canvas that is gone can never be saved,
+	// so its unsaved changes are given up instead of retried and asked about.
+	CanvasMissingMarker = "[canvas-missing] "
 )
 
 // ErrCanvasConflict is what errors.Is finds in the error SaveCanvas returns for a
 // stale revision.
 var ErrCanvasConflict = errors.New("canvas revision conflict")
+
+// ErrCanvasMissing is what errors.Is finds in the error for a canvas that does
+// not exist.
+var ErrCanvasMissing = errors.New("canvas missing")
 
 type CanvasViewport struct {
 	X float64 `json:"x"`
@@ -190,7 +200,10 @@ func (s *Service) checkCanvas(c *Canvas) error {
 func (s *Service) loadCanvas(id string) (Canvas, error) {
 	var c Canvas
 	if e := s.store.Get("canvas", id, &c); e != nil {
-		return c, missing(e, s.msg("canvas.missing"))
+		if errors.Is(e, sql.ErrNoRows) {
+			return c, localizedError{CanvasMissingMarker + s.msg("canvas.missing"), ErrCanvasMissing}
+		}
+		return c, e
 	}
 	return c, nil
 }

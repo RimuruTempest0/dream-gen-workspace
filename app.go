@@ -69,13 +69,19 @@ func (a *App) QuitNow() { a.quit() }
 
 // SetCanvasPending is the canvas page reporting whether it holds changes that
 // are not saved yet; closing the window waits for them (see canvasGate).
-func (a *App) SetCanvasPending(pending bool) { a.canvas.setPending(pending) }
+//
+// seq rises with every report: bound calls run in their own goroutines and can
+// arrive reversed, and a report older than the last one taken is ignored.
+func (a *App) SetCanvasPending(pending bool, seq int64) { a.canvas.setPending(pending, seq) }
 
 // CanvasFlushed is the canvas page answering app:flush-canvas: everything is
 // saved, or the customer chose to close without saving.
 func (a *App) CanvasFlushed() {
-	a.canvas.finish()
-	a.quit()
+	// Not when the safety timer already quit by itself: a second quit would run
+	// the close check twice.
+	if a.canvas.finish() {
+		a.quit()
+	}
 }
 
 // CanvasCloseHeld is the canvas page asking for time: it is asking the customer

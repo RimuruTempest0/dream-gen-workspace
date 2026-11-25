@@ -212,7 +212,7 @@ export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
 export function SetAppearance(arg1:string):Promise<void>;
 
-export function SetCanvasPending(arg1:boolean):Promise<void>;
+export function SetCanvasPending(arg1:boolean,arg2:number):Promise<void>;
 
 export function SetDraft(arg1:core.GenerateInput):Promise<void>;
 
