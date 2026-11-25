@@ -3,9 +3,7 @@
     "argv": [
       "C:\\Users\\Administrator\\.cache\\codex-runtimes\\codex-primary-runtime\\dependencies\\node\\bin\\node.exe",
       "D:\\image_workplace\\frontend\\node_modules\\@playwright\\test\\cli.js",
-      "test",
-      "--grep-invert",
-      "really shows Explorer folder"
+      "test"
     ],
     "configFile": "D:\\image_workplace\\frontend\\playwright.config.ts",
     "rootDir": "D:/image_workplace/frontend/tests",
@@ -112,12 +110,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2326,
+                  "duration": 2434,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:18.651Z",
+                  "startTime": "2026-11-25T06:59:56.523Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -146,12 +144,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 225,
+                  "duration": 216,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:21.127Z",
+                  "startTime": "2026-11-25T06:59:59.108Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -180,12 +178,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 13133,
+                  "duration": 13399,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:21.361Z",
+                  "startTime": "2026-11-25T06:59:59.334Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -214,12 +212,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2101,
+                  "duration": 2091,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:34.504Z",
+                  "startTime": "2026-11-25T07:00:12.744Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -248,12 +246,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1398,
+                  "duration": 1400,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:36.615Z",
+                  "startTime": "2026-11-25T07:00:14.845Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -282,12 +280,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1508,
+                  "duration": 779,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:38.022Z",
+                  "startTime": "2026-11-25T07:00:16.274Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -316,12 +314,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 11728,
+                  "duration": 10504,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:39.538Z",
+                  "startTime": "2026-11-25T07:00:17.061Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -350,12 +348,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6089,
+                  "duration": 4670,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:51.274Z",
+                  "startTime": "2026-11-25T07:00:27.574Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -384,12 +382,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 5167,
+                  "duration": 4477,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:18:57.372Z",
+                  "startTime": "2026-11-25T07:00:32.253Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -418,12 +416,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 5820,
+                  "duration": 5049,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:02.547Z",
+                  "startTime": "2026-11-25T07:00:36.738Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -452,12 +450,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 3291,
+                  "duration": 4122,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:08.375Z",
+                  "startTime": "2026-11-25T07:00:41.796Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -486,12 +484,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 18912,
+                  "duration": 18902,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:11.674Z",
+                  "startTime": "2026-11-25T07:00:45.931Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -520,12 +518,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2844,
+                  "duration": 2760,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:30.595Z",
+                  "startTime": "2026-11-25T07:01:04.843Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -554,12 +552,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 557,
+                  "duration": 509,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:33.449Z",
+                  "startTime": "2026-11-25T07:01:07.611Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -588,12 +586,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1584,
+                  "duration": 1685,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:34.015Z",
+                  "startTime": "2026-11-25T07:01:08.128Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -622,12 +620,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1192,
+                  "duration": 1448,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:35.606Z",
+                  "startTime": "2026-11-25T07:01:09.826Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -656,12 +654,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 9476,
+                  "duration": 9328,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:36.807Z",
+                  "startTime": "2026-11-25T07:01:11.282Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -707,12 +705,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1899,
+                  "duration": 1940,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:46.796Z",
+                  "startTime": "2026-11-25T07:01:21.046Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -759,12 +757,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1636,
+                  "duration": 1709,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:48.990Z",
+                  "startTime": "2026-11-25T07:01:23.266Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -784,6 +782,2835 @@
           "id": "800c8f995c061dbbf429-7b8d92af03daa591af9e",
           "file": "appearance.spec.ts",
           "line": 91,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "canvas-geometry.spec.ts",
+      "file": "canvas-geometry.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "zooming keeps the point under the cursor in place",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.309Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-994912c8a45f2450fbf2",
+          "file": "canvas-geometry.spec.ts",
+          "line": 41,
+          "column": 1
+        },
+        {
+          "title": "zoom stays between 10% and 400%",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.315Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-677a17cd23e58f002b5c",
+          "file": "canvas-geometry.spec.ts",
+          "line": 54,
+          "column": 1
+        },
+        {
+          "title": "the visible part and the cards that touch it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.319Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-3a70947e7375258c8948",
+          "file": "canvas-geometry.spec.ts",
+          "line": 68,
+          "column": 1
+        },
+        {
+          "title": "showing all cards fits them with room, never above 100%",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.324Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-b1b586f44eb91330bf24",
+          "file": "canvas-geometry.spec.ts",
+          "line": 81,
+          "column": 1
+        },
+        {
+          "title": "the image size follows the card's size on screen",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.329Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-19d163396ac33a7be314",
+          "file": "canvas-geometry.spec.ts",
+          "line": 105,
+          "column": 1
+        },
+        {
+          "title": "new cards take the image's proportions and a size that suits the zoom",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.334Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-d905e2de2f71a1e41f55",
+          "file": "canvas-geometry.spec.ts",
+          "line": 120,
+          "column": 1
+        },
+        {
+          "title": "new cards are placed around the centre and never on another card",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 219,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.338Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-aeb7df0ab97a5f8c6843",
+          "file": "canvas-geometry.spec.ts",
+          "line": 133,
+          "column": 1
+        },
+        {
+          "title": "a corner resizes in proportion and the opposite corner stays",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.565Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-feb3718efd2887c67a29",
+          "file": "canvas-geometry.spec.ts",
+          "line": 176,
+          "column": 1
+        },
+        {
+          "title": "a Ctrl + wheel notch zooms like a plain notch; only small deltas are a pinch",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.573Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-34188e9ab4e267ebdcb8",
+          "file": "canvas-geometry.spec.ts",
+          "line": 203,
+          "column": 1
+        },
+        {
+          "title": "a resize in whole numbers keeps the proportions as exactly as whole numbers allow",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 8,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.577Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-f122fe8da4df2b5ae6ee",
+          "file": "canvas-geometry.spec.ts",
+          "line": 218,
+          "column": 1
+        },
+        {
+          "title": "the keyboard scales a card about its centre, in whole numbers, within the limits",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.589Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-3ed4de224f9e13c83c92",
+          "file": "canvas-geometry.spec.ts",
+          "line": 248,
+          "column": 1
+        },
+        {
+          "title": "arrow keys move the focus to the nearest card that way",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.593Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-f8afd7755239acd89a35",
+          "file": "canvas-geometry.spec.ts",
+          "line": 265,
+          "column": 1
+        },
+        {
+          "title": "adding to a canvas of about 2000 cards stays fast",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 18716,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:25.597Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-a42922e1751543c04266",
+          "file": "canvas-geometry.spec.ts",
+          "line": 293,
+          "column": 1
+        },
+        {
+          "title": "undo and redo step through snapshots, and a new change ends redo",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.319Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-ae7adcd33c03559214ab",
+          "file": "canvas-geometry.spec.ts",
+          "line": 329,
+          "column": 1
+        },
+        {
+          "title": "the history keeps at most 50 steps and shares unchanged cards",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.381Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "2998c954d4bd4d68c6b5-172a48a0f06faebe2711",
+          "file": "canvas-geometry.spec.ts",
+          "line": 353,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "canvas-saver.spec.ts",
+      "file": "canvas-saver.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "a change is saved after the debounce, and the job goes away when saved",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 121,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.403Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-7dc6310908a5c6563d53",
+          "file": "canvas-saver.spec.ts",
+          "line": 104,
+          "column": 1
+        },
+        {
+          "title": "a save still running when the page goes away finishes, and coming back waits for it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 268,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.528Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-026afae0be7eed132bc3",
+          "file": "canvas-saver.spec.ts",
+          "line": 118,
+          "column": 1
+        },
+        {
+          "title": "a failing save goes on retrying after the page is gone, and succeeds when it can",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 153,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.801Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-abd85bf57fb1c6f1bd76",
+          "file": "canvas-saver.spec.ts",
+          "line": 141,
+          "column": 1
+        },
+        {
+          "title": "coming back to a canvas that still cannot be saved shows what the customer left",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.958Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-b84a5aeca1d0d469fe17",
+          "file": "canvas-saver.spec.ts",
+          "line": 158,
+          "column": 1
+        },
+        {
+          "title": "flush says how it ended, and the reason has no technical marker",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.963Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-52d9f5ee9b4ee2527d42",
+          "file": "canvas-saver.spec.ts",
+          "line": 176,
+          "column": 1
+        },
+        {
+          "title": "giving up what is unsaved stops the retries and tells the program",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 222,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:44.968Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-a6bbb656ad1ff3fda4ad",
+          "file": "canvas-saver.spec.ts",
+          "line": 196,
+          "column": 1
+        },
+        {
+          "title": "pending is reported once for several unsaved canvases and cleared when all are saved",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:45.194Z",
+                  "annotations": [],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "846a0229c1023430fccc-56ee4d1fb8968993bf81",
+          "file": "canvas-saver.spec.ts",
+          "line": 211,
+          "column": 1
+        }
+      ]
+    },
+    {
+      "title": "canvas.spec.ts",
+      "file": "canvas.spec.ts",
+      "column": 0,
+      "line": 0,
+      "specs": [
+        {
+          "title": "the list starts empty and says in plain words what a canvas is",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 76,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:45.224Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-ccbc34249bfb90201e91",
+          "file": "canvas.spec.ts",
+          "line": 173,
+          "column": 1
+        },
+        {
+          "title": "creating a canvas asks for a name and opens it empty",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1115,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:46.030Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-e0983bccb499dd6e87e7",
+          "file": "canvas.spec.ts",
+          "line": 186,
+          "column": 1
+        },
+        {
+          "title": "adding from the works puts the images near the centre without overlap",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3011,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:47.153Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-eca7c4b055db4631cdd3",
+          "file": "canvas.spec.ts",
+          "line": 210,
+          "column": 1
+        },
+        {
+          "title": "images are asked for by address, are not draggable, and the size follows the zoom",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1608,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:50.171Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-386add8973cd1084f413",
+          "file": "canvas.spec.ts",
+          "line": 287,
+          "column": 1
+        },
+        {
+          "title": "the wheel zooms around the cursor within 10% to 400%",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1528,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:51.787Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-de01fe1832dba5fb393c",
+          "file": "canvas.spec.ts",
+          "line": 341,
+          "column": 1
+        },
+        {
+          "title": "dragging the background or holding Space pans; Shift + drag selects a box",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 389,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:53.322Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-2e62473ccf9604cf0eb8",
+          "file": "canvas.spec.ts",
+          "line": 394,
+          "column": 1
+        },
+        {
+          "title": "dragging moves a card, many selected cards together, as one undo step",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1180,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:53.719Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-0a9161bbe649ed8cbdbd",
+          "file": "canvas.spec.ts",
+          "line": 437,
+          "column": 1
+        },
+        {
+          "title": "a corner resizes the card and keeps its proportions",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 144,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:54.906Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-d2e3d6f81a8294e4334c",
+          "file": "canvas.spec.ts",
+          "line": 489,
+          "column": 1
+        },
+        {
+          "title": "Delete removes cards, not the images; undo brings them back",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 119,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:55.057Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-71c8ea1a540ab4d7991a",
+          "file": "canvas.spec.ts",
+          "line": 519,
+          "column": 1
+        },
+        {
+          "title": "shortcuts stay off while a dialog is open",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 714,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:55.184Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-28237a3a4a24f99fcfc5",
+          "file": "canvas.spec.ts",
+          "line": 544,
+          "column": 1
+        },
+        {
+          "title": "arrow keys nudge the selection and a run of presses is one step",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 60,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:55.907Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-d9ae926ffff2132d887b",
+          "file": "canvas.spec.ts",
+          "line": 560,
+          "column": 1
+        },
+        {
+          "title": "changes are saved on their own, with the viewport, and survive a reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2837,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:55.973Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-6f744fac88fd3bb2a555",
+          "file": "canvas.spec.ts",
+          "line": 576,
+          "column": 1
+        },
+        {
+          "title": "leaving right after a change still saves it",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 169,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:58.818Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-0fa9e8a8b6fd3cbe791e",
+          "file": "canvas.spec.ts",
+          "line": 622,
+          "column": 1
+        },
+        {
+          "title": "a save refused because the canvas changed elsewhere is not forced",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2026,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:01:58.995Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-f327bee32f677bec1081",
+          "file": "canvas.spec.ts",
+          "line": 645,
+          "column": 1
+        },
+        {
+          "title": "import from this computer adds the chosen images as cards",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3387,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:01.027Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-8d9da4149e8865cccf5b",
+          "file": "canvas.spec.ts",
+          "line": 671,
+          "column": 1
+        },
+        {
+          "title": "rename and delete happen in the list, with an in-app confirmation",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2855,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:04.422Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-170aa1edbd7a4f6b4fdf",
+          "file": "canvas.spec.ts",
+          "line": 697,
+          "column": 1
+        },
+        {
+          "title": "every text is in the language chosen, in the list and in the editor",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1203,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:07.287Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-8831fab0e747a77f0b24",
+          "file": "canvas.spec.ts",
+          "line": 750,
+          "column": 1
+        },
+        {
+          "title": "keyboard focus is visible and the pages pass the accessibility check",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 778,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:08.497Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-2afb67804b90faba9c18",
+          "file": "canvas.spec.ts",
+          "line": 819,
+          "column": 1
+        },
+        {
+          "title": "both appearances look right",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2037,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:09.287Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-a717ce7898678a3b380a",
+          "file": "canvas.spec.ts",
+          "line": 856,
+          "column": 1
+        },
+        {
+          "title": "leaving through the rail right after a change keeps the change",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 283,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:11.337Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-a0b88461c5d2afc17abe",
+          "file": "canvas.spec.ts",
+          "line": 971,
+          "column": 1
+        },
+        {
+          "title": "coming back while the save is still running does not look like a change made elsewhere",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3083,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:11.631Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-28c503b5acb19743e4d3",
+          "file": "canvas.spec.ts",
+          "line": 993,
+          "column": 1
+        },
+        {
+          "title": "leaving while saves fail stays on the page and asks; the reason is on the page",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3349,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:14.721Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-74d96118b03cb4b43c78",
+          "file": "canvas.spec.ts",
+          "line": 1020,
+          "column": 1
+        },
+        {
+          "title": "choosing to leave without saving drops the changes and stops the retries",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 3364,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:18.079Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-dfd42bc13a17b8cbb0d3",
+          "file": "canvas.spec.ts",
+          "line": 1062,
+          "column": 1
+        },
+        {
+          "title": "the conflict dialog can also go back to the list",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1149,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:21.452Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-f3c8d0cf019e57100e5b",
+          "file": "canvas.spec.ts",
+          "line": 1086,
+          "column": 1
+        },
+        {
+          "title": "closing the window saves the canvas first, without blocking the window",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2022,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:22.609Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-04de5f1937b51ba99b30",
+          "file": "canvas.spec.ts",
+          "line": 1111,
+          "column": 1
+        },
+        {
+          "title": "closing while saves fail asks in the page, keeps the window open, and never loops",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2389,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:24.639Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-30837cb2a2b56f5f05e9",
+          "file": "canvas.spec.ts",
+          "line": 1139,
+          "column": 1
+        },
+        {
+          "title": "switching the language inside the editor changes every text without a reload",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 2530,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:27.035Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-27c35289670b40a3ad2a",
+          "file": "canvas.spec.ts",
+          "line": 1178,
+          "column": 1
+        },
+        {
+          "title": "the keyboard reaches the cards: Tab, Enter or Space, arrows, Ctrl + arrows, resizing",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1025,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:29.574Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-45917b8fa4af1c37a27d",
+          "file": "canvas.spec.ts",
+          "line": 1276,
+          "column": 1
+        },
+        {
+          "title": "zooming with the wheel in the middle of a gesture keeps it on the pointer",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1483,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:30.607Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-436edfe38653c4a834bd",
+          "file": "canvas.spec.ts",
+          "line": 1368,
+          "column": 1
+        },
+        {
+          "title": "a resize starts from where the pointer is, and clicking a handle changes nothing",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 286,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:32.098Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-5d036322e02da57f8d65",
+          "file": "canvas.spec.ts",
+          "line": 1432,
+          "column": 1
+        },
+        {
+          "title": "a dragged group keeps its distances, and what is shown is what is saved",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1092,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:32.392Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-ffd1d1812a3b9289a1e2",
+          "file": "canvas.spec.ts",
+          "line": 1478,
+          "column": 1
+        },
+        {
+          "title": "Ctrl + wheel zooms a notch like the plain wheel, and a zoom that changes nothing is not saved",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4137,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:33.492Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-185349820569a53f4d4f",
+          "file": "canvas.spec.ts",
+          "line": 1509,
+          "column": 1
+        },
+        {
+          "title": "panning does not make the canvas jump to the top of the list, and is not announced",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 4041,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:37.636Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-ea8f407a534d51ee63d7",
+          "file": "canvas.spec.ts",
+          "line": 1542,
+          "column": 1
+        },
+        {
+          "title": "the loading text shows while the canvas is being opened",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 1548,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:41.685Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-c57c57bc3cad214b62e4",
+          "file": "canvas.spec.ts",
+          "line": 1601,
+          "column": 1
+        },
+        {
+          "title": "in a narrow window the toolbar is one row and the shortcuts are behind a ? button",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 570,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:43.241Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-2dc57ce9e736697b59be",
+          "file": "canvas.spec.ts",
+          "line": 1621,
+          "column": 1
+        },
+        {
+          "title": "undo and redo look different, and a disabled delete reads as disabled in both appearances",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 707,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:43.819Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-8eca7698de1522536a75",
+          "file": "canvas.spec.ts",
+          "line": 1685,
+          "column": 1
+        },
+        {
+          "title": "the page logged no errors or warnings",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 0,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:44.537Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-48e8dccc59cbd9f901d5",
+          "file": "canvas.spec.ts",
+          "line": 1721,
+          "column": 1
+        },
+        {
+          "title": "100 images on one canvas: panning and zooming stay smooth",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 300000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"pan, all 100 in view (90 moves)\",\"frames\":202,\"ms\":1407,\"mean\":7,\"p50\":7,\"p95\":7.2,\"max\":14.3,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":30.4,\"scriptPct\":8.6,\"layoutPct\":0.9,\"cards\":100,\"fullImages\":0}"
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"zoom, all 100 in view (60 wheel ticks)\",\"frames\":271,\"ms\":1899,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":14.5,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":24.1,\"scriptPct\":4.4,\"layoutPct\":2.5,\"cards\":100,\"fullImages\":18}"
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"pan at 100% (90 moves)\",\"frames\":195,\"ms\":1348,\"mean\":7,\"p50\":7,\"p95\":7.4,\"max\":13.8,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":29.4,\"scriptPct\":8.5,\"layoutPct\":1,\"cards\":42,\"fullImages\":0}"
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"drag one card (90 moves)\",\"frames\":186,\"ms\":1324,\"mean\":7.1,\"p50\":7,\"p95\":7.4,\"max\":28,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":18.8,\"scriptPct\":0.6,\"layoutPct\":0,\"cards\":42,\"fullImages\":0}"
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"all 100 in view, CPU 4x slower (pan, 90 moves)\",\"frames\":461,\"ms\":3216,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":20.8,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":66.9,\"scriptPct\":18.3,\"layoutPct\":2.1,\"cards\":100,\"fullImages\":0}"
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"all 100 in view, CPU 4x slower (zoom, 60 ticks)\",\"frames\":417,\"ms\":3517,\"mean\":8.5,\"p50\":7,\"p95\":14.1,\"max\":110.8,\"over50\":3,\"longTasks\":0,\"longest\":0,\"busyPct\":73.5,\"scriptPct\":11.8,\"layoutPct\":7.8,\"cards\":100,\"fullImages\":0}"
+                },
+                {
+                  "type": "perf",
+                  "description": "{\"label\":\"400%, panning over cards that load full images (120 moves)\",\"frames\":324,\"ms\":2254,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":14,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":23.3,\"scriptPct\":6.1,\"layoutPct\":0.8,\"cards\":5,\"fullImages\":12}"
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 131850,
+                  "errors": [],
+                  "stdout": [
+                    {
+                      "text": "PERF {\"label\":\"pan, all 100 in view (90 moves)\",\"frames\":202,\"ms\":1407,\"mean\":7,\"p50\":7,\"p95\":7.2,\"max\":14.3,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":30.4,\"scriptPct\":8.6,\"layoutPct\":0.9,\"cards\":100,\"fullImages\":0}\n"
+                    },
+                    {
+                      "text": "PERF {\"label\":\"zoom, all 100 in view (60 wheel ticks)\",\"frames\":271,\"ms\":1899,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":14.5,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":24.1,\"scriptPct\":4.4,\"layoutPct\":2.5,\"cards\":100,\"fullImages\":18}\n"
+                    },
+                    {
+                      "text": "PERF {\"label\":\"pan at 100% (90 moves)\",\"frames\":195,\"ms\":1348,\"mean\":7,\"p50\":7,\"p95\":7.4,\"max\":13.8,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":29.4,\"scriptPct\":8.5,\"layoutPct\":1,\"cards\":42,\"fullImages\":0}\n"
+                    },
+                    {
+                      "text": "PERF {\"label\":\"drag one card (90 moves)\",\"frames\":186,\"ms\":1324,\"mean\":7.1,\"p50\":7,\"p95\":7.4,\"max\":28,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":18.8,\"scriptPct\":0.6,\"layoutPct\":0,\"cards\":42,\"fullImages\":0}\n"
+                    },
+                    {
+                      "text": "PERF {\"label\":\"all 100 in view, CPU 4x slower (pan, 90 moves)\",\"frames\":461,\"ms\":3216,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":20.8,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":66.9,\"scriptPct\":18.3,\"layoutPct\":2.1,\"cards\":100,\"fullImages\":0}\n"
+                    },
+                    {
+                      "text": "PERF {\"label\":\"all 100 in view, CPU 4x slower (zoom, 60 ticks)\",\"frames\":417,\"ms\":3517,\"mean\":8.5,\"p50\":7,\"p95\":14.1,\"max\":110.8,\"over50\":3,\"longTasks\":0,\"longest\":0,\"busyPct\":73.5,\"scriptPct\":11.8,\"layoutPct\":7.8,\"cards\":100,\"fullImages\":0}\n"
+                    },
+                    {
+                      "text": "PERF rendered while zoomed in: 30 of 100 cards\n"
+                    },
+                    {
+                      "text": "PERF {\"label\":\"400%, panning over cards that load full images (120 moves)\",\"frames\":324,\"ms\":2254,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":14,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":23.3,\"scriptPct\":6.1,\"layoutPct\":0.8,\"cards\":5,\"fullImages\":12}\n"
+                    }
+                  ],
+                  "stderr": [],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:02:44.545Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\canvas.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"pan, all 100 in view (90 moves)\",\"frames\":202,\"ms\":1407,\"mean\":7,\"p50\":7,\"p95\":7.2,\"max\":14.3,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":30.4,\"scriptPct\":8.6,\"layoutPct\":0.9,\"cards\":100,\"fullImages\":0}"
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"zoom, all 100 in view (60 wheel ticks)\",\"frames\":271,\"ms\":1899,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":14.5,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":24.1,\"scriptPct\":4.4,\"layoutPct\":2.5,\"cards\":100,\"fullImages\":18}"
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"pan at 100% (90 moves)\",\"frames\":195,\"ms\":1348,\"mean\":7,\"p50\":7,\"p95\":7.4,\"max\":13.8,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":29.4,\"scriptPct\":8.5,\"layoutPct\":1,\"cards\":42,\"fullImages\":0}"
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"drag one card (90 moves)\",\"frames\":186,\"ms\":1324,\"mean\":7.1,\"p50\":7,\"p95\":7.4,\"max\":28,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":18.8,\"scriptPct\":0.6,\"layoutPct\":0,\"cards\":42,\"fullImages\":0}"
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"all 100 in view, CPU 4x slower (pan, 90 moves)\",\"frames\":461,\"ms\":3216,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":20.8,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":66.9,\"scriptPct\":18.3,\"layoutPct\":2.1,\"cards\":100,\"fullImages\":0}"
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"all 100 in view, CPU 4x slower (zoom, 60 ticks)\",\"frames\":417,\"ms\":3517,\"mean\":8.5,\"p50\":7,\"p95\":14.1,\"max\":110.8,\"over50\":3,\"longTasks\":0,\"longest\":0,\"busyPct\":73.5,\"scriptPct\":11.8,\"layoutPct\":7.8,\"cards\":100,\"fullImages\":0}"
+                    },
+                    {
+                      "type": "perf",
+                      "description": "{\"label\":\"400%, panning over cards that load full images (120 moves)\",\"frames\":324,\"ms\":2254,\"mean\":7,\"p50\":7,\"p95\":7.3,\"max\":14,\"over50\":0,\"longTasks\":0,\"longest\":0,\"busyPct\":23.3,\"scriptPct\":6.1,\"layoutPct\":0.8,\"cards\":5,\"fullImages\":12}"
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "d65359ccff3355b68920-c4dbdd0a5b6366595958",
+          "file": "canvas.spec.ts",
+          "line": 1725,
           "column": 1
         }
       ]
@@ -819,12 +3646,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6414,
+                  "duration": 6460,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:50.910Z",
+                  "startTime": "2026-11-25T07:04:56.927Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -871,12 +3698,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6512,
+                  "duration": 6572,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:19:57.393Z",
+                  "startTime": "2026-11-25T07:05:03.461Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -931,12 +3758,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 8900,
+                  "duration": 9484,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:04.231Z",
+                  "startTime": "2026-11-25T07:05:10.586Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -955,7 +3782,7 @@
           ],
           "id": "65aa85d37394f0870846-189cc8e65559421b0588",
           "file": "every-page-language.spec.ts",
-          "line": 221,
+          "line": 222,
           "column": 3
         },
         {
@@ -983,12 +3810,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 8782,
+                  "duration": 9668,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:13.343Z",
+                  "startTime": "2026-11-25T07:05:20.282Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1007,7 +3834,7 @@
           ],
           "id": "65aa85d37394f0870846-44a129c021c9b796e059",
           "file": "every-page-language.spec.ts",
-          "line": 221,
+          "line": 222,
           "column": 3
         },
         {
@@ -1035,12 +3862,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 8963,
+                  "duration": 9578,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:22.134Z",
+                  "startTime": "2026-11-25T07:05:29.959Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1059,7 +3886,7 @@
           ],
           "id": "65aa85d37394f0870846-55367a16ab6beac7e3e9",
           "file": "every-page-language.spec.ts",
-          "line": 221,
+          "line": 222,
           "column": 3
         },
         {
@@ -1087,12 +3914,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 8984,
+                  "duration": 9659,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:31.105Z",
+                  "startTime": "2026-11-25T07:05:39.544Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1111,7 +3938,7 @@
           ],
           "id": "65aa85d37394f0870846-ab1bd94b29ac8e7b3b40",
           "file": "every-page-language.spec.ts",
-          "line": 221,
+          "line": 222,
           "column": 3
         },
         {
@@ -1139,12 +3966,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 8870,
+                  "duration": 9544,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:40.098Z",
+                  "startTime": "2026-11-25T07:05:49.212Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1163,7 +3990,7 @@
           ],
           "id": "65aa85d37394f0870846-c05ecf66a2fe924ea335",
           "file": "every-page-language.spec.ts",
-          "line": 221,
+          "line": 222,
           "column": 3
         }
       ]
@@ -1190,12 +4017,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 794,
+                  "duration": 825,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:49.523Z",
+                  "startTime": "2026-11-25T07:05:59.212Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1224,12 +4051,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 3657,
+                  "duration": 3661,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:50.375Z",
+                  "startTime": "2026-11-25T07:06:00.096Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1258,12 +4085,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4433,
+                  "duration": 4540,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:54.041Z",
+                  "startTime": "2026-11-25T07:06:03.768Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1292,12 +4119,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4673,
+                  "duration": 4657,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:20:58.483Z",
+                  "startTime": "2026-11-25T07:06:08.317Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1326,12 +4153,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 3503,
+                  "duration": 3613,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:03.164Z",
+                  "startTime": "2026-11-25T07:06:12.983Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1360,12 +4187,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2589,
+                  "duration": 2635,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:06.676Z",
+                  "startTime": "2026-11-25T07:06:16.606Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1402,12 +4229,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2437,
+                  "duration": 2391,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:09.693Z",
+                  "startTime": "2026-11-25T07:06:19.675Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1453,12 +4280,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 456,
+                  "duration": 488,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:12.489Z",
+                  "startTime": "2026-11-25T07:06:22.418Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1505,12 +4332,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1181,
+                  "duration": 875,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:13.001Z",
+                  "startTime": "2026-11-25T07:06:22.961Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1557,12 +4384,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2739,
+                  "duration": 2454,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:14.189Z",
+                  "startTime": "2026-11-25T07:06:23.845Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1609,12 +4436,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1125,
+                  "duration": 1176,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:16.938Z",
+                  "startTime": "2026-11-25T07:06:26.309Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1661,12 +4488,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 534,
+                  "duration": 531,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:18.071Z",
+                  "startTime": "2026-11-25T07:06:27.498Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1712,12 +4539,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2332,
+                  "duration": 1470,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:18.806Z",
+                  "startTime": "2026-11-25T07:06:28.236Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1746,12 +4573,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 324,
+                  "duration": 325,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:21.215Z",
+                  "startTime": "2026-11-25T07:06:29.779Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1780,12 +4607,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 143,
+                  "duration": 146,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:21.547Z",
+                  "startTime": "2026-11-25T07:06:30.111Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -1831,12 +4658,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6039,
+                  "duration": 6954,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:21.785Z",
+                  "startTime": "2026-11-25T07:06:30.357Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1883,12 +4710,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6418,
+                  "duration": 6481,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:27.885Z",
+                  "startTime": "2026-11-25T07:06:37.367Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1935,12 +4762,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6457,
+                  "duration": 6010,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:34.313Z",
+                  "startTime": "2026-11-25T07:06:43.857Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -1987,12 +4814,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 7055,
+                  "duration": 6460,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:40.783Z",
+                  "startTime": "2026-11-25T07:06:49.875Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2039,12 +4866,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6479,
+                  "duration": 6404,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:47.850Z",
+                  "startTime": "2026-11-25T07:06:56.344Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2099,12 +4926,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 14599,
+                  "duration": 14803,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:21:54.868Z",
+                  "startTime": "2026-11-25T07:07:03.292Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2159,12 +4986,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4514,
+                  "duration": 4450,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:10.074Z",
+                  "startTime": "2026-11-25T07:07:18.757Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2211,12 +5038,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1672,
+                  "duration": 1641,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:14.658Z",
+                  "startTime": "2026-11-25T07:07:23.266Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2263,12 +5090,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4488,
+                  "duration": 4540,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:16.343Z",
+                  "startTime": "2026-11-25T07:07:24.919Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2315,12 +5142,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1688,
+                  "duration": 1656,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:20.844Z",
+                  "startTime": "2026-11-25T07:07:29.468Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2367,12 +5194,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4574,
+                  "duration": 4599,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:22.546Z",
+                  "startTime": "2026-11-25T07:07:31.136Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2419,12 +5246,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1715,
+                  "duration": 1668,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:27.129Z",
+                  "startTime": "2026-11-25T07:07:35.744Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2471,12 +5298,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4560,
+                  "duration": 4569,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:28.858Z",
+                  "startTime": "2026-11-25T07:07:37.426Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2523,12 +5350,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1675,
+                  "duration": 1644,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:33.428Z",
+                  "startTime": "2026-11-25T07:07:42.004Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2574,12 +5401,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2819,
+                  "duration": 2905,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:35.429Z",
+                  "startTime": "2026-11-25T07:07:43.982Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -2616,12 +5443,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4438,
+                  "duration": 4425,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:38.386Z",
+                  "startTime": "2026-11-25T07:07:47.025Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -2658,12 +5485,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 4624,
+                  "duration": 4570,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:43.127Z",
+                  "startTime": "2026-11-25T07:07:51.746Z",
                   "annotations": [],
                   "attachments": []
                 }
@@ -2709,12 +5536,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2659,
+                  "duration": 2681,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:47.948Z",
+                  "startTime": "2026-11-25T07:07:56.512Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2733,7 +5560,7 @@
           ],
           "id": "921e070f285a8b470d11-24b97b5054b2689d0155",
           "file": "workbench.spec.ts",
-          "line": 172,
+          "line": 173,
           "column": 1
         },
         {
@@ -2761,12 +5588,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 3513,
+                  "duration": 3526,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:50.847Z",
+                  "startTime": "2026-11-25T07:07:59.439Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2785,7 +5612,7 @@
           ],
           "id": "921e070f285a8b470d11-3470174be10a3de09ee6",
           "file": "workbench.spec.ts",
-          "line": 221,
+          "line": 222,
           "column": 1
         },
         {
@@ -2813,12 +5640,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2050,
+                  "duration": 2011,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:54.368Z",
+                  "startTime": "2026-11-25T07:08:02.973Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2837,7 +5664,7 @@
           ],
           "id": "921e070f285a8b470d11-547ea4e19df533261966",
           "file": "workbench.spec.ts",
-          "line": 272,
+          "line": 273,
           "column": 1
         },
         {
@@ -2865,12 +5692,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 250,
+                  "duration": 365,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:56.425Z",
+                  "startTime": "2026-11-25T07:08:04.992Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2889,7 +5716,7 @@
           ],
           "id": "921e070f285a8b470d11-4d6980b2c596c99d5d36",
           "file": "workbench.spec.ts",
-          "line": 313,
+          "line": 314,
           "column": 1
         },
         {
@@ -2917,12 +5744,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1485,
+                  "duration": 1788,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:56.683Z",
+                  "startTime": "2026-11-25T07:08:05.365Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2941,7 +5768,7 @@
           ],
           "id": "921e070f285a8b470d11-b7467e3bc2f2a7c6f7b9",
           "file": "workbench.spec.ts",
-          "line": 320,
+          "line": 321,
           "column": 1
         },
         {
@@ -2969,12 +5796,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 8156,
+                  "duration": 8160,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:22:58.175Z",
+                  "startTime": "2026-11-25T07:08:07.160Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -2993,7 +5820,7 @@
           ],
           "id": "921e070f285a8b470d11-7898129f1907ae6e0833",
           "file": "workbench.spec.ts",
-          "line": 360,
+          "line": 361,
           "column": 1
         },
         {
@@ -3021,12 +5848,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 250,
+                  "duration": 227,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:06.340Z",
+                  "startTime": "2026-11-25T07:08:15.329Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3045,7 +5872,7 @@
           ],
           "id": "921e070f285a8b470d11-ffec5130ebf34c88ab01",
           "file": "workbench.spec.ts",
-          "line": 445,
+          "line": 461,
           "column": 1
         },
         {
@@ -3073,12 +5900,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 3616,
+                  "duration": 3590,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:06.599Z",
+                  "startTime": "2026-11-25T07:08:15.563Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3097,7 +5924,7 @@
           ],
           "id": "921e070f285a8b470d11-47064ea0303dedbf889a",
           "file": "workbench.spec.ts",
-          "line": 481,
+          "line": 496,
           "column": 1
         },
         {
@@ -3125,12 +5952,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1849,
+                  "duration": 1846,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:10.222Z",
+                  "startTime": "2026-11-25T07:08:19.160Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3149,7 +5976,7 @@
           ],
           "id": "921e070f285a8b470d11-0072b6ed58a658ed1ea3",
           "file": "workbench.spec.ts",
-          "line": 517,
+          "line": 532,
           "column": 1
         },
         {
@@ -3177,12 +6004,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 1538,
+                  "duration": 920,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:12.079Z",
+                  "startTime": "2026-11-25T07:08:21.014Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3201,7 +6028,63 @@
           ],
           "id": "921e070f285a8b470d11-1788bb48f5b52dd07a59",
           "file": "workbench.spec.ts",
-          "line": 603,
+          "line": 618,
+          "column": 1
+        },
+        {
+          "title": "open data location really shows Explorer folder",
+          "ok": true,
+          "tags": [],
+          "tests": [
+            {
+              "timeout": 45000,
+              "annotations": [
+                {
+                  "type": "serial",
+                  "location": {
+                    "file": "D:\\image_workplace\\frontend\\tests\\workbench.spec.ts",
+                    "line": 0,
+                    "column": 0
+                  }
+                }
+              ],
+              "expectedStatus": "passed",
+              "projectId": "",
+              "projectName": "",
+              "results": [
+                {
+                  "workerIndex": 0,
+                  "parallelIndex": 0,
+                  "status": "passed",
+                  "duration": 751,
+                  "errors": [],
+                  "stdout": [],
+                  "stderr": [
+                    {
+                      "buffer": ""
+                    }
+                  ],
+                  "retry": 0,
+                  "startTime": "2026-11-25T07:08:21.941Z",
+                  "annotations": [
+                    {
+                      "type": "serial",
+                      "location": {
+                        "file": "D:\\image_workplace\\frontend\\tests\\workbench.spec.ts",
+                        "line": 0,
+                        "column": 0
+                      }
+                    }
+                  ],
+                  "attachments": []
+                }
+              ],
+              "status": "expected"
+            }
+          ],
+          "id": "921e070f285a8b470d11-98309797d0a53b0a5472",
+          "file": "workbench.spec.ts",
+          "line": 660,
           "column": 1
         },
         {
@@ -3229,12 +6112,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2495,
+                  "duration": 1726,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:13.624Z",
+                  "startTime": "2026-11-25T07:08:22.702Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3253,7 +6136,7 @@
           ],
           "id": "921e070f285a8b470d11-bb7a6f63e4cde2cc115e",
           "file": "workbench.spec.ts",
-          "line": 672,
+          "line": 687,
           "column": 1
         },
         {
@@ -3281,12 +6164,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 2699,
+                  "duration": 1887,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:16.128Z",
+                  "startTime": "2026-11-25T07:08:24.437Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3305,7 +6188,7 @@
           ],
           "id": "921e070f285a8b470d11-134340ca959294695925",
           "file": "workbench.spec.ts",
-          "line": 775,
+          "line": 790,
           "column": 1
         },
         {
@@ -3333,12 +6216,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 6884,
+                  "duration": 6905,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:18.835Z",
+                  "startTime": "2026-11-25T07:08:26.334Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3357,7 +6240,7 @@
           ],
           "id": "921e070f285a8b470d11-f4be01d37b310bf3d044",
           "file": "workbench.spec.ts",
-          "line": 871,
+          "line": 886,
           "column": 1
         },
         {
@@ -3385,12 +6268,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 5701,
+                  "duration": 6015,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:25.726Z",
+                  "startTime": "2026-11-25T07:08:33.247Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3409,7 +6292,7 @@
           ],
           "id": "921e070f285a8b470d11-a76fae2d1a9c2b200f3e",
           "file": "workbench.spec.ts",
-          "line": 1008,
+          "line": 1023,
           "column": 1
         },
         {
@@ -3437,12 +6320,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 10405,
+                  "duration": 11075,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:31.435Z",
+                  "startTime": "2026-11-25T07:08:39.270Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3461,7 +6344,7 @@
           ],
           "id": "921e070f285a8b470d11-3e5bc01792e7c1fe8cbc",
           "file": "workbench.spec.ts",
-          "line": 1101,
+          "line": 1116,
           "column": 1
         },
         {
@@ -3489,12 +6372,12 @@
                   "workerIndex": 0,
                   "parallelIndex": 0,
                   "status": "passed",
-                  "duration": 10831,
+                  "duration": 12255,
                   "errors": [],
                   "stdout": [],
                   "stderr": [],
                   "retry": 0,
-                  "startTime": "2026-11-22T15:23:41.849Z",
+                  "startTime": "2026-11-25T07:08:50.356Z",
                   "annotations": [
                     {
                       "type": "serial",
@@ -3513,7 +6396,7 @@
           ],
           "id": "921e070f285a8b470d11-3b81b13dddf6537893f0",
           "file": "workbench.spec.ts",
-          "line": 1256,
+          "line": 1271,
           "column": 1
         }
       ]
@@ -3521,9 +6404,9 @@
   ],
   "errors": [],
   "stats": {
-    "startTime": "2026-11-22T15:18:17.994Z",
-    "duration": 335139.683,
-    "expected": 74,
+    "startTime": "2026-11-25T06:59:55.946Z",
+    "duration": 547132.662,
+    "expected": 135,
     "skipped": 0,
     "unexpected": 0,
     "flaky": 0
