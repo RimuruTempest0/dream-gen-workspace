@@ -716,6 +716,7 @@ export namespace core {
 	    text: string;
 	    look: string;
 	    splitAt: string;
+	    splitJob: string;
 	    scriptID: string;
 	    order: number;
 	    narration: string;
@@ -725,6 +726,7 @@ export namespace core {
 	    candidates: string[];
 	    chosen: string;
 	    requests: string[];
+	    missed: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasCard(source);
@@ -742,6 +744,7 @@ export namespace core {
 	        this.text = source["text"];
 	        this.look = source["look"];
 	        this.splitAt = source["splitAt"];
+	        this.splitJob = source["splitJob"];
 	        this.scriptID = source["scriptID"];
 	        this.order = source["order"];
 	        this.narration = source["narration"];
@@ -751,6 +754,7 @@ export namespace core {
 	        this.candidates = source["candidates"];
 	        this.chosen = source["chosen"];
 	        this.requests = source["requests"];
+	        this.missed = source["missed"];
 	    }
 	}
 	export class CanvasViewport {

@@ -23,10 +23,18 @@ const corners: Corner[] = ["nw", "ne", "sw", "se"];
 export type ScriptInfo = Pick<
   ScriptProps,
   "split" | "shotCount" | "stale" | "canDraw"
->;
+> & {
+  /** Its place among the scripts of the canvas (from 1), for the accessible name. */
+  no: number;
+};
 /** And a 镜头 card. */
 export type ShotInfo = {
   stale: boolean;
+  /** The script's own place among the scripts of the canvas (from 1), for the accessible name. */
+  scriptNo: number;
+  /** The script of this shot is being split again. */
+  splitting: boolean;
+  /** Only the states of this shot's own requests. */
   states: Map<string, ShotImageState>;
   ratio: string;
 };
@@ -71,9 +79,12 @@ export const CanvasCardView = memo(function CanvasCardView({
   const { t } = useI18n();
   const name =
     card.kind === "script"
-      ? t("canvas.card.labelScript", { n })
+      ? t("canvas.card.labelScript", { n: script?.no ?? n })
       : card.kind === "shot"
-        ? t("canvas.card.labelShot", { n: card.order })
+        ? t("canvas.card.labelShot", {
+            script: shot?.scriptNo ?? 0,
+            n: card.order,
+          })
         : t("canvas.card.label", { n });
   const label = name + (selected ? `, ${t("canvas.card.selected")}` : "");
   const text = card.kind !== "image";
@@ -111,7 +122,10 @@ export const CanvasCardView = memo(function CanvasCardView({
           editing={editing}
           active={tabbable || selected}
           ops={ops}
-          {...script}
+          split={script.split}
+          shotCount={script.shotCount}
+          stale={script.stale}
+          canDraw={script.canDraw}
         />
       )}
       {card.kind === "shot" && shot && (
@@ -121,7 +135,10 @@ export const CanvasCardView = memo(function CanvasCardView({
           active={tabbable || selected}
           tier={tier}
           ops={ops}
-          {...shot}
+          stale={shot.stale}
+          splitting={shot.splitting}
+          states={shot.states}
+          ratio={shot.ratio}
         />
       )}
       {handles &&

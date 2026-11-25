@@ -11,6 +11,8 @@ import type {
   ShotImageState,
 } from "../src/api";
 import {
+  UNSENT_GRACE_MS,
+  UnsentTracker,
   addCandidates,
   applySplit,
   chosenOf,
@@ -18,13 +20,24 @@ import {
   forgetRequests,
   linkBetween,
   mergeRequests,
+  mergeRequestsCounted,
+  ownStates,
   pendingRequests,
   recordRequests,
   removeCards,
+  SHOT_MAX_LINES,
+  SHOT_MIN_LINES,
+  shotLinesFor,
   shotSize,
+  shotsMaking,
   shotsOf,
+  splitFits,
+  splitStatus,
   staleScripts,
+  textLines,
+  updateStates,
   type Doc,
+  type MergeGuard,
 } from "../src/canvas/script";
 import {
   commit,
@@ -70,6 +83,11 @@ const image = (name: string): CanvasCard => ({
   w: 100,
   h: 100,
   assetID: `asset-${name}`,
+});
+/** A guard that believes "unsent" at once (or never), and has nothing being sent. */
+const guard = (unsent = true, sending: string[] = []): MergeGuard => ({
+  sending: new Set(sending),
+  unsent: () => unsent,
 });
 const job = (extra: Partial<CanvasSplit> = {}): CanvasSplit => ({
   id: "job-1",
@@ -137,7 +155,7 @@ test("a split goes on the canvas in one undoable step and leaves the rest alone"
     [3, "丙。", "画面丙", false],
   ]);
   // To the right of the script, in one row, not on top of one another.
-  const size = shotSize("9:16");
+  const size = shotSize("9:16", SHOT_MIN_LINES);
   expect(shots[0].x).toBeGreaterThan(s.x + s.w);
   expect(shots[1].x).toBe(shots[0].x + size.w + 24);
   expect(new Set(shots.map((x) => x.y)).size).toBe(1);
@@ -254,32 +272,32 @@ test("finished requests become candidates, unsent ones are forgotten, the rest w
     ],
   ]);
   const s = shot(1, { requests: ["r-done", "r-wait", "r-fail", "r-gone"] });
-  const merged = mergeRequests(s, states, new Set());
+  const merged = mergeRequests(s, states, guard());
   expect(merged.candidates).toEqual(["a1", "a2"]);
   expect(merged.requests).toEqual(["r-wait", "r-fail"]);
   // A request being sent right now is not "unsent".
   const sending = mergeRequests(
     shot(1, { requests: ["r-gone"] }),
     states,
-    new Set(["r-gone"]),
+    guard(true, ["r-gone"]),
   );
   expect(sending.requests).toEqual(["r-gone"]);
   // Unknown to the lookup: kept. Nothing to do: the same card comes back.
   expect(
-    mergeRequests(shot(1, { requests: ["r-new"] }), states, new Set()).requests,
+    mergeRequests(shot(1, { requests: ["r-new"] }), states, guard()).requests,
   ).toEqual(["r-new"]);
   const plain = shot(1);
-  expect(mergeRequests(plain, states, new Set())).toBe(plain);
+  expect(mergeRequests(plain, states, guard())).toBe(plain);
   // When the last request is done, the list is gone from the card.
   const last = mergeRequests(
     shot(1, { requests: ["r-done"] }),
     states,
-    new Set(),
+    guard(),
   );
   expect(last.requests).toBeUndefined();
   // The same images arriving twice are not added twice.
   expect(
-    mergeRequests({ ...merged, requests: ["r-done"] }, states, new Set())
+    mergeRequests({ ...merged, requests: ["r-done"] }, states, guard())
       .candidates,
   ).toEqual(["a1", "a2"]);
 });
@@ -334,7 +352,7 @@ test("images that arrive are in every undo step, so undoing never takes them bac
   const merge = (d: Doc): Doc => ({
     ...d,
     cards: d.cards.map((c) =>
-      c.kind === "shot" ? mergeRequests(c, states, new Set()) : c,
+      c.kind === "shot" ? mergeRequests(c, states, guard()) : c,
     ),
   });
   h = mapAll(h, merge);
@@ -371,4 +389,263 @@ test("a shot card is tall enough for two pictures of the canvas's proportion", (
   expect(square.h).toBeGreaterThan(wide.h);
   expect(tall.w).toBe(wide.w);
   expect(shotSize("nonsense").h).toBeGreaterThan(0);
+});
+
+test("a split makes its shot cards as tall as their texts need, all the same", () => {
+  expect(textLines("清晨的海边，风很轻。")).toBe(1);
+  expect(textLines("a".repeat(100))).toBe(3);
+  expect(textLines("字".repeat(60))).toBe(3);
+  expect(textLines("一行\n两行\n三行")).toBe(3);
+  expect(textLines("字".repeat(1000))).toBe(4); // four lines are shown
+  const short = [{ narration: "甲。", visual: "画面甲" }];
+  const long = [
+    ...short,
+    { narration: "字".repeat(60), visual: "画".repeat(80) },
+  ];
+  expect(shotLinesFor(short)).toBe(SHOT_MIN_LINES);
+  expect(shotLinesFor(long)).toBe(7);
+  expect(
+    shotLinesFor([{ narration: "字".repeat(500), visual: "画".repeat(500) }]),
+  ).toBe(SHOT_MAX_LINES);
+  expect(shotSize("9:16", shotLinesFor(short)).h).toBeLessThan(
+    shotSize("9:16").h,
+  );
+  // The cards of one split share one size, made for the fullest of them.
+  const after = applySplit(
+    { cards: [script("x")], links: [] },
+    job({
+      shots: long.map((x) => ({ ...x, seconds: 3 })),
+    }),
+    id,
+  )!;
+  const tall = shotSize("9:16", 7).h;
+  expect(shotsOf(after.cards, "s1").map((c) => c.h)).toEqual([tall, tall]);
+});
+
+// ---- review fixes -----------------------------------------------------------------------
+
+test("a split job is put on the canvas once: the script carries its id", () => {
+  const doc: Doc = { cards: [script("甲。乙。丙。")], links: [] };
+  expect(splitStatus(doc, job())).toBe("put");
+  const after = applySplit(doc, job(), id)!;
+  expect((after.cards[0] as CanvasScriptCard).splitJob).toBe("job-1");
+  // The same job found again (it was not dismissed): nothing is replaced, so
+  // what the customer did to the shots since is safe.
+  expect(splitStatus(after, job())).toBe("applied");
+  expect(applySplit(after, job(), id)).toBeNull();
+  const worked: Doc = {
+    ...after,
+    cards: after.cards.map((c) =>
+      c.kind === "shot" && c.order === 2
+        ? ({
+            ...c,
+            visual: "我改过的",
+            candidates: ["a1"],
+            chosen: "a1",
+          } as CanvasCard)
+        : c,
+    ),
+  };
+  expect(splitStatus(worked, job())).toBe("applied");
+  // A newer job of the same script is another job and does replace the shots.
+  expect(splitStatus(worked, job({ id: "job-2" }))).toBe("put");
+  expect(splitStatus({ cards: [image("i1")], links: [] }, job())).toBe("gone");
+});
+
+test("a split that would take the canvas past its card limit does not fit", () => {
+  const filler = Array.from({ length: 1995 }, (_, i) => image(`f${i}`));
+  const doc: Doc = { cards: [script("x"), ...filler], links: [] };
+  expect(doc.cards).toHaveLength(1996);
+  expect(splitFits(doc, job())).toBe(true); // 1996 + 3 = 1999
+  expect(
+    splitFits(
+      doc,
+      job({
+        shots: Array.from({ length: 6 }, (_, i) => ({
+          narration: `${i}`,
+          visual: "v",
+          seconds: 3,
+        })),
+      }),
+    ),
+  ).toBe(false);
+  // The shots the script has now go away, which makes room.
+  const withShots: Doc = {
+    cards: [...doc.cards, shot(1), shot(2), shot(3)],
+    links: [],
+  };
+  expect(splitFits(withShots, job())).toBe(true);
+});
+
+test("images that failed are counted on the shot and cleared when more are asked for", () => {
+  const states = new Map<string, ShotImageState>([
+    ["r1", { requestID: "r1", state: "done", assetIDs: ["a1"], failed: 1 }],
+  ]);
+  const merged = mergeRequests(shot(1, { requests: ["r1"] }), states, guard());
+  expect(merged.candidates).toEqual(["a1"]);
+  expect(merged.requests).toBeUndefined();
+  expect(merged.missed).toBe(1);
+  // Merging the same shot again changes nothing (no request is left).
+  expect(mergeRequests(merged, states, guard())).toBe(merged);
+  // Drawing more clears the note.
+  const out = recordRequests({ cards: [merged], links: [] }, [
+    { cardID: "h1", requestID: "r2" },
+  ]);
+  expect((out.cards[0] as CanvasShotCard).missed).toBeUndefined();
+  expect((out.cards[0] as CanvasShotCard).requests).toEqual(["r2"]);
+});
+
+test("pushing candidates past eight keeps the chosen one and counts what made room", () => {
+  const ids = Array.from({ length: 8 }, (_, i) => `a${i}`);
+  const states = new Map<string, ShotImageState>([
+    [
+      "r1",
+      { requestID: "r1", state: "done", assetIDs: ["b1", "b2"], failed: 0 },
+    ],
+  ]);
+  const r = mergeRequestsCounted(
+    shot(1, { candidates: ids, chosen: "a3", requests: ["r1"] }),
+    states,
+    guard(),
+  );
+  expect(r.dropped).toBe(2);
+  expect(r.shot.candidates).toHaveLength(8);
+  expect(r.shot.candidates).toContain("a3");
+  expect(r.shot.candidates).toContain("b2");
+  expect(r.shot.chosen).toBe("a3");
+  // With nothing chosen the first one (the one shown) stays too.
+  const first = addCandidates(shot(1, { candidates: ids }), ["b1"]);
+  expect(first).toContain("a0");
+  expect(first).toHaveLength(8);
+  expect(mergeRequestsCounted(shot(1), states, guard()).dropped).toBe(0);
+});
+
+test("recording requests drops the oldest that are not being made, never one that is", () => {
+  const eight = Array.from({ length: 8 }, (_, i) => `q${i}`);
+  const doc: Doc = { cards: [shot(1, { requests: eight })], links: [] };
+  // q0 is being made, q1 failed: the failed one goes, not the oldest.
+  const out = recordRequests(
+    doc,
+    [{ cardID: "h1", requestID: "new" }],
+    (rid) => rid === "q0",
+  );
+  expect((out.cards[0] as CanvasShotCard).requests).toEqual([
+    "q0",
+    ...eight.slice(2),
+    "new",
+  ]);
+  // The ones just recorded are never the ones that make room.
+  const two = recordRequests(
+    { cards: [shot(1, { requests: eight.slice(0, 7) })], links: [] },
+    [
+      { cardID: "h1", requestID: "n1" },
+      { cardID: "h1", requestID: "n2" },
+    ],
+    () => true,
+  );
+  expect((two.cards[0] as CanvasShotCard).requests).toContain("n1");
+  expect((two.cards[0] as CanvasShotCard).requests).toContain("n2");
+  expect((two.cards[0] as CanvasShotCard).requests).toHaveLength(8);
+});
+
+test("a request is unsent only after two answers in a row and the grace period", () => {
+  let now = 1_000_000;
+  const t = new UnsentTracker(UNSENT_GRACE_MS, () => now);
+  const unsent = (rid: string): ShotImageState => ({
+    requestID: rid,
+    state: "unsent",
+    assetIDs: [],
+    failed: 0,
+  });
+  t.note(["r1"]);
+  t.observe([unsent("r1")]);
+  t.observe([unsent("r1")]);
+  // Two answers, but the request is young: it may still be on its way.
+  expect(t.isUnsent("r1")).toBe(false);
+  now += UNSENT_GRACE_MS - 1;
+  expect(t.isUnsent("r1")).toBe(false);
+  now += 1;
+  expect(t.isUnsent("r1")).toBe(true);
+  // One answer that says something else starts the count again.
+  t.observe([{ ...unsent("r1"), state: "waiting" }]);
+  expect(t.isUnsent("r1")).toBe(false);
+  t.observe([unsent("r1")]);
+  expect(t.isUnsent("r1")).toBe(false);
+  t.observe([unsent("r1")]);
+  expect(t.isUnsent("r1")).toBe(true);
+  // A request first seen now (the page was opened in the middle of sending)
+  // gets its grace from this moment.
+  t.note(["r2"]);
+  t.observe([unsent("r2"), unsent("r2")]);
+  expect(t.isUnsent("r2")).toBe(false);
+  now += UNSENT_GRACE_MS;
+  expect(t.isUnsent("r2")).toBe(true);
+  // Unknown requests and forgotten ones are never "unsent".
+  expect(t.isUnsent("never-seen")).toBe(false);
+  t.prune(new Set(["r1"]));
+  expect(t.isUnsent("r2")).toBe(false);
+  // And the guard keeps a young request on the card whatever one answer says.
+  const young = new UnsentTracker(UNSENT_GRACE_MS, () => now);
+  young.note(["r3"]);
+  young.observe([unsent("r3")]);
+  const states = new Map([["r3", unsent("r3")]]);
+  const kept = mergeRequests(shot(1, { requests: ["r3"] }), states, {
+    sending: new Set(),
+    unsent: (x) => young.isUnsent(x),
+  });
+  expect(kept.requests).toEqual(["r3"]);
+});
+
+test("states keep their objects when nothing changed, and a shot gets only its own", () => {
+  const st = (rid: string, state: ShotImageState["state"]): ShotImageState => ({
+    requestID: rid,
+    state,
+    assetIDs: [],
+    failed: 0,
+  });
+  const old = new Map([
+    ["a", st("a", "waiting")],
+    ["b", st("b", "failed")],
+  ]);
+  const live = new Set(["a", "b"]);
+  // The same answer again: the same map comes back.
+  expect(updateStates(old, [st("a", "waiting")], live)).toBe(old);
+  const next = updateStates(old, [st("a", "done")], live);
+  expect(next).not.toBe(old);
+  expect(next.get("b")).toBe(old.get("b"));
+  expect(next.get("a")?.state).toBe("done");
+  // States of requests that left the cards are dropped.
+  expect(updateStates(next, [], new Set(["a"])).has("b")).toBe(false);
+  // A shot's own states are the same map until one of them changes.
+  const mine = ownStates(undefined, ["a"], next);
+  expect([...mine.keys()]).toEqual(["a"]);
+  const other = updateStates(next, [st("b", "waiting")], live);
+  expect(ownStates(mine, ["a"], other)).toBe(mine);
+  const changed = updateStates(other, [st("a", "failed")], live);
+  expect(ownStates(mine, ["a"], changed)).not.toBe(mine);
+});
+
+test("the shots of a script that wait for images are known from their requests", () => {
+  const cards: CanvasCard[] = [
+    script("x"),
+    shot(1, { requests: ["r-wait"] }),
+    shot(2, { requests: ["r-failed"] }),
+    shot(3, { requests: ["r-unknown"] }),
+    shot(4),
+  ];
+  const states = new Map<string, ShotImageState>([
+    [
+      "r-wait",
+      { requestID: "r-wait", state: "waiting", assetIDs: [], failed: 0 },
+    ],
+    [
+      "r-failed",
+      { requestID: "r-failed", state: "failed", assetIDs: [], failed: 2 },
+    ],
+  ]);
+  expect(shotsMaking(cards, "s1", states).map((c) => c.id)).toEqual([
+    "h1",
+    "h3",
+  ]);
+  expect(shotsMaking(cards, "other", states)).toEqual([]);
 });

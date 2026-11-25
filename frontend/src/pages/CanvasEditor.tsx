@@ -116,25 +116,37 @@ import {
 import type { CardOps, Field } from "../canvas/TextCards";
 import {
   IMAGES_PER_REQUEST,
+  MAX_CARDS,
+  MAX_CANDIDATES,
   MAX_SCRIPTS,
+  UnsentTracker,
   applySplit,
   candidateCount,
   forgetRequests,
   isScript,
   isShot,
   linkBetween,
-  mergeRequests,
+  mergeRequestsCounted,
   newScriptCard,
+  ownStates,
   pendingRequests,
   recordRequests,
   removeCards,
   scriptFootprint,
+  shotsMaking,
   shotsOf,
+  splitFits,
+  splitStatus,
   staleScripts,
+  stillMaking,
+  updateStates,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
 
-const MAX_CARDS = 2000;
+/** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
+const dismissSplit = (id: string) =>
+  void call("DismissSplit", id).catch(() => {});
+
 /** Screen pixels around the viewport in which cards are still rendered. */
 const CULL_MARGIN = 480;
 /** A press must move this far (screen pixels) to count as a drag. */
@@ -146,6 +158,8 @@ const NUDGE_MERGE_MS = 700;
 const DOUBLE_CLICK_MS = 450;
 /** How often the page asks for finished split jobs and images (events come sooner). */
 const POLL_MS = 4000;
+/** An event of the queue is followed by one look-up after this quiet time (many come in a row). */
+const EVENT_QUIET_MS = 400;
 /** The 画面比例 a canvas can be set to. */
 const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"] as const;
 /** Keyboard resizing: one press makes the selected cards this much bigger. */
@@ -553,9 +567,19 @@ function Editor({
   const [imageStates, setImageStates] = useState<Map<string, ShotImageState>>(
     new Map(),
   );
-  const seenStates = useRef("");
+  const imageStatesRef = useRef(imageStates);
+  imageStatesRef.current = imageStates;
+  const splitsRef = useRef(splits);
+  splitsRef.current = splits;
   const sending = useRef(new Set<string>());
+  // Which "unsent" answers can be believed (see UnsentTracker), and the order of
+  // the answers to the look-ups of images (one that was overtaken is dropped).
+  const tracker = useRef(new UnsentTracker());
+  const polls = useRef({ asked: 0, applied: 0, failed: 0 });
+  const [pollError, setPollError] = useState("");
   const appliedSplits = useRef(new Set<string>());
+  // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
+  const toDismiss = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState("");
 
   const root = useRef<HTMLDivElement>(null);
@@ -793,10 +817,13 @@ function Editor({
   };
 
   // ---- 文字稿 and 镜头: editing ----
+  /** The shots of a script that is being split again are about to be replaced. */
+  const isSplitting = (card: CanvasCard | undefined) =>
+    card?.kind === "shot" && splitsRef.current.has(card.scriptID);
   const startEdit = useCallback(
     (id: string, field: Field) => {
       const card = hist.current.present.cards.find((c) => c.id === id);
-      if (!card || card.kind === "image") return;
+      if (!card || card.kind === "image" || isSplitting(card)) return;
       editSession.current = "";
       select(new Set([id]));
       setEditing({ id, field });
@@ -808,6 +835,8 @@ function Editor({
   const editChange = useCallback(
     (id: string, field: Field, value: string) => {
       const d = hist.current.present;
+      // The card is gone (a split replaced it while it was being edited).
+      if (!d.cards.some((c) => c.id === id)) return;
       const next = {
         ...d,
         cards: d.cards.map((c) =>
@@ -838,7 +867,13 @@ function Editor({
     (id: string, assetID: string) => {
       const d = hist.current.present;
       const card = d.cards.find((c) => c.id === id);
-      if (!card || card.kind !== "shot" || card.chosen === assetID) return;
+      if (
+        !card ||
+        card.kind !== "shot" ||
+        card.chosen === assetID ||
+        isSplitting(card)
+      )
+        return;
       change({
         ...d,
         cards: d.cards.map((c) =>
@@ -865,7 +900,7 @@ function Editor({
     }
     const v = view.current;
     const area = live.current.size;
-    const foot = scriptFootprint();
+    const foot = scriptFootprint(lineRef.current.ratio);
     const mid = centerOf(v, area);
     // Room for the script and the shots to its right: the script itself sits
     // near the left edge of the view.
@@ -882,9 +917,25 @@ function Editor({
   }, [change, notification, startEdit]);
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
-  const dismissSplit = (id: string) =>
-    void call("DismissSplit", id).catch(() => {});
-  const refreshSplits = useCallback(async () => {
+  // A result is put on the canvas once and forgotten by the program when what
+  // it made is saved. If the save does not come in time (a failing disk, a
+  // closed window) the job stays; the script card carries its id, so a job found
+  // again is not put on a second time (see splitStatus).
+  const dismissWhenSaved = useCallback((id: string) => {
+    toDismiss.current.add(id);
+    void saverRef.current.flush().then((end) => {
+      if (end !== "saved") return;
+      for (const job of toDismiss.current) dismissSplit(job);
+      toDismiss.current.clear();
+    });
+  }, []);
+  // ... and any later save counts too: the first one may have failed.
+  useEffect(() => {
+    if (saver.state !== "saved" || !toDismiss.current.size) return;
+    for (const job of toDismiss.current) dismissSplit(job);
+    toDismiss.current.clear();
+  }, [saver.state]);
+  const takeSplits = useCallback(async () => {
     let jobs: CanvasSplit[];
     try {
       jobs = await call<CanvasSplit[]>("ListSplits", initial.id);
@@ -908,27 +959,46 @@ function Editor({
         dismissSplit(job.id);
         continue;
       }
-      // Only this script's cards change: whatever else was done meanwhile stays.
-      const next = applySplit(
-        hist.current.present,
-        job,
-        () => crypto.randomUUID(),
-        lineRef.current.ratio,
-      );
-      if (!next) {
+      const present = hist.current.present;
+      const status = splitStatus(present, job);
+      if (status === "gone") {
         notification.info({ message: t("canvas.split.gone") });
         dismissSplit(job.id);
         continue;
       }
+      if (status === "applied") {
+        // Already on the canvas (this page's earlier visit, or the save came
+        // too late to dismiss it): only forget it.
+        dismissWhenSaved(job.id);
+        continue;
+      }
+      if (!splitFits(present, job)) {
+        // The result stays in the program: it is put on when there is room.
+        notification.error({
+          message: t("canvas.split.cardsMax", { max: MAX_CARDS }),
+          duration: 0,
+        });
+        continue;
+      }
+      // Only this script's cards change: whatever else was done meanwhile stays.
+      const next = applySplit(
+        present,
+        job,
+        () => crypto.randomUUID(),
+        lineRef.current.ratio,
+      );
+      if (!next) continue;
+      // What is typed next is a step of its own, not part of the split's.
+      editSession.current = "";
       change(next);
       select(new Set());
+      setEditing((cur) =>
+        cur && next.cards.some((c) => c.id === cur.id) ? cur : null,
+      );
       setAnnouncement(
         t("canvas.say.splitDone", { count: job.shots?.length ?? 0 }),
       );
-      // The result stays in the program until what it made is saved.
-      void saverRef.current.flush().then((end) => {
-        if (end === "saved") dismissSplit(job.id);
-      });
+      dismissWhenSaved(job.id);
     }
     setSplits((old) => {
       const same =
@@ -936,7 +1006,25 @@ function Editor({
         [...running].every(([k, v]) => old.get(k)?.id === v.id);
       return same ? old : running;
     });
-  }, [initial.id, change, select, notification]);
+  }, [initial.id, change, select, notification, dismissWhenSaved]);
+  // One look-up at a time; a request that comes meanwhile is made right after.
+  const takingSplits = useRef({ busy: false, again: false });
+  const refreshSplits = useCallback(async () => {
+    const run = takingSplits.current;
+    if (run.busy) {
+      run.again = true;
+      return;
+    }
+    run.busy = true;
+    try {
+      do {
+        run.again = false;
+        await takeSplits();
+      } while (run.again);
+    } finally {
+      run.busy = false;
+    }
+  }, [takeSplits]);
   const askSplit = useCallback(
     (id: string) => {
       const card = hist.current.present.cards.find((c) => c.id === id);
@@ -944,6 +1032,18 @@ function Editor({
       const text = card.text ?? "";
       if (!text.trim()) {
         notification.warning({ message: t("canvas.split.empty") });
+        return;
+      }
+      // Images that are being made belong to shots the split would replace.
+      const making = shotsMaking(
+        hist.current.present.cards,
+        id,
+        imageStatesRef.current,
+      ).length;
+      if (making > 0) {
+        notification.warning({
+          message: t("canvas.split.busyImages", { count: making }),
+        });
         return;
       }
       const have = shotsOf(hist.current.present.cards, id).length;
@@ -970,69 +1070,109 @@ function Editor({
         t("canvas.split.confirmOk"),
       );
     },
-    [actions, initial.id, notification],
+    [actions, initial.id, notification, t],
   );
   useEffect(() => {
     void refreshSplits();
     const timer = window.setInterval(() => void refreshSplits(), POLL_MS);
-    const off = window.runtime?.EventsOn(
-      "tasks:changed",
-      () => void refreshSplits(),
-    );
+    // The queue says something often while images are made: look once it is quiet.
+    let wait: number | undefined;
+    const soon = () => {
+      window.clearTimeout(wait);
+      wait = window.setTimeout(() => void refreshSplits(), EVENT_QUIET_MS);
+    };
+    const off = window.runtime?.EventsOn("tasks:changed", soon);
     return () => {
       window.clearInterval(timer);
+      window.clearTimeout(wait);
       off?.();
     };
   }, [refreshSplits]);
 
   // ---- 镜头: candidate images ----
-  const pollImages = useCallback(async () => {
-    const ids = pendingRequests(hist.current.present.cards);
-    if (!ids.length) return;
-    let states: ShotImageState[];
-    try {
-      states = await call<ShotImageState[]>("CanvasImageStates", ids);
-    } catch {
-      return;
-    }
-    const byID = new Map(states.map((s) => [s.requestID, s]));
-    const seen = JSON.stringify(states);
-    if (seen !== seenStates.current) {
-      seenStates.current = seen;
-      setImageStates(byID);
-    }
-    // Finished requests put their images on the shot; the change is made in every
-    // undo step, so undoing something else never takes the images away.
-    const before = candidateCount(hist.current.present);
-    const merged = mapAll(hist.current, (d) => {
-      let changed = false;
-      const cards = d.cards.map((c) => {
-        if (c.kind !== "shot" || !c.requests?.length) return c;
-        const next = mergeRequests(c, byID, sending.current);
-        if (next !== c) changed = true;
-        return next;
+  // `every` asks about all requests (an event of the queue); without it, the
+  // ones that failed are left out: they only change when something else
+  // (a retry in the task list) happens, which is an event.
+  const pollImages = useCallback(
+    async (every = false) => {
+      const present = hist.current.present;
+      const all = pendingRequests(present.cards);
+      tracker.current.note(all);
+      tracker.current.prune(new Set(all));
+      const ids = every
+        ? all
+        : all.filter(
+            (id) => imageStatesRef.current.get(id)?.state !== "failed",
+          );
+      if (!ids.length) return;
+      const mine = ++polls.current.asked;
+      let states: ShotImageState[];
+      try {
+        states = await call<ShotImageState[]>("CanvasImageStates", ids);
+      } catch (e) {
+        // Say so when it keeps failing; it is tried again with the next look-up.
+        if (++polls.current.failed >= 2) setPollError(canvasErrorText(e));
+        return;
+      }
+      polls.current.failed = 0;
+      setPollError("");
+      // An answer a later look-up has overtaken says less than what is known.
+      if (mine < polls.current.applied) return;
+      polls.current.applied = mine;
+      tracker.current.observe(states);
+      const live = new Set(pendingRequests(hist.current.present.cards));
+      const known = updateStates(imageStatesRef.current, states, live);
+      imageStatesRef.current = known;
+      setImageStates(known);
+      // Finished requests put their images on the shot; the change is made in every
+      // undo step, so undoing something else never takes the images away.
+      const before = candidateCount(hist.current.present);
+      const guard = {
+        sending: sending.current,
+        unsent: (id: string) => tracker.current.isUnsent(id),
+      };
+      let dropped = 0;
+      const now = hist.current.present;
+      const merged = mapAll(hist.current, (d) => {
+        let changed = false;
+        const cards = d.cards.map((c) => {
+          if (c.kind !== "shot" || !c.requests?.length) return c;
+          const r = mergeRequestsCounted(c, known, guard);
+          if (d === now) dropped += r.dropped;
+          if (r.shot !== c) changed = true;
+          return r.shot;
+        });
+        return changed ? { ...d, cards } : d;
       });
-      return changed ? { ...d, cards } : d;
-    });
-    if (merged !== hist.current) {
-      apply(merged);
-      const added = candidateCount(merged.present) - before;
-      if (added > 0)
-        setAnnouncement(t("canvas.say.imagesDone", { count: added }));
-    }
-  }, [apply]);
+      if (merged !== hist.current) {
+        apply(merged);
+        const added = candidateCount(merged.present) - before;
+        if (added > 0)
+          setAnnouncement(t("canvas.say.imagesDone", { count: added }));
+      }
+      if (dropped > 0)
+        notification.info({
+          message: t("canvas.images.trimmed", {
+            count: dropped,
+            max: MAX_CANDIDATES,
+          }),
+          duration: 10,
+        });
+    },
+    [apply, notification, t],
+  );
   const requestKey = pendingRequests(doc.cards).join(",");
   useEffect(() => {
     if (!requestKey) {
-      seenStates.current = "";
       setImageStates((old) => (old.size ? new Map() : old));
+      setPollError("");
       return;
     }
     void pollImages();
     let wait: number | undefined;
     const soon = () => {
       window.clearTimeout(wait);
-      wait = window.setTimeout(() => void pollImages(), 400);
+      wait = window.setTimeout(() => void pollImages(true), EVENT_QUIET_MS);
     };
     const timer = window.setInterval(() => void pollImages(), POLL_MS);
     const off = window.runtime?.EventsOn("tasks:changed", soon);
@@ -1050,11 +1190,19 @@ function Editor({
         requestID: crypto.randomUUID(),
         ...(replaces[cardID] ? { replaces: replaces[cardID] } : {}),
       }));
-      for (const r of reqs) sending.current.add(r.requestID);
-      // The requests are written on the shots first and saved: that is how a
-      // program that is closed in between finds the images again.
-      apply(mapAll(hist.current, (d) => recordRequests(d, reqs)));
       const mine = reqs.map((r) => r.requestID);
+      for (const id of mine) sending.current.add(id);
+      tracker.current.note(mine);
+      // The requests are written on the shots first and saved: that is how a
+      // program that is closed in between finds the images again. (Requests that
+      // are still being made are never the ones that make room for them.)
+      apply(
+        mapAll(hist.current, (d) =>
+          recordRequests(d, reqs, (id) =>
+            stillMaking(imageStatesRef.current, id),
+          ),
+        ),
+      );
       try {
         const end = await saverRef.current.flush();
         if (end !== "saved") throw new Error(t("canvas.images.notSaved"));
@@ -1084,14 +1232,19 @@ function Editor({
         throw e;
       } finally {
         for (const id of mine) sending.current.delete(id);
-        void pollImages();
+        void pollImages(true);
       }
     },
-    [apply, initial.id, notification, pollImages],
+    [apply, initial.id, notification, pollImages, t],
   );
   // The second of the three confirmed steps: how many images, with which service.
   const askDraw = useCallback(
     async (ids: string[], replaces: Record<string, string> = {}) => {
+      // A script that is being split again has no shots to draw for.
+      ids = ids.filter(
+        (id) =>
+          !isSplitting(hist.current.present.cards.find((c) => c.id === id)),
+      );
       if (!ids.length) return;
       const end = await saverRef.current.flush();
       if (end !== "saved") {
@@ -1131,7 +1284,7 @@ function Editor({
         t("canvas.images.confirmOk"),
       );
     },
-    [actions, initial.id, notification, submitDraw],
+    [actions, initial.id, notification, submitDraw, t],
   );
   /** Shots that are not waiting for images. */
   const idle = (cards: CanvasCard[], ids: string[]) =>
@@ -1139,14 +1292,9 @@ function Editor({
       const c = cards.find((x) => x.id === id);
       return (
         c?.kind === "shot" &&
-        !(c.requests ?? []).some((r) => {
-          const s = imageStatesRef.current.get(r);
-          return !s || s.state === "waiting";
-        })
+        !(c.requests ?? []).some((r) => stillMaking(imageStatesRef.current, r))
       );
     });
-  const imageStatesRef = useRef(imageStates);
-  imageStatesRef.current = imageStates;
   const handlers = useRef<CardOps>(null as unknown as CardOps);
   handlers.current = {
     startEdit,
@@ -1772,14 +1920,17 @@ function Editor({
     for (const c of cards)
       if (
         isShot(c) &&
-        (c.requests ?? []).some((r) => {
-          const s = imageStates.get(r);
-          return !s || s.state === "waiting";
-        })
+        (c.requests ?? []).some((r) => stillMaking(imageStates, r))
       )
         m.add(c.id);
     return m;
   }, [cards, imageStates]);
+  // The place of each script among the scripts (for the accessible names).
+  const scriptNo = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of cards) if (isScript(c)) m.set(c.id, m.size + 1);
+    return m;
+  }, [cards]);
   const infos = useRef({
     script: new Map<string, ScriptInfo>(),
     shot: new Map<string, ShotInfo>(),
@@ -1804,11 +1955,13 @@ function Editor({
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
       script = keep(infos.current.script, c.id, {
+        no: scriptNo.get(c.id) ?? n,
         split: splits.get(c.id),
         shotCount: count,
         stale: stale.has(c.id),
         canDraw:
           count > 0 &&
+          !splits.has(c.id) &&
           cards.some(
             (x) => isShot(x) && x.scriptID === c.id && !waitingShots.has(x.id),
           ),
@@ -1816,7 +1969,15 @@ function Editor({
     } else if (isShot(c)) {
       shot = keep(infos.current.shot, c.id, {
         stale: stale.has(c.scriptID),
-        states: imageStates,
+        scriptNo: scriptNo.get(c.scriptID) ?? 0,
+        splitting: splits.has(c.scriptID),
+        // Only this shot's own states: another shot's images arriving do not
+        // draw this card again.
+        states: ownStates(
+          infos.current.shot.get(c.id)?.states,
+          c.requests,
+          imageStates,
+        ),
         ratio: line.ratio,
       });
     }
@@ -2019,6 +2180,12 @@ function Editor({
           </Tooltip>
         </div>
       </header>
+      {pollError && (
+        <div className="canvas-banner" role="status">
+          <WarningOutlined aria-hidden="true" />
+          <span>{t("canvas.images.pollFailed", { reason: pollError })}</span>
+        </div>
+      )}
       {saver.state === "failed" && (
         <div className="canvas-banner">
           <WarningOutlined aria-hidden="true" />

@@ -18,29 +18,67 @@ export const MAX_SCRIPTS = 5;
 export const MAX_SHOTS = 30;
 export const MAX_CANDIDATES = 8;
 export const MAX_REQUESTS = 8;
+/** A canvas holds at most this many cards (internal/core/canvas.go). */
+export const MAX_CARDS = 2000;
 /** Images one request draws for a shot. */
 export const IMAGES_PER_REQUEST = 2;
 /** At most this many 参考图 go along with one image request. */
 export const MAX_REFERENCES = 4;
+/** The most images of finished requests that can be counted as failed on a shot. */
+export const MAX_MISSED = MAX_REQUESTS * IMAGES_PER_REQUEST;
 
 /** The size a new card has (canvas units); the page scales the contents with the card. */
-export const SCRIPT_SIZE = { w: 380, h: 460 };
+export const SCRIPT_SIZE = { w: 380, h: 400 };
 export const SHOT_SIZE = { w: 340, h: 600 };
-/** The part of a shot card that is not the pictures, and the width of one picture. */
-const SHOT_FIXED_H = 296;
+/**
+ * The part of a shot card that is not the pictures and not the lines of text
+ * (the 旁白 and the 画面说明 show up to four lines each), the height of a line,
+ * and the width of one picture.
+ */
+const SHOT_BASE_H = 140;
+const LINE_H = 19.5;
 const THUMB_W = 154;
+/** The most lines the two texts of a shot card show together, and the least a card is made for. */
+export const SHOT_MAX_LINES = 8;
+export const SHOT_MIN_LINES = 6;
 
 /**
- * The size of a new shot card for a 画面比例 such as "9:16": tall enough for two
- * pictures side by side in that proportion.
+ * How many lines a text takes in a shot card (at most four, which is as many as
+ * are shown): about 24 wide characters or 44 narrow ones to a line.
  */
-export function shotSize(ratio: string) {
+export function textLines(text: string, cap = 4) {
+  let lines = 0;
+  for (const paragraph of text.split("\n")) {
+    let units = 0;
+    for (const ch of paragraph) units += /[ -~]/.test(ch) ? 0.55 : 1;
+    lines += Math.max(1, Math.ceil((units * 1.08) / 24));
+  }
+  return Math.min(cap, lines);
+}
+
+/**
+ * The size of a new shot card for a 画面比例 such as "9:16": tall enough for
+ * two pictures side by side in that proportion and for `lines` lines of text.
+ */
+export function shotSize(ratio: string, lines = SHOT_MAX_LINES) {
   const [a, b] = ratio.split(":").map(Number);
   const r = a > 0 && b > 0 ? b / a : 16 / 9;
   const thumb = Math.round(
     Math.min(THUMB_W * 2, Math.max(THUMB_W * 0.5, THUMB_W * r)),
   );
-  return { w: SHOT_SIZE.w, h: SHOT_FIXED_H + thumb };
+  return {
+    w: SHOT_SIZE.w,
+    h: Math.round(SHOT_BASE_H + lines * LINE_H) + thumb,
+  };
+}
+
+/** The lines of text the cards of a split are made for: the fullest of them (they share a size). */
+export function shotLinesFor(shots: { narration: string; visual: string }[]) {
+  const most = Math.max(
+    0,
+    ...shots.map((s) => textLines(s.narration) + textLines(s.visual)),
+  );
+  return Math.min(SHOT_MAX_LINES, Math.max(SHOT_MIN_LINES, most));
 }
 /** Shots of a split are laid out this many to a row, right of the script. */
 export const SHOTS_PER_ROW = 4;
@@ -108,17 +146,39 @@ export function newScriptCard(
   };
 }
 
-/** The room a script needs: itself and, to its right, a row of shots. */
-export function scriptFootprint() {
+/**
+ * The room a script needs: itself and, to its right, a row of shots (which are
+ * taller than the script for the usual tall pictures).
+ */
+export function scriptFootprint(ratio = "9:16") {
   return {
     w: SCRIPT_SIZE.w + SCRIPT_GAP + SHOTS_PER_ROW * (SHOT_SIZE.w + SHOT_GAP),
-    h: SCRIPT_SIZE.h,
+    h: Math.max(SCRIPT_SIZE.h, shotSize(ratio).h),
   };
 }
 
 // ---- putting a split on the canvas ----------------------------------------------------------
 
 export type Doc = { cards: CanvasCard[]; links: CanvasLink[] };
+
+/**
+ * What a finished split job comes to on this canvas: "put" it on, "applied"
+ * when its shots are on the canvas already (the card carries the job's id), or
+ * "gone" when its script is no longer there.
+ */
+export function splitStatus(doc: Doc, job: CanvasSplit) {
+  const script = doc.cards.find((c) => c.id === job.cardID && isScript(c)) as
+    | CanvasScriptCard
+    | undefined;
+  if (!script) return "gone";
+  return script.splitJob === job.id ? "applied" : "put";
+}
+
+/** Do the cards still fit within the canvas's limit once the job's shots replace the old ones? */
+export function splitFits(doc: Doc, job: CanvasSplit) {
+  const old = shotsOf(doc.cards, job.cardID).length;
+  return doc.cards.length - old + (job.shots?.length ?? 0) <= MAX_CARDS;
+}
 
 /**
  * The canvas after a split job is put on it: the script gets its 人物与画风 and
@@ -137,9 +197,12 @@ export function applySplit(
     | CanvasScriptCard
     | undefined;
   if (!script || job.state !== "done" || !job.shots?.length) return null;
+  // A job that is on the canvas already is not put there again (it would
+  // replace the shots, with what the customer did to them since).
+  if (script.splitJob === job.id) return null;
   const old = new Set(shotsOf(doc.cards, script.id).map((c) => c.id));
   const x0 = script.x + script.w + SCRIPT_GAP;
-  const size = shotSize(ratio);
+  const size = shotSize(ratio, shotLinesFor(job.shots));
   const shots: CanvasShotCard[] = job.shots.map((s, i) => ({
     id: newID(),
     kind: "shot",
@@ -160,6 +223,7 @@ export function applySplit(
     ...script,
     look: script.look?.trim() ? script.look : (job.look ?? ""),
     splitAt: job.splitAt,
+    splitJob: job.id,
   };
   return {
     cards: [
@@ -199,47 +263,203 @@ export function chosenOf(shot: CanvasShotCard) {
   return shot.chosen && c.includes(shot.chosen) ? shot.chosen : (c[0] ?? "");
 }
 
-/** Add images to a shot's candidates; the oldest that is not chosen make room. */
-export function addCandidates(shot: CanvasShotCard, ids: string[]) {
+/**
+ * Add images to a shot's candidates; when more than eight are there, the oldest
+ * that are not the chosen one make room (`dropped` of them; they stay in 作品与素材).
+ */
+export function addCandidatesCounted(shot: CanvasShotCard, ids: string[]) {
   let list = [...(shot.candidates ?? [])];
   for (const id of ids) if (!list.includes(id)) list.push(id);
-  const keep = chosenOf(shot);
+  const keep = chosenOf({ ...shot, candidates: list });
+  let dropped = 0;
   while (list.length > MAX_CANDIDATES) {
     const drop = list.findIndex((x) => x !== keep);
     list = list.filter((_, i) => i !== drop);
+    dropped++;
   }
-  return list;
+  return { list, dropped };
 }
+
+export function addCandidates(shot: CanvasShotCard, ids: string[]) {
+  return addCandidatesCounted(shot, ids).list;
+}
+
+/** What the page knows that keeps a request from being dropped as "unsent". */
+export type MergeGuard = {
+  /** Requests the page is just sending: never "unsent". */
+  sending: Set<string>;
+  /** The program said "unsent" in a row of answers and long enough after the request was made. */
+  unsent: (id: string) => boolean;
+};
 
 /**
  * The shot after the states of its image requests were looked up: finished
- * requests put their images in candidates and are forgotten; requests the
- * program never sent (it closed in between) are forgotten too. Others stay.
- * `sending` are the requests the page is just sending, which are not "unsent".
- * Returns the same card when nothing changed.
+ * requests put their images in candidates (the ones that failed are counted in
+ * `missed`) and are forgotten; requests the program never sent (it closed in
+ * between) are forgotten too, once the guard believes it. Others stay.
+ * `dropped` is how many older candidates made room. The same card comes back
+ * when nothing changed.
  */
-export function mergeRequests(
+export function mergeRequestsCounted(
   shot: CanvasShotCard,
   states: Map<string, ShotImageState>,
-  sending: Set<string>,
-): CanvasShotCard {
+  guard: MergeGuard,
+): { shot: CanvasShotCard; dropped: number } {
   const requests = shot.requests ?? [];
-  if (!requests.length) return shot;
+  if (!requests.length) return { shot, dropped: 0 };
   let candidates = shot.candidates ?? [];
+  let missed = shot.missed ?? 0;
+  let dropped = 0;
   const keep: string[] = [];
   for (const id of requests) {
     const st = states.get(id);
-    if (!st || sending.has(id)) keep.push(id);
-    else if (st.state === "done")
-      candidates = addCandidates({ ...shot, candidates }, st.assetIDs);
-    else if (st.state === "unsent") continue;
-    else keep.push(id);
+    if (!st || guard.sending.has(id)) keep.push(id);
+    else if (st.state === "done") {
+      const add = addCandidatesCounted({ ...shot, candidates }, st.assetIDs);
+      candidates = add.list;
+      dropped += add.dropped;
+      missed = Math.min(MAX_MISSED, missed + st.failed);
+    } else if (st.state === "unsent") {
+      if (!guard.unsent(id)) keep.push(id);
+    } else keep.push(id);
   }
-  if (keep.length === requests.length && candidates === shot.candidates)
-    return shot;
+  if (
+    keep.length === requests.length &&
+    candidates === shot.candidates &&
+    missed === (shot.missed ?? 0)
+  )
+    return { shot, dropped: 0 };
   const next: CanvasShotCard = { ...shot, candidates, requests: keep };
   if (!keep.length) delete next.requests;
   if (!candidates.length) delete next.candidates;
+  if (missed > 0) next.missed = missed;
+  return { shot: next, dropped };
+}
+
+export function mergeRequests(
+  shot: CanvasShotCard,
+  states: Map<string, ShotImageState>,
+  guard: MergeGuard,
+): CanvasShotCard {
+  return mergeRequestsCounted(shot, states, guard).shot;
+}
+
+/** Longer than this after a request was made, "unsent" answers may be believed. */
+export const UNSENT_GRACE_MS = 30_000;
+
+/**
+ * Tells when an image request was surely never sent. The program answers
+ * "unsent" for a request it has not queued *yet* too (the page writes the
+ * request on the card, saves, then asks for the images), and answers to polls
+ * may come in another order than they were asked, so one answer is not enough:
+ * a request counts as unsent after two answers in a row and once it has been
+ * known for the grace period (since the page made it, or first saw it).
+ */
+export class UnsentTracker {
+  private known = new Map<string, number>();
+  private strikes = new Map<string, number>();
+  constructor(
+    private grace = UNSENT_GRACE_MS,
+    private now = () => Date.now(),
+  ) {}
+  /** Requests the page made or sees on the cards (the first time counts). */
+  note(ids: Iterable<string>) {
+    const at = this.now();
+    for (const id of ids) if (!this.known.has(id)) this.known.set(id, at);
+  }
+  /** One answer of the program. */
+  observe(states: Iterable<ShotImageState>) {
+    for (const st of states) {
+      if (st.state === "unsent")
+        this.strikes.set(
+          st.requestID,
+          (this.strikes.get(st.requestID) ?? 0) + 1,
+        );
+      else this.strikes.delete(st.requestID);
+    }
+  }
+  isUnsent(id: string) {
+    const since = this.known.get(id);
+    return (
+      (this.strikes.get(id) ?? 0) >= 2 &&
+      since !== undefined &&
+      this.now() - since >= this.grace
+    );
+  }
+  /** Requests that are no longer on any card. */
+  prune(live: Set<string>) {
+    for (const map of [this.known, this.strikes])
+      for (const id of map.keys()) if (!live.has(id)) map.delete(id);
+  }
+}
+
+/**
+ * The known states after an answer: the objects of unchanged states are kept
+ * (so cards that show them are not drawn again), states of requests that are no
+ * longer on a card are dropped. The same map comes back when nothing changed.
+ */
+export function updateStates(
+  old: Map<string, ShotImageState>,
+  fresh: ShotImageState[],
+  live: Set<string>,
+) {
+  const next = new Map<string, ShotImageState>();
+  let changed = false;
+  for (const [id, st] of old) {
+    if (live.has(id)) next.set(id, st);
+    else changed = true;
+  }
+  for (const st of fresh) {
+    if (!live.has(st.requestID)) continue;
+    const was = old.get(st.requestID);
+    if (was && JSON.stringify(was) === JSON.stringify(st)) continue;
+    next.set(st.requestID, st);
+    changed = true;
+  }
+  return changed ? next : old;
+}
+
+/** A request whose images are not all there yet (or that is not known yet). */
+export const stillMaking = (
+  states: Map<string, ShotImageState>,
+  id: string,
+) => {
+  const s = states.get(id);
+  return !s || s.state === "waiting";
+};
+
+/** The shots of a script that still wait for images. */
+export function shotsMaking(
+  cards: CanvasCard[],
+  scriptID: string,
+  states: Map<string, ShotImageState>,
+) {
+  return shotsOf(cards, scriptID).filter((c) =>
+    (c.requests ?? []).some((r) => stillMaking(states, r)),
+  );
+}
+
+/**
+ * The part of the states one shot needs. The map of the last call comes back
+ * when it holds the same states, so a shot card is not drawn again because some
+ * other shot's images changed.
+ */
+export function ownStates(
+  prev: Map<string, ShotImageState> | undefined,
+  requests: string[] | undefined,
+  all: Map<string, ShotImageState>,
+) {
+  const next = new Map<string, ShotImageState>();
+  for (const id of requests ?? []) {
+    const st = all.get(id);
+    if (st) next.set(id, st);
+  }
+  if (
+    prev &&
+    prev.size === next.size &&
+    [...next].every(([id, st]) => prev.get(id) === st)
+  )
+    return prev;
   return next;
 }
 
@@ -281,11 +501,14 @@ export function linkBetween(a: CanvasCard, b: CanvasCard) {
  * The document with image requests written on their shots, before the images are
  * asked for (so that a program that closes in between can still find them). A
  * request that replaces a failed one takes its place; no more than
- * MAX_REQUESTS are kept, the oldest go first.
+ * MAX_REQUESTS are kept: the oldest that are not being made go first (an image
+ * that is being paid for is never forgotten), and the ones just made stay. Asking
+ * for new images clears the count of images that failed before.
  */
 export function recordRequests(
   doc: Doc,
   reqs: { cardID: string; requestID: string; replaces?: string }[],
+  making: (id: string) => boolean = () => false,
 ): Doc {
   const by = new Map<string, typeof reqs>();
   for (const r of reqs) by.set(r.cardID, [...(by.get(r.cardID) ?? []), r]);
@@ -297,10 +520,17 @@ export function recordRequests(
     let list = (c.requests ?? []).filter(
       (id) => !mine.some((r) => r.replaces === id),
     );
+    const fresh = new Set(mine.map((r) => r.requestID));
     for (const r of mine)
       if (!list.includes(r.requestID)) list.push(r.requestID);
-    list = list.slice(-MAX_REQUESTS);
-    return { ...c, requests: list };
+    while (list.length > MAX_REQUESTS) {
+      const drop = list.findIndex((id) => !making(id) && !fresh.has(id));
+      // Only requests being made are left: the oldest of them has to go.
+      list.splice(drop < 0 ? 0 : drop, 1);
+    }
+    const next: CanvasShotCard = { ...c, requests: list };
+    delete next.missed;
+    return next;
   });
   return changed ? { ...doc, cards } : doc;
 }

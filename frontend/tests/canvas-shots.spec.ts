@@ -33,6 +33,8 @@ const imageRequests: { prompt: string; size: string; refs: number }[] = [];
 let llmDelay = 0;
 let imageDelay = 0;
 let imageFails = false;
+/** The next this many images are refused (the others of the same request are drawn). */
+let failNext = 0;
 
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
@@ -127,8 +129,10 @@ test.beforeAll(async () => {
         }
         imageRequests.push({ prompt, size, refs });
         return void setTimeout(() => {
-          if (imageFails)
+          if (imageFails || failNext > 0) {
+            failNext = Math.max(0, failNext - 1);
             return reply(400, { error: { message: "qa image refused" } });
+          }
           reply(200, { data: [{ b64_json: fixture }] });
         }, imageDelay);
       }
@@ -273,7 +277,7 @@ test("splitting asks first, runs in the program, and lands as one undoable step"
   await expect(shotCards().first()).toContainText("画面：清晨的海边，风很，");
   await expect(shotCards().first()).toHaveAttribute(
     "aria-label",
-    /^镜头 1 卡片/,
+    /^文字稿 1 · 镜头 1 卡片/,
   );
   await saved();
   // One step back takes the whole split away, and forward brings it again.
@@ -370,6 +374,9 @@ test("drawing asks how many images, shows the wait, and offers the candidates", 
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true");
   await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "false");
   await expect(thumbs.nth(1)).toHaveAccessibleName(/候选图 2.*已挑中/);
+  // The chosen one is marked in words too, and the other one steps back.
+  await expect(thumbs.nth(1).locator(".doc-chosen")).toContainText("已挑中");
+  await expect(thumbs.nth(0).locator(".doc-chosen")).toHaveCount(0);
   await saved();
   const shot1 = (await stored()).cards.find(
     (c) => c.kind === "shot" && (c.order as number) === 1,
@@ -697,16 +704,24 @@ test("both appearances and the five languages, with the accessibility check", as
     {
       en: {
         script: "Script card 1",
-        shot: /^Shot 1 card/,
+        shot: /^Script 1 · Shot 1 card/,
         split: "Split again",
       },
-      vi: { script: "Thẻ kịch bản 1", shot: /^Thẻ cảnh quay 1/, split: "Tách" },
+      vi: {
+        script: "Thẻ kịch bản 1",
+        shot: /^Kịch bản 1 · Thẻ cảnh quay 1/,
+        split: "Tách",
+      },
       ja: {
         script: "原稿カード 1",
-        shot: /^ショット 1 のカード/,
+        shot: /^原稿 1 · ショット 1 のカード/,
         split: "ショット",
       },
-      ko: { script: "대본 카드 1", shot: /^샷 1 카드/, split: "샷" },
+      ko: {
+        script: "대본 카드 1",
+        shot: /^대본 1 · 샷 1 카드/,
+        split: "샷",
+      },
     };
   const han = /[一-鿿]/;
   for (const [lang, w] of Object.entries(want)) {
@@ -746,6 +761,86 @@ test("both appearances and the five languages, with the accessibility check", as
   await go("SetAppearance", "dark");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("one image of two failing is said on the shot, and drawing again clears it", async () => {
+  const fourth = shotCards().nth(3);
+  failNext = 1;
+  await fourth.getByRole("button", { name: "出图", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  await expect(fourth).toContainText("有 1 张没生成成功", { timeout: 20000 });
+  await expect(fourth.locator(".doc-thumb[aria-pressed]")).toHaveCount(1);
+  await saved();
+  let card = (await stored()).cards.find(
+    (c) => c.kind === "shot" && (c.order as number) === 4,
+  ) as { candidates: string[]; missed?: number; requests?: string[] };
+  expect(card.candidates).toHaveLength(1);
+  expect(card.missed).toBe(1);
+  expect(card.requests).toBeUndefined();
+  // Retrying is drawing again; the note goes with the new request.
+  await fourth.getByRole("button", { name: "重试" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  await expect(fourth.locator(".doc-thumb[aria-pressed]")).toHaveCount(3, {
+    timeout: 20000,
+  });
+  await expect(fourth).not.toContainText("没生成成功");
+  await saved();
+  card = (await stored()).cards.find(
+    (c) => c.kind === "shot" && (c.order as number) === 4,
+  ) as { candidates: string[]; missed?: number };
+  expect(card.missed).toBeUndefined();
+});
+
+test("a split waits for images being made, and while it runs its shots cannot be drawn or edited", async () => {
+  const first = shotCards().first();
+  imageDelay = 2500;
+  await first.getByRole("button", { name: "再出 2 张" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  await expect(first).toContainText("生成中");
+  // Splitting now would replace the shots the images are for: refused, with the reason.
+  const before = llmRequests.length;
+  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await expect(page.getByText("有 1 个镜头还在出图")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(llmRequests).toHaveLength(before);
+  await expect(first.locator(".doc-thumb[aria-pressed]")).toHaveCount(4, {
+    timeout: 20000,
+  });
+  imageDelay = 0;
+  // A split that runs: the shots it will replace say so and cannot be used.
+  llmDelay = 3500;
+  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "拆成镜头" })
+    .click();
+  await expect(scriptCard()).toContainText("正在拆镜头");
+  for (const card of [first, shotCards().nth(1)]) {
+    await expect(card).toContainText("正在重新拆镜头");
+    await expect(
+      card.getByRole("button", { name: /^(出图|再出 2 张)$/ }),
+    ).toBeDisabled();
+    await expect(
+      card.getByRole("button", { name: "编辑画面说明" }),
+    ).toBeDisabled();
+  }
+  await expect(
+    first.locator(".doc-thumb[aria-pressed]").first(),
+  ).toBeDisabled();
+  await expect(
+    scriptCard().getByRole("button", { name: "为全部镜头出图" }),
+  ).toBeDisabled();
+  llmDelay = 0;
+  // The new shots take their place and are free to use.
+  await expect(shotCards().first()).not.toContainText("正在重新拆镜头", {
+    timeout: 20000,
+  });
+  await expect(shotCards()).toHaveCount(4);
+  await expect(
+    shotCards().first().getByRole("button", { name: "出图", exact: true }),
+  ).toBeEnabled();
+  await saved();
+  expect(await go<unknown[]>("ListSplits", canvasID)).toHaveLength(0);
 });
 
 test("no errors or warnings were logged while all of this was used", async () => {

@@ -88,6 +88,7 @@ function TextField({
   ops,
   lines,
   hint,
+  locked,
 }: {
   id: string;
   field: Field;
@@ -103,6 +104,8 @@ function TextField({
   ops: CardOps;
   lines: number;
   hint?: string;
+  /** The text cannot be edited for now (its card is about to be replaced). */
+  locked?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -143,6 +146,7 @@ function TextField({
             className="doc-edit"
             icon={<EditOutlined aria-hidden="true" />}
             aria-label={editLabel}
+            disabled={locked}
             tabIndex={active ? 0 : -1}
             onClick={() => ops.startEdit(id, field)}
           />
@@ -196,7 +200,7 @@ export type ScriptProps = {
   split?: CanvasSplit;
   shotCount: number;
   stale: boolean;
-  /** Some shot of this script can still be drawn (none is waiting for images). */
+  /** Some shot of this script can still be drawn (none is waiting for images, no split is running). */
   canDraw: boolean;
   ops: CardOps;
 };
@@ -281,7 +285,7 @@ export const ScriptDoc = memo(function ScriptDoc({
           <Button
             size="small"
             icon={<PictureOutlined aria-hidden="true" />}
-            disabled={shotCount === 0 || !canDraw}
+            disabled={shotCount === 0 || !canDraw || running}
             tabIndex={tab}
             onClick={() => ops.drawScript(card.id)}
           >
@@ -300,7 +304,8 @@ export type ShotProps = {
   stale: boolean;
   /** The state of this shot's image requests, by request id. */
   states: Map<string, ShotImageState>;
-  /** Requests the page has just made and not yet sent. */
+  /** The script of this shot is being split again: the shot is about to be replaced. */
+  splitting: boolean;
   tier: Tier;
   /** The canvas's 画面比例, as "9:16". */
   ratio: string;
@@ -317,6 +322,7 @@ export const ShotDoc = memo(function ShotDoc({
   editing,
   active,
   stale,
+  splitting,
   states,
   tier,
   ratio,
@@ -334,8 +340,9 @@ export const ShotDoc = memo(function ShotDoc({
     (r) => !r.state || r.state.state === "waiting",
   );
   const failed = requests.filter((r) => r.state?.state === "failed");
+  const missed = card.missed ?? 0;
   const image = tier === "thumb" ? "thumb" : "preview";
-  const drawn = candidates.length > 0 || requests.length > 0;
+  const drawn = candidates.length > 0 || requests.length > 0 || missed > 0;
   return (
     <div className="doc doc-shot">
       <header className="doc-head">
@@ -359,11 +366,18 @@ export const ShotDoc = memo(function ShotDoc({
           )}
         </span>
       </header>
-      {stale && (
-        <p className="doc-stale">
+      {splitting ? (
+        <p className="doc-stale" role="status">
           <WarningOutlined aria-hidden="true" />
-          {t("canvas.shot.stale")}
+          {t("canvas.shot.splitting")}
         </p>
+      ) : (
+        stale && (
+          <p className="doc-stale">
+            <WarningOutlined aria-hidden="true" />
+            {t("canvas.shot.stale")}
+          </p>
+        )
       )}
       <section className="doc-field doc-field-narration">
         <div className="doc-label">
@@ -386,6 +400,7 @@ export const ShotDoc = memo(function ShotDoc({
         active={active}
         ops={ops}
         lines={4}
+        locked={splitting}
       />
       <section className="doc-field doc-field-images">
         <div className="doc-label">
@@ -395,7 +410,12 @@ export const ShotDoc = memo(function ShotDoc({
           </span>
         </div>
         <div
-          className={"doc-thumbs" + (candidates.length > 2 ? " is-many" : "")}
+          className={
+            "doc-thumbs" +
+            (candidates.length > 2 ? " is-many" : "") +
+            (candidates.length === 0 ? " is-none" : "") +
+            (candidates.length > 1 ? " has-chosen" : "")
+          }
           style={{ ["--ratio" as string]: ratioCss(ratio) }}
           data-nodrag
         >
@@ -410,12 +430,16 @@ export const ShotDoc = memo(function ShotDoc({
                 (id === chosen ? `, ${t("canvas.shot.chosen")}` : "")
               }
               tabIndex={tab}
+              disabled={splitting}
               onClick={() => ops.choose(card.id, id)}
             >
               <CanvasImage assetID={id} tier={image} />
               {id === chosen && (
                 <span className="doc-chosen" aria-hidden="true">
                   <CheckOutlined />
+                  <span className="doc-chosen-text">
+                    {t("canvas.shot.chosen")}
+                  </span>
                 </span>
               )}
             </button>
@@ -443,12 +467,29 @@ export const ShotDoc = memo(function ShotDoc({
               <Button
                 size="small"
                 tabIndex={tab}
+                disabled={splitting}
                 onClick={() => ops.draw(card.id, r.id)}
               >
                 {t("canvas.shot.retry")}
               </Button>
             </div>
           ))}
+          {missed > 0 && (
+            <div className="doc-thumb is-failed is-missed">
+              <WarningOutlined aria-hidden="true" />
+              <span className="doc-reason">
+                {t("canvas.shot.missed", { count: missed })}
+              </span>
+              <Button
+                size="small"
+                tabIndex={tab}
+                disabled={splitting || waiting.length > 0}
+                onClick={() => ops.draw(card.id)}
+              >
+                {t("canvas.shot.retry")}
+              </Button>
+            </div>
+          )}
           {!drawn && (
             <div className="doc-thumb is-empty">
               <PictureOutlined aria-hidden="true" />
@@ -461,7 +502,7 @@ export const ShotDoc = memo(function ShotDoc({
         <Button
           size="small"
           type={drawn ? "default" : "primary"}
-          disabled={waiting.length > 0}
+          disabled={waiting.length > 0 || splitting}
           tabIndex={tab}
           onClick={() => ops.draw(card.id)}
         >

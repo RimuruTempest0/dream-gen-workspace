@@ -197,6 +197,8 @@ export type CanvasScriptCard = CanvasCardBase & {
   look?: string;
   // Fingerprint of the text the shots were last split from (see canvas/script.ts).
   splitAt?: string;
+  // The split job whose shots are on the canvas: a job found again is not put on twice.
+  splitJob?: string;
 };
 // 镜头 (0.9.1): the 旁白 is read only; candidates are asset ids, chosen is one
 // of them ("" means the first), requests are image request ids not yet merged.
@@ -211,6 +213,8 @@ export type CanvasShotCard = CanvasCardBase & {
   candidates?: string[];
   chosen?: string;
   requests?: string[];
+  // Images of finished requests that failed (none of them is a candidate).
+  missed?: number;
 };
 export type CanvasCard = CanvasImageCard | CanvasScriptCard | CanvasShotCard;
 // The result of cutting a script into shots (internal/core/canvas_script.go).
