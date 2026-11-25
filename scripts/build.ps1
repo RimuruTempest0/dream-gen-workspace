@@ -15,6 +15,19 @@ if (-not $releaseRoot.StartsWith($releaseBoundary, [StringComparison]::OrdinalIg
 $localDataRoot = if (-not $NoLocalProfile) { Get-LocalProfileDataDirectory $projectRoot $ProfileName } else { $null }
 if ($ProfileName -and -not $NoLocalProfile -and -not $localDataRoot) { throw "No local profile recorded for -ProfileName $ProfileName. Record it with scripts\remember-profile.ps1 -ProfileName $ProfileName -ApplicationDirectory <application directory>, or pass -NoLocalProfile for a clean build." }
 if ($localDataRoot) { Assert-LocalReleaseProfile $releaseRoot $localDataRoot }
+# packcheck scans against these data directories: this build's own and, for a canvas-line
+# build, the default profile's too (default builds: unchanged, only their own).
+$packCheckData = @(Get-PackCheckDataDirectories $projectRoot $ProfileName $localDataRoot)
+# Runs packcheck on one ZIP once per data directory; false at the first finding.
+function Test-PackageClean([string]$Archive) {
+    foreach ($dataRoot in $(if ($packCheckData.Count) { $packCheckData } else { @($null) })) {
+        $checkArgs = @('-zip', $Archive)
+        if ($dataRoot) { $checkArgs += @('-data', $dataRoot) }
+        & (Join-Path $projectRoot 'build\bin\packcheck.exe') @checkArgs
+        if ($LASTEXITCODE -ne 0) { return $false }
+    }
+    return $true
+}
 $env:CI = 'true'
 if (Test-Path '.tools\go\bin\go.exe') { $env:PATH = (Join-Path $projectRoot '.tools\go\bin') + ';' + $env:PATH }
 if (Test-Path '.tools\gopath') { $env:GOPATH = Join-Path $projectRoot '.tools\gopath'; $env:GOCACHE = Join-Path $projectRoot '.tools\gocache' }
@@ -116,10 +129,7 @@ Compress-Archive -LiteralPath $shipping -DestinationPath $zipPath -Force
 # in the local data directory used by the release folder. Any finding deletes the ZIP.
 go build -o 'build\bin\packcheck.exe' ./scripts/packcheck
 if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $zipPath -Force; throw 'Package privacy check build failed' }
-$checkArgs = @('-zip', $zipPath)
-if ($localDataRoot) { $checkArgs += @('-data', $localDataRoot) }
-& (Join-Path $projectRoot 'build\bin\packcheck.exe') @checkArgs
-if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $zipPath -Force; throw 'Shipping ZIP contained local data or connection details and was deleted' }
+if (-not (Test-PackageClean $zipPath)) { Remove-Item -LiteralPath $zipPath -Force; throw 'Shipping ZIP contained local data or connection details and was deleted' }
 # Program update package: the program and its notes, plus runtime/agent only when they
 # changed since the previous build next to this one (the app refuses an update that
 # lacks a component it needs, so an older install then uses the full package).
@@ -135,10 +145,7 @@ if (-not $ProductLine -and (-not $previous -or $previous.Info.claudeSHA256 -ne $
 # Next to the shipping ZIP: ImageWorkbench-portable-x64-<version>-update.zip (admin builds: build-check-update.zip, renamed by the admin tool).
 $updateZip = $zipPath -replace '\.zip$', '-update.zip'
 Compress-Archive -LiteralPath $updateItems -DestinationPath $updateZip -Force
-$checkArgs = @('-zip', $updateZip)
-if ($localDataRoot) { $checkArgs += @('-data', $localDataRoot) }
-& (Join-Path $projectRoot 'build\bin\packcheck.exe') @checkArgs
-if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $updateZip -Force; throw 'Update package contained local data or connection details and was deleted' }
+if (-not (Test-PackageClean $updateZip)) { Remove-Item -LiteralPath $updateZip -Force; throw 'Update package contained local data or connection details and was deleted' }
 $from = if ($previous) { "since $($previous.Info.version)" } else { 'no previous build found' }
 Write-Output ("Update package ({0}): {1} item(s), {2}" -f $from, $updateItems.Count, $updateZip)
 if ($localDataRoot) {

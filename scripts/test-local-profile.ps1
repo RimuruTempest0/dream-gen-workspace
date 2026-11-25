@@ -76,6 +76,22 @@ Assert-True ([IO.File]::ReadAllText($defaultRecordFile) -eq $defaultNext) 'Defau
 Assert-True ([IO.File]::ReadAllText($canvasRecordFile) -eq $canvasNext) 'Default build changed the canvas record'
 Set-LocalReleaseProfile $fixture $nextRelease $migratedData
 Assert-Rejected { Get-LocalProfileSourceFile $fixture '..\evil' } 'A profile name with path characters was accepted'
+# packcheck: a canvas-line build scans the canvas data and the default profile's data; a default build only its own.
+$scanCanvas = @(Get-PackCheckDataDirectories $fixture 'canvas' $canvasData)
+Assert-True ($scanCanvas.Count -eq 2 -and $scanCanvas[0] -eq $canvasData -and $scanCanvas[1] -eq $migratedData) "A canvas build must scan both data directories, got: $($scanCanvas -join ' | ')"
+$scanDefault = @(Get-PackCheckDataDirectories $fixture '' $migratedData)
+Assert-True ($scanDefault.Count -eq 1 -and $scanDefault[0] -eq $migratedData) 'A default build must scan only its own data directory'
+$scanNone = @(Get-PackCheckDataDirectories $fixture 'canvas' $null)
+Assert-True ($scanNone.Count -eq 0) 'A build without a local profile must not scan any data directory'
+$scanSame = @(Get-PackCheckDataDirectories $fixture 'canvas' $migratedData)
+Assert-True ($scanSame.Count -eq 1) 'The same data directory must be scanned once'
+$noDefault = Join-Path $fixture 'no default'
+$scanAlone = @(Get-PackCheckDataDirectories $noDefault 'canvas' $canvasData)
+Assert-True ($scanAlone.Count -eq 1 -and $scanAlone[0] -eq $canvasData) 'A canvas build without a default record must scan its own data only'
+# The build script wires the helper in for the shipping ZIP and the update ZIP.
+$buildText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build.ps1'), [Text.Encoding]::UTF8)
+Assert-True ($buildText.Contains('Get-PackCheckDataDirectories $projectRoot $ProfileName $localDataRoot')) 'build.ps1 does not use the packcheck data helper'
+Assert-True ([regex]::Matches($buildText, 'if \(-not \(Test-PackageClean \$').Count -eq 2) 'build.ps1 must check both ZIPs with every data directory'
 Assert-Rejected { Save-LocalProfileSource $fixture $canvasRelease 'a b' } 'A profile name with a space was accepted'
 
 # Package the same explicit shipping entries used by build.ps1, with private files present.

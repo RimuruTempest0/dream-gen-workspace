@@ -54,6 +54,24 @@ function Get-LocalProfileDataDirectory {
     return $dataRoot
 }
 
+# The data directories packcheck scans a build's ZIPs against: the build's own and, for a
+# named-profile build (the canvas line), also the default profile's when it is recorded, so
+# the leak check covers both sets of connections. A default build checks only its own.
+# When the default profile's record exists but its data is unavailable, the extra scan is
+# skipped with a warning rather than blocking the build.
+function Get-PackCheckDataDirectories {
+    param([Parameter(Mandatory)][string]$ProjectRoot, [string]$ProfileName, [string]$DataDirectory)
+    $roots = @()
+    if (-not $DataDirectory) { return $roots }
+    $roots += [IO.Path]::GetFullPath($DataDirectory)
+    if ($ProfileName) {
+        $other = $null
+        try { $other = Get-LocalProfileDataDirectory $ProjectRoot } catch { Write-Warning "The default profile's data is unavailable, so its connections are not part of the package check: $($_.Exception.Message)" }
+        if ($other -and -not [string]::Equals($other, $roots[0], [StringComparison]::OrdinalIgnoreCase)) { $roots += $other }
+    }
+    return $roots
+}
+
 function Assert-LocalReleaseProfile {
     param([Parameter(Mandatory)][string]$ReleaseDirectory, [Parameter(Mandatory)][string]$DataDirectory)
     Assert-LocalProfileData $DataDirectory
