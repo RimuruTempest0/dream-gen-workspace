@@ -688,45 +688,72 @@ export function taskWorking(task: Task) {
     return !(Date.parse(task.downloadRetryAt || "") > Date.now());
   return ["submitting", "running"].includes(task.status);
 }
+/** The three sizes the backend serves a saved image in (internal/core/media.go):
+ *  thumb 320px PNG, preview 1024px JPEG made on first use, full the original. */
+export type MediaSize = "thumb" | "preview" | "full";
+/** The address of a saved image; the browser loads and caches it by itself. */
+export function mediaURL(id: string, size: MediaSize) {
+  return `/media/${encodeURIComponent(id)}?size=${size}`;
+}
+// Addresses already loaded in this session. A saved image never changes, so one
+// shown before is simply there when its page is opened again, without the
+// loading state and the fade-in.
+const loadedImages = new Set<string>();
 export function AssetImage({
   id,
   thumbnail = true,
+  size,
   arrived = false,
 }: {
   id: string;
+  // Small contexts show the thumbnail, larger ones the 1024px preview. Pass
+  // `size` for anything else.
   thumbnail?: boolean;
+  size?: MediaSize;
   // This image has just been generated: it is revealed once, like a light
   // coming on. Images that were already there appear without animation.
   arrived?: boolean;
 }) {
-  // A saved image never changes: read it once and keep it for a while, so going back
-  // to a page shows its images at once.
-  const q = useQuery<string>({
-    queryKey: ["image", id, thumbnail],
-    queryFn: () => call<string>("ReadAsset", id, thumbnail),
-    staleTime: Infinity,
-    gcTime: 10 * 60 * 1000,
-  });
-  // Only an image the user actually waited for fades in; one that is already
-  // in memory is simply there.
-  const waited = useRef(q.isPending);
+  const src = mediaURL(id, size ?? (thumbnail ? "thumb" : "preview"));
+  // Another address is another image: start over with it.
+  return <LoadedImage key={src} src={src} arrived={arrived} />;
+}
+function LoadedImage({ src, arrived }: { src: string; arrived: boolean }) {
+  const [state, setState] = useState<"loading" | "ready" | "error">(
+    loadedImages.has(src) ? "ready" : "loading",
+  );
+  // Only an image the user actually waited for fades in.
+  const waited = useRef(state === "loading");
+  const ready = () => {
+    loadedImages.add(src);
+    setState("ready");
+  };
+  // An image the browser had in its cache may be complete before React listens.
+  const ref = (img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0 && state === "loading") ready();
+  };
   return (
     <div className="image-frame">
-      {q.isPending ? (
-        <Spin />
-      ) : q.error ? (
+      {state === "loading" && <Spin />}
+      {state === "error" ? (
         <span>{t("ui.image.unreadable")}</span>
       ) : (
         <img
-          src={q.data}
+          ref={ref}
+          src={src}
           alt={t("ui.image.alt")}
           decoding="async"
+          loading="lazy"
+          onLoad={ready}
+          onError={() => setState("error")}
           className={
-            arrived
-              ? "image-arrived"
-              : waited.current
-                ? "image-waited"
-                : undefined
+            state === "loading"
+              ? "image-loading"
+              : arrived
+                ? "image-arrived"
+                : waited.current
+                  ? "image-waited"
+                  : undefined
           }
         />
       )}
@@ -784,6 +811,41 @@ export function withViewTransition(update: () => void) {
 }
 export type ViewerItem = { assetID: string; label: string };
 
+// The original, loaded by address while a spinner shows; it stays out of sight
+// (not removed, or it would never load) until it is complete.
+function ViewerImage({
+  id,
+  alt,
+  title,
+  onClick,
+}: {
+  id: string;
+  alt: string;
+  title: string;
+  onClick: () => void;
+}) {
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  return (
+    <>
+      {state === "loading" && <Spin />}
+      {state === "error" ? (
+        <span>{t("ui.image.unreadable")}</span>
+      ) : (
+        <img
+          src={mediaURL(id, "full")}
+          alt={alt}
+          title={title}
+          hidden={state === "loading"}
+          decoding="async"
+          onLoad={() => setState("ready")}
+          onError={() => setState("error")}
+          onClick={onClick}
+        />
+      )}
+    </>
+  );
+}
+
 // Large view of one original image with previous/next navigation (buttons and
 // arrow keys). Clicking the image toggles fit-to-window and actual size.
 export function ImageViewer({
@@ -802,11 +864,6 @@ export function ImageViewer({
   const open = index !== null && index >= 0 && index < items.length;
   const item = open ? items[index] : undefined;
   const [actual, setActual] = useState(false);
-  const q = useQuery({
-    queryKey: ["image", item?.assetID, false],
-    queryFn: () => call<string>("ReadAsset", item!.assetID, false),
-    enabled: !!item,
-  });
   useEffect(() => setActual(false), [item?.assetID]);
   useEffect(() => {
     if (!open) return;
@@ -863,15 +920,11 @@ export function ImageViewer({
       className="image-viewer-modal"
     >
       <div className={actual ? "image-viewer actual" : "image-viewer"}>
-        {q.isPending ? (
-          <Spin />
-        ) : q.error ? (
-          <span>{t("ui.image.unreadable")}</span>
-        ) : (
-          <img
-            key={item?.assetID}
-            src={q.data}
-            alt={item?.label || t("ui.viewer.image")}
+        {item && (
+          <ViewerImage
+            key={item.assetID}
+            id={item.assetID}
+            alt={item.label || t("ui.viewer.image")}
             title={t(actual ? "ui.viewer.fit" : "ui.viewer.actual")}
             onClick={() => setActual((v) => !v)}
           />

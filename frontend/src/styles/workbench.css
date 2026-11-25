@@ -112,6 +112,7 @@
   overflow: hidden;
 }
 .image-frame {
+  position: relative;
   aspect-ratio: 4/3;
   background: var(--background);
   display: flex;
@@ -126,6 +127,13 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+/* 0.9.0: images load by address. One that is still loading stays in place but
+   invisible (a lazy image needs a box to start loading) under the spinner. */
+.image-frame img.image-loading {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
 }
 /* 0.7.30: an image that was already in memory is simply there; one that had
    to be read fades in. */

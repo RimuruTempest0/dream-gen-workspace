@@ -450,7 +450,12 @@ test("assets show images at once when coming back and keep readable names", asyn
     /^\d\d\/\d\d \d\d:\d\d$/,
   );
   await expect(page.locator(".asset-card img").first()).toBeVisible();
-  // Saved images are read once: going away and back reads none again.
+  // Saved images load by address (0.9.0), not as base64 through ReadAsset...
+  await expect(page.locator(".asset-card img").first()).toHaveAttribute(
+    "src",
+    /^\/media\/[\w-]+\?size=thumb$/,
+  );
+  // ...and going away and back reads none through the binding again.
   await page.evaluate(() => {
     const app = window.go!.main!.App! as any;
     const read = app.ReadAsset;

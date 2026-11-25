@@ -177,6 +177,53 @@ export type Asset = {
   createdAt: string;
 };
 export type Project = { id: string; name: string; createdAt: string };
+// Canvas documents (0.9.0; internal/core/canvas.go). SaveCanvas sends the whole
+// document with the revision it was loaded at.
+export type CanvasCard = {
+  id: string;
+  kind: "image";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  assetID: string;
+};
+export type CanvasLink = {
+  id: string;
+  from: string;
+  to: string;
+  role: string;
+};
+export type Canvas = {
+  id: string;
+  name: string;
+  projectID: string;
+  ratio: string;
+  viewport: { x: number; y: number; k: number };
+  cards: CanvasCard[];
+  links: CanvasLink[];
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type CanvasSummary = {
+  id: string;
+  name: string;
+  projectID: string;
+  ratio: string;
+  cardCount: number;
+  coverAssetID: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};
+// A save from an older revision is refused with an error whose text starts with
+// this marker (the rest is in the interface language); fetch the latest with
+// GetCanvas.
+export const canvasConflictMarker = "[canvas-conflict] ";
+export function isCanvasConflict(e: unknown) {
+  return errorText(e).startsWith(canvasConflictMarker);
+}
 export type Template = {
   id: string;
   name: string;
