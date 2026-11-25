@@ -11,6 +11,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -93,6 +94,10 @@ type CanvasCard struct {
 	Text    string `json:"text,omitempty"`
 	Look    string `json:"look,omitempty"`
 	SplitAt string `json:"splitAt,omitempty"`
+	// SplitJob is the split job whose shots are on the canvas now: the page puts
+	// the result of a job on the canvas once, and a job it finds again (it was
+	// not dismissed in time) is not put on a second time.
+	SplitJob string `json:"splitJob,omitempty"`
 	// shot (镜头): the script card it belongs to, its number from 1, the 旁白
 	// (read only), the 画面说明, the estimated seconds, whether the 画面说明 needs
 	// checking, the 候选图 (asset ids), the chosen one ("" means the first), and
@@ -106,12 +111,15 @@ type CanvasCard struct {
 	Candidates []string `json:"candidates,omitempty"`
 	Chosen     string   `json:"chosen,omitempty"`
 	Requests   []string `json:"requests,omitempty"`
+	// Missed is how many images of finished requests failed (none of them is a
+	// candidate); drawing more images for the shot clears it.
+	Missed int `json:"missed,omitempty"`
 }
 
 // same compares every field (a card holds lists, so == does not apply).
 func (a CanvasCard) same(b CanvasCard) bool {
 	return a.ID == b.ID && a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H &&
-		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt &&
+		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt && a.SplitJob == b.SplitJob && a.Missed == b.Missed &&
 		a.ScriptID == b.ScriptID && a.Order == b.Order && a.Narration == b.Narration && a.Visual == b.Visual &&
 		a.Seconds == b.Seconds && a.Check == b.Check && a.Chosen == b.Chosen &&
 		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests)
@@ -224,6 +232,7 @@ func (s *Service) checkCanvas(c *Canvas) error {
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
 	kinds := make(map[string]string, len(c.Cards))
 	scripts, shots := 0, map[string]int{}
+	numbers := map[string]bool{} // script + number of each shot
 	for _, card := range c.Cards {
 		if !validCanvasID(card.ID) || ids[card.ID] {
 			return s.fail("canvas.card.id")
@@ -241,6 +250,12 @@ func (s *Service) checkCanvas(c *Canvas) error {
 			scripts++
 		case cardShot:
 			shots[card.ScriptID]++
+			// A shot number is used once in a script.
+			key := card.ScriptID + "#" + strconv.Itoa(card.Order)
+			if numbers[key] {
+				return s.fail("canvas.shot.order")
+			}
+			numbers[key] = true
 		}
 	}
 	if scripts > maxScriptCards {
@@ -257,6 +272,7 @@ func (s *Service) checkCanvas(c *Canvas) error {
 			return s.fail("canvas.shot.max", "max", maxShotsPerScript)
 		}
 	}
+	joined := make(map[CanvasLink]bool, len(c.Links)) // the same two cards and role, whatever the id
 	for _, link := range c.Links {
 		if !validCanvasID(link.ID) || ids[link.ID] {
 			return s.fail("canvas.link.invalid")
@@ -276,6 +292,11 @@ func (s *Service) checkCanvas(c *Canvas) error {
 		if kinds[link.From] != cardImage || kinds[link.To] != want {
 			return s.fail("canvas.link.kinds")
 		}
+		key := CanvasLink{From: link.From, To: link.To, Role: link.Role}
+		if joined[key] {
+			return s.fail("canvas.link.duplicate")
+		}
+		joined[key] = true
 	}
 	return nil
 }
@@ -288,8 +309,8 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		return s.fail("canvas.card.kind")
 	}
 	foreign := (!isImage && card.AssetID != "") ||
-		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "")) ||
-		(!isShot && (card.ScriptID != "" || card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0))
+		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "")) ||
+		(!isShot && (card.ScriptID != "" || card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0))
 	if foreign {
 		return s.fail("canvas.card.fields")
 	}
@@ -310,6 +331,9 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		}
 		if !validFingerprint(card.SplitAt) {
 			return s.fail("canvas.script.splitAt")
+		}
+		if card.SplitJob != "" && !validCanvasID(card.SplitJob) {
+			return s.fail("canvas.script.splitJob")
 		}
 	case isShot:
 		if !validCanvasID(card.ScriptID) || card.Order < 1 || card.Order > maxShotsPerScript || card.Seconds < minShotSeconds || card.Seconds > maxShotSeconds {
@@ -336,6 +360,9 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		}
 		if card.Chosen != "" && !slices.Contains(card.Candidates, card.Chosen) {
 			return s.fail("canvas.shot.chosen")
+		}
+		if card.Missed < 0 || card.Missed > maxShotRequests*shotImageCount {
+			return s.fail("canvas.shot.missed", "max", maxShotRequests*shotImageCount)
 		}
 	}
 	return nil

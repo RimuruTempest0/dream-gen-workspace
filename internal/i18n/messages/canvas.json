@@ -49,7 +49,13 @@
     "canvas.images.noLine": "没有可用的图片服务，出不了图。请到“系统 → 连接”添加一个图片服务",
     "canvas.log.splitStarted": "画布：开始把文字稿拆成镜头",
     "canvas.log.splitDone": "画布：文字稿拆成了 {count} 个镜头",
-    "canvas.log.splitFailed": "画布：文字稿没能拆成镜头"
+    "canvas.log.splitFailed": "画布：文字稿没能拆成镜头",
+    "canvas.shot.order": "同一张文字稿里，镜头的序号不能重复",
+    "canvas.link.duplicate": "同样的连线不能重复",
+    "canvas.script.splitJob": "文字稿的拆镜头记录无效",
+    "canvas.shot.missed": "镜头上没生成成功的张数必须在 0 到 {max} 之间",
+    "canvas.images.notReplaces": "要取代的出图请求不属于这个镜头",
+    "canvas.images.tooMany": "一次最多查询 {max} 个出图请求"
   },
   "en": {
     "canvas.name.empty": "Enter a canvas name",
@@ -77,7 +83,7 @@
     "canvas.script.splitAt": "The record of the last split of the script is not valid",
     "canvas.shot.fields": "The number, script or estimated seconds of a shot are not valid",
     "canvas.shot.narration": "The narration of a shot cannot be empty and can have at most {max} characters",
-    "canvas.shot.visual": "The scene description of a shot cannot be empty and can have at most {max} characters",
+    "canvas.shot.visual": "The visual description of a shot cannot be empty and can have at most {max} characters",
     "canvas.shot.lists": "A shot can have at most {candidates} candidate images and {requests} image requests, without repeats",
     "canvas.shot.chosen": "The chosen image must be one of the shot's candidate images",
     "canvas.script.empty": "The script is still empty. Write something before splitting it into shots",
@@ -92,7 +98,7 @@
     "canvas.split.problem.notFound": "the narration of shot {n} does not match the script",
     "canvas.split.problem.gap": "part of the script before shot {n} is in no shot",
     "canvas.split.problem.tail": "the end of the script is in no shot",
-    "canvas.split.problem.visual": "shot {n} has no scene description",
+    "canvas.split.problem.visual": "shot {n} has no visual description",
     "canvas.split.problem.tooMany": "there are more than {max} shots",
     "canvas.split.problem.tooLong": "shot {n} is too long and has no punctuation to cut at",
     "canvas.images.none": "There are no shots to draw images for",
@@ -101,7 +107,13 @@
     "canvas.images.noLine": "No image service is available. Add an image service under \"System → Connections\"",
     "canvas.log.splitStarted": "Canvas: started splitting a script into shots",
     "canvas.log.splitDone": "Canvas: a script was split into {count} shots",
-    "canvas.log.splitFailed": "Canvas: a script could not be split into shots"
+    "canvas.log.splitFailed": "Canvas: a script could not be split into shots",
+    "canvas.shot.order": "Shot numbers must not repeat within a script",
+    "canvas.link.duplicate": "The same link cannot be added twice",
+    "canvas.script.splitJob": "The split record of the script is not valid",
+    "canvas.shot.missed": "The number of images that failed on a shot must be between 0 and {max}",
+    "canvas.images.notReplaces": "The request to replace does not belong to this shot",
+    "canvas.images.tooMany": "At most {max} image requests can be looked up at once"
   },
   "vi": {
     "canvas.name.empty": "Hãy nhập tên canvas",
@@ -153,7 +165,13 @@
     "canvas.images.noLine": "Không có dịch vụ ảnh khả dụng. Hãy thêm một dịch vụ ảnh ở \"Hệ thống → Kết nối\"",
     "canvas.log.splitStarted": "Canvas: bắt đầu tách kịch bản thành cảnh quay",
     "canvas.log.splitDone": "Canvas: kịch bản đã được tách thành {count} cảnh quay",
-    "canvas.log.splitFailed": "Canvas: không tách được kịch bản thành cảnh quay"
+    "canvas.log.splitFailed": "Canvas: không tách được kịch bản thành cảnh quay",
+    "canvas.shot.order": "Số thứ tự cảnh quay không được trùng trong cùng một kịch bản",
+    "canvas.link.duplicate": "Không thể thêm cùng một đường nối hai lần",
+    "canvas.script.splitJob": "Bản ghi tách cảnh quay của kịch bản không hợp lệ",
+    "canvas.shot.missed": "Số ảnh bị lỗi trên một cảnh quay phải từ 0 đến {max}",
+    "canvas.images.notReplaces": "Yêu cầu cần thay thế không thuộc cảnh quay này",
+    "canvas.images.tooMany": "Mỗi lần chỉ tra cứu tối đa {max} yêu cầu tạo ảnh"
   },
   "ja": {
     "canvas.name.empty": "キャンバスの名前を入力してください",
@@ -205,7 +223,13 @@
     "canvas.images.noLine": "使える画像サービスがありません。「システム → 接続」で画像サービスを追加してください",
     "canvas.log.splitStarted": "キャンバス：原稿のショット分割を開始しました",
     "canvas.log.splitDone": "キャンバス：原稿を {count} 個のショットに分けました",
-    "canvas.log.splitFailed": "キャンバス：原稿をショットに分けられませんでした"
+    "canvas.log.splitFailed": "キャンバス：原稿をショットに分けられませんでした",
+    "canvas.shot.order": "同じ原稿の中で、ショットの番号は重複できません",
+    "canvas.link.duplicate": "同じ線を 2 回つなぐことはできません",
+    "canvas.script.splitJob": "原稿のショット分割の記録が正しくありません",
+    "canvas.shot.missed": "ショットで生成に失敗した枚数は 0 から {max} の間にしてください",
+    "canvas.images.notReplaces": "置き換える画像リクエストは、このショットのものではありません",
+    "canvas.images.tooMany": "一度に確認できる画像リクエストは最大 {max} 件です"
   },
   "ko": {
     "canvas.name.empty": "캔버스 이름을 입력하세요",
@@ -257,6 +281,12 @@
     "canvas.images.noLine": "쓸 수 있는 이미지 서비스가 없습니다. \"시스템 → 연결\"에서 이미지 서비스를 추가하세요",
     "canvas.log.splitStarted": "캔버스: 대본을 샷으로 나누기 시작했습니다",
     "canvas.log.splitDone": "캔버스: 대본을 샷 {count}개로 나눴습니다",
-    "canvas.log.splitFailed": "캔버스: 대본을 샷으로 나누지 못했습니다"
+    "canvas.log.splitFailed": "캔버스: 대본을 샷으로 나누지 못했습니다",
+    "canvas.shot.order": "같은 대본 안에서는 샷 번호가 중복될 수 없습니다",
+    "canvas.link.duplicate": "같은 연결선을 두 번 추가할 수 없습니다",
+    "canvas.script.splitJob": "대본의 샷 분할 기록이 올바르지 않습니다",
+    "canvas.shot.missed": "샷에서 생성에 실패한 장수는 0에서 {max} 사이여야 합니다",
+    "canvas.images.notReplaces": "대체할 이미지 요청이 이 샷의 것이 아닙니다",
+    "canvas.images.tooMany": "한 번에 최대 {max}건의 이미지 요청만 조회할 수 있습니다"
   }
 }

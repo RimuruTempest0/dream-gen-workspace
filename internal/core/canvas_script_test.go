@@ -69,6 +69,17 @@ func TestCanvasCardKindsAreValidated(t *testing.T) {
 		"character to an image":     base(func(d *Canvas) { d.Cards = append(d.Cards, imageCard("c2", a)); d.Links[0].To = "c2" }),
 		"reference to a script":     base(func(d *Canvas) { d.Links[1].To = "s1" }),
 		"reference from a shot":     base(func(d *Canvas) { d.Links[1].From = "h1"; d.Links[1].To = "c1" }),
+		"two shots with one number": base(func(d *Canvas) { d.Cards = append(d.Cards, shotCard("h2", "s1", 1)) }),
+		"the same link twice": base(func(d *Canvas) {
+			d.Links = append(d.Links, CanvasLink{ID: "l3", From: "c1", To: "s1", Role: "character"})
+		}),
+		"image with a split job":    base(func(d *Canvas) { d.Cards[0].SplitJob = "j1" }),
+		"shot with a split job":     base(func(d *Canvas) { d.Cards[2].SplitJob = "j1" }),
+		"split job with a slash":    base(func(d *Canvas) { d.Cards[1].SplitJob = "a/b" }),
+		"split job too long":        base(func(d *Canvas) { d.Cards[1].SplitJob = strings.Repeat("j", 65) }),
+		"script with missed":        base(func(d *Canvas) { d.Cards[1].Missed = 1 }),
+		"negative missed":           base(func(d *Canvas) { d.Cards[2].Missed = -1 }),
+		"more missed than drawn":    base(func(d *Canvas) { d.Cards[2].Missed = 17 }),
 		"image line with a control": base(func(d *Canvas) { d.ImageModel = "gpt\nimage" }),
 		"image service id too long": base(func(d *Canvas) { d.ImageConnectionID = strings.Repeat("x", 65) }),
 		"six scripts": base(func(d *Canvas) {
@@ -115,9 +126,9 @@ func TestSavingCanvasKeepsEveryCardField(t *testing.T) {
 	s := testService(t)
 	c := newCanvas(t, s, "字段")
 	shot := shotCard("h1", "s1", 2)
-	shot.Check, shot.Candidates, shot.Chosen, shot.Requests = true, []string{"a1", "a2"}, "a2", []string{"r1"}
+	shot.Check, shot.Candidates, shot.Chosen, shot.Requests, shot.Missed = true, []string{"a1", "a2"}, "a2", []string{"r1"}, 1
 	script := scriptCard("s1", "你好\n世界")
-	script.Look, script.SplitAt = "短发的女孩，暖色调", ScriptFingerprint("你好\n世界")
+	script.Look, script.SplitAt, script.SplitJob = "短发的女孩，暖色调", ScriptFingerprint("你好\n世界"), "job-1"
 	c.Cards, c.ImageConnectionID, c.ImageModel = []CanvasCard{script, shot}, "conn-1", "gpt-image"
 	saved, e := s.SaveCanvas(c)
 	if e != nil {
@@ -125,7 +136,7 @@ func TestSavingCanvasKeepsEveryCardField(t *testing.T) {
 	}
 	got, _ := s.GetCanvas(c.ID)
 	if got.Cards[1].Chosen != "a2" || !got.Cards[1].Check || len(got.Cards[1].Candidates) != 2 || got.Cards[1].Requests[0] != "r1" ||
-		got.Cards[0].Look != script.Look || got.Cards[0].SplitAt != script.SplitAt || got.Cards[0].Text != "你好\n世界" ||
+		got.Cards[1].Missed != 1 || got.Cards[0].SplitJob != "job-1" || got.Cards[0].Look != script.Look || got.Cards[0].SplitAt != script.SplitAt || got.Cards[0].Text != "你好\n世界" ||
 		got.ImageConnectionID != "conn-1" || got.ImageModel != "gpt-image" || got.Revision != saved.Revision {
 		t.Fatal("fields lost:", got)
 	}
@@ -255,6 +266,59 @@ func TestMatchNarrations(t *testing.T) {
 	}
 	if _, p := matchNarrations("好。好。", []string{"好。"}); p == nil || p.Kind != problemTail {
 		t.Fatal("a missing tail went unnoticed", p)
+	}
+}
+
+// A narration may differ from the script in white space only: the AI model joins
+// or keeps the line breaks of a text pasted from a PDF as it likes. The narration
+// kept is always the script's own text.
+func TestMatchNarrationsToleratesWhiteSpaceInsideAndInvisibleCharacters(t *testing.T) {
+	// PDF-style: a line break and spaces in the middle of a sentence.
+	script := "The sea was calm\nthis morning, and the\n  light was low.\n\nShe walked on."
+	got, p := matchNarrations(script, []string{"The sea was calm this morning, and the light was low.", "She walked on."})
+	if p != nil || len(got) != 2 || got[0] != "The sea was calm\nthis morning, and the\n  light was low." || got[1] != "She walked on." {
+		t.Fatal(got, p)
+	}
+	// Narrations that keep the breaks, or the text has other white space.
+	got, p = matchNarrations("清晨的海边，\u3000风很轻。\n她走了。", []string{"清晨的海边，\n风很轻。", "她走了。"})
+	if p != nil || len(got) != 2 || got[0] != "清晨的海边，\u3000风很轻。" {
+		t.Fatal(got, p)
+	}
+	// A byte order mark at the start, zero-width characters in the gaps and at the end.
+	got, p = matchNarrations("\uFEFF第一句。\u200B\n第二句。\u2060", []string{"第一句。", "第二句。"})
+	if p != nil || len(got) != 2 || got[0] != "第一句。" || got[1] != "第二句。" {
+		t.Fatal(got, p)
+	}
+	// A zero-width character inside a word of the text does not keep it from matching.
+	if got, p = matchNarrations("再\u200D见。", []string{"再见。"}); p != nil || got[0] != "再\u200D见。" {
+		t.Fatal(got, p)
+	}
+	// Still word for word: a word lost, or white space where the text has none.
+	for name, c := range map[string]struct {
+		script     string
+		narrations []string
+	}{
+		"a word lost":        {"one two three", []string{"one three"}},
+		"a space added":      {"onetwo", []string{"one two"}},
+		"zero-width is gap":  {"a\u200Bb", []string{"a b"}},
+		"only invisible gap": {"第一句。\u200B第二句", []string{"第一句。"}},
+		"changed word":       {"The sea\nwas calm.", []string{"The sea was cold."}},
+	} {
+		if _, p := matchNarrations(c.script, c.narrations); p == nil {
+			t.Error(name, "was accepted")
+		}
+	}
+}
+
+func TestSplitRetryNoteHasAReasonForEveryProblem(t *testing.T) {
+	blank := splitRetryNote(splitProblem{Kind: "nothing"})
+	for _, kind := range []splitProblemKind{problemJSON, problemEmpty, problemNotFound, problemGap, problemTail, problemVisual, problemTooMany, problemTooLong} {
+		if note := splitRetryNote(splitProblem{Kind: kind, N: 2, Excerpt: "摘录"}); note == blank {
+			t.Error(kind, "has no reason")
+		}
+	}
+	if note := splitRetryNote(splitProblem{Kind: problemTooLong, N: 3}); !strings.Contains(note, "第 3 个镜头") {
+		t.Fatal(note)
 	}
 }
 
@@ -891,6 +955,92 @@ func TestCanvasImageStatesFindFinishedFailedAndUnsentRequests(t *testing.T) {
 		st, _ := s.CanvasImageStates([]string{"r-slow"})
 		return len(st) == 1 && st[0].State == "waiting" && st[0].StartedAt != ""
 	})
+}
+
+// A request is kept as a batch of tasks; the states look at all of them in a few
+// queries, whatever the number of requests, up to what a canvas can hold.
+func TestCanvasImageStatesLooksUpAWholeCanvasAndCountsPausedImagesAsWaiting(t *testing.T) {
+	s := testService(t)
+	put := func(request, batch string, tasks ...Task) {
+		t.Helper()
+		if _, e := s.store.db.Exec(`INSERT INTO submissions(id,batch) VALUES(?,?)`, request, batch); e != nil {
+			t.Fatal(e)
+		}
+		for i, task := range tasks {
+			task.ID, task.BatchID, task.CreatedAt = fmt.Sprintf("%s-%d", batch, i), batch, fmt.Sprintf("2026-11-25T10:00:0%dZ", i)
+			if e := s.store.Put("task", task.ID, task); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	put("r-done-one-failed", "b1", Task{Status: "succeeded", AssetIDs: []string{"a1"}}, Task{Status: "failed", Error: "审核没过"})
+	put("r-paused", "b2", Task{Status: "succeeded", AssetIDs: []string{"a2"}}, Task{Status: "blocked"})
+	put("r-failed", "b3", Task{Status: "failed", Error: "x"}, Task{Status: "canceled", Error: "y"})
+	ids := make([]string, 0, maxStateRequests)
+	for i := 0; i < maxStateRequests-3; i++ {
+		ids = append(ids, fmt.Sprintf("never-%d", i))
+	}
+	ids = append(ids[:700], append([]string{"r-done-one-failed", "r-paused", "r-failed"}, ids[700:]...)...)
+	got, e := s.CanvasImageStates(ids)
+	if e != nil || len(got) != maxStateRequests {
+		t.Fatal(len(got), e)
+	}
+	if st := got[700]; st.State != "done" || len(st.AssetIDs) != 1 || st.Failed != 1 {
+		t.Fatal("a request with one image failed is done and counts the failure:", st)
+	}
+	if st := got[701]; st.State != "waiting" || len(st.AssetIDs) != 1 {
+		t.Fatal("a paused image is still being made:", st)
+	}
+	if st := got[702]; st.State != "failed" || st.Failed != 2 || st.Error != "x" {
+		t.Fatal(st)
+	}
+	for _, i := range []int{0, 699, 703, maxStateRequests - 1} {
+		if got[i].State != "unsent" || got[i].RequestID != ids[i] {
+			t.Fatal("unknown request", i, got[i])
+		}
+	}
+	if _, e = s.CanvasImageStates(append(ids, "one-too-many")); e == nil {
+		t.Fatal("more requests than a canvas can hold were looked up")
+	}
+	if got, e = s.CanvasImageStates(nil); e != nil || len(got) != 0 {
+		t.Fatal(got, e)
+	}
+}
+
+func TestGenerateShotImagesOnlyReplacesARequestOfThatShot(t *testing.T) {
+	s := testService(t)
+	_, server := newImageFake(t)
+	saveConnection(t, s, server.URL+"/v1")
+	c, _, _ := shotCanvas(t, s, "r-one")
+	other := shotCard("h2", "s1", 2)
+	other.Requests = []string{"r-two"}
+	c.Cards = append(c.Cards, other)
+	c, e := s.SaveCanvas(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// A queued image of the other shot, which must not be cancelled by h1.
+	if _, e = s.store.db.Exec(`INSERT INTO submissions(id,batch) VALUES('r-two','b-two')`); e != nil {
+		t.Fatal(e)
+	}
+	task := Task{ID: "t-two", BatchID: "b-two", Status: "queued", CreatedAt: Now(), ProjectID: c.ProjectID}
+	if e = s.store.Put("task", task.ID, task); e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.GenerateShotImages(c.ID, []ShotImageRequest{
+		{CardID: "h1", RequestID: "r-one", Replaces: "r-two"},
+		{CardID: "h1", RequestID: "r-one", Replaces: "r-one"},
+	})
+	if e != nil || len(got) != 2 || got[0].Error == "" || got[1].Error == "" {
+		t.Fatal(got, e)
+	}
+	var kept Task
+	if s.store.Get("task", "t-two", &kept) != nil || kept.Status != "queued" {
+		t.Fatal("the other shot's image was cancelled:", kept.Status)
+	}
+	if tasks, _ := listTasksWhere(s.store, `json_extract(body,'$.batchID')<>?`, "b-two"); len(tasks) != 0 {
+		t.Fatal("images were queued for a refused request")
+	}
 }
 
 func TestResolveCanvasImageLine(t *testing.T) {

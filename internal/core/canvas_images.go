@@ -264,10 +264,13 @@ func (s *Service) GenerateShotImages(canvasID string, reqs []ShotImageRequest) (
 			res.Error = s.msg("canvas.images.notShot")
 		case !slices.Contains(shot.Requests, r.RequestID):
 			res.Error = s.msg("canvas.images.notRecorded")
+		case r.Replaces != "" && (r.Replaces == r.RequestID || onAnotherShot(c, shot.ID, r.Replaces)):
+			// Only a request of this very shot can be taken over.
+			res.Error = s.msg("canvas.images.notReplaces")
 		default:
 			refs, _ := shotReferences(c, shot)
 			if r.Replaces != "" {
-				s.cancelRequestLocked(r.Replaces)
+				s.cancelRequestLocked(r.Replaces, c.ProjectID)
 			}
 			_, e = s.submit(GenerateInput{
 				RequestID: r.RequestID, ConnectionID: line.ConnectionID, Model: line.Model,
@@ -283,8 +286,20 @@ func (s *Service) GenerateShotImages(canvasID string, reqs []ShotImageRequest) (
 	return out, nil
 }
 
-// cancelRequestLocked cancels the images of a request that were not sent yet.
-func (s *Service) cancelRequestLocked(requestID string) {
+// onAnotherShot says whether a request is recorded on a shot of the canvas other
+// than shotID: the images of that shot are not for another shot to cancel.
+func onAnotherShot(c Canvas, shotID, requestID string) bool {
+	for _, card := range c.Cards {
+		if card.Kind == cardShot && card.ID != shotID && slices.Contains(card.Requests, requestID) {
+			return true
+		}
+	}
+	return false
+}
+
+// cancelRequestLocked cancels the images of a request that were not sent yet
+// (only those asked for in the project of the canvas).
+func (s *Service) cancelRequestLocked(requestID, projectID string) {
 	var batch string
 	if s.store.db.QueryRow(`SELECT batch FROM submissions WHERE id=?`, requestID).Scan(&batch) != nil {
 		return
@@ -294,7 +309,7 @@ func (s *Service) cancelRequestLocked(requestID string) {
 		return
 	}
 	for _, t := range tasks {
-		if t.Status == "queued" || t.Status == "blocked" {
+		if t.ProjectID == projectID && (t.Status == "queued" || t.Status == "blocked") {
 			t.Status, t.Error, t.UpdatedAt = "canceled", s.msg("task.canceledUnsent"), Now()
 			_ = s.store.Put("task", t.ID, t)
 		}
@@ -317,28 +332,82 @@ type ShotImageState struct {
 	Error     string   `json:"error,omitempty"`
 }
 
+// maxStateRequests is the most requests a canvas can have on its shots (five
+// scripts, thirty shots each, eight requests on a shot), so a look-up of a whole
+// canvas always fits. stateChunk is how many are looked up in one query.
+const (
+	maxStateRequests = maxScriptCards * maxShotsPerScript * maxShotRequests
+	stateChunk       = 300
+)
+
+// placeholders is "?,?,?" for n values, and the values as arguments.
+func placeholders(ids []string) (string, []any) {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", len(ids)), ","), args
+}
+
 // CanvasImageStates looks the requests up. The images of a request are one
 // batch; an image sent again after a timeout or a content refusal stands in the
-// place of the one it replaces (only the last of each chain counts).
+// place of the one it replaces (only the last of each chain counts). It reads
+// the store in a few queries (one for the batches, one for their tasks, for each
+// few hundred requests) and does not hold the service while it does.
 func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, error) {
-	if len(requestIDs) > 400 {
-		return nil, s.fail("canvas.images.none")
+	if len(requestIDs) > maxStateRequests {
+		return nil, s.fail("canvas.images.tooMany", "max", maxStateRequests)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]ShotImageState, 0, len(requestIDs))
-	for _, id := range requestIDs {
-		st := ShotImageState{RequestID: id, State: "unsent", AssetIDs: []string{}}
-		var batch string
-		err := s.store.db.QueryRow(`SELECT batch FROM submissions WHERE id=?`, id).Scan(&batch)
-		if err != nil {
-			out = append(out, st)
-			continue
-		}
-		tasks, e := listTasksWhere(s.store, `json_extract(body,'$.batchID')=?`, batch)
+	batchOf := make(map[string]string, len(requestIDs))
+	for from := 0; from < len(requestIDs); from += stateChunk {
+		chunk := requestIDs[from:min(from+stateChunk, len(requestIDs))]
+		marks, args := placeholders(chunk)
+		rows, e := s.store.db.Query(`SELECT id,batch FROM submissions WHERE id IN (`+marks+`)`, args...)
 		if e != nil {
 			return nil, e
 		}
+		for rows.Next() {
+			var id, batch string
+			if e = rows.Scan(&id, &batch); e != nil {
+				rows.Close()
+				return nil, e
+			}
+			batchOf[id] = batch
+		}
+		if e = rows.Err(); e != nil {
+			rows.Close()
+			return nil, e
+		}
+		rows.Close()
+	}
+	batches := make([]string, 0, len(batchOf))
+	seen := map[string]bool{}
+	for _, b := range batchOf {
+		if !seen[b] {
+			seen[b] = true
+			batches = append(batches, b)
+		}
+	}
+	tasksOf := make(map[string][]Task, len(batches))
+	for from := 0; from < len(batches); from += stateChunk {
+		marks, args := placeholders(batches[from:min(from+stateChunk, len(batches))])
+		tasks, e := listTasksWhere(s.store, `json_extract(body,'$.batchID') IN (`+marks+`)`, args...)
+		if e != nil {
+			return nil, e
+		}
+		for _, t := range tasks {
+			tasksOf[t.BatchID] = append(tasksOf[t.BatchID], t)
+		}
+	}
+	out := make([]ShotImageState, 0, len(requestIDs))
+	for _, id := range requestIDs {
+		st := ShotImageState{RequestID: id, State: "unsent", AssetIDs: []string{}}
+		batch, sent := batchOf[id]
+		if !sent {
+			out = append(out, st)
+			continue
+		}
+		tasks := tasksOf[batch]
 		sort.Slice(tasks, func(i, j int) bool {
 			if tasks[i].CreatedAt != tasks[j].CreatedAt {
 				return tasks[i].CreatedAt < tasks[j].CreatedAt
@@ -354,7 +423,8 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 				st.StartedAt = t.CreatedAt
 			}
 			switch {
-			case active(t.Status):
+			case active(t.Status) || t.Status == "blocked":
+				// A paused image (blocked) goes on by itself when the pause ends.
 				waiting = true
 			case t.Status == "succeeded":
 				st.AssetIDs = append(st.AssetIDs, t.AssetIDs...)

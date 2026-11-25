@@ -215,28 +215,78 @@ func excerpt(text string, n int) string {
 	return string([]rune(text)[:n]) + "…"
 }
 
+// invisible are the characters that show nothing: a byte order mark a text
+// brings from a file, and the zero-width characters of a copy from a web page.
+// They count as nothing in a gap between shots, and a narration may leave them out.
+func invisible(r rune) bool {
+	return r == '\uFEFF' || r == '\u200B' || r == '\u200C' || r == '\u200D' || r == '\u2060'
+}
+
+// blank is white space or an invisible character.
+func blank(r rune) bool { return unicode.IsSpace(r) || invisible(r) }
+
+const (
+	// wsChars is the inside of a character class of white space (Go's \s is ASCII only).
+	wsChars = `\s\p{Z}\x{85}\x0B`
+	// invisChars are the characters of invisible.
+	invisChars = `\x{FEFF}\x{200B}\x{200C}\x{200D}\x{2060}`
+	invisibles = `[` + invisChars + `]*`
+)
+
+// narrationPattern matches a narration in the script the way the narration
+// reads: the same characters in the same order, where any run of white space in
+// the narration matches any run of white space in the script (so a line break
+// the AI joined or kept inside a sentence does not matter), and invisible
+// characters of the script are skipped. A space that is not in the script is
+// not matched: the words are the customer's.
+func narrationPattern(n string) *regexp.Regexp {
+	var b strings.Builder
+	first, inRun := true, false
+	for _, r := range n {
+		switch {
+		case unicode.IsSpace(r):
+			if !inRun {
+				b.WriteString(invisibles + `[` + wsChars + `][` + wsChars + invisChars + `]*`)
+			}
+			inRun = true
+		case invisible(r):
+			// the narration's own invisible characters say nothing
+		default:
+			if !first && !inRun {
+				b.WriteString(invisibles)
+			}
+			b.WriteString(regexp.QuoteMeta(string(r)))
+			inRun = false
+		}
+		first = false
+	}
+	return regexp.MustCompile(b.String())
+}
+
 // matchNarrations finds the narrations in the script, one after the other. Only
 // white space may lie between them (or before the first, after the last): a
-// word the AI left out, added, changed or moved makes the match fail.
+// word the AI left out, added, changed or moved makes the match fail. White
+// space inside a narration may differ from the script's (see narrationPattern).
+// What is returned for each is the script's own text.
 func matchNarrations(script string, narrations []string) ([]string, *splitProblem) {
 	out := make([]string, 0, len(narrations))
 	pos := 0
 	for i, n := range narrations {
-		n = strings.TrimSpace(n)
+		n = strings.TrimFunc(n, blank)
 		if n == "" {
 			return nil, &splitProblem{Kind: problemEmpty, N: i + 1}
 		}
-		at := strings.Index(script[pos:], n)
-		if at < 0 {
+		loc := narrationPattern(n).FindStringIndex(script[pos:])
+		if loc == nil {
 			return nil, &splitProblem{Kind: problemNotFound, N: i + 1, Excerpt: excerpt(script[pos:], 40)}
 		}
-		if gap := script[pos : pos+at]; strings.TrimSpace(gap) != "" {
+		if gap := script[pos : pos+loc[0]]; strings.TrimFunc(gap, blank) != "" {
 			return nil, &splitProblem{Kind: problemGap, N: i + 1, Excerpt: excerpt(gap, 40)}
 		}
-		out = append(out, script[pos+at:pos+at+len(n)])
-		pos += at + len(n)
+		out = append(out, script[pos+loc[0]:pos+loc[1]])
+		pos += loc[1]
 	}
-	if tail := script[pos:]; strings.TrimSpace(tail) != "" {
+	if tail := script[pos:]; strings.TrimFunc(tail, blank) != "" {
 		return nil, &splitProblem{Kind: problemTail, N: len(narrations), Excerpt: excerpt(tail, 40)}
 	}
 	return out, nil
@@ -286,6 +336,8 @@ func splitRetryNote(p splitProblem) string {
 		why = fmt.Sprintf("第 %d 个镜头的 visual 是空的。", p.N)
 	case problemTooMany:
 		why = "镜头超过了 30 个，请合并成不超过 30 个。"
+	case problemTooLong:
+		why = fmt.Sprintf("第 %d 个镜头的 narration 念出来超过 15 秒，又没有句号或逗号可以切开：%s。请在句子的自然停顿处把它切成更短的镜头。", p.N, p.Excerpt)
 	}
 	return "\n\n你上一次的回复有问题：" + why + "\n请重新输出完整的 JSON：narration 逐字取自原文（连起来必须等于原文），其余要求不变。"
 }
