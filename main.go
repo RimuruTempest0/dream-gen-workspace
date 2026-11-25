@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"imageworkbench/internal/core"
 	"imageworkbench/internal/i18n"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,7 +111,7 @@ func launch(root, data string) {
 	s.SetProductBrowser(filepath.Join(root, productBrowserExe), runtimePath)
 	// A customer package carries customer.dat beside the program; none = developer mode.
 	s.LoadLicense(root)
-	e = wails.Run(&options.App{Title: i18n.AppName(s.Language()), Width: 1440, Height: 920, MinWidth: 800, MinHeight: 600, BackgroundColour: windowBackground(s.Appearance()), AssetServer: &assetserver.Options{Assets: assets},
+	e = wails.Run(&options.App{Title: i18n.AppName(s.Language()), Width: 1440, Height: 920, MinWidth: 800, MinHeight: 600, BackgroundColour: windowBackground(s.Appearance()), AssetServer: &assetserver.Options{Assets: assets, Handler: mediaHandler(app)},
 		OnStartup: func(ctx context.Context) {
 			if needDirectory {
 				path, err := runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: bootMsg("app.boot.chooseData")})
@@ -188,4 +189,18 @@ func saveDataPath(root, path string) error {
 		return e
 	}
 	return os.Rename(name, filepath.Join(root, "data-location.txt"))
+}
+
+// mediaHandler serves saved images by address (/media/<assetID>?size=...) for
+// everything the built pages do not answer. It reads app.service on every
+// request, so it follows the service replaced at the first start and the data
+// folder moved in the program.
+func mediaHandler(app *App) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, core.MediaPrefix) {
+			app.service.ServeMedia(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
 }

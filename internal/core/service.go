@@ -57,6 +57,8 @@ type Service struct {
 	lang atomic.Value
 	// appearance is system, light or dark (string); see appearance.go.
 	appearance atomic.Value
+	// media is the preview work in flight; see media.go.
+	media mediaState
 }
 
 const (
