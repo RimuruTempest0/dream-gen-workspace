@@ -59,7 +59,7 @@ func (s *Service) CreateBackup(destination string) error {
 	}
 	e = add(filepath.Join(temp, "app.db"), "app.db")
 	if e == nil {
-		for _, dir := range []string{"images", "references", "thumbnails", "skills"} {
+		for _, dir := range []string{"images", "references", "thumbnails", "skills", videoDir} {
 			e = filepath.WalkDir(filepath.Join(s.store.Root, dir), func(path string, d os.DirEntry, walkErr error) error {
 				if walkErr != nil {
 					return walkErr
@@ -150,6 +150,19 @@ func sanitizeBackup(st *Store, lang string) error {
 			return e
 		}
 	}
+	vs, e := List[VideoTask](st, "video_task")
+	if e != nil {
+		return e
+	}
+	for _, v := range vs {
+		// A request that was under way is not continued from a copy (its key is gone too).
+		if activeVideo(v.Status) {
+			v.Status, v.Error, v.NextPollAt, v.DownloadRetryAt = "unknown", i18n.T(lang, "data.backup.videoInterrupted"), "", ""
+			if e = st.Put("video_task", v.ID, v); e != nil {
+				return e
+			}
+		}
+	}
 	_, e = st.db.Exec("VACUUM")
 	return e
 }
@@ -167,6 +180,9 @@ func (s *Service) RestoreBackup(source string) error {
 		if active(t.Status) {
 			return s.fail("data.restore.busy")
 		}
+	}
+	if s.videoBusyLocked() {
+		return s.fail("data.restore.busy")
 	}
 	s.paused = true
 	defer func() { s.paused = false; s.signal() }()
@@ -188,7 +204,7 @@ func (s *Service) RestoreBackup(source string) error {
 			continue
 		}
 		n := f.Name
-		valid := n == "app.db" || strings.HasPrefix(n, "images/") || strings.HasPrefix(n, "references/") || strings.HasPrefix(n, "thumbnails/") || strings.HasPrefix(n, "skills/")
+		valid := n == "app.db" || strings.HasPrefix(n, "images/") || strings.HasPrefix(n, "references/") || strings.HasPrefix(n, "thumbnails/") || strings.HasPrefix(n, "skills/") || strings.HasPrefix(n, videoDir+"/")
 		if !valid || strings.Contains(n, "\\") || f.Mode()&os.ModeSymlink != 0 {
 			return s.fail("data.restore.badFile")
 		}

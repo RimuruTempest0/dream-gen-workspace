@@ -33,6 +33,10 @@ const (
 	maxCandidates     = 8
 	maxShotRequests   = 8
 	maxImageModelLen  = 200
+	// 片段 (0.9.2): a shot keeps at most this many clips, and the requests that may
+	// still bring one.
+	maxClips        = 6
+	maxClipRequests = 8
 )
 
 const (
@@ -114,6 +118,12 @@ type CanvasCard struct {
 	// Missed is how many images of finished requests failed (none of them is a
 	// candidate); drawing more images for the shot clears it.
 	Missed int `json:"missed,omitempty"`
+	// 片段 (0.9.2): the clips of this shot (video task ids that finished), the one
+	// chosen ("" means the newest), and the clip requests not yet merged (the
+	// request ids are written here and saved before a request is sent).
+	Clips        []string `json:"clips,omitempty"`
+	ChosenClip   string   `json:"chosenClip,omitempty"`
+	ClipRequests []string `json:"clipRequests,omitempty"`
 }
 
 // same compares every field (a card holds lists, so == does not apply).
@@ -122,7 +132,8 @@ func (a CanvasCard) same(b CanvasCard) bool {
 		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt && a.SplitJob == b.SplitJob && a.Missed == b.Missed &&
 		a.ScriptID == b.ScriptID && a.Order == b.Order && a.Narration == b.Narration && a.Visual == b.Visual &&
 		a.Seconds == b.Seconds && a.Check == b.Check && a.Chosen == b.Chosen &&
-		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests)
+		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests) &&
+		slices.Equal(a.Clips, b.Clips) && a.ChosenClip == b.ChosenClip && slices.Equal(a.ClipRequests, b.ClipRequests)
 }
 
 // CanvasLink says that card From is used as a reference of card To; Role names
@@ -147,6 +158,12 @@ type Canvas struct {
 	// canvas then takes the line last used in 专业模式 (see ResolveCanvasImageLine).
 	ImageConnectionID string `json:"imageConnectionID,omitempty"`
 	ImageModel        string `json:"imageModel,omitempty"`
+	// 生成设置 for the 片段 (0.9.2): the 视频服务, its line (model) and 清晰度, and
+	// the 旁白声音 ("female" or "male", empty means female). All may be empty.
+	VideoConnectionID string `json:"videoConnectionID,omitempty"`
+	VideoModel        string `json:"videoModel,omitempty"`
+	VideoResolution   string `json:"videoResolution,omitempty"`
+	Voice             string `json:"voice,omitempty"`
 	Revision          int    `json:"revision"`
 	CreatedAt         string `json:"createdAt"`
 	UpdatedAt         string `json:"updatedAt"`
@@ -229,6 +246,10 @@ func (s *Service) checkCanvas(c *Canvas) error {
 	if len(c.ImageConnectionID) > maxCanvasIDLen || len(c.ImageModel) > maxImageModelLen || strings.ContainsFunc(c.ImageConnectionID+c.ImageModel, unicode.IsControl) {
 		return s.fail("canvas.imageLine.invalid")
 	}
+	if len(c.VideoConnectionID) > maxCanvasIDLen || len(c.VideoModel) > maxImageModelLen || (c.VideoResolution != "" && !validResolution(c.VideoResolution)) ||
+		(c.Voice != "" && c.Voice != voiceFemale && c.Voice != voiceMale) || strings.ContainsFunc(c.VideoConnectionID+c.VideoModel, unicode.IsControl) {
+		return s.fail("canvas.videoLine.invalid")
+	}
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
 	kinds := make(map[string]string, len(c.Cards))
 	scripts, shots := 0, map[string]int{}
@@ -310,7 +331,8 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 	}
 	foreign := (!isImage && card.AssetID != "") ||
 		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "")) ||
-		(!isShot && (card.ScriptID != "" || card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0))
+		(!isShot && (card.ScriptID != "" || card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
+			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0))
 	if foreign {
 		return s.fail("canvas.card.fields")
 	}
@@ -363,6 +385,22 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		}
 		if card.Missed < 0 || card.Missed > maxShotRequests*shotImageCount {
 			return s.fail("canvas.shot.missed", "max", maxShotRequests*shotImageCount)
+		}
+		if len(card.Clips) > maxClips || len(card.ClipRequests) > maxClipRequests {
+			return s.fail("canvas.shot.clipLists", "clips", maxClips, "requests", maxClipRequests)
+		}
+		for i, id := range card.Clips {
+			if !validCanvasID(id) || slices.Contains(card.Clips[:i], id) {
+				return s.fail("canvas.shot.clipLists", "clips", maxClips, "requests", maxClipRequests)
+			}
+		}
+		for i, id := range card.ClipRequests {
+			if !validCanvasID(id) || slices.Contains(card.ClipRequests[:i], id) {
+				return s.fail("canvas.shot.clipLists", "clips", maxClips, "requests", maxClipRequests)
+			}
+		}
+		if card.ChosenClip != "" && !slices.Contains(card.Clips, card.ChosenClip) {
+			return s.fail("canvas.shot.chosenClip")
 		}
 	}
 	return nil
@@ -507,9 +545,11 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	// Every field of every card counts as a change (a card holds lists, which
 	// == cannot compare), and so do the 出图设置.
 	layoutSame := stored.Ratio == c.Ratio && stored.ImageConnectionID == c.ImageConnectionID && stored.ImageModel == c.ImageModel &&
+		stored.VideoConnectionID == c.VideoConnectionID && stored.VideoModel == c.VideoModel && stored.VideoResolution == c.VideoResolution && stored.Voice == c.Voice &&
 		slices.EqualFunc(stored.Cards, c.Cards, CanvasCard.same) && slices.Equal(stored.Links, c.Links)
 	stored.Ratio, stored.Viewport, stored.Cards, stored.Links = c.Ratio, c.Viewport, c.Cards, c.Links
 	stored.ImageConnectionID, stored.ImageModel = c.ImageConnectionID, c.ImageModel
+	stored.VideoConnectionID, stored.VideoModel, stored.VideoResolution, stored.Voice = c.VideoConnectionID, c.VideoModel, c.VideoResolution, c.Voice
 	stored.Revision++
 	if !layoutSame {
 		stored.UpdatedAt = s.canvasNow()
@@ -528,5 +568,6 @@ func (s *Service) DeleteCanvas(id string) error {
 		return e
 	}
 	s.forgetSplitsLocked(id)
+	s.dropUnsentClipsLocked(id)
 	return s.store.Delete("canvas", id)
 }

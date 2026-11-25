@@ -63,6 +63,13 @@ type Service struct {
 	canvasClock func() string
 	// splits marks the canvas split jobs that are running now (see canvas_script.go).
 	splits map[string]bool
+	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is
+	// working on, the goroutines, and whether the loop was started.
+	videoWake    chan struct{}
+	videoBusy    map[string]bool
+	videoWorkers sync.WaitGroup
+	videoDone    chan struct{}
+	videoStarted bool
 }
 
 const (
@@ -191,6 +198,12 @@ func NewService(root string) (*Service, error) {
 			}
 		}
 	}
+	s.videoWake, s.videoBusy, s.videoDone = make(chan struct{}, 1), map[string]bool{}, make(chan struct{})
+	if e = s.recoverVideoTasks(); e != nil {
+		st.Close()
+		cancel()
+		return nil, e
+	}
 	s.inflight = map[string]bool{}
 	s.downloads = map[string]bool{}
 	s.genGateway = map[string]string{}
@@ -214,11 +227,18 @@ func NewService(root string) (*Service, error) {
 	_ = st.appendLog("info", "app", "", s.msg("log.started"))
 	return s, nil
 }
-func (s *Service) Start(emit func()) { s.emit = emit; go s.loop(); go s.watchUpdates() }
+func (s *Service) Start(emit func()) {
+	s.emit = emit
+	s.videoStarted = true
+	go s.loop()
+	go s.videoLoop()
+	go s.watchUpdates()
+}
 func (s *Service) Close() {
 	s.cancel()
 	s.waitAgent()
 	<-s.done
+	s.waitVideo()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

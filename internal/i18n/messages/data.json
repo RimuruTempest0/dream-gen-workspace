@@ -60,7 +60,8 @@
     "data.bundled.missing": "{name}缺失，请重新完整解压软件包",
     "data.bundled.unreadable": "无法读取{name}：{error}",
     "data.bundled.changed": "{name}与本版本不一致（文件可能损坏或被替换），已停止运行。请关闭软件，重新完整解压软件包后再试。",
-    "data.bundled.productBrowser": "浏览器辅助程序 product-browser.exe"
+    "data.bundled.productBrowser": "浏览器辅助程序 product-browser.exe",
+    "data.backup.videoInterrupted": "备份时这个片段请求还没完成，复原后不会继续"
   },
   "en": {
     "data.backup.symlink": "The folders to back up contain a symbolic link",
@@ -123,7 +124,8 @@
     "data.bundled.missing": "The {name} is missing. Unpack the complete software package again",
     "data.bundled.unreadable": "Cannot read the {name}: {error}",
     "data.bundled.changed": "The {name} does not match this version (the file may be damaged or replaced), so it was not started. Close the software, unpack the complete software package again and retry.",
-    "data.bundled.productBrowser": "browser helper product-browser.exe"
+    "data.bundled.productBrowser": "browser helper product-browser.exe",
+    "data.backup.videoInterrupted": "This clip request had not finished when the backup was made and is not continued after a restore"
   },
   "vi": {
     "data.backup.symlink": "Thư mục cần sao lưu có liên kết tượng trưng",
@@ -186,7 +188,8 @@
     "data.bundled.missing": "Thiếu {name}. Hãy giải nén lại đầy đủ gói phần mềm",
     "data.bundled.unreadable": "Không đọc được {name}: {error}",
     "data.bundled.changed": "{name} không khớp với phiên bản này (tệp có thể bị hỏng hoặc bị thay thế) nên đã dừng chạy. Hãy đóng phần mềm, giải nén lại đầy đủ gói phần mềm rồi thử lại.",
-    "data.bundled.productBrowser": "chương trình hỗ trợ trình duyệt product-browser.exe"
+    "data.bundled.productBrowser": "chương trình hỗ trợ trình duyệt product-browser.exe",
+    "data.backup.videoInterrupted": "Yêu cầu clip này chưa xong khi sao lưu và sẽ không được tiếp tục sau khi khôi phục"
   },
   "ja": {
     "data.backup.symlink": "バックアップ対象のフォルダーにシンボリックリンクがあります",
@@ -249,7 +252,8 @@
     "data.bundled.missing": "{name}がありません。ソフトウェアパッケージをもう一度すべて展開してください",
     "data.bundled.unreadable": "{name}を読み込めません：{error}",
     "data.bundled.changed": "{name}がこのバージョンと一致しません（ファイルの破損または置き換えの可能性）。実行を停止しました。ソフトウェアを閉じ、パッケージをもう一度すべて展開してから再試行してください。",
-    "data.bundled.productBrowser": "ブラウザー補助プログラム product-browser.exe"
+    "data.bundled.productBrowser": "ブラウザー補助プログラム product-browser.exe",
+    "data.backup.videoInterrupted": "このクリップの依頼はバックアップ時に完了しておらず、復元後も再開されません"
   },
   "ko": {
     "data.backup.symlink": "백업할 폴더에 심볼릭 링크가 있습니다",
@@ -312,6 +316,7 @@
     "data.bundled.missing": "{name}이(가) 없습니다. 소프트웨어 패키지 전체를 다시 압축 해제하세요",
     "data.bundled.unreadable": "{name}을(를) 읽을 수 없습니다: {error}",
     "data.bundled.changed": "{name}이(가) 이 버전과 맞지 않아(파일 손상 또는 교체 가능) 실행을 멈췄습니다. 소프트웨어를 닫고 패키지 전체를 다시 압축 해제한 뒤 다시 시도하세요.",
-    "data.bundled.productBrowser": "브라우저 보조 프로그램 product-browser.exe"
+    "data.bundled.productBrowser": "브라우저 보조 프로그램 product-browser.exe",
+    "data.backup.videoInterrupted": "이 클립 요청은 백업할 때 끝나지 않았으며 복원한 뒤에도 이어지지 않습니다"
   }
 }

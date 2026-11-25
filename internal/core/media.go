@@ -134,6 +134,10 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request) {
 		mediaError(w, http.StatusMethodNotAllowed)
 		return
 	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, MediaPrefix+"clip/"); ok {
+		s.serveClipMedia(w, r, rest)
+		return
+	}
 	id := strings.TrimPrefix(r.URL.Path, MediaPrefix)
 	size := r.URL.Query().Get("size")
 	if !strings.HasPrefix(r.URL.Path, MediaPrefix) || !validMediaID(id) || (size != "thumb" && size != "preview" && size != "full") {
@@ -231,6 +235,74 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, id, size st
 	h.Set("Content-Type", mediaType(rel, f))
 	h.Set("Cache-Control", mediaCacheControl)
 	h.Set("ETag", `"`+tag+`"`)
+	h.Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", info.ModTime(), f)
+	return false
+}
+
+// serveClipMedia answers GET /media/clip/<id> (0.9.2): the finished video of a
+// clip, with Range (the progress bar of the player seeks). Only a task of the
+// database that finished, and only the file videos/<id>.mp4 it names.
+func (s *Service) serveClipMedia(w http.ResponseWriter, r *http.Request, id string) {
+	if !validMediaID(id) {
+		mediaError(w, http.StatusNotFound)
+		return
+	}
+	for attempt := 0; attempt < mediaAttempts; attempt++ {
+		if !s.serveClip(w, r, id) {
+			return
+		}
+	}
+	mediaError(w, http.StatusServiceUnavailable)
+}
+
+// serveClip answers one request; it returns true when the data folder was
+// swapped while it worked and the request has to start over.
+func (s *Service) serveClip(w http.ResponseWriter, r *http.Request, id string) (retry bool) {
+	m := &s.media
+	s.mu.Lock()
+	var t VideoTask
+	e := s.store.Get("video_task", id, &t)
+	root := s.store.Root
+	epoch := m.epoch.Load()
+	s.mu.Unlock()
+	if e != nil {
+		if errors.Is(e, sql.ErrNoRows) {
+			mediaError(w, http.StatusNotFound)
+		} else {
+			mediaError(w, http.StatusInternalServerError)
+		}
+		return false
+	}
+	if t.Status != "succeeded" || !clipFileOK(t.File, id) {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	path, e := owned(root, t.File)
+	if e != nil {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	m.fs.RLock()
+	defer m.fs.RUnlock()
+	if m.epoch.Load() != epoch {
+		return true
+	}
+	f, e := os.Open(path)
+	if e != nil {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	defer f.Close()
+	info, e := f.Stat()
+	if e != nil || !info.Mode().IsRegular() {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	h := w.Header()
+	h.Set("Content-Type", "video/mp4")
+	h.Set("Cache-Control", mediaCacheControl)
+	h.Set("ETag", `"clip-`+id+`"`)
 	h.Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "", info.ModTime(), f)
 	return false

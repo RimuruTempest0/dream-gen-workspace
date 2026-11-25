@@ -37,7 +37,7 @@ func Now() string { return time.Now().UTC().Format(storedTime) }
 const storedTime = "2006-01-02T15:04:05.000000000Z07:00"
 
 func Open(root string) (*Store, error) {
-	for _, dir := range []string{"references", "images", "thumbnails", "secrets", "skills", "agent-cache"} {
+	for _, dir := range []string{"references", "images", "thumbnails", "secrets", "skills", "agent-cache", videoDir} {
 		if e := os.MkdirAll(filepath.Join(root, dir), 0700); e != nil {
 			return nil, e
 		}
@@ -59,6 +59,10 @@ func Open(root string) (*Store, error) {
 	_, e = db.Exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS objects(kind TEXT NOT NULL,id TEXT NOT NULL,body TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(kind,id)); CREATE TABLE IF NOT EXISTS submissions(id TEXT PRIMARY KEY,batch TEXT NOT NULL); CREATE TABLE IF NOT EXISTS app_logs(id INTEGER PRIMARY KEY AUTOINCREMENT,time TEXT NOT NULL,level TEXT NOT NULL,source TEXT NOT NULL,related_id TEXT NOT NULL,message TEXT NOT NULL); CREATE TABLE IF NOT EXISTS agent_requests(request_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,operation TEXT NOT NULL);`)
 	if e == nil && version < schemaVersion {
 		e = migrateV2(db)
+	}
+	if e == nil {
+		// Finds the tasks of a clip request (0.9.2); a database an older program opens ignores it.
+		_, e = db.Exec(`CREATE INDEX IF NOT EXISTS video_request ON objects(json_extract(body,'$.requestID')) WHERE kind='video_task'`)
 	}
 	if e != nil {
 		db.Close()

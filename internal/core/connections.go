@@ -5,6 +5,7 @@ package core
 import (
 	"context"
 	"errors"
+	"math"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -39,6 +40,9 @@ func (s *Service) saveConnectionLocked(in ConnectionInput) (Connection, error) {
 	if e != nil {
 		return Connection{}, e
 	}
+	if in.Kind == kindVideo {
+		base = videoBase(base)
+	}
 	if strings.TrimSpace(in.Name) == "" {
 		return Connection{}, s.fail("connection.nameRequired")
 	}
@@ -55,7 +59,7 @@ func (s *Service) saveConnectionLocked(in ConnectionInput) (Connection, error) {
 	if kind == "" {
 		kind = "image"
 	}
-	if kind != "image" && kind != "llm" {
+	if kind != "image" && kind != "llm" && kind != kindVideo {
 		return c, s.fail("connection.kindInvalid")
 	}
 	if in.ID != "" && normalizeConnection(c).Kind != kind {
@@ -73,6 +77,25 @@ func (s *Service) saveConnectionLocked(in ConnectionInput) (Connection, error) {
 			return c, s.fail("connection.protocolInvalid")
 		}
 		c.Protocol = in.Protocol
+	}
+	if kind == kindVideo {
+		// A 视频服务 (0.9.2): the default line (model id) and 清晰度, and an optional
+		// price per second for the estimate.
+		c.Protocol = protocolVideos
+		if c.Model == "" {
+			c.Model = defaultVideoModel
+		}
+		c.Resolution = strings.TrimSpace(in.Resolution)
+		if c.Resolution == "" {
+			c.Resolution = defaultVideoResolution
+		}
+		if !validResolution(c.Resolution) {
+			return c, s.fail("connection.video.resolution")
+		}
+		if math.IsNaN(in.PerSecond) || in.PerSecond < 0 || in.PerSecond > 100 {
+			return c, s.fail("connection.video.price")
+		}
+		c.PerSecond = in.PerSecond
 	}
 	if kind == "llm" {
 		maximum := LLMOutputLimit(in.MaxOutputTokens)
@@ -160,6 +183,9 @@ func (s *Service) TestConnection(in ConnectionInput) (result TestResult, resultE
 		s.mu.Unlock()
 		return TestResult{}, e
 	}
+	if in.Kind == kindVideo {
+		base = videoBase(base)
+	}
 	key := in.Key
 	if key == "" && in.ID != "" {
 		var c Connection
@@ -206,6 +232,9 @@ func (s *Service) TestConnection(in ConnectionInput) (result TestResult, resultE
 		}
 		return r, nil
 	}
+	if in.Kind == kindVideo {
+		ids = videoLines(ids)
+	}
 	sort.Strings(ids)
 	listed = true
 	r.Auth = s.msg("connection.test.authOK")
@@ -217,6 +246,10 @@ func (s *Service) TestConnection(in ConnectionInput) (result TestResult, resultE
 	if in.Kind == "llm" {
 		r.Models = s.msg("connection.test.modelsLLM", "n", len(ids))
 		r.Generation = s.msg("connection.test.llmNotCalled")
+	}
+	if in.Kind == kindVideo {
+		r.Models = s.msg("connection.test.modelsVideo", "n", len(ids))
+		r.Generation = s.msg("connection.test.videoNotCalled")
 	}
 	return r, nil
 }
@@ -248,6 +281,9 @@ func (s *Service) DeleteConnection(id string) error {
 		if t.Connection.ID == id && active(t.Status) {
 			return s.fail("connection.hasActiveTasks")
 		}
+	}
+	if s.videoUsesConnectionLocked(id) {
+		return s.fail("connection.hasActiveTasks")
 	}
 	if e = s.store.Delete("connection", id); e != nil {
 		return e

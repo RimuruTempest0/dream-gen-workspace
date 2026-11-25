@@ -135,6 +135,9 @@ func (s *Service) collectDiagnosticsLocked(programDir string) (diagnosticSummary
 	for _, c := range conns {
 		names[c.ID] = c.Name
 		line := diagnosticLine{Name: c.Name, Model: c.Model, Managed: c.Managed, HasKey: c.Credential != ""}
+		if c.Kind == kindVideo {
+			continue // not an image line (a 视频服务 has no health check)
+		}
 		if c.Kind == "llm" {
 			line.Verified = c.Capabilities.Tools
 			sum.LLMLines = append(sum.LLMLines, line)
@@ -156,7 +159,7 @@ func (s *Service) collectDiagnosticsLocked(programDir string) (diagnosticSummary
 	}
 	hc := &healthCache{s: s, tasks: tasks, now: time.Now(), seen: map[string]GatewayHealth{}}
 	for _, c := range conns {
-		if c.Kind == "llm" {
+		if c.Kind == "llm" || c.Kind == kindVideo {
 			continue
 		}
 		h := hc.get(c)

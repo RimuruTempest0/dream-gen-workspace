@@ -337,3 +337,24 @@ func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, err
 	return a.service.CanvasImageStates(requestIDs)
 }
 func (a *App) ScriptFingerprint(text string) string { return core.ScriptFingerprint(text) }
+
+// 片段 on the canvas (0.9.2; see internal/core/canvas_clips.go). PlanClips gives the
+// numbers the confirmation shows and a token; GenerateClips must carry that token.
+func (a *App) ResolveCanvasVideoLine(canvasID string) (core.CanvasVideoLine, error) {
+	return a.service.ResolveCanvasVideoLine(canvasID)
+}
+func (a *App) PlanClips(canvasID string, cardIDs []string) (core.ClipPlan, error) {
+	return a.service.PlanClips(canvasID, cardIDs)
+}
+func (a *App) GenerateClips(canvasID string, reqs []core.ClipRequest, token string) ([]core.ClipSubmitted, error) {
+	return a.service.GenerateClips(canvasID, reqs, token)
+}
+func (a *App) CanvasClipStates(requestIDs []string) ([]core.ClipState, error) {
+	return a.service.CanvasClipStates(requestIDs)
+}
+func (a *App) RetryClipDownload(requestID string) error {
+	return a.service.RetryClipDownload(requestID)
+}
+func (a *App) SaveClipFrame(canvasID string, order int, data string) (core.Asset, error) {
+	return a.service.SaveClipFrame(canvasID, order, data)
+}

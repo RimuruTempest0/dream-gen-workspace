@@ -23,6 +23,9 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 			return s.fail("data.location.busy")
 		}
 	}
+	if s.videoBusyLocked() {
+		return s.fail("data.location.busy")
+	}
 	source, e := filepath.Abs(s.store.Root)
 	if e != nil {
 		return s.fail("data.location.failed", "error", e)
@@ -73,7 +76,7 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 	if e = s.store.Snapshot(filepath.Join(target, "app.db")); e != nil {
 		return s.fail("data.location.copyDatabase", "error", e)
 	}
-	for _, dir := range []string{"images", "references", "thumbnails", "secrets", "skills"} {
+	for _, dir := range []string{"images", "references", "thumbnails", "secrets", "skills", videoDir} {
 		if e = os.Mkdir(filepath.Join(target, dir), 0700); e != nil {
 			return s.fail("data.location.incomplete", "error", e)
 		}

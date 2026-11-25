@@ -139,6 +139,10 @@ var chineseAllowed = map[string]map[string]string{
 		"putBuiltinSkill":              "stored skill source code, translated by the interface",
 		"upgradeBuiltinSkills":         "stored skill source code, translated by the interface",
 	},
+	"video.go": {
+		"clipNoTextLine":    "Chinese video-prompt lines (English: clipNoTextLineEn) and the negative prompt",
+		"clipNarrationLine": "Chinese video-prompt line that has the narration said aloud (English twin in the same function)",
+	},
 	"update.go":    {"Manuals": "file names of the 使用说明"},
 	"update_qa.go": {"PrepareTestUpdate": "desktop QA update fixture"},
 }

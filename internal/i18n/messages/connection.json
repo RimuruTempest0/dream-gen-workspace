@@ -74,7 +74,11 @@
     "connection.llm.checkCanceled": "Agent 能力验证已取消或超时；未更新连接能力",
     "connection.llm.failed": "未通过",
     "connection.llm.passed": "通过",
-    "connection.llm.changed": "连接已修改，请重新验证"
+    "connection.llm.changed": "连接已修改，请重新验证",
+    "connection.video.resolution": "清晰度要写成 480p、768p 这样的形式",
+    "connection.video.price": "每秒单价要在 0 到 100 元之间",
+    "connection.test.modelsVideo": "已读到模型列表，其中有 {n} 条视频线路",
+    "connection.test.videoNotCalled": "没有生成视频，只读了模型列表（免费）"
   },
   "en": {
     "connection.key.none": "Save an API key in the settings",
@@ -151,7 +155,11 @@
     "connection.llm.checkCanceled": "The Agent ability check was canceled or timed out; the connection's abilities were not updated",
     "connection.llm.failed": "failed",
     "connection.llm.passed": "passed",
-    "connection.llm.changed": "The connection has changed. Check it again."
+    "connection.llm.changed": "The connection has changed. Check it again.",
+    "connection.video.resolution": "The resolution must look like 480p or 768p",
+    "connection.video.price": "The price per second must be between 0 and 100 yuan",
+    "connection.test.modelsVideo": "Read the model list: {n} video lines",
+    "connection.test.videoNotCalled": "No video was made; only the model list was read (free)"
   },
   "vi": {
     "connection.key.none": "Hãy lưu API Key trong phần cài đặt",
@@ -228,7 +236,11 @@
     "connection.llm.checkCanceled": "Kiểm tra khả năng Agent đã bị hủy hoặc quá thời gian; chưa cập nhật khả năng của kết nối",
     "connection.llm.failed": "không đạt",
     "connection.llm.passed": "đạt",
-    "connection.llm.changed": "Kết nối đã thay đổi. Hãy kiểm tra lại."
+    "connection.llm.changed": "Kết nối đã thay đổi. Hãy kiểm tra lại.",
+    "connection.video.resolution": "Độ phân giải phải có dạng 480p hoặc 768p",
+    "connection.video.price": "Đơn giá mỗi giây phải nằm trong khoảng 0 đến 100 nhân dân tệ",
+    "connection.test.modelsVideo": "Đã đọc danh sách mô hình, trong đó có {n} tuyến video",
+    "connection.test.videoNotCalled": "Không tạo video; chỉ đọc danh sách mô hình (miễn phí)"
   },
   "ja": {
     "connection.key.none": "設定で API Key を保存してください",
@@ -305,7 +317,11 @@
     "connection.llm.checkCanceled": "Agent 能力の確認がキャンセルまたはタイムアウトしました。接続の能力は更新していません",
     "connection.llm.failed": "不合格",
     "connection.llm.passed": "合格",
-    "connection.llm.changed": "接続が変更されました。もう一度確認してください"
+    "connection.llm.changed": "接続が変更されました。もう一度確認してください",
+    "connection.video.resolution": "解像度は 480p や 768p の形式で入力してください",
+    "connection.video.price": "1 秒あたりの単価は 0〜100 元の範囲で入力してください",
+    "connection.test.modelsVideo": "モデル一覧を読み取りました。動画回線は {n} 件です",
+    "connection.test.videoNotCalled": "動画は生成していません。モデル一覧を読み取っただけです（無料）"
   },
   "ko": {
     "connection.key.none": "설정에서 API Key를 저장해 주세요",
@@ -382,6 +398,10 @@
     "connection.llm.checkCanceled": "Agent 능력 확인이 취소되었거나 시간이 초과되었습니다. 연결 능력은 업데이트하지 않았습니다",
     "connection.llm.failed": "통과 못 함",
     "connection.llm.passed": "통과",
-    "connection.llm.changed": "연결이 바뀌었습니다. 다시 확인해 주세요"
+    "connection.llm.changed": "연결이 바뀌었습니다. 다시 확인해 주세요",
+    "connection.video.resolution": "해상도는 480p, 768p 같은 형식이어야 합니다",
+    "connection.video.price": "초당 단가는 0~100위안 사이여야 합니다",
+    "connection.test.modelsVideo": "모델 목록을 읽었습니다. 동영상 회선은 {n}개입니다",
+    "connection.test.videoNotCalled": "동영상은 만들지 않았고 모델 목록만 읽었습니다(무료)"
   }
 }

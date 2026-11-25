@@ -16,6 +16,11 @@ type Connection struct {
 	Protocol        string          `json:"protocol"`
 	Credential      string          `json:"credential,omitempty"`
 	HasKey          bool            `json:"hasKey"`
+	// Resolution and PerSecond belong to a 视频服务 (kind "video"): the default
+	// 清晰度 ("480p", "768p") and the price of one second in yuan (0: use the built-in
+	// price list for the estimate).
+	Resolution string  `json:"resolution,omitempty"`
+	PerSecond  float64 `json:"perSecond,omitempty"`
 }
 type ConnectionInput struct {
 	MaxOutputTokens int    `json:"maxOutputTokens"`
@@ -31,6 +36,9 @@ type ConnectionInput struct {
 	// Protocol of an image connection: openai-images (default) or async-jobs.
 	Protocol      string `json:"protocol,omitempty"`
 	TestRequestID string `json:"testRequestID,omitempty"`
+	// Resolution and PerSecond of a 视频服务 (see Connection).
+	Resolution string  `json:"resolution,omitempty"`
+	PerSecond  float64 `json:"perSecond,omitempty"`
 }
 type GenerateInput struct {
 	RequestID    string   `json:"requestID"`
