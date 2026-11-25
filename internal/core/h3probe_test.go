@@ -75,6 +75,8 @@ func probeCases() []probeCase {
 			extra: func(*testing.T) map[string]any { return map[string]any{"prompt": probeLine1} }},
 		{id: "5", model: "h3-enhanced-fast", note: "case 1 with generate_audio=false", seconds: 5, resolution: "480p", perSecond: 0.05,
 			extra: func(*testing.T) map[string]any { return map[string]any{"prompt": probeLine1, "generate_audio": false} }},
+		{id: "7", model: "h3-nosub", note: "same as case 1 on the no-subtitle line", seconds: 5, resolution: "480p", perSecond: 0.07,
+			extra: func(*testing.T) map[string]any { return map[string]any{"prompt": probeLine1} }},
 		{id: "6", model: "h3-audio-fast", note: "reference audio (voice from case 1) as data URI", seconds: 5, resolution: "480p", perSecond: 0.05,
 			extra: func(t *testing.T) map[string]any {
 				return map[string]any{"prompt": probeLine6, "extra": map[string]any{"reference_audios": []any{map[string]any{"url": dataURI(t, "IW_PROBE_AUDIO")}}}}
