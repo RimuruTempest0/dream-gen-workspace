@@ -226,10 +226,12 @@ test("pro mode, history and works pages show no Chinese in en, vi, ja and ko", a
         .locator(".ant-select-dropdown:visible .ant-select-item-option")
         .last(),
     ).toBeVisible();
-    const states = await page
-      .locator(".ant-select-dropdown:visible .ant-select-item-option")
-      .allTextContents();
-    expect(states.length).toBeGreaterThan(5);
+    const stateOptions = page.locator(
+      ".ant-select-dropdown:visible .ant-select-item-option",
+    );
+    // The list fills in while the dropdown opens: wait for it, then read it.
+    await expect.poll(() => stateOptions.count()).toBeGreaterThan(5);
+    const states = await stateOptions.allTextContents();
     expect(chineseLeft(states.join("\n"), lang)).toEqual([]);
     await page.keyboard.press("Escape");
     await page
