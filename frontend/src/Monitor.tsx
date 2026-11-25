@@ -458,7 +458,7 @@ export function GatewayMonitorPage() {
       <FilterBar
         q={q}
         change={change}
-        connections={(connections.data || []).filter((c) => c.kind !== "llm")}
+        connections={(connections.data || []).filter((c) => c.kind === "image")}
         connectionLabel={t("monitor.gw.connection")}
         allLabel={t("monitor.gw.allConnections")}
         sourceLabel={t("monitor.gw.source")}

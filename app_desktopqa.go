@@ -161,3 +161,8 @@ func (a *App) QACloseDone() {
 	a.canvas.grace = 0
 	a.canvas.reset()
 }
+
+// SetQAVideoTimes shortens the waits of the video queue (milliseconds).
+func (a *App) SetQAVideoTimes(firstMs, everyMs int) {
+	core.SetTestVideoTimes(time.Duration(firstMs)*time.Millisecond, time.Duration(everyMs)*time.Millisecond)
+}

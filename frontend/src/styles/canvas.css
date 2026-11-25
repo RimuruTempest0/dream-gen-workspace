@@ -862,3 +862,172 @@
 .doc-thumb:disabled {
   cursor: default;
 }
+
+/* ---- 片段 on a 镜头 card (0.9.2) ---- */
+.doc-thumbs[hidden] {
+  display: none;
+}
+.doc-views {
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+}
+.doc-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-view[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.doc-view:focus-visible,
+.doc-clip-chip:focus-visible,
+.doc-clip-play:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-clips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-height: 0;
+}
+.doc-clip-main {
+  position: relative;
+  box-sizing: border-box;
+  aspect-ratio: var(--ratio, 9 / 16);
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.doc-clip-play,
+.doc-clip-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+}
+.doc-clip-play {
+  cursor: pointer;
+}
+.doc-clip-play .anticon {
+  font-size: 28px;
+  color: var(--primary);
+}
+.doc-clip-empty {
+  color: var(--muted);
+}
+.doc-clip-video,
+.doc-clip-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+}
+/* The side column is as tall as the player and never makes the row taller. */
+.doc-clip-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  contain: size;
+}
+.doc-clip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.doc-clip-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.doc-clip-chip.is-chosen {
+  border: 2px solid var(--primary);
+  background: var(--primary);
+  color: var(--background);
+  font-weight: 600;
+}
+.doc-clip-chip:disabled {
+  cursor: default;
+}
+.doc-clip-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-clip-note.is-waiting {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 6px;
+}
+.doc-clip-note.is-waiting .anticon {
+  margin-top: 2px;
+}
+.doc-clip-note.is-failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.doc-clip-note .doc-reason {
+  -webkit-line-clamp: 2;
+}
+.doc-clip-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.canvas-settings-head {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .doc-clip-chip.is-chosen {
+    outline: 2px solid Highlight;
+  }
+}

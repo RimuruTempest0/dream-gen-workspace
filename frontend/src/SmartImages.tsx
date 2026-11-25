@@ -270,12 +270,12 @@ export function SmartImages() {
         connections.data?.find(
           (c) => c.id === gateways.settings.data?.primaryID && c.hasKey,
         )?.id ||
-        connections.data?.find((c) => c.kind !== "llm" && c.hasKey)?.id ||
+        connections.data?.find((c) => c.kind === "image" && c.hasKey)?.id ||
         "",
     }));
   }, [ready, runID, connections.data, gateways.settings.data]);
   const llms = connections.data?.filter((c) => c.kind === "llm") || [],
-    images = connections.data?.filter((c) => c.kind !== "llm") || [];
+    images = connections.data?.filter((c) => c.kind === "image") || [];
   const imageConnection = run?.imageConnection?.id
     ? run.imageConnection
     : images.find((c) => c.id === input.imageConnectionID);

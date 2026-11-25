@@ -1,0 +1,257 @@
+// 画布 (0.9.2): the pure parts of the 片段, tested without a window: which clip a
+// shot shows, finished requests becoming clips, what is written on the card
+// before anything is sent, the last frame as one step, and the estimate's text.
+import { test, expect } from "@playwright/test";
+import type { CanvasCard, CanvasShotCard, ClipState } from "../src/api";
+import {
+  MAX_CLIPS,
+  UnsentTracker,
+  addClipsCounted,
+  addLastFrame,
+  chosenClipOf,
+  clipCount,
+  forgetClipRequests,
+  mergeClipRequests,
+  nextShotOf,
+  pendingClipRequests,
+  recordClipRequests,
+  shotSize,
+  shotsMakingClips,
+  stillMakingClip,
+  yuan,
+  type MergeGuard,
+} from "../src/canvas/script";
+import { commit, mapAll, startHistory, undo } from "../src/canvas/history";
+import { lastFrameTime } from "../src/canvas/frame";
+
+const shot = (i: number, extra: Partial<CanvasShotCard> = {}) =>
+  ({
+    id: `h${i}`,
+    kind: "shot",
+    x: 500,
+    y: 0,
+    w: 340,
+    h: 600,
+    scriptID: "s1",
+    order: i,
+    narration: `旁白${i}`,
+    visual: `画面${i}`,
+    seconds: 4,
+    ...extra,
+  }) as CanvasShotCard;
+const guard = (unsent = true, sending: string[] = []): MergeGuard => ({
+  sending: new Set(sending),
+  unsent: () => unsent,
+});
+const state = (
+  requestID: string,
+  s: ClipState["state"],
+  extra: Partial<ClipState> = {},
+): ClipState => ({ requestID, state: s, resends: 0, ...extra });
+const states = (...list: ClipState[]) =>
+  new Map(list.map((s) => [s.requestID, s]));
+
+test("a shot shows the chosen clip, else the newest", () => {
+  expect(chosenClipOf(shot(1))).toBe("");
+  expect(chosenClipOf(shot(1, { clips: ["a", "b", "c"] }))).toBe("c");
+  expect(
+    chosenClipOf(shot(1, { clips: ["a", "b", "c"], chosenClip: "a" })),
+  ).toBe("a");
+  // A chosen clip that is not there any more does not count.
+  expect(chosenClipOf(shot(1, { clips: ["a", "b"], chosenClip: "x" }))).toBe(
+    "b",
+  );
+});
+
+test("seven clips: the oldest that is not chosen makes room", () => {
+  const full = shot(1, {
+    clips: ["c1", "c2", "c3", "c4", "c5", "c6"],
+    chosenClip: "c1",
+  });
+  const added = addClipsCounted(full, ["c7"]);
+  expect(added.list).toEqual(["c1", "c3", "c4", "c5", "c6", "c7"]);
+  expect(added.dropped).toBe(1);
+  expect(added.list).toHaveLength(MAX_CLIPS);
+  // The same clip twice is one clip.
+  expect(addClipsCounted(full, ["c3"]).list).toEqual(full.clips);
+});
+
+test("finished clip requests become clips; failed and unknown ones stay", () => {
+  const card = shot(1, {
+    clips: ["old"],
+    clipRequests: ["done", "wait", "bad", "lost"],
+  });
+  const known = states(
+    state("done", "done", { clipID: "new" }),
+    state("wait", "waiting", { stage: "making" }),
+    state("bad", "failed", { error: "refused" }),
+    state("lost", "unknown", { resends: 2 }),
+  );
+  const { shot: next, dropped } = mergeClipRequests(card, known, guard());
+  expect(dropped).toBe(0);
+  expect(next.clips).toEqual(["old", "new"]);
+  expect(next.clipRequests).toEqual(["wait", "bad", "lost"]);
+  // Nothing changed: the same card comes back.
+  const again = mergeClipRequests(next, known, guard());
+  expect(again.shot).toBe(next);
+  // The last request done: the list goes away.
+  const only = mergeClipRequests(
+    shot(1, { clipRequests: ["done"] }),
+    states(state("done", "done", { clipID: "x" })),
+    guard(),
+  );
+  expect(only.shot.clipRequests).toBeUndefined();
+  expect(only.shot.clips).toEqual(["x"]);
+});
+
+test("an unsent request is only forgotten when the guard believes it, and a request being sent never is", () => {
+  const card = shot(1, { clipRequests: ["r1"] });
+  const unsent = states(state("r1", "unsent"));
+  expect(mergeClipRequests(card, unsent, guard(false)).shot).toBe(card);
+  expect(mergeClipRequests(card, unsent, guard(true)).shot.clipRequests).toBe(
+    undefined,
+  );
+  expect(mergeClipRequests(card, unsent, guard(true, ["r1"])).shot).toBe(card);
+  // A request whose state is not known yet stays.
+  expect(mergeClipRequests(card, new Map(), guard()).shot).toBe(card);
+});
+
+test("the tracker of unsent answers works for clip states too", () => {
+  let now = 0;
+  const t = new UnsentTracker(30_000, () => now);
+  t.note(["r1"]);
+  t.observe([state("r1", "unsent")]);
+  t.observe([state("r1", "unsent")]);
+  expect(t.isUnsent("r1")).toBe(false);
+  now = 31_000;
+  expect(t.isUnsent("r1")).toBe(true);
+  t.observe([state("r1", "waiting")]);
+  expect(t.isUnsent("r1")).toBe(false);
+});
+
+test("requests are written on the shots before anything is sent, and a retry takes the place of the failed one", () => {
+  const doc = {
+    cards: [shot(1, { clipRequests: ["bad"] }), shot(2)] as CanvasCard[],
+    links: [],
+  };
+  const next = recordClipRequests(doc, [
+    { cardID: "h1", requestID: "new", replaces: "bad" },
+    { cardID: "h2", requestID: "two" },
+  ]);
+  expect((next.cards[0] as CanvasShotCard).clipRequests).toEqual(["new"]);
+  expect((next.cards[1] as CanvasShotCard).clipRequests).toEqual(["two"]);
+  expect(pendingClipRequests(next.cards)).toEqual(["new", "two"]);
+  // Eight is the most; requests being made are never the ones that go.
+  const crowded = {
+    cards: [
+      shot(1, { clipRequests: ["a", "b", "c", "d", "e", "f", "g", "h"] }),
+    ] as CanvasCard[],
+    links: [],
+  };
+  const made = new Set(["a", "b"]);
+  const room = recordClipRequests(
+    crowded,
+    [{ cardID: "h1", requestID: "z" }],
+    (id) => made.has(id),
+  );
+  const list = (room.cards[0] as CanvasShotCard).clipRequests!;
+  expect(list).toHaveLength(8);
+  expect(list).toContain("a");
+  expect(list).toContain("b");
+  expect(list).toContain("z");
+  expect(list).not.toContain("c");
+  // Forgetting (nothing was queued) empties the list.
+  const gone = forgetClipRequests(next, ["new"]);
+  expect((gone.cards[0] as CanvasShotCard).clipRequests).toBeUndefined();
+  expect(forgetClipRequests(next, ["nobody"])).toBe(next);
+});
+
+test("clips that arrive are in every undo step, so undoing never takes them away", () => {
+  let h = startHistory({
+    cards: [shot(1, { clipRequests: ["r1"] })] as CanvasCard[],
+    links: [],
+  });
+  h = commit(h, {
+    cards: [{ ...h.present.cards[0], visual: "改过" } as CanvasCard],
+    links: [],
+  });
+  const known = states(state("r1", "done", { clipID: "k1" }));
+  h = mapAll(h, (d) => ({
+    ...d,
+    cards: d.cards.map((c) =>
+      c.kind === "shot" ? mergeClipRequests(c, known, guard()).shot : c,
+    ),
+  }));
+  expect(clipCount(h.present)).toBe(1);
+  const back = undo(h);
+  expect((back.present.cards[0] as CanvasShotCard).visual).toBe("画面1");
+  expect((back.present.cards[0] as CanvasShotCard).clips).toEqual(["k1"]);
+});
+
+test("which shots wait for a clip", () => {
+  const cards = [
+    shot(1, { clipRequests: ["a"] }),
+    shot(2, { clipRequests: ["b"] }),
+    shot(3),
+  ] as CanvasCard[];
+  const known = states(state("a", "waiting"), state("b", "failed"));
+  expect(shotsMakingClips(cards, "s1", known).map((c) => c.id)).toEqual(["h1"]);
+  expect(stillMakingClip(known, "a")).toBe(true);
+  expect(stillMakingClip(known, "b")).toBe(false);
+  // Not asked about yet counts as waiting (it was just sent).
+  expect(stillMakingClip(known, "c")).toBe(true);
+});
+
+test("the last frame is one image card and one link, one step", () => {
+  const doc = {
+    cards: [shot(1), shot(2), shot(3)] as CanvasCard[],
+    links: [],
+  };
+  expect(nextShotOf(doc.cards, shot(1))?.id).toBe("h2");
+  expect(nextShotOf(doc.cards, shot(3))).toBeUndefined();
+  const frame = { id: "f1", assetID: "a1", x: 0, y: -300, w: 90, h: 160 };
+  const res = addLastFrame(doc, "h1", frame, "l1");
+  expect(res?.to.id).toBe("h2");
+  expect(res?.doc.cards).toHaveLength(4);
+  expect(res?.doc.links).toEqual([
+    { id: "l1", from: "f1", to: "h2", role: "reference" },
+  ]);
+  // The last shot has no next one; a full canvas has no room.
+  expect(addLastFrame(doc, "h3", frame, "l1")).toBeNull();
+  expect(addLastFrame(doc, "nowhere", frame, "l1")).toBeNull();
+  const crowded = {
+    cards: [
+      shot(1),
+      shot(2),
+      ...Array.from({ length: 1998 }, (_, i) => ({
+        ...frame,
+        id: `x${i}`,
+        kind: "image",
+      })),
+    ] as CanvasCard[],
+    links: [],
+  };
+  expect(addLastFrame(crowded, "h1", frame, "l1")).toBeNull();
+  // One step in the history.
+  const h0 = startHistory(doc);
+  const h1 = commit(h0, res!.doc);
+  expect(undo(h1).present).toBe(doc);
+});
+
+test("the frame is taken one frame before the end", () => {
+  expect(lastFrameTime(5)).toBeCloseTo(5 - 1 / 24, 5);
+  expect(lastFrameTime(0.01)).toBe(0);
+});
+
+test("estimates read as yen", () => {
+  expect(yuan(1.28)).toBe("1.28");
+  expect(yuan(0.32)).toBe("0.32");
+  expect(yuan(0.064)).toBe("0.064");
+  expect(yuan(12)).toBe("12.00");
+});
+
+test("a wide shot card is tall enough for the clip notes", () => {
+  expect(shotSize("16:9").h).toBeGreaterThan(shotSize("9:16", 0).h / 3);
+  expect(shotSize("1:1").h).toBeGreaterThan(shotSize("16:9").h);
+  expect(shotSize("9:16").h).toBeGreaterThan(shotSize("1:1").h);
+});

@@ -578,8 +578,8 @@ test("deleting a script takes its shots with it, and undo brings them all back",
   await saved();
 });
 
-test("出图设置 shows the line, changes the ratio, and is kept with the canvas", async () => {
-  await page.getByRole("button", { name: "出图设置" }).click();
+test("生成设置 shows the line, changes the ratio, and is kept with the canvas", async () => {
+  await page.getByRole("button", { name: "生成设置" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("图片服务")).toBeVisible();
   await expect(dialog).toContainText("QA 图片服务");
@@ -608,7 +608,7 @@ test("出图设置 shows the line, changes the ratio, and is kept with the canva
   ).toHaveCount(2, { timeout: 20000 });
   await saved();
   // Back to the tall picture for the rest.
-  await page.getByRole("button", { name: "出图设置" }).click();
+  await page.getByRole("button", { name: "生成设置" }).click();
   await page.getByRole("dialog").getByText("横屏 16:9").click();
   await page.getByTitle("竖屏 9:16").click();
   await page.getByRole("dialog").getByRole("button", { name: "确定" }).click();

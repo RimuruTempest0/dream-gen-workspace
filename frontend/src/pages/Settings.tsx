@@ -37,6 +37,7 @@ import {
   AgentSettings,
   ConnectionFields,
 } from "../AgentSettings";
+import { VideoConnections } from "../VideoConnections";
 import { t } from "../i18n";
 
 export function Settings() {
@@ -207,7 +208,7 @@ export function Settings() {
         </div>
         <DataState
           query={q}
-          empty={!q.data?.some((c) => c.kind !== "llm")}
+          empty={!q.data?.some((c) => c.kind === "image")}
           emptyText={t("settings.images.empty")}
           action={
             <Button type="primary" onClick={() => open(null)}>
@@ -217,7 +218,7 @@ export function Settings() {
         >
           <div className="connection-list">
             {q.data
-              ?.filter((c) => c.kind !== "llm")
+              ?.filter((c) => c.kind === "image")
               .map((c) => (
                 <div className="connection-row" key={c.id}>
                   <div className="connection-icon">
@@ -244,7 +245,7 @@ export function Settings() {
                     </small>
                     <GatewayRow
                       connection={c}
-                      images={(q.data || []).filter((x) => x.kind !== "llm")}
+                      images={(q.data || []).filter((x) => x.kind === "image")}
                     />
                   </div>
                   {c.managed ? (
@@ -298,6 +299,7 @@ export function Settings() {
       </section>
       <GatewayFailover />
       <LLMConnections />
+      {!customer && <VideoConnections />}
       <ShopRules />
       <AgentSettings />
       <section className="panel storage-panel">

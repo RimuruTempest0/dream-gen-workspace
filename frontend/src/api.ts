@@ -3,7 +3,7 @@ import { t, type MessageKey } from "./i18n";
 export type Connection = {
   // Set on lines provided by the customer licence; they cannot be edited.
   managed?: string;
-  kind: "image" | "llm";
+  kind: "image" | "llm" | "video";
   maxOutputTokens?: number;
   mode?: "claude" | "compatible";
   authMode?: "api-key" | "bearer";
@@ -14,9 +14,12 @@ export type Connection = {
   model: string;
   protocol: string;
   hasKey: boolean;
+  // A 视频服务 (0.9.2): the default 清晰度 and the price of a second (yuan; 0 or missing: built-in list).
+  resolution?: string;
+  perSecond?: number;
 };
 export type ConnectionInput = {
-  kind?: "image" | "llm";
+  kind?: "image" | "llm" | "video";
   maxOutputTokens?: number;
   mode?: "claude" | "compatible";
   authMode?: "api-key" | "bearer";
@@ -27,6 +30,8 @@ export type ConnectionInput = {
   key: string;
   clearKey?: boolean;
   protocol?: "openai-images" | "async-jobs";
+  resolution?: string;
+  perSecond?: number;
 };
 export type GenerateInput = {
   requestID: string;
@@ -215,6 +220,11 @@ export type CanvasShotCard = CanvasCardBase & {
   requests?: string[];
   // Images of finished requests that failed (none of them is a candidate).
   missed?: number;
+  // 片段 (0.9.2): finished clips (video task ids), the chosen one ("" means the
+  // newest) and the clip requests not yet merged.
+  clips?: string[];
+  chosenClip?: string;
+  clipRequests?: string[];
 };
 export type CanvasCard = CanvasImageCard | CanvasScriptCard | CanvasShotCard;
 // The result of cutting a script into shots (internal/core/canvas_script.go).
@@ -268,6 +278,56 @@ export type ShotImageState = {
   failed: number;
   error?: string;
 };
+// 片段 (0.9.2; internal/core/canvas_clips.go).
+export type CanvasVideoLine = {
+  ready: boolean;
+  hosted: boolean;
+  connectionID: string;
+  connectionName: string;
+  model: string;
+  resolution: string;
+  voice: "female" | "male";
+  perSecond: number;
+  priced: boolean;
+  fromSettings: boolean;
+};
+export type ClipPlanItem = {
+  cardID: string;
+  order: number;
+  seconds: number;
+  refs: number;
+  cut: number;
+};
+export type ClipPlan = {
+  line: CanvasVideoLine;
+  clips: number;
+  seconds: number;
+  estimateYuan: number;
+  priced: boolean;
+  items: ClipPlanItem[];
+  skipped: ClipPlanItem[];
+  resends: number;
+  cutShots: number;
+  token: string;
+};
+export type ClipRequest = { cardID: string; requestID: string };
+export type ClipSubmitted = {
+  cardID: string;
+  requestID: string;
+  error?: string;
+};
+export type ClipState = {
+  requestID: string;
+  state: "waiting" | "done" | "failed" | "unknown" | "unsent";
+  stage?: "queued" | "sending" | "making" | "downloading" | "downloadFailed";
+  startedAt?: string;
+  clipID?: string;
+  seconds?: number;
+  resends: number;
+  error?: string;
+  lastUnknown?: string;
+  estimateYuan?: number;
+};
 export type CanvasLink = {
   id: string;
   from: string;
@@ -286,6 +346,11 @@ export type Canvas = {
   // line last used in 专业模式.
   imageConnectionID?: string;
   imageModel?: string;
+  // 生成设置 for the 片段 (0.9.2); empty means the video service last used.
+  videoConnectionID?: string;
+  videoModel?: string;
+  videoResolution?: string;
+  voice?: "female" | "male";
   revision: number;
   createdAt: string;
   updatedAt: string;

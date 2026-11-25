@@ -170,6 +170,9 @@ func (s *Service) ListConnectionModels(id string) ([]string, error) {
 		}
 		return nil, e
 	}
+	if c.Kind == kindVideo {
+		ids = videoLines(ids) // the picker of a 视频服务 lists its video lines only
+	}
 	sort.Strings(ids)
 	s.saveModels(id, "", ids)
 	return ids, nil

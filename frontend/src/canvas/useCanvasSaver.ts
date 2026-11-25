@@ -24,7 +24,16 @@ import {
 export type SaveState = "saved" | "dirty" | "saving" | "failed" | "conflict";
 type Snapshot = Pick<
   Canvas,
-  "viewport" | "cards" | "links" | "ratio" | "imageConnectionID" | "imageModel"
+  | "viewport"
+  | "cards"
+  | "links"
+  | "ratio"
+  | "imageConnectionID"
+  | "imageModel"
+  | "videoConnectionID"
+  | "videoModel"
+  | "videoResolution"
+  | "voice"
 >;
 
 /** Milliseconds; a variable so a test can run the retries quickly. */

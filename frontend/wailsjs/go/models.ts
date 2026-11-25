@@ -432,6 +432,8 @@ export namespace core {
 	    protocol: string;
 	    credential?: string;
 	    hasKey: boolean;
+	    resolution?: string;
+	    perSecond?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Connection(source);
@@ -452,6 +454,8 @@ export namespace core {
 	        this.protocol = source["protocol"];
 	        this.credential = source["credential"];
 	        this.hasKey = source["hasKey"];
+	        this.resolution = source["resolution"];
+	        this.perSecond = source["perSecond"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -727,6 +731,9 @@ export namespace core {
 	    chosen?: string;
 	    requests?: string[];
 	    missed?: number;
+	    clips?: string[];
+	    chosenClip?: string;
+	    clipRequests?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasCard(source);
@@ -755,6 +762,9 @@ export namespace core {
 	        this.chosen = source["chosen"];
 	        this.requests = source["requests"];
 	        this.missed = source["missed"];
+	        this.clips = source["clips"];
+	        this.chosenClip = source["chosenClip"];
+	        this.clipRequests = source["clipRequests"];
 	    }
 	}
 	export class CanvasViewport {
@@ -783,6 +793,10 @@ export namespace core {
 	    links: CanvasLink[];
 	    imageConnectionID?: string;
 	    imageModel?: string;
+	    videoConnectionID?: string;
+	    videoModel?: string;
+	    videoResolution?: string;
+	    voice?: string;
 	    revision: number;
 	    createdAt: string;
 	    updatedAt: string;
@@ -802,6 +816,10 @@ export namespace core {
 	        this.links = this.convertValues(source["links"], CanvasLink);
 	        this.imageConnectionID = source["imageConnectionID"];
 	        this.imageModel = source["imageModel"];
+	        this.videoConnectionID = source["videoConnectionID"];
+	        this.videoModel = source["videoModel"];
+	        this.videoResolution = source["videoResolution"];
+	        this.voice = source["voice"];
 	        this.revision = source["revision"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
@@ -943,7 +961,166 @@ export namespace core {
 	        this.updatedAt = source["updatedAt"];
 	    }
 	}
+	export class CanvasVideoLine {
+	    ready: boolean;
+	    hosted: boolean;
+	    connectionID: string;
+	    connectionName: string;
+	    model: string;
+	    resolution: string;
+	    voice: string;
+	    perSecond: number;
+	    priced: boolean;
+	    fromSettings: boolean;
 	
+	    static createFrom(source: any = {}) {
+	        return new CanvasVideoLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ready = source["ready"];
+	        this.hosted = source["hosted"];
+	        this.connectionID = source["connectionID"];
+	        this.connectionName = source["connectionName"];
+	        this.model = source["model"];
+	        this.resolution = source["resolution"];
+	        this.voice = source["voice"];
+	        this.perSecond = source["perSecond"];
+	        this.priced = source["priced"];
+	        this.fromSettings = source["fromSettings"];
+	    }
+	}
+	
+	export class ClipPlanItem {
+	    cardID: string;
+	    order: number;
+	    seconds: number;
+	    refs: number;
+	    cut: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipPlanItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.order = source["order"];
+	        this.seconds = source["seconds"];
+	        this.refs = source["refs"];
+	        this.cut = source["cut"];
+	    }
+	}
+	export class ClipPlan {
+	    line: CanvasVideoLine;
+	    clips: number;
+	    seconds: number;
+	    estimateYuan: number;
+	    priced: boolean;
+	    items: ClipPlanItem[];
+	    skipped: ClipPlanItem[];
+	    resends: number;
+	    cutShots: number;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasVideoLine);
+	        this.clips = source["clips"];
+	        this.seconds = source["seconds"];
+	        this.estimateYuan = source["estimateYuan"];
+	        this.priced = source["priced"];
+	        this.items = this.convertValues(source["items"], ClipPlanItem);
+	        this.skipped = this.convertValues(source["skipped"], ClipPlanItem);
+	        this.resends = source["resends"];
+	        this.cutShots = source["cutShots"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ClipRequest {
+	    cardID: string;
+	    requestID: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	    }
+	}
+	export class ClipState {
+	    requestID: string;
+	    state: string;
+	    stage?: string;
+	    startedAt?: string;
+	    clipID?: string;
+	    seconds?: number;
+	    resends: number;
+	    error?: string;
+	    lastUnknown?: string;
+	    estimateYuan?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.state = source["state"];
+	        this.stage = source["stage"];
+	        this.startedAt = source["startedAt"];
+	        this.clipID = source["clipID"];
+	        this.seconds = source["seconds"];
+	        this.resends = source["resends"];
+	        this.error = source["error"];
+	        this.lastUnknown = source["lastUnknown"];
+	        this.estimateYuan = source["estimateYuan"];
+	    }
+	}
+	export class ClipSubmitted {
+	    cardID: string;
+	    requestID: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipSubmitted(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	        this.error = source["error"];
+	    }
+	}
 	export class Concept {
 	    id: string;
 	    name: string;
@@ -1081,6 +1258,8 @@ export namespace core {
 	    clearKey: boolean;
 	    protocol?: string;
 	    testRequestID?: string;
+	    resolution?: string;
+	    perSecond?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ConnectionInput(source);
@@ -1100,6 +1279,8 @@ export namespace core {
 	        this.clearKey = source["clearKey"];
 	        this.protocol = source["protocol"];
 	        this.testRequestID = source["testRequestID"];
+	        this.resolution = source["resolution"];
+	        this.perSecond = source["perSecond"];
 	    }
 	}
 	export class DayCount {

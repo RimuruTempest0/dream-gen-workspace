@@ -37,7 +37,8 @@
     "logs.detail.close": "关闭",
     "logs.detail.time": "时间：{time}",
     "logs.detail.levelSource": "级别：{level} · 来源：{source}",
-    "logs.detail.related": "关联 ID：{id}"
+    "logs.detail.related": "关联 ID：{id}",
+    "logs.source.video": "视频片段"
   },
   "en": {
     "logs.level.info": "Info",
@@ -77,7 +78,8 @@
     "logs.detail.close": "Close",
     "logs.detail.time": "Time: {time}",
     "logs.detail.levelSource": "Level: {level} · Source: {source}",
-    "logs.detail.related": "Related ID: {id}"
+    "logs.detail.related": "Related ID: {id}",
+    "logs.source.video": "Video clips"
   },
   "vi": {
     "logs.level.info": "Thông tin",
@@ -117,7 +119,8 @@
     "logs.detail.close": "Đóng",
     "logs.detail.time": "Thời gian: {time}",
     "logs.detail.levelSource": "Mức: {level} · Nguồn: {source}",
-    "logs.detail.related": "ID liên quan: {id}"
+    "logs.detail.related": "ID liên quan: {id}",
+    "logs.source.video": "Clip video"
   },
   "ja": {
     "logs.level.info": "情報",
@@ -157,7 +160,8 @@
     "logs.detail.close": "閉じる",
     "logs.detail.time": "日時：{time}",
     "logs.detail.levelSource": "レベル：{level} · 発生元：{source}",
-    "logs.detail.related": "関連 ID：{id}"
+    "logs.detail.related": "関連 ID：{id}",
+    "logs.source.video": "動画クリップ"
   },
   "ko": {
     "logs.level.info": "정보",
@@ -197,6 +201,7 @@
     "logs.detail.close": "닫기",
     "logs.detail.time": "시간: {time}",
     "logs.detail.levelSource": "수준: {level} · 출처: {source}",
-    "logs.detail.related": "관련 ID: {id}"
+    "logs.detail.related": "관련 ID: {id}",
+    "logs.source.video": "동영상 클립"
   }
 }

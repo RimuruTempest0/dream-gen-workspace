@@ -7,6 +7,7 @@ import type {
   CanvasScriptCard,
   CanvasShotCard,
   CanvasSplit,
+  ClipState,
   ShotImageState,
 } from "../api";
 import type { Rect } from "./geometry";
@@ -64,7 +65,7 @@ export function shotSize(ratio: string, lines = SHOT_MAX_LINES) {
   const [a, b] = ratio.split(":").map(Number);
   const r = a > 0 && b > 0 ? b / a : 16 / 9;
   const thumb = Math.round(
-    Math.min(THUMB_W * 2, Math.max(THUMB_W * 0.5, THUMB_W * r)),
+    Math.min(THUMB_W * 2, Math.max(THUMB_W * 0.8, THUMB_W * r)),
   );
   return {
     w: SHOT_SIZE.w,
@@ -368,7 +369,7 @@ export class UnsentTracker {
     for (const id of ids) if (!this.known.has(id)) this.known.set(id, at);
   }
   /** One answer of the program. */
-  observe(states: Iterable<ShotImageState>) {
+  observe(states: Iterable<{ requestID: string; state: string }>) {
     for (const st of states) {
       if (st.state === "unsent")
         this.strikes.set(
@@ -398,12 +399,12 @@ export class UnsentTracker {
  * (so cards that show them are not drawn again), states of requests that are no
  * longer on a card are dropped. The same map comes back when nothing changed.
  */
-export function updateStates(
-  old: Map<string, ShotImageState>,
-  fresh: ShotImageState[],
+export function updateStates<T extends { requestID: string }>(
+  old: Map<string, T>,
+  fresh: T[],
   live: Set<string>,
 ) {
-  const next = new Map<string, ShotImageState>();
+  const next = new Map<string, T>();
   let changed = false;
   for (const [id, st] of old) {
     if (live.has(id)) next.set(id, st);
@@ -444,12 +445,12 @@ export function shotsMaking(
  * when it holds the same states, so a shot card is not drawn again because some
  * other shot's images changed.
  */
-export function ownStates(
-  prev: Map<string, ShotImageState> | undefined,
+export function ownStates<T>(
+  prev: Map<string, T> | undefined,
   requests: string[] | undefined,
-  all: Map<string, ShotImageState>,
+  all: Map<string, T>,
 ) {
-  const next = new Map<string, ShotImageState>();
+  const next = new Map<string, T>();
   for (const id of requests ?? []) {
     const st = all.get(id);
     if (st) next.set(id, st);
@@ -558,4 +559,205 @@ export function candidateCount(doc: Doc) {
     (n, c) => n + (c.kind === "shot" ? (c.candidates?.length ?? 0) : 0),
     0,
   );
+}
+
+// ---- 片段 (0.9.2) -------------------------------------------------------------------------------
+
+/** A shot keeps at most this many clips (internal/core/canvas.go). */
+export const MAX_CLIPS = 6;
+/** At most this many 参考图 go along with one clip request. */
+export const MAX_CLIP_REFERENCES = 9;
+/** The 旁白声音 a canvas can be set to. */
+export const VOICES = ["female", "male"] as const;
+/** The 清晰度 the generation settings offer. */
+export const RESOLUTIONS = ["480p", "608p", "768p"] as const;
+
+/** The clip a shot shows as its own: the chosen one, else the newest. */
+export function chosenClipOf(shot: CanvasShotCard) {
+  const c = shot.clips ?? [];
+  return shot.chosenClip && c.includes(shot.chosenClip)
+    ? shot.chosenClip
+    : (c[c.length - 1] ?? "");
+}
+
+/**
+ * Add finished clips to a shot; when more than six are there, the oldest that are
+ * not the chosen one make room (`dropped` of them; the files stay in the data folder).
+ */
+export function addClipsCounted(shot: CanvasShotCard, ids: string[]) {
+  let list = [...(shot.clips ?? [])];
+  for (const id of ids) if (!list.includes(id)) list.push(id);
+  const keep = chosenClipOf({ ...shot, clips: list });
+  let dropped = 0;
+  while (list.length > MAX_CLIPS) {
+    const drop = list.findIndex((x) => x !== keep);
+    list = list.filter((_, i) => i !== drop);
+    dropped++;
+  }
+  return { list, dropped };
+}
+
+/** The request ids of all shots' clips, for one look-up. */
+export function pendingClipRequests(cards: CanvasCard[]) {
+  return cards.filter(isShot).flatMap((c) => c.clipRequests ?? []);
+}
+
+/** A clip request that is not over (or not known yet). */
+export const stillMakingClip = (states: Map<string, ClipState>, id: string) => {
+  const s = states.get(id);
+  return !s || s.state === "waiting";
+};
+
+/** The shots of a script that wait for a clip. */
+export function shotsMakingClips(
+  cards: CanvasCard[],
+  scriptID: string,
+  states: Map<string, ClipState>,
+) {
+  return shotsOf(cards, scriptID).filter((c) =>
+    (c.clipRequests ?? []).some((r) => stillMakingClip(states, r)),
+  );
+}
+
+/**
+ * The shot after the states of its clip requests were looked up: finished
+ * requests put their clip on the shot and are forgotten; requests the program
+ * never queued (it closed in between) are forgotten too, once the guard believes
+ * it. Failed and unknown ones stay to be shown. The same card comes back when
+ * nothing changed.
+ */
+export function mergeClipRequests(
+  shot: CanvasShotCard,
+  states: Map<string, ClipState>,
+  guard: MergeGuard,
+): { shot: CanvasShotCard; dropped: number } {
+  const requests = shot.clipRequests ?? [];
+  if (!requests.length) return { shot, dropped: 0 };
+  let clips = shot.clips ?? [];
+  let added = false;
+  let dropped = 0;
+  const keep: string[] = [];
+  for (const id of requests) {
+    const st = states.get(id);
+    if (!st || guard.sending.has(id)) keep.push(id);
+    else if (st.state === "done" && st.clipID) {
+      const add = addClipsCounted({ ...shot, clips }, [st.clipID]);
+      clips = add.list;
+      added = true;
+      dropped += add.dropped;
+    } else if (st.state === "unsent") {
+      if (!guard.unsent(id)) keep.push(id);
+    } else keep.push(id);
+  }
+  if (keep.length === requests.length && !added) return { shot, dropped: 0 };
+  const next: CanvasShotCard = { ...shot, clips, clipRequests: keep };
+  if (!keep.length) delete next.clipRequests;
+  if (!clips.length) delete next.clips;
+  return { shot: next, dropped };
+}
+
+/**
+ * The document with clip requests written on their shots, before they are asked
+ * for (so that a program that closes in between can still find them). A request
+ * that replaces a failed one takes its place; no more than MAX_REQUESTS are kept:
+ * the oldest that are not being made go first (a clip that is being paid for is
+ * never forgotten), and the ones just made stay.
+ */
+export function recordClipRequests(
+  doc: Doc,
+  reqs: { cardID: string; requestID: string; replaces?: string }[],
+  making: (id: string) => boolean = () => false,
+): Doc {
+  const by = new Map<string, typeof reqs>();
+  for (const r of reqs) by.set(r.cardID, [...(by.get(r.cardID) ?? []), r]);
+  let changed = false;
+  const cards = doc.cards.map((c) => {
+    const mine = by.get(c.id);
+    if (!mine || c.kind !== "shot") return c;
+    changed = true;
+    const list = (c.clipRequests ?? []).filter(
+      (id) => !mine.some((r) => r.replaces === id),
+    );
+    const fresh = new Set(mine.map((r) => r.requestID));
+    for (const r of mine)
+      if (!list.includes(r.requestID)) list.push(r.requestID);
+    while (list.length > MAX_REQUESTS) {
+      const drop = list.findIndex((id) => !making(id) && !fresh.has(id));
+      list.splice(drop < 0 ? 0 : drop, 1);
+    }
+    return { ...c, clipRequests: list };
+  });
+  return changed ? { ...doc, cards } : doc;
+}
+
+/** The document without some clip requests (they were never queued, or are dismissed). */
+export function forgetClipRequests(doc: Doc, ids: string[]): Doc {
+  const drop = new Set(ids);
+  let changed = false;
+  const cards = doc.cards.map((c) => {
+    if (c.kind !== "shot" || !c.clipRequests?.some((id) => drop.has(id)))
+      return c;
+    changed = true;
+    const next: CanvasShotCard = {
+      ...c,
+      clipRequests: c.clipRequests.filter((id) => !drop.has(id)),
+    };
+    if (!next.clipRequests?.length) delete next.clipRequests;
+    return next;
+  });
+  return changed ? { ...doc, cards } : doc;
+}
+
+/** The number of clips on all shots of a document. */
+export function clipCount(doc: Doc) {
+  return doc.cards.reduce(
+    (n, c) => n + (c.kind === "shot" ? (c.clips?.length ?? 0) : 0),
+    0,
+  );
+}
+
+/** The shot after this one in the same script (the one a last frame goes to). */
+export function nextShotOf(cards: CanvasCard[], shot: CanvasShotCard) {
+  return shotsOf(cards, shot.scriptID).find((c) => c.order === shot.order + 1);
+}
+
+/**
+ * The document with a picture cut out of a clip put on the canvas, linked as a
+ * 参考图 to the next shot: one image card and one link, so one step in the undo
+ * history. null when the shot has no next shot or the canvas has no room.
+ */
+export function addLastFrame(
+  doc: Doc,
+  shotID: string,
+  card: {
+    id: string;
+    assetID: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  },
+  linkID: string,
+): { doc: Doc; to: CanvasShotCard } | null {
+  const shot = doc.cards.find((c) => c.id === shotID);
+  if (!shot || shot.kind !== "shot") return null;
+  const to = nextShotOf(doc.cards, shot);
+  if (!to || doc.cards.length + 1 > MAX_CARDS) return null;
+  return {
+    to,
+    doc: {
+      cards: [...doc.cards, { ...card, kind: "image" }],
+      links: [
+        ...doc.links,
+        { id: linkID, from: card.id, to: to.id, role: "reference" },
+      ],
+    },
+  };
+}
+
+/** Yuan as an estimate shows them: two decimals, three for a few fen ("1.28", "0.064"). */
+export function yuan(v: number) {
+  return v >= 1 || Math.abs(v * 100 - Math.round(v * 100)) < 1e-6
+    ? v.toFixed(2)
+    : v.toFixed(3);
 }

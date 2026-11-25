@@ -22,15 +22,18 @@ import {
   FileTextOutlined,
   LoadingOutlined,
   PictureOutlined,
+  PlayCircleOutlined,
+  VideoCameraOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
 import { durationText } from "../ui";
-import { useI18n } from "../i18n";
+import { useI18n, type MessageKey } from "../i18n";
 import { fill } from "../i18n/fill";
 import type {
   CanvasScriptCard,
   CanvasShotCard,
   CanvasSplit,
+  ClipState,
   ShotImageState,
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
@@ -40,6 +43,7 @@ import {
   LOOK_MAX,
   SCRIPT_MAX,
   VISUAL_MAX,
+  chosenClipOf,
   chosenOf,
 } from "./script";
 
@@ -54,6 +58,95 @@ export type CardOps = {
   drawScript: (id: string) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
+  // 片段 (0.9.2)
+  makeClip: (id: string, replaces?: string) => void;
+  makeClips: (scriptID: string) => void;
+  chooseClip: (id: string, clipID: string) => void;
+  redownload: (requestID: string) => void;
+  dismissClip: (id: string, requestID: string) => void;
+  lastFrame: (id: string, clipID: string) => void;
+};
+
+/** The clip that is playing now: starting another one stops it. */
+let playing: HTMLVideoElement | null = null;
+
+/**
+ * A clip of a shot. Nothing is loaded and nothing plays until the customer asks:
+ * the button becomes a player (metadata only, with controls) and starts it. Its
+ * keys are the player's own (Space plays, arrows seek), never the canvas's.
+ */
+function ClipPlayer({
+  clipID,
+  n,
+  tab,
+}: {
+  clipID: string;
+  n: number;
+  tab: number;
+}) {
+  const { t } = useI18n();
+  const [loaded, setLoaded] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  // Another clip is shown: back to the button.
+  useEffect(() => setLoaded(false), [clipID]);
+  useEffect(() => {
+    if (loaded) void video.current?.play().catch(() => {});
+  }, [loaded]);
+  useEffect(
+    () => () => {
+      if (playing === video.current) playing = null;
+    },
+    [],
+  );
+  if (!loaded)
+    return (
+      <button
+        type="button"
+        className="doc-clip-play"
+        data-nodrag
+        tabIndex={tab}
+        aria-label={t("canvas.clip.play", { n })}
+        onClick={() => setLoaded(true)}
+      >
+        <PlayCircleOutlined aria-hidden="true" />
+        <span>{t("canvas.clip.play", { n })}</span>
+      </button>
+    );
+  return (
+    <div
+      className="doc-clip-video"
+      data-nodrag
+      onKeyDown={(e) => e.stopPropagation()}
+      onKeyUp={(e) => e.stopPropagation()}
+    >
+      <video
+        ref={video}
+        src={`/media/clip/${encodeURIComponent(clipID)}`}
+        controls
+        playsInline
+        preload="metadata"
+        tabIndex={tab}
+        aria-label={t("canvas.clip.player", { n })}
+        onPlay={(e) => {
+          if (playing && playing !== e.currentTarget) playing.pause();
+          playing = e.currentTarget;
+        }}
+        onPause={(e) => {
+          if (playing === e.currentTarget) playing = null;
+        }}
+        onEnded={(e) => {
+          if (playing === e.currentTarget) playing = null;
+        }}
+      />
+    </div>
+  );
+}
+
+const waitingKeys: Record<string, MessageKey> = {
+  queued: "canvas.clip.waiting.queued",
+  sending: "canvas.clip.waiting.sending",
+  making: "canvas.clip.waiting.making",
+  downloading: "canvas.clip.waiting.downloading",
 };
 
 /** Seconds since an ISO time, counting up once a second (its own timer). */
@@ -202,6 +295,8 @@ export type ScriptProps = {
   stale: boolean;
   /** Some shot of this script can still be drawn (none is waiting for images, no split is running). */
   canDraw: boolean;
+  /** Some shot of this script has a picture and none is waiting for a clip. */
+  canClip: boolean;
   ops: CardOps;
 };
 
@@ -213,6 +308,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   shotCount,
   stale,
   canDraw,
+  canClip,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
@@ -291,6 +387,15 @@ export const ScriptDoc = memo(function ScriptDoc({
           >
             {t("canvas.script.drawAll")}
           </Button>
+          <Button
+            size="small"
+            icon={<VideoCameraOutlined aria-hidden="true" />}
+            disabled={shotCount === 0 || !canClip || running}
+            tabIndex={tab}
+            onClick={() => ops.makeClips(card.id)}
+          >
+            {t("canvas.script.makeClips")}
+          </Button>
         </div>
       </footer>
     </div>
@@ -309,6 +414,12 @@ export type ShotProps = {
   tier: Tier;
   /** The canvas's 画面比例, as "9:16". */
   ratio: string;
+  /** The state of this shot's clip requests, by request id. */
+  clipStates: Map<string, ClipState>;
+  /** The script has a shot after this one (a last frame can go to it). */
+  hasNext: boolean;
+  /** A last frame of this shot is being cut out now. */
+  framing: boolean;
   ops: CardOps;
 };
 
@@ -326,10 +437,29 @@ export const ShotDoc = memo(function ShotDoc({
   states,
   tier,
   ratio,
+  clipStates,
+  hasNext,
+  framing,
   ops,
 }: ShotProps) {
   const { t } = useI18n();
   const tab = active ? 0 : -1;
+  const clips = card.clips ?? [];
+  const chosenClip = chosenClipOf(card);
+  const clipRequests = (card.clipRequests ?? []).map((id) => ({
+    id,
+    state: clipStates.get(id),
+  }));
+  const clipWaiting = clipRequests.filter(
+    (r) => !r.state || r.state.state === "waiting",
+  );
+  const clipOver = clipRequests.filter(
+    (r) => r.state && r.state.state !== "waiting",
+  );
+  // The card shows the candidate images, or the clips; it opens on the clips when it has some.
+  const [view, setView] = useState<"images" | "clips">(
+    clips.length > 0 || clipRequests.length > 0 ? "clips" : "images",
+  );
   const candidates = card.candidates ?? [];
   const chosen = chosenOf(card);
   const requests = (card.requests ?? []).map((id) => ({
@@ -404,12 +534,174 @@ export const ShotDoc = memo(function ShotDoc({
       />
       <section className="doc-field doc-field-images">
         <div className="doc-label">
-          <span>
-            {t("canvas.shot.candidates")}
-            {candidates.length > 0 ? ` (${candidates.length})` : ""}
-          </span>
+          <div
+            className="doc-views"
+            role="group"
+            aria-label={t("canvas.shot.views")}
+            data-nodrag
+          >
+            <button
+              type="button"
+              className="doc-view"
+              aria-pressed={view === "images"}
+              tabIndex={tab}
+              onClick={() => setView("images")}
+            >
+              <PictureOutlined aria-hidden="true" />
+              {t("canvas.shot.candidates")}
+              {candidates.length > 0 ? ` (${candidates.length})` : ""}
+            </button>
+            <button
+              type="button"
+              className="doc-view"
+              aria-pressed={view === "clips"}
+              tabIndex={tab}
+              onClick={() => setView("clips")}
+            >
+              {clipWaiting.length > 0 ? (
+                <LoadingOutlined aria-hidden="true" />
+              ) : (
+                <VideoCameraOutlined aria-hidden="true" />
+              )}
+              {t("canvas.shot.clips")}
+              {clips.length > 0 ? ` (${clips.length})` : ""}
+            </button>
+          </div>
         </div>
+        {view === "clips" && (
+          <div
+            className="doc-clips"
+            style={{ ["--ratio" as string]: ratioCss(ratio) }}
+            data-nodrag
+          >
+            <div className="doc-clip-main">
+              {chosenClip ? (
+                <ClipPlayer
+                  clipID={chosenClip}
+                  n={clips.indexOf(chosenClip) + 1}
+                  tab={tab}
+                />
+              ) : (
+                <div className="doc-clip-empty">
+                  <VideoCameraOutlined aria-hidden="true" />
+                  <span>{t("canvas.clip.none")}</span>
+                </div>
+              )}
+            </div>
+            <div className="doc-clip-side">
+              {clips.length > 0 && (
+                <div
+                  className="doc-clip-chips"
+                  role="group"
+                  aria-label={t("canvas.shot.clips")}
+                >
+                  {clips.map((id, i) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`doc-clip-chip${id === chosenClip ? " is-chosen" : ""}`}
+                      aria-pressed={id === chosenClip}
+                      aria-label={
+                        t("canvas.clip.title", { n: i + 1 }) +
+                        (id === chosenClip
+                          ? `, ${t("canvas.shot.chosen")}`
+                          : "")
+                      }
+                      title={t("canvas.clip.title", { n: i + 1 })}
+                      tabIndex={tab}
+                      disabled={splitting}
+                      onClick={() => ops.chooseClip(card.id, id)}
+                    >
+                      {id === chosenClip && (
+                        <CheckOutlined aria-hidden="true" />
+                      )}
+                      {i + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {clipWaiting.map((r) => (
+                <div className="doc-clip-note is-waiting" key={r.id}>
+                  <LoadingOutlined aria-hidden="true" />
+                  <span>
+                    {fill(
+                      t(
+                        waitingKeys[r.state?.stage ?? "queued"] ??
+                          "canvas.clip.waiting.queued",
+                      ),
+                      {
+                        time: r.state?.startedAt ? (
+                          <Elapsed since={r.state.startedAt} />
+                        ) : (
+                          durationText(0)
+                        ),
+                      },
+                    )}
+                    {(r.state?.resends ?? 0) > 0 && (
+                      <> {t("canvas.clip.resent", { n: r.state!.resends })}</>
+                    )}
+                  </span>
+                </div>
+              ))}
+              {clipOver.map((r) => {
+                const st = r.state!;
+                const text =
+                  st.stage === "downloadFailed"
+                    ? t("canvas.clip.downloadFailed", {
+                        reason: st.error ?? "",
+                      })
+                    : st.state === "unknown"
+                      ? t("canvas.clip.unknown", {
+                          n: st.resends,
+                          reason: st.error ?? "",
+                        })
+                      : t("canvas.clip.failed", { reason: st.error ?? "" });
+                return (
+                  <div
+                    className="doc-clip-note is-failed"
+                    key={r.id}
+                    role="group"
+                    aria-label={text}
+                  >
+                    <span className="doc-reason" title={text}>
+                      <WarningOutlined aria-hidden="true" /> {text}
+                    </span>
+                    <span className="doc-clip-note-actions">
+                      {st.stage === "downloadFailed" ? (
+                        <Button
+                          size="small"
+                          tabIndex={tab}
+                          onClick={() => ops.redownload(r.id)}
+                        >
+                          {t("canvas.clip.redownload")}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="small"
+                          tabIndex={tab}
+                          disabled={splitting || clipWaiting.length > 0}
+                          onClick={() => ops.makeClip(card.id, r.id)}
+                        >
+                          {t("canvas.shot.retry")}
+                        </Button>
+                      )}
+                      <Button
+                        size="small"
+                        type="text"
+                        tabIndex={tab}
+                        onClick={() => ops.dismissClip(card.id, r.id)}
+                      >
+                        {t("canvas.clip.dismiss")}
+                      </Button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div
+          hidden={view !== "images"}
           className={
             "doc-thumbs" +
             (candidates.length > 2 ? " is-many" : "") +
@@ -499,17 +791,57 @@ export const ShotDoc = memo(function ShotDoc({
         </div>
       </section>
       <footer className="doc-foot">
-        <Button
-          size="small"
-          type={drawn ? "default" : "primary"}
-          disabled={waiting.length > 0 || splitting}
-          tabIndex={tab}
-          onClick={() => ops.draw(card.id)}
-        >
-          {drawn
-            ? t("canvas.shot.drawMore", { count: IMAGES_PER_REQUEST })
-            : t("canvas.shot.draw")}
-        </Button>
+        {view === "images" ? (
+          <Button
+            size="small"
+            type={drawn ? "default" : "primary"}
+            disabled={waiting.length > 0 || splitting}
+            tabIndex={tab}
+            onClick={() => ops.draw(card.id)}
+          >
+            {drawn
+              ? t("canvas.shot.drawMore", { count: IMAGES_PER_REQUEST })
+              : t("canvas.shot.draw")}
+          </Button>
+        ) : (
+          <div className="doc-actions">
+            <Button
+              size="small"
+              type={clips.length > 0 ? "default" : "primary"}
+              icon={<VideoCameraOutlined aria-hidden="true" />}
+              disabled={
+                clipWaiting.length > 0 || splitting || candidates.length === 0
+              }
+              title={
+                candidates.length === 0
+                  ? t("canvas.clip.needsImage")
+                  : undefined
+              }
+              tabIndex={tab}
+              onClick={() => ops.makeClip(card.id)}
+            >
+              {clips.length > 0
+                ? t("canvas.clip.makeMore")
+                : t("canvas.clip.make")}
+            </Button>
+            <Button
+              size="small"
+              disabled={!chosenClip || !hasNext || framing || splitting}
+              loading={framing}
+              title={
+                !chosenClip
+                  ? t("canvas.clip.lastFrameNoClip")
+                  : !hasNext
+                    ? t("canvas.clip.lastFrameNoNext")
+                    : undefined
+              }
+              tabIndex={tab}
+              onClick={() => ops.lastFrame(card.id, chosenClip)}
+            >
+              {t("canvas.clip.lastFrame")}
+            </Button>
+          </div>
+        )}
       </footer>
     </div>
   );

@@ -22,6 +22,8 @@ export function CancelTask(arg1:string):Promise<void>;
 
 export function CancelUpdateWait():Promise<void>;
 
+export function CanvasClipStates(arg1:Array<string>):Promise<Array<core.ClipState>>;
+
 export function CanvasCloseHeld():Promise<void>;
 
 export function CanvasFlushed():Promise<void>;
@@ -99,6 +101,8 @@ export function ForceQuit():Promise<void>;
 export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
+
+export function GenerateClips(arg1:string,arg2:Array<core.ClipRequest>,arg3:string):Promise<Array<core.ClipSubmitted>>;
 
 export function GenerateShotImages(arg1:string,arg2:Array<core.ShotImageRequest>):Promise<Array<core.ShotImageSubmitted>>;
 
@@ -178,6 +182,8 @@ export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
 
 export function OpenDataDirectory():Promise<void>;
 
+export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
+
 export function PlanShotImages(arg1:string,arg2:Array<string>):Promise<core.ShotImagePlan>;
 
 export function PreviewFeedbackPackage(arg1:string):Promise<core.FeedbackPackagePreview>;
@@ -194,17 +200,23 @@ export function RenameCanvas(arg1:string,arg2:string):Promise<core.Canvas>;
 
 export function ResolveCanvasImageLine(arg1:string):Promise<core.CanvasImageLine>;
 
+export function ResolveCanvasVideoLine(arg1:string):Promise<core.CanvasVideoLine>;
+
 export function Restore():Promise<boolean>;
 
 export function ResumeBlocked(arg1:string):Promise<void>;
 
 export function Retry(arg1:string):Promise<string>;
 
+export function RetryClipDownload(arg1:string):Promise<void>;
+
 export function RetryDownload(arg1:string):Promise<void>;
 
 export function RetryFailedAgentImages(arg1:string):Promise<number>;
 
 export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
+
+export function SaveClipFrame(arg1:string,arg2:number,arg3:string):Promise<core.Asset>;
 
 export function SaveConnection(arg1:core.ConnectionInput):Promise<core.Connection>;
 

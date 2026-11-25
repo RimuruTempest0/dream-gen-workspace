@@ -5,7 +5,7 @@
 // commit once at the end.
 import { memo, type CSSProperties } from "react";
 import { useI18n } from "../i18n";
-import type { CanvasCard, ShotImageState } from "../api";
+import type { CanvasCard, ClipState, ShotImageState } from "../api";
 import type { Corner, Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
 import { SCRIPT_SIZE, SHOT_SIZE } from "./script";
@@ -22,7 +22,7 @@ const corners: Corner[] = ["nw", "ne", "sw", "se"];
 /** What a 文字稿 card needs to know besides itself. */
 export type ScriptInfo = Pick<
   ScriptProps,
-  "split" | "shotCount" | "stale" | "canDraw"
+  "split" | "shotCount" | "stale" | "canDraw" | "canClip"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -37,6 +37,12 @@ export type ShotInfo = {
   /** Only the states of this shot's own requests. */
   states: Map<string, ShotImageState>;
   ratio: string;
+  /** Only the states of this shot's own clip requests. */
+  clipStates: Map<string, ClipState>;
+  /** The script has a shot after this one. */
+  hasNext: boolean;
+  /** A last frame of this shot is being cut out. */
+  framing: boolean;
 };
 
 export type CardViewProps = {
@@ -126,6 +132,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           shotCount={script.shotCount}
           stale={script.stale}
           canDraw={script.canDraw}
+          canClip={script.canClip}
         />
       )}
       {card.kind === "shot" && shot && (
@@ -139,6 +146,9 @@ export const CanvasCardView = memo(function CanvasCardView({
           splitting={shot.splitting}
           states={shot.states}
           ratio={shot.ratio}
+          clipStates={shot.clipStates}
+          hasNext={shot.hasNext}
+          framing={shot.framing}
         />
       )}
       {handles &&

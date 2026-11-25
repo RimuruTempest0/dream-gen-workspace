@@ -62,6 +62,10 @@ import {
   type CanvasCard,
   type CanvasImageLine,
   type CanvasSplit,
+  type CanvasVideoLine,
+  type ClipPlan,
+  type ClipState,
+  type ClipSubmitted,
   type Connection,
   type ShotImagePlan,
   type ShotImageState,
@@ -118,30 +122,44 @@ import {
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
+  MAX_CLIPS,
   MAX_SCRIPTS,
+  RESOLUTIONS,
   UnsentTracker,
+  addLastFrame,
   applySplit,
   candidateCount,
+  clipCount,
+  forgetClipRequests,
   forgetRequests,
   isScript,
   isShot,
   linkBetween,
+  mergeClipRequests,
   mergeRequestsCounted,
   newScriptCard,
+  nextShotOf,
   ownStates,
+  pendingClipRequests,
   pendingRequests,
+  recordClipRequests,
   recordRequests,
   removeCards,
   scriptFootprint,
   shotsMaking,
+  shotsMakingClips,
   shotsOf,
   splitFits,
   splitStatus,
   staleScripts,
   stillMaking,
+  stillMakingClip,
   updateStates,
+  VOICES,
+  yuan,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import { captureLastFrame } from "../canvas/frame";
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -544,14 +562,16 @@ function Editor({
     connectionID: initial.imageConnectionID ?? "",
     model: initial.imageModel ?? "",
     ratio: initial.ratio,
+    videoConnectionID: initial.videoConnectionID ?? "",
+    videoModel: initial.videoModel ?? "",
+    videoResolution: initial.videoResolution ?? "",
+    voice: (initial.voice ?? "") as "" | "female" | "male",
   });
   const lineRef = useRef(line);
   lineRef.current = line;
-  const [settings, setSettings] = useState<null | {
-    connectionID: string;
-    model: string;
-    ratio: string;
-  }>(null);
+  const [settings, setSettings] = useState<null | typeof line>(null);
+  // The video service of the canvas is not available in the hosted edition yet.
+  const [videoHosted, setVideoHosted] = useState(false);
   // The text being edited, and the key of the undo step the edit is.
   const [editing, setEditing] = useState<{ id: string; field: Field } | null>(
     null,
@@ -572,6 +592,18 @@ function Editor({
   const splitsRef = useRef(splits);
   splitsRef.current = splits;
   const sending = useRef(new Set<string>());
+  // The same for the 片段: states of the clip requests, the requests being sent,
+  // the shots whose last frame is being cut out.
+  const [clipStates, setClipStates] = useState<Map<string, ClipState>>(
+    new Map(),
+  );
+  const clipStatesRef = useRef(clipStates);
+  clipStatesRef.current = clipStates;
+  const clipSending = useRef(new Set<string>());
+  const clipTracker = useRef(new UnsentTracker());
+  const clipPolls = useRef({ asked: 0, applied: 0, failed: 0 });
+  const [clipPollError, setClipPollError] = useState("");
+  const [framing, setFraming] = useState<Set<string>>(new Set());
   // Which "unsent" answers can be believed (see UnsentTracker), and the order of
   // the answers to the look-ups of images (one that was overtaken is dropped).
   const tracker = useRef(new UnsentTracker());
@@ -611,6 +643,10 @@ function Editor({
     ratio: lineRef.current.ratio,
     imageConnectionID: lineRef.current.connectionID,
     imageModel: lineRef.current.model,
+    videoConnectionID: lineRef.current.videoConnectionID,
+    videoModel: lineRef.current.videoModel,
+    videoResolution: lineRef.current.videoResolution,
+    voice: lineRef.current.voice as Canvas["voice"],
   }));
   const saverRef = useRef(saver);
   saverRef.current = saver;
@@ -1295,6 +1331,350 @@ function Editor({
         !(c.requests ?? []).some((r) => stillMaking(imageStatesRef.current, r))
       );
     });
+  // ---- 片段: look-up, the third confirmed step, choosing, the last frame ----
+  const pollClips = useCallback(
+    async (every = false) => {
+      const present = hist.current.present;
+      const all = pendingClipRequests(present.cards);
+      clipTracker.current.note(all);
+      clipTracker.current.prune(new Set(all));
+      // Over (failed, unknown) requests only change when something happens (an event).
+      const ids = every
+        ? all
+        : all.filter((id) => {
+            const s = clipStatesRef.current.get(id)?.state;
+            return s !== "failed" && s !== "unknown";
+          });
+      if (!ids.length) return;
+      const mine = ++clipPolls.current.asked;
+      let states: ClipState[];
+      try {
+        states = await call<ClipState[]>("CanvasClipStates", ids);
+      } catch (e) {
+        if (++clipPolls.current.failed >= 2)
+          setClipPollError(canvasErrorText(e));
+        return;
+      }
+      clipPolls.current.failed = 0;
+      setClipPollError("");
+      if (mine < clipPolls.current.applied) return;
+      clipPolls.current.applied = mine;
+      clipTracker.current.observe(states);
+      const live = new Set(pendingClipRequests(hist.current.present.cards));
+      const known = updateStates(clipStatesRef.current, states, live);
+      clipStatesRef.current = known;
+      setClipStates(known);
+      // Finished clips go on their shot, in every undo step.
+      const before = clipCount(hist.current.present);
+      const guard = {
+        sending: clipSending.current,
+        unsent: (id: string) => clipTracker.current.isUnsent(id),
+      };
+      let dropped = 0;
+      const now = hist.current.present;
+      const merged = mapAll(hist.current, (d) => {
+        let changed = false;
+        const cards = d.cards.map((c) => {
+          if (c.kind !== "shot" || !c.clipRequests?.length) return c;
+          const r = mergeClipRequests(c, known, guard);
+          if (d === now) dropped += r.dropped;
+          if (r.shot !== c) changed = true;
+          return r.shot;
+        });
+        return changed ? { ...d, cards } : d;
+      });
+      if (merged !== hist.current) {
+        apply(merged);
+        const added = clipCount(merged.present) - before;
+        if (added > 0)
+          setAnnouncement(t("canvas.say.clipsDone", { count: added }));
+      }
+      if (dropped > 0)
+        notification.info({
+          message: t("canvas.clips.trimmed", {
+            count: dropped,
+            max: MAX_CLIPS,
+          }),
+          duration: 10,
+        });
+    },
+    [apply, notification, t],
+  );
+  const clipKey = pendingClipRequests(doc.cards).join(",");
+  useEffect(() => {
+    if (!clipKey) {
+      setClipStates((old) => (old.size ? new Map() : old));
+      setClipPollError("");
+      return;
+    }
+    void pollClips();
+    let wait: number | undefined;
+    const soon = () => {
+      window.clearTimeout(wait);
+      wait = window.setTimeout(() => void pollClips(true), EVENT_QUIET_MS);
+    };
+    const timer = window.setInterval(() => void pollClips(), POLL_MS);
+    const off = window.runtime?.EventsOn("tasks:changed", soon);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(wait);
+      off?.();
+    };
+  }, [clipKey, pollClips]);
+
+  const submitClips = useCallback(
+    async (ids: string[], replaces: Record<string, string>, token: string) => {
+      const reqs = ids.map((cardID) => ({
+        cardID,
+        requestID: crypto.randomUUID(),
+        ...(replaces[cardID] ? { replaces: replaces[cardID] } : {}),
+      }));
+      const mine = reqs.map((r) => r.requestID);
+      for (const id of mine) clipSending.current.add(id);
+      clipTracker.current.note(mine);
+      // The requests are written on the shots first and saved: that is how a
+      // program that is closed in between finds the clips again, and nothing is
+      // sent before this is on disk.
+      apply(
+        mapAll(hist.current, (d) =>
+          recordClipRequests(d, reqs, (id) =>
+            stillMakingClip(clipStatesRef.current, id),
+          ),
+        ),
+      );
+      try {
+        const end = await saverRef.current.flush();
+        if (end !== "saved") throw new Error(t("canvas.clips.notSaved"));
+        const out = await call<ClipSubmitted[]>(
+          "GenerateClips",
+          initial.id,
+          reqs.map(({ cardID, requestID }) => ({ cardID, requestID })),
+          token,
+        );
+        const bad = out.filter((r) => r.error);
+        if (bad.length) {
+          apply(
+            mapAll(hist.current, (d) =>
+              forgetClipRequests(
+                d,
+                bad.map((b) => b.requestID),
+              ),
+            ),
+          );
+          notification.error({
+            message: t("canvas.clips.someFailed", { count: bad.length }),
+            description: bad[0].error,
+            duration: 0,
+          });
+        }
+      } catch (e) {
+        apply(mapAll(hist.current, (d) => forgetClipRequests(d, mine)));
+        throw e;
+      } finally {
+        for (const id of mine) clipSending.current.delete(id);
+        void pollClips(true);
+      }
+    },
+    [apply, initial.id, notification, pollClips, t],
+  );
+  // The third of the three confirmed steps: how many clips, how many seconds,
+  // the estimate, and that a result that cannot be learned is sent again.
+  const askClips = useCallback(
+    async (ids: string[], replaces: Record<string, string> = {}) => {
+      ids = ids.filter(
+        (id) =>
+          !isSplitting(hist.current.present.cards.find((c) => c.id === id)),
+      );
+      if (!ids.length) return;
+      const end = await saverRef.current.flush();
+      if (end !== "saved") {
+        notification.error({ message: t("canvas.clips.notSaved") });
+        return;
+      }
+      let plan: ClipPlan;
+      try {
+        plan = await call<ClipPlan>("PlanClips", initial.id, ids);
+      } catch (e) {
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+        });
+        return;
+      }
+      if (plan.line.hosted) {
+        notification.info({ message: t("canvas.clips.hosted") });
+        return;
+      }
+      if (!plan.line.ready) {
+        notification.warning({ message: t("canvas.clips.noService") });
+        return;
+      }
+      if (!plan.clips) {
+        notification.warning({ message: t("canvas.clips.nothing") });
+        return;
+      }
+      const send = plan.items.map((i) => i.cardID);
+      actions.confirm(
+        t("canvas.clips.confirmTitle", { count: plan.clips }),
+        <>
+          <p>
+            {t("canvas.clips.confirmBody", {
+              seconds: plan.seconds,
+              name: plan.line.connectionName,
+              model: plan.line.model,
+              resolution: plan.line.resolution,
+            })}
+          </p>
+          <p>
+            {plan.priced
+              ? t("canvas.clips.confirmEstimate", {
+                  yuan: yuan(plan.estimateYuan),
+                })
+              : t("canvas.clips.confirmNoPrice", { seconds: plan.seconds })}
+          </p>
+          {plan.skipped.length > 0 && (
+            <p>
+              {t("canvas.clips.confirmSkipped", {
+                list: plan.skipped.map((s) => s.order).join(", "),
+              })}
+            </p>
+          )}
+          {plan.cutShots > 0 && (
+            <p>{t("canvas.clips.confirmCut", { count: plan.cutShots })}</p>
+          )}
+          <p>{t("canvas.clips.confirmResend", { n: plan.resends })}</p>
+        </>,
+        () => submitClips(send, replaces, plan.token),
+        false,
+        t("canvas.clips.confirmOk"),
+      );
+    },
+    [actions, initial.id, notification, submitClips, t],
+  );
+  /** Shots that are not waiting for a clip (the plan lists the ones without a picture and skips them). */
+  const idleForClips = (cards: CanvasCard[], ids: string[]) =>
+    ids.filter((id) => {
+      const c = cards.find((x) => x.id === id);
+      return (
+        c?.kind === "shot" &&
+        !(c.clipRequests ?? []).some((r) =>
+          stillMakingClip(clipStatesRef.current, r),
+        )
+      );
+    });
+  const chooseClip = useCallback(
+    (id: string, clipID: string) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (
+        !card ||
+        card.kind !== "shot" ||
+        card.chosenClip === clipID ||
+        isSplitting(card)
+      )
+        return;
+      change({
+        ...d,
+        cards: d.cards.map((c) =>
+          c.id === id ? ({ ...c, chosenClip: clipID } as CanvasCard) : c,
+        ),
+      });
+    },
+    [change],
+  );
+  const redownload = useCallback(
+    (requestID: string) => {
+      call("RetryClipDownload", requestID)
+        .catch((e) =>
+          notification.error({
+            message: t("ui.action.failed"),
+            description: canvasErrorText(e),
+          }),
+        )
+        .finally(() => void pollClips(true));
+    },
+    [notification, pollClips, t],
+  );
+  const dismissClip = useCallback(
+    (_id: string, requestID: string) => {
+      apply(mapAll(hist.current, (d) => forgetClipRequests(d, [requestID])));
+    },
+    [apply],
+  );
+  // The last frame of a clip: cut out here, kept as an image of the project, put
+  // on the canvas and linked to the next shot as its 参考图 (one undo step).
+  const lastFrame = useCallback(
+    async (id: string, clipID: string) => {
+      const shot = hist.current.present.cards.find((c) => c.id === id);
+      if (!shot || shot.kind !== "shot" || !clipID) return;
+      const next = nextShotOf(hist.current.present.cards, shot);
+      if (!next) {
+        notification.warning({ message: t("canvas.clip.lastFrameNoNext") });
+        return;
+      }
+      if (framing.has(id)) return;
+      setFraming((old) => new Set(old).add(id));
+      try {
+        const data = await captureLastFrame(clipID);
+        const asset = await call<Asset>(
+          "SaveClipFrame",
+          initial.id,
+          shot.order,
+          data,
+        );
+        const d = hist.current.present;
+        const target = nextShotOf(d.cards, shot);
+        if (!target) {
+          notification.warning({ message: t("canvas.clip.lastFrameNoNext") });
+          return;
+        }
+        const long = newCardLongSide(view.current.k);
+        const size = cardSize(asset.width, asset.height, long);
+        const [spot] = placeCards(
+          [size],
+          { x: target.x + target.w / 2, y: target.y - size.h / 2 - 32 },
+          d.cards,
+          size.w * 2,
+        );
+        const cardID = crypto.randomUUID();
+        const res = addLastFrame(
+          d,
+          id,
+          {
+            id: cardID,
+            assetID: asset.id,
+            x: spot.x,
+            y: spot.y,
+            w: size.w,
+            h: size.h,
+          },
+          crypto.randomUUID(),
+        );
+        if (!res) {
+          notification.warning({
+            message: t("canvas.cardsMax", { max: MAX_CARDS }),
+          });
+          return;
+        }
+        change(res.doc);
+        select(new Set([cardID]));
+        setAnnouncement(t("canvas.clip.lastFrameDone", { n: res.to.order }));
+      } catch (e) {
+        notification.error({
+          message: t("canvas.clip.lastFrameFailed"),
+          description: canvasErrorText(e),
+        });
+      } finally {
+        setFraming((old) => {
+          const n = new Set(old);
+          n.delete(id);
+          return n;
+        });
+      }
+    },
+    [change, framing, initial.id, notification, select, t],
+  );
+
   const handlers = useRef<CardOps>(null as unknown as CardOps);
   handlers.current = {
     startEdit,
@@ -1313,6 +1693,21 @@ function Editor({
     draw: (id, replaces) =>
       void askDraw([id], replaces ? { [id]: replaces } : {}),
     choose,
+    makeClip: (id, replaces) =>
+      void askClips([id], replaces ? { [id]: replaces } : {}),
+    makeClips: (scriptID) => {
+      const cards = hist.current.present.cards;
+      void askClips(
+        idleForClips(
+          cards,
+          shotsOf(cards, scriptID).map((s) => s.id),
+        ),
+      );
+    },
+    chooseClip,
+    redownload,
+    dismissClip,
+    lastFrame: (id, clipID) => void lastFrame(id, clipID),
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -1324,6 +1719,12 @@ function Editor({
       drawScript: (...a) => handlers.current.drawScript(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),
+      makeClip: (...a) => handlers.current.makeClip(...a),
+      makeClips: (...a) => handlers.current.makeClips(...a),
+      chooseClip: (...a) => handlers.current.chooseClip(...a),
+      redownload: (...a) => handlers.current.redownload(...a),
+      dismissClip: (...a) => handlers.current.dismissClip(...a),
+      lastFrame: (...a) => handlers.current.lastFrame(...a),
     }),
     [],
   );
@@ -1331,10 +1732,14 @@ function Editor({
   // ---- 出图设置 ----
   const connections = useData<Connection[]>(["connections"], "ListConnections");
   const imageConnections = (connections.data ?? []).filter(
-    (c) => c.kind !== "llm" && c.hasKey,
+    (c) => c.kind === "image" && c.hasKey,
+  );
+  const videoConnections = (connections.data ?? []).filter(
+    (c) => c.kind === "video" && c.hasKey,
   );
   const openSettings = async () => {
     let resolved: CanvasImageLine | null = null;
+    let video: CanvasVideoLine | null = null;
     try {
       resolved = await call<CanvasImageLine>(
         "ResolveCanvasImageLine",
@@ -1343,21 +1748,30 @@ function Editor({
     } catch {
       // The settings still open, with what the canvas holds.
     }
+    try {
+      video = await call<CanvasVideoLine>("ResolveCanvasVideoLine", initial.id);
+    } catch {
+      // Same for the video part.
+    }
+    setVideoHosted(!!video?.hosted);
     const now = lineRef.current;
     setSettings({
       connectionID:
         now.connectionID || (resolved?.ready ? resolved.connectionID : ""),
       model: now.connectionID ? now.model : (resolved?.model ?? ""),
       ratio: now.ratio,
+      videoConnectionID:
+        now.videoConnectionID || (video?.ready ? video.connectionID : ""),
+      videoModel: now.videoConnectionID ? now.videoModel : (video?.model ?? ""),
+      videoResolution: now.videoConnectionID
+        ? now.videoResolution
+        : (video?.resolution ?? ""),
+      voice: now.voice || video?.voice || "female",
     });
   };
   const applySettings = () => {
     if (!settings) return;
-    setLine({
-      connectionID: settings.connectionID,
-      model: settings.model,
-      ratio: settings.ratio,
-    });
+    setLine({ ...settings });
     lineRef.current = { ...settings };
     saver.markDirty();
     setSettings(null);
@@ -1925,6 +2339,16 @@ function Editor({
         m.add(c.id);
     return m;
   }, [cards, imageStates]);
+  const clipWaitingShots = useMemo(() => {
+    const m = new Set<string>();
+    for (const c of cards)
+      if (
+        isShot(c) &&
+        (c.clipRequests ?? []).some((r) => stillMakingClip(clipStates, r))
+      )
+        m.add(c.id);
+    return m;
+  }, [cards, clipStates]);
   // The place of each script among the scripts (for the accessible names).
   const scriptNo = useMemo(() => {
     const m = new Map<string, number>();
@@ -1965,6 +2389,16 @@ function Editor({
           cards.some(
             (x) => isShot(x) && x.scriptID === c.id && !waitingShots.has(x.id),
           ),
+        canClip:
+          count > 0 &&
+          !splits.has(c.id) &&
+          cards.some(
+            (x) =>
+              isShot(x) &&
+              x.scriptID === c.id &&
+              (x.candidates?.length ?? 0) > 0 &&
+              !clipWaitingShots.has(x.id),
+          ),
       });
     } else if (isShot(c)) {
       shot = keep(infos.current.shot, c.id, {
@@ -1979,6 +2413,13 @@ function Editor({
           imageStates,
         ),
         ratio: line.ratio,
+        clipStates: ownStates(
+          infos.current.shot.get(c.id)?.clipStates,
+          c.clipRequests,
+          clipStates,
+        ),
+        hasNext: !!nextShotOf(cards, c),
+        framing: framing.has(c.id),
       });
     }
     return (
@@ -2186,6 +2627,12 @@ function Editor({
           <span>{t("canvas.images.pollFailed", { reason: pollError })}</span>
         </div>
       )}
+      {clipPollError && (
+        <div className="canvas-banner" role="status">
+          <WarningOutlined aria-hidden="true" />
+          <span>{t("canvas.clips.pollFailed", { reason: clipPollError })}</span>
+        </div>
+      )}
       {saver.state === "failed" && (
         <div className="canvas-banner">
           <WarningOutlined aria-hidden="true" />
@@ -2282,6 +2729,9 @@ function Editor({
       >
         {settings && (
           <div className="canvas-settings-form">
+            <h3 className="canvas-settings-head">
+              {t("canvas.settings.imageHead")}
+            </h3>
             <div>
               <label htmlFor="canvas-image-service">
                 {t("canvas.settings.service")}
@@ -2327,6 +2777,102 @@ function Editor({
               />
             </div>
             <p className="canvas-settings-note">{t("canvas.settings.note")}</p>
+            <h3 className="canvas-settings-head">
+              {t("canvas.settings.videoHead")}
+            </h3>
+            {videoHosted ? (
+              <p className="canvas-settings-note">{t("canvas.clips.hosted")}</p>
+            ) : !videoConnections.length ? (
+              <p className="canvas-settings-note">
+                {t("canvas.settings.videoNone")}
+              </p>
+            ) : (
+              <>
+                <div>
+                  <label htmlFor="canvas-video-service">
+                    {t("canvas.settings.videoService")}
+                  </label>
+                  <Select
+                    id="canvas-video-service"
+                    className="full-width"
+                    value={settings.videoConnectionID || undefined}
+                    placeholder={t("canvas.settings.videoServicePlaceholder")}
+                    options={videoConnections.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                    }))}
+                    onChange={(id) =>
+                      setSettings({
+                        ...settings,
+                        videoConnectionID: id,
+                        videoModel: "",
+                        videoResolution:
+                          videoConnections.find((c) => c.id === id)
+                            ?.resolution ?? "",
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label htmlFor="canvas-video-model">
+                    {t("canvas.settings.videoModel")}
+                  </label>
+                  <ModelSelect
+                    id="canvas-video-model"
+                    connection={videoConnections.find(
+                      (c) => c.id === settings.videoConnectionID,
+                    )}
+                    value={settings.videoModel}
+                    onChange={(videoModel) =>
+                      setSettings({ ...settings, videoModel })
+                    }
+                  />
+                </div>
+                <div>
+                  <label htmlFor="canvas-video-resolution">
+                    {t("canvas.settings.resolution")}
+                  </label>
+                  <Select
+                    id="canvas-video-resolution"
+                    className="full-width"
+                    value={settings.videoResolution || undefined}
+                    options={[
+                      ...new Set([
+                        ...RESOLUTIONS,
+                        ...(settings.videoResolution
+                          ? [settings.videoResolution]
+                          : []),
+                      ]),
+                    ].map((r) => ({ value: r, label: r }))}
+                    onChange={(videoResolution) =>
+                      setSettings({ ...settings, videoResolution })
+                    }
+                  />
+                </div>
+                <div>
+                  <label htmlFor="canvas-voice">
+                    {t("canvas.settings.voice")}
+                  </label>
+                  <Select
+                    id="canvas-voice"
+                    className="full-width"
+                    value={settings.voice || "female"}
+                    options={VOICES.map((v) => ({
+                      value: v,
+                      label: t(
+                        v === "male"
+                          ? "canvas.settings.voiceMale"
+                          : "canvas.settings.voiceFemale",
+                      ),
+                    }))}
+                    onChange={(voice) => setSettings({ ...settings, voice })}
+                  />
+                </div>
+                <p className="canvas-settings-note">
+                  {t("canvas.settings.videoNote")}
+                </p>
+              </>
+            )}
           </div>
         )}
       </Modal>

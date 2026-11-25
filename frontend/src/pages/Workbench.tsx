@@ -82,7 +82,7 @@ export function Workbench() {
   );
   const connections = {
     ...allConnections,
-    data: allConnections.data?.filter((c) => c.kind !== "llm"),
+    data: allConnections.data?.filter((c) => c.kind === "image"),
   };
   const tasks = useData<RecentBatch[]>(
     ["tasks", "recent"],

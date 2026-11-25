@@ -42,6 +42,10 @@ export function CancelUpdateWait() {
   return window['go']['main']['App']['CancelUpdateWait']();
 }
 
+export function CanvasClipStates(arg1) {
+  return window['go']['main']['App']['CanvasClipStates'](arg1);
+}
+
 export function CanvasCloseHeld() {
   return window['go']['main']['App']['CanvasCloseHeld']();
 }
@@ -196,6 +200,10 @@ export function GatewayHealth() {
 
 export function GatewayMonitor(arg1) {
   return window['go']['main']['App']['GatewayMonitor'](arg1);
+}
+
+export function GenerateClips(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GenerateClips'](arg1, arg2, arg3);
 }
 
 export function GenerateShotImages(arg1, arg2) {
@@ -354,6 +362,10 @@ export function OpenDataDirectory() {
   return window['go']['main']['App']['OpenDataDirectory']();
 }
 
+export function PlanClips(arg1, arg2) {
+  return window['go']['main']['App']['PlanClips'](arg1, arg2);
+}
+
 export function PlanShotImages(arg1, arg2) {
   return window['go']['main']['App']['PlanShotImages'](arg1, arg2);
 }
@@ -386,6 +398,10 @@ export function ResolveCanvasImageLine(arg1) {
   return window['go']['main']['App']['ResolveCanvasImageLine'](arg1);
 }
 
+export function ResolveCanvasVideoLine(arg1) {
+  return window['go']['main']['App']['ResolveCanvasVideoLine'](arg1);
+}
+
 export function Restore() {
   return window['go']['main']['App']['Restore']();
 }
@@ -398,6 +414,10 @@ export function Retry(arg1) {
   return window['go']['main']['App']['Retry'](arg1);
 }
 
+export function RetryClipDownload(arg1) {
+  return window['go']['main']['App']['RetryClipDownload'](arg1);
+}
+
 export function RetryDownload(arg1) {
   return window['go']['main']['App']['RetryDownload'](arg1);
 }
@@ -408,6 +428,10 @@ export function RetryFailedAgentImages(arg1) {
 
 export function SaveCanvas(arg1) {
   return window['go']['main']['App']['SaveCanvas'](arg1);
+}
+
+export function SaveClipFrame(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SaveClipFrame'](arg1, arg2, arg3);
 }
 
 export function SaveConnection(arg1) {
