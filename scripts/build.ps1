@@ -1,4 +1,4 @@
-﻿param([string]$RuntimeSource, [string]$ClaudeSource = '.tools\claude-code', [string]$Version = '0.8.3', [string]$ReleaseDirectory, [switch]$NoLocalProfile, [string]$LicensePublicKey, [string]$ZipPath, [string]$UpdateURL, [string]$SignThumbprint, [string]$ProductLine, [string]$UpdatePublicKey)
+﻿param([string]$RuntimeSource, [string]$ClaudeSource = '.tools\claude-code', [string]$Version = '0.8.3', [string]$ReleaseDirectory, [switch]$NoLocalProfile, [string]$LicensePublicKey, [string]$ZipPath, [string]$UpdateURL, [string]$SignThumbprint, [string]$ProductLine, [string]$UpdatePublicKey, [string]$ProfileName)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
@@ -9,7 +9,11 @@ if (-not $ReleaseDirectory) { $ReleaseDirectory = "release\ImageWorkbench-$Versi
 $releaseRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot $ReleaseDirectory))
 $releaseBoundary = [IO.Path]::GetFullPath((Join-Path $projectRoot 'release')) + [IO.Path]::DirectorySeparatorChar
 if (-not $releaseRoot.StartsWith($releaseBoundary, [StringComparison]::OrdinalIgnoreCase)) { throw 'Release directory must remain inside workspace release directory' }
-$localDataRoot = if (-not $NoLocalProfile) { Get-LocalProfileDataDirectory $projectRoot } else { $null }
+# -ProfileName canvas: the canvas line follows .local\profile-source-canvas.txt instead of
+# .local\profile-source.txt (which stays untouched). A named profile that is not recorded
+# is an error, never a silent blank build.
+$localDataRoot = if (-not $NoLocalProfile) { Get-LocalProfileDataDirectory $projectRoot $ProfileName } else { $null }
+if ($ProfileName -and -not $NoLocalProfile -and -not $localDataRoot) { throw "No local profile recorded for -ProfileName $ProfileName. Record it with scripts\remember-profile.ps1 -ProfileName $ProfileName -ApplicationDirectory <application directory>, or pass -NoLocalProfile for a clean build." }
 if ($localDataRoot) { Assert-LocalReleaseProfile $releaseRoot $localDataRoot }
 $env:CI = 'true'
 if (Test-Path '.tools\go\bin\go.exe') { $env:PATH = (Join-Path $projectRoot '.tools\go\bin') + ';' + $env:PATH }
@@ -138,7 +142,7 @@ if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $updateZip -Force; throw 'Up
 $from = if ($previous) { "since $($previous.Info.version)" } else { 'no previous build found' }
 Write-Output ("Update package ({0}): {1} item(s), {2}" -f $from, $updateItems.Count, $updateZip)
 if ($localDataRoot) {
-    Set-LocalReleaseProfile $projectRoot $releaseRoot $localDataRoot
+    Set-LocalReleaseProfile $projectRoot $releaseRoot $localDataRoot $ProfileName
     Write-Output 'Local release reuses your saved connections and encrypted keys. The shipping ZIP contains no personal data or data-location.txt.'
 }
 Get-Item $zipPath | Select-Object FullName,Length

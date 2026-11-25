@@ -21,18 +21,31 @@ function Assert-LocalProfileData {
     }
 }
 
+# The record of the application whose data later builds reuse. The default is
+# .local\profile-source.txt. A named profile (the canvas line uses -ProfileName canvas)
+# has its own .local\profile-source-<name>.txt and never touches the default one.
+function Get-LocalProfileSourceFile {
+    param([Parameter(Mandatory)][string]$ProjectRoot, [string]$ProfileName)
+    $fileName = 'profile-source.txt'
+    if ($ProfileName) {
+        if ($ProfileName -notmatch '^[A-Za-z0-9]+$') { throw 'Invalid local profile name: use letters and digits only' }
+        $fileName = "profile-source-$ProfileName.txt"
+    }
+    return Join-Path (Join-Path $ProjectRoot '.local') $fileName
+}
+
 function Save-LocalProfileSource {
-    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$ApplicationDirectory)
+    param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$ApplicationDirectory, [string]$ProfileName)
+    $sourceFile = Get-LocalProfileSourceFile $ProjectRoot $ProfileName
     $applicationRoot = [IO.Path]::GetFullPath($ApplicationDirectory)
     Assert-LocalProfileData (Get-ApplicationDataDirectory $applicationRoot)
-    $localRoot = Join-Path $ProjectRoot '.local'
-    New-Item -ItemType Directory -Force -Path $localRoot | Out-Null
-    [IO.File]::WriteAllText((Join-Path $localRoot 'profile-source.txt'), $applicationRoot, [Text.UTF8Encoding]::new($false))
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $sourceFile) | Out-Null
+    [IO.File]::WriteAllText($sourceFile, $applicationRoot, [Text.UTF8Encoding]::new($false))
 }
 
 function Get-LocalProfileDataDirectory {
-    param([Parameter(Mandatory)][string]$ProjectRoot)
-    $sourceFile = Join-Path $ProjectRoot '.local\profile-source.txt'
+    param([Parameter(Mandatory)][string]$ProjectRoot, [string]$ProfileName)
+    $sourceFile = Get-LocalProfileSourceFile $ProjectRoot $ProfileName
     if (-not (Test-Path -LiteralPath $sourceFile -PathType Leaf)) { return $null }
     $sourceRoot = [IO.File]::ReadAllText($sourceFile).Trim()
     if (-not $sourceRoot -or -not [IO.Path]::IsPathRooted($sourceRoot)) { throw 'Invalid local profile source directory' }
@@ -54,10 +67,10 @@ function Assert-LocalReleaseProfile {
 
 function Set-LocalReleaseProfile {
     param([Parameter(Mandatory)][string]$ProjectRoot, [Parameter(Mandatory)][string]$ReleaseDirectory,
-          [Parameter(Mandatory)][string]$DataDirectory)
+          [Parameter(Mandatory)][string]$DataDirectory, [string]$ProfileName)
     Assert-LocalReleaseProfile $ReleaseDirectory $DataDirectory
     New-Item -ItemType Directory -Force -Path $ReleaseDirectory | Out-Null
     [IO.File]::WriteAllText((Join-Path $ReleaseDirectory 'data-location.txt'), [IO.Path]::GetFullPath($DataDirectory), [Text.UTF8Encoding]::new($false))
     # Follow this application on the next build, including subsequent in-app data migrations.
-    Save-LocalProfileSource $ProjectRoot $ReleaseDirectory
+    Save-LocalProfileSource $ProjectRoot $ReleaseDirectory $ProfileName
 }
