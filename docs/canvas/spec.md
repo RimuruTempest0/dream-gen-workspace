@@ -48,16 +48,21 @@
 ## 里程碑 1（0.9.0）范围
 
 **图片按地址加载**
-- Wails AssetServer 加一个 Handler，按素材 ID 提供图片：`/media/<assetID>?size=thumb|preview|full`。只认数据库里存在的素材，路径必须在数据目录内（沿用 `owned`/`readOwned` 的检查），未知 ID 返回 404；带长缓存头（素材不会变）。
+- Wails AssetServer 加一个 Handler，按素材 ID 提供图片：`/media/<assetID>?size=thumb|preview|full`。只认数据库里存在的素材，且只提供本程序写入的图片文件：第一级目录必须是 `images/`、`references/`（原图）、`thumbnails/`（缩略图），文件名只含字母、数字、`-`、`_`，扩展名是 png/jpg/jpeg/webp；指向 `app.db`、`secrets/` 等其他文件的记录一律 404（恢复备份时同样拒绝这样的记录）。未知 ID 返回 404；带长缓存头（素材不会变）。恢复备份和更改数据位置时，进行中的请求和预览任务先结束，之后的请求在新目录重新开始。
 - 前端显示图片的组件（`ui.tsx` 里经 `ReadAsset` 读 base64 的地方）改用 `<img src="/media/...">`，`decoding="async"`、`loading="lazy"`。导出等仍需原始数据的地方可以继续用现有绑定。
 
 **中档预览图**
 - 新增一档长边约 1024px 的 JPEG（质量约 85），首次被请求时生成并缓存在数据目录的 `previews/`；老素材同样按需生成。320px 缩略图保持不变。
+- JPEG 的 EXIF 方向（Orientation）在生成预览图和新缩略图时按浏览器显示原图的方向转正。大图（长边超过 3 倍目标）先用快速缩放缩到 2 倍目标再精细缩放；超过 6400 万像素的图不解码（404），解码失败的素材在数据目录变更前不再重试。
+- 预览图的地址带档位版本（`&v=1`，前端 `mediaURL` 与 `internal/core/media.go` 的 `previewVersion` 同步），ETag 也带版本；以后改预览的尺寸或质量就加一，已缓存的客户端会取新图。
 - 备份、迁移数据位置时把 `previews/` 当作可再生成的缓存（不必备份）。
 
 **画布数据（Go 端）**
 - 新对象类型 `canvas`：`{id, name, projectID, ratio, viewport{x,y,k}, cards[{id, kind:"image", x, y, w, h, assetID}], links[{id, from, to, role}], revision, createdAt, updatedAt}`。
-- 绑定：`ListCanvases`、`GetCanvas`、`CreateCanvas(name)`（同时建同名项目）、`RenameCanvas`、`SaveCanvas`（整份保存，带 revision，revision 不符时拒绝并返回最新版本）、`DeleteCanvas`（只删画布）。
+- 绑定：`ListCanvases`、`GetCanvas`、`CreateCanvas(name)`（同时建同名项目）、`RenameCanvas`、`SaveCanvas`（整份保存，带 revision，revision 不符时拒绝）、`DeleteCanvas`（只删画布）。
+- **版本冲突的约定**：`SaveCanvas` 遇到 revision 不符，返回的错误文字以 `[canvas-conflict] ` 开头（Wails 只把错误文字传给前端；标记之后是界面语言的说明，标记本身不变；前端用 `api.ts` 的 `isCanvasConflict` 判断）。页面认出这个标记后调用 `GetCanvas` 取最新版本，再决定怎么合并或提示，不从错误里取文档。`RenameCanvas` 不改 revision。
+- **连线的 `role`**：现在只接受 `reference`（参考图）和 `character`（角色图）两个值，其他值在 `SaveCanvas` 时被拒绝（`canvas.link.role`）。以后有新用途时再扩充这个清单。
+- 列表按 `updatedAt` 新的在前；时间相同时按 `createdAt` 新的在前，再按 id，顺序固定。
 
 **画布页面（前端）**
 - 侧栏新增“画布”；`/canvas` 列表页，`/canvas/:id` 编辑页。
