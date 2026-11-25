@@ -50,9 +50,13 @@ export function ContinueAgentAnalysis(arg1:core.AgentContinuation):Promise<void>
 
 export function ContinueSmartGeneration(arg1:core.AgentContinuation,arg2:string):Promise<string>;
 
+export function CreateCanvas(arg1:string):Promise<core.Canvas>;
+
 export function CurrentSmartProgress():Promise<core.SmartProgress>;
 
 export function Dashboard():Promise<core.Summary>;
+
+export function DeleteCanvas(arg1:string):Promise<void>;
 
 export function DeleteConnection(arg1:string):Promise<void>;
 
@@ -94,6 +98,8 @@ export function GetAgentRun(arg1:string):Promise<core.AgentRun>;
 
 export function GetAgentTasks(arg1:string):Promise<Array<core.Task>>;
 
+export function GetCanvas(arg1:string):Promise<core.Canvas>;
+
 export function GetDraft():Promise<core.GenerateInput>;
 
 export function GetExportAsset(arg1:string):Promise<core.Asset>;
@@ -132,6 +138,8 @@ export function ListAgentRuns(arg1:number,arg2:number):Promise<core.AgentPage>;
 
 export function ListAssets(arg1:string,arg2:number,arg3:number):Promise<core.AssetPage>;
 
+export function ListCanvases():Promise<Array<core.CanvasSummary>>;
+
 export function ListConcepts():Promise<core.ConceptLibrary>;
 
 export function ListConnectionModels(arg1:string):Promise<Array<string>>;
@@ -168,6 +176,8 @@ export function RefineAgentImage(arg1:core.RefineInput):Promise<string>;
 
 export function RemoveShopRuleFile(arg1:string,arg2:string):Promise<core.ShopRule>;
 
+export function RenameCanvas(arg1:string,arg2:string):Promise<core.Canvas>;
+
 export function Restore():Promise<boolean>;
 
 export function ResumeBlocked(arg1:string):Promise<void>;
@@ -177,6 +187,8 @@ export function Retry(arg1:string):Promise<string>;
 export function RetryDownload(arg1:string):Promise<void>;
 
 export function RetryFailedAgentImages(arg1:string):Promise<number>;
+
+export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
 
 export function SaveConnection(arg1:core.ConnectionInput):Promise<core.Connection>;
 

@@ -98,12 +98,20 @@ export function ContinueSmartGeneration(arg1, arg2) {
   return window['go']['main']['App']['ContinueSmartGeneration'](arg1, arg2);
 }
 
+export function CreateCanvas(arg1) {
+  return window['go']['main']['App']['CreateCanvas'](arg1);
+}
+
 export function CurrentSmartProgress() {
   return window['go']['main']['App']['CurrentSmartProgress']();
 }
 
 export function Dashboard() {
   return window['go']['main']['App']['Dashboard']();
+}
+
+export function DeleteCanvas(arg1) {
+  return window['go']['main']['App']['DeleteCanvas'](arg1);
 }
 
 export function DeleteConnection(arg1) {
@@ -186,6 +194,10 @@ export function GetAgentTasks(arg1) {
   return window['go']['main']['App']['GetAgentTasks'](arg1);
 }
 
+export function GetCanvas(arg1) {
+  return window['go']['main']['App']['GetCanvas'](arg1);
+}
+
 export function GetDraft() {
   return window['go']['main']['App']['GetDraft']();
 }
@@ -262,6 +274,10 @@ export function ListAssets(arg1, arg2, arg3) {
   return window['go']['main']['App']['ListAssets'](arg1, arg2, arg3);
 }
 
+export function ListCanvases() {
+  return window['go']['main']['App']['ListCanvases']();
+}
+
 export function ListConcepts() {
   return window['go']['main']['App']['ListConcepts']();
 }
@@ -334,6 +350,10 @@ export function RemoveShopRuleFile(arg1, arg2) {
   return window['go']['main']['App']['RemoveShopRuleFile'](arg1, arg2);
 }
 
+export function RenameCanvas(arg1, arg2) {
+  return window['go']['main']['App']['RenameCanvas'](arg1, arg2);
+}
+
 export function Restore() {
   return window['go']['main']['App']['Restore']();
 }
@@ -352,6 +372,10 @@ export function RetryDownload(arg1) {
 
 export function RetryFailedAgentImages(arg1) {
   return window['go']['main']['App']['RetryFailedAgentImages'](arg1);
+}
+
+export function SaveCanvas(arg1) {
+  return window['go']['main']['App']['SaveCanvas'](arg1);
 }
 
 export function SaveConnection(arg1) {

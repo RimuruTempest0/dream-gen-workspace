@@ -687,6 +687,143 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class CanvasLink {
+	    id: string;
+	    from: string;
+	    to: string;
+	    role: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasLink(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.role = source["role"];
+	    }
+	}
+	export class CanvasCard {
+	    id: string;
+	    kind: string;
+	    x: number;
+	    y: number;
+	    w: number;
+	    h: number;
+	    assetID: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasCard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.w = source["w"];
+	        this.h = source["h"];
+	        this.assetID = source["assetID"];
+	    }
+	}
+	export class CanvasViewport {
+	    x: number;
+	    y: number;
+	    k: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasViewport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.k = source["k"];
+	    }
+	}
+	export class Canvas {
+	    id: string;
+	    name: string;
+	    projectID: string;
+	    ratio: string;
+	    viewport: CanvasViewport;
+	    cards: CanvasCard[];
+	    links: CanvasLink[];
+	    revision: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Canvas(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.projectID = source["projectID"];
+	        this.ratio = source["ratio"];
+	        this.viewport = this.convertValues(source["viewport"], CanvasViewport);
+	        this.cards = this.convertValues(source["cards"], CanvasCard);
+	        this.links = this.convertValues(source["links"], CanvasLink);
+	        this.revision = source["revision"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class CanvasSummary {
+	    id: string;
+	    name: string;
+	    projectID: string;
+	    ratio: string;
+	    cardCount: number;
+	    coverAssetID: string;
+	    revision: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.projectID = source["projectID"];
+	        this.ratio = source["ratio"];
+	        this.cardCount = source["cardCount"];
+	        this.coverAssetID = source["coverAssetID"];
+	        this.revision = source["revision"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	
 	export class Concept {
 	    id: string;
 	    name: string;
