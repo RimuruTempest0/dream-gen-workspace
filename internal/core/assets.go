@@ -96,20 +96,30 @@ func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id 
 		name = id + "." + ext
 	}
 	a := Asset{ID: id, Name: filepath.Base(name), Path: dir + "/" + id + "." + ext, Thumbnail: "thumbnails/" + id + ".png", Kind: kind, TaskID: taskID, ProjectID: project, CreatedAt: Now(), Width: config.Width, Height: config.Height}
+	// The thumbnail is turned the way a JPEG's EXIF orientation says, as browsers
+	// turn the original; its size is worked out for the picture as it is seen.
+	orientation := 1
+	if format == "jpeg" {
+		orientation = jpegOrientation(data)
+	}
+	seenW, seenH := orientedSize(config.Width, config.Height, orientation)
 	width := 320
-	height := int(float64(config.Height) * float64(width) / float64(config.Width))
+	height := int(float64(seenH) * float64(width) / float64(seenW))
 	if height < 1 {
 		height = 1
 	}
 	if height > 640 {
 		height = 640
-		width = int(float64(config.Width) * float64(height) / float64(config.Height))
+		width = int(float64(seenW) * float64(height) / float64(seenH))
 		if width < 1 {
 			width = 1
 		}
 	}
-	thumb := image.NewNRGBA(image.Rect(0, 0, width, height))
+	// Scaled before turning, so the sides swap back for orientations 5-8.
+	scaledW, scaledH := orientedSize(width, height, orientation)
+	thumb := image.NewNRGBA(image.Rect(0, 0, scaledW, scaledH))
 	draw.CatmullRom.Scale(thumb, thumb.Bounds(), img, img.Bounds(), draw.Over, nil)
+	thumb = orientNRGBA(thumb, orientation)
 	var b bytes.Buffer
 	if e = png.Encode(&b, thumb); e != nil {
 		return Asset{}, e

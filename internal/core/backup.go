@@ -161,7 +161,7 @@ func (s *Service) RestoreBackup(source string) error {
 	}
 	tasks, e := List[Task](s.store, "task")
 	if e != nil {
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	for _, t := range tasks {
 		if active(t.Status) {
@@ -177,7 +177,7 @@ func (s *Service) RestoreBackup(source string) error {
 	defer zipFile.Close()
 	temp, e := os.MkdirTemp(filepath.Dir(s.store.Root), ".restore-*")
 	if e != nil {
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	defer os.RemoveAll(temp)
 	var total uint64
@@ -205,25 +205,25 @@ func (s *Service) RestoreBackup(source string) error {
 			return e
 		}
 		if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
-			return e
+			return s.fail("data.restore.failed", "error", e)
 		}
 		r, e := f.Open()
 		if e != nil {
-			return e
+			return s.fail("data.restore.failed", "error", e)
 		}
 		out, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if e != nil {
 			r.Close()
-			return e
+			return s.fail("data.restore.failed", "error", e)
 		}
 		_, copyErr := io.Copy(out, io.LimitReader(r, 256<<20+1))
 		closeErr := out.Close()
 		r.Close()
 		if copyErr != nil {
-			return copyErr
+			return s.fail("data.restore.failed", "error", copyErr)
 		}
 		if closeErr != nil {
-			return closeErr
+			return s.fail("data.restore.failed", "error", closeErr)
 		}
 		if n == "app.db" {
 			hasDB = true
@@ -244,14 +244,19 @@ func (s *Service) RestoreBackup(source string) error {
 	}
 	if e = sanitizeBackup(check, s.Language()); e != nil {
 		check.Close()
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	assets, e := List[Asset](check, "asset")
 	if e != nil {
 		check.Close()
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	for _, a := range assets {
+		// A record may only name files the app writes: /media serves what it points at.
+		if !assetRecordOK(a) {
+			check.Close()
+			return s.fail("data.restore.badImagePath", "name", a.Name)
+		}
 		if _, e = readOwned(temp, a.Path); e != nil {
 			check.Close()
 			return s.fail("data.restore.missingImage", "name", a.Name)
@@ -260,21 +265,28 @@ func (s *Service) RestoreBackup(source string) error {
 	check.Close()
 	root := s.store.Root
 	old := root + ".before-restore-" + time.Now().Format("20060102-150405") + "-" + NewID()[:6]
+	// Requests and preview jobs hold the media lock while they use files in the
+	// folder: wait for them, and keep new ones out until the folder is in place.
+	unlockMedia := s.media.lockForSwap()
+	defer unlockMedia()
 	if e = s.store.Close(); e != nil {
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	if e = os.Rename(root, old); e != nil {
 		s.store, _ = Open(root)
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	if e = os.Rename(temp, root); e != nil {
 		os.Rename(old, root)
 		s.store, _ = Open(root)
-		return e
+		return s.fail("data.restore.failed", "error", e)
 	}
 	s.store, e = Open(root)
 	if e != nil {
 		return s.fail("data.restore.reopenFailed", "path", old)
 	}
-	return s.initializeAgents()
+	if e = s.initializeAgents(); e != nil {
+		return s.fail("data.restore.finishFailed", "error", e)
+	}
+	return nil
 }
