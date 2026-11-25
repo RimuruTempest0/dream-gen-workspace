@@ -3,9 +3,13 @@
 // and kept as a JPEG. The clip comes from the page's own address (/media/clip/...),
 // so the canvas element is not tainted and can be read. No ffmpeg is needed.
 
-/** One frame before the end (the clips are 24 frames a second). */
-export function lastFrameTime(duration: number, fps = 24) {
-  return Math.max(0, duration - 1 / fps);
+/**
+ * Just before the end, whatever the frame rate: a thousandth of a second short of
+ * it lands on the last frame (the player rounds a time to the frame it falls in;
+ * the end itself has no frame). A clip too short to have that is taken at its start.
+ */
+export function lastFrameTime(duration: number) {
+  return duration > 0.01 ? duration - 0.001 : 0;
 }
 
 /** The JPEG of the last frame of a clip, as a data: address. */
@@ -38,7 +42,7 @@ export function captureLastFrame(
       if (!Number.isFinite(d) || d <= 0) return finish(new Error("duration"));
       video.currentTime = lastFrameTime(d);
     };
-    video.onseeked = () => {
+    const draw = () => {
       try {
         const w = video.videoWidth;
         const h = video.videoHeight;
@@ -53,6 +57,12 @@ export function captureLastFrame(
       } catch (e) {
         finish(e instanceof Error ? e : new Error(String(e)));
       }
+    };
+    video.onseeked = () => {
+      // The frame may not be decoded yet when the seek is over: wait for it.
+      if (video.readyState < 2)
+        video.addEventListener("canplay", draw, { once: true });
+      else draw();
     };
     video.src = `/media/clip/${encodeURIComponent(clipID)}`;
   });

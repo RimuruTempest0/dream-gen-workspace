@@ -149,7 +149,7 @@ test.beforeAll(async () => {
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
-  await go("SetQAVideoTimes", 300, 300);
+  await go("SetQAVideoTimes", 300, 300, 1500);
   await go("SetAppearance", "dark");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
@@ -282,6 +282,16 @@ test("before any clip the card says so, and a shot without a picture cannot star
   await expect(dialog).toContainText("QA 视频服务");
   await expect(dialog.getByLabel("清晰度")).toBeVisible();
   await expect(dialog.getByLabel("旁白声音")).toBeVisible();
+  // Only what the line makes: h3-enhanced-fast has 480p and 768p.
+  await dialog.locator(".ant-select:has(#canvas-video-resolution)").click();
+  await expect
+    .poll(() =>
+      page
+        .locator(".ant-select-dropdown .ant-select-item-option")
+        .allInnerTexts(),
+    )
+    .toEqual(["480p", "768p"]);
+  await page.keyboard.press("Escape");
   await dialog.getByRole("button", { name: "取消" }).click();
 });
 
@@ -324,6 +334,18 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   await confirmDialog().getByRole("button", { name: "生成" }).click();
   await expect(first).toContainText("已等待");
   await expect(first).not.toContainText("%");
+  // A clip being made has to land on its shot: the shot is not deleted, and the
+  // script is not split again, meanwhile.
+  await first.locator(".doc-head").click();
+  await page.getByRole("button", { name: /删除所选/ }).click();
+  await expect(
+    page.getByText("还在生成片段，删除后这些片段会没有地方放"),
+  ).toBeVisible();
+  await expect(shotCards()).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await expect(page.getByText("请等片段出完再重新拆镜头")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => posts.length).toBe(1);
   const req = posts[0];
   expect(req.auth).toBe("Bearer qa-video-key");
@@ -389,6 +411,8 @@ test("the finished clip is downloaded and shown; nothing plays or loads until as
   const video = first.locator("video");
   await expect(video).toHaveCount(1);
   await expect(video).toHaveAttribute("aria-label", "片段 1 的播放器");
+  // The keyboard follows the button that was pressed into the player.
+  await expect(video).toBeFocused();
   await expect
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.duration), {
       timeout: 10000,
@@ -470,6 +494,9 @@ test("a result that cannot be learned is sent again by itself, and the card says
       timeout: 20000,
     },
   );
+  // The resend waits (the real wait is a minute): nothing goes out at once.
+  await page.waitForTimeout(600);
+  expect(posts.length).toBe(before + 1);
   await expect.poll(() => posts.length).toBe(before + 2);
   await shot("canvas-clip-resent.png");
   holding = false;
@@ -708,9 +735,14 @@ test("leaving the canvas while a clip is made keeps it: it is found again and pu
   await openEditor();
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
-  await clipsTab(third).click();
-  await third.getByRole("button", { name: "生成片段" }).click();
+  // Asked for all shots at once: every card turns to its clips.
+  await expect(clipsTab(third)).toHaveAttribute("aria-pressed", "false");
+  await scriptCard()
+    .getByRole("button", { name: "为全部镜头生成片段" })
+    .click();
+  await expect(confirmDialog()).toContainText("生成 3 个片段？");
   await confirmDialog().getByRole("button", { name: "生成" }).click();
+  await expect(clipsTab(third)).toHaveAttribute("aria-pressed", "true");
   await expect(third).toContainText("已等待");
   await saved();
   // Away to the list and back: the request is on the shot and is looked up again.

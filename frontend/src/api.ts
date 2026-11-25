@@ -326,6 +326,7 @@ export type ClipState = {
   resends: number;
   error?: string;
   lastUnknown?: string;
+  problem?: string;
   estimateYuan?: number;
 };
 export type CanvasLink = {

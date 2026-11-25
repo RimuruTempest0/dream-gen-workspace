@@ -18,14 +18,15 @@ import { ApiOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { call, errorText, type Connection, type TestResult } from "./api";
 import { DataState, SecretInput, useActions, useData } from "./ui";
 import { t } from "./i18n";
-
-const RESOLUTIONS = ["480p", "608p", "768p"];
+import { resolutionsFor } from "./canvas/script";
 
 export function VideoConnections() {
   const q = useData<Connection[]>(["connections"], "ListConnections");
   const actions = useActions();
   const [editing, setEditing] = useState<Connection | null | undefined>();
   const [form] = UIForm.useForm();
+  const model = UIForm.useWatch("model", form) as string | undefined;
+  const resolution = UIForm.useWatch("resolution", form) as string | undefined;
   const [result, setResult] = useState<TestResult | null>(null);
   const [error, setError] = useState("");
   const [testing, setTesting] = useState(false);
@@ -301,7 +302,10 @@ export function VideoConnections() {
           </UIForm.Item>
           <UIForm.Item name="resolution" label={t("settings.video.resolution")}>
             <UISelect
-              options={RESOLUTIONS.map((r) => ({ value: r, label: r }))}
+              options={resolutionsFor(model || "", resolution).map((r) => ({
+                value: r,
+                label: r,
+              }))}
             />
           </UIForm.Item>
           <UIForm.Item

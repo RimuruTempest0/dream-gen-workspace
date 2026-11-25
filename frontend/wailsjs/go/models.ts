@@ -1085,6 +1085,7 @@ export namespace core {
 	    resends: number;
 	    error?: string;
 	    lastUnknown?: string;
+	    problem?: string;
 	    estimateYuan?: number;
 	
 	    static createFrom(source: any = {}) {
@@ -1102,6 +1103,7 @@ export namespace core {
 	        this.resends = source["resends"];
 	        this.error = source["error"];
 	        this.lastUnknown = source["lastUnknown"];
+	        this.problem = source["problem"];
 	        this.estimateYuan = source["estimateYuan"];
 	    }
 	}

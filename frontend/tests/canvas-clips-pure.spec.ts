@@ -15,6 +15,7 @@ import {
   nextShotOf,
   pendingClipRequests,
   recordClipRequests,
+  resolutionsFor,
   shotSize,
   shotsMakingClips,
   stillMakingClip,
@@ -238,9 +239,33 @@ test("the last frame is one image card and one link, one step", () => {
   expect(undo(h1).present).toBe(doc);
 });
 
-test("the frame is taken one frame before the end", () => {
-  expect(lastFrameTime(5)).toBeCloseTo(5 - 1 / 24, 5);
+test("the frame is taken just before the end, whatever the frame rate", () => {
+  // Not a whole frame short of it: at 12 or 60 frames a second that would be the wrong frame.
+  expect(lastFrameTime(5)).toBeCloseTo(4.999, 6);
+  expect(lastFrameTime(1.5)).toBeCloseTo(1.499, 6);
+  expect(lastFrameTime(5)).toBeGreaterThan(5 - 1 / 60);
+  // A clip too short to have a frame before its end is taken at the start.
   expect(lastFrameTime(0.01)).toBe(0);
+  expect(lastFrameTime(0)).toBe(0);
+});
+
+test("a line offers the 清晰度 it makes", () => {
+  expect(resolutionsFor("h3-enhanced-fast")).toEqual(["480p", "768p"]);
+  expect(resolutionsFor("h3-turbo")).toEqual(["480p", "608p"]);
+  // A line that is not known: 480p and 768p, plus what the service or the canvas has set.
+  expect(resolutionsFor("some-other-line")).toEqual(["480p", "768p"]);
+  expect(resolutionsFor("some-other-line", "1080p", "768p")).toEqual([
+    "480p",
+    "768p",
+    "1080p",
+  ]);
+  // What is chosen never disappears from the list.
+  expect(resolutionsFor("h3-turbo", "768p", undefined)).toEqual([
+    "480p",
+    "608p",
+    "768p",
+  ]);
+  expect(resolutionsFor("H3-Turbo")).toEqual(["480p", "608p"]);
 });
 
 test("estimates read as yen", () => {

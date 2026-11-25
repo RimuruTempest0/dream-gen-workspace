@@ -569,8 +569,23 @@ export const MAX_CLIPS = 6;
 export const MAX_CLIP_REFERENCES = 9;
 /** The 旁白声音 a canvas can be set to. */
 export const VOICES = ["female", "male"] as const;
-/** The 清晰度 the generation settings offer. */
-export const RESOLUTIONS = ["480p", "608p", "768p"] as const;
+/** The 清晰度 each known line makes; a line that is not known offers 480p and 768p. */
+const LINE_RESOLUTIONS: Record<string, string[]> = {
+  "h3-enhanced-fast": ["480p", "768p"],
+  "h3-turbo": ["480p", "608p"],
+};
+/**
+ * The 清晰度 to offer for a line: what the line is known to make (h3-enhanced-fast
+ * 480p and 768p; h3-turbo 480p and 608p; other lines 480p and 768p), plus the ones
+ * named in `also` (the service's default, what is set now), so nothing already
+ * chosen disappears from the list.
+ */
+export function resolutionsFor(model: string, ...also: (string | undefined)[]) {
+  const known = LINE_RESOLUTIONS[model.toLowerCase()] ?? ["480p", "768p"];
+  return [...new Set([...known, ...also.filter((r): r is string => !!r)])].sort(
+    (a, b) => parseInt(a) - parseInt(b),
+  );
+}
 
 /** The clip a shot shows as its own: the chosen one, else the newest. */
 export function chosenClipOf(shot: CanvasShotCard) {

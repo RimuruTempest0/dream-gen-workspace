@@ -200,7 +200,11 @@
     "canvas.clips.confirmResend": "结果未知时会自动重发，最多 {n} 次，可能重复扣费。",
     "canvas.clips.confirmOk": "生成",
     "canvas.clips.trimmed": "一个镜头最多留 {max} 个片段，有 {count} 个较早、没挑中的片段已从镜头上拿下，文件仍在数据文件夹里。",
-    "canvas.clips.pollFailed": "暂时查不到片段的进度，会自动重试。原因：{reason}"
+    "canvas.clips.pollFailed": "暂时查不到片段的进度，会自动重试。原因：{reason}",
+    "canvas.clip.unknownNoResend": "结果未知，没有自动重发，可能已被扣费，请先到视频服务的后台确认再重试：{reason}",
+    "canvas.clip.checkProblem": "暂时查不到进度，会自动重试（不会重发）：{reason}",
+    "canvas.split.busyClips": "有 {count} 个镜头还在生成片段，请等片段出完再重新拆镜头",
+    "canvas.clips.busyDelete": "有 {count} 个镜头还在生成片段，删除后这些片段会没有地方放（已经付费的片段会丢失）。请等片段出完再删除。"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -403,7 +407,11 @@
     "canvas.clips.confirmResend": "When the result cannot be learned, the request is sent again by itself, at most {n} times, and may be charged twice.",
     "canvas.clips.confirmOk": "Make",
     "canvas.clips.trimmed": "A shot keeps at most {max} clips. {count} older ones that were not chosen were taken off the shot; the files are still in the data folder.",
-    "canvas.clips.pollFailed": "The progress of the clips cannot be read right now; it will be tried again. Reason: {reason}"
+    "canvas.clips.pollFailed": "The progress of the clips cannot be read right now; it will be tried again. Reason: {reason}",
+    "canvas.clip.unknownNoResend": "Result unknown; it was not sent again by itself and may have been charged. Check the video service's console before you retry: {reason}",
+    "canvas.clip.checkProblem": "The progress cannot be looked up right now; it will be tried again (nothing is resent): {reason}",
+    "canvas.split.busyClips": "{count} shots are still making clips. Wait for the clips before splitting again.",
+    "canvas.clips.busyDelete": "{count} shots are still making clips. Deleting them would leave the clips with nowhere to go (clips already paid for would be lost). Wait for the clips before deleting."
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -606,7 +614,11 @@
     "canvas.clips.confirmResend": "Khi không biết kết quả, yêu cầu sẽ tự động được gửi lại, tối đa {n} lần, và có thể bị tính phí hai lần.",
     "canvas.clips.confirmOk": "Tạo",
     "canvas.clips.trimmed": "Mỗi cảnh quay giữ tối đa {max} clip. {count} clip cũ hơn chưa được chọn đã được gỡ khỏi cảnh quay; tệp vẫn nằm trong thư mục dữ liệu.",
-    "canvas.clips.pollFailed": "Hiện chưa đọc được tiến độ của clip, sẽ tự thử lại. Lý do: {reason}"
+    "canvas.clips.pollFailed": "Hiện chưa đọc được tiến độ của clip, sẽ tự thử lại. Lý do: {reason}",
+    "canvas.clip.unknownNoResend": "Chưa rõ kết quả; không tự gửi lại và có thể đã bị tính phí. Hãy kiểm tra trang quản trị của dịch vụ video trước khi thử lại: {reason}",
+    "canvas.clip.checkProblem": "Hiện chưa tra được tiến độ, sẽ tự thử lại (không gửi lại): {reason}",
+    "canvas.split.busyClips": "{count} cảnh quay vẫn đang tạo clip. Hãy chờ clip xong rồi mới tách lại cảnh quay.",
+    "canvas.clips.busyDelete": "{count} cảnh quay vẫn đang tạo clip. Xóa chúng sẽ khiến các clip không có chỗ để đặt (clip đã trả phí sẽ bị mất). Hãy chờ clip xong rồi mới xóa."
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -809,7 +821,11 @@
     "canvas.clips.confirmResend": "結果が分からない場合は自動で再送します（最大 {n} 回）。二重に課金される可能性があります。",
     "canvas.clips.confirmOk": "作る",
     "canvas.clips.trimmed": "1 つのショットに残せるクリップは最大 {max} 個です。選ばれていない古いクリップ {count} 個をショットから外しました（ファイルはデータフォルダに残っています）。",
-    "canvas.clips.pollFailed": "クリップの進み具合を今は確認できません。自動で再試行します。理由：{reason}"
+    "canvas.clips.pollFailed": "クリップの進み具合を今は確認できません。自動で再試行します。理由：{reason}",
+    "canvas.clip.unknownNoResend": "結果が不明で、自動では再送していません。課金されている可能性があるため、再試行の前に動画サービスの管理画面で確認してください：{reason}",
+    "canvas.clip.checkProblem": "今は進み具合を確認できません。自動で再試行します（再送はしません）：{reason}",
+    "canvas.split.busyClips": "{count} 個のショットがまだクリップを作っています。クリップができてからショットを分け直してください。",
+    "canvas.clips.busyDelete": "{count} 個のショットがまだクリップを作っています。削除するとクリップの行き先がなくなります（支払い済みのクリップが失われます）。クリップができてから削除してください。"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -1012,6 +1028,10 @@
     "canvas.clips.confirmResend": "결과를 알 수 없으면 자동으로 다시 보내며(최대 {n}번) 요금이 두 번 청구될 수 있습니다.",
     "canvas.clips.confirmOk": "만들기",
     "canvas.clips.trimmed": "샷 하나에는 클립을 최대 {max}개까지 둡니다. 선택되지 않은 오래된 클립 {count}개를 샷에서 뺐습니다(파일은 데이터 폴더에 남아 있습니다).",
-    "canvas.clips.pollFailed": "지금은 클립 진행 상황을 확인할 수 없습니다. 자동으로 다시 시도합니다. 이유: {reason}"
+    "canvas.clips.pollFailed": "지금은 클립 진행 상황을 확인할 수 없습니다. 자동으로 다시 시도합니다. 이유: {reason}",
+    "canvas.clip.unknownNoResend": "결과를 알 수 없으며 자동으로 다시 보내지 않았습니다. 요금이 청구되었을 수 있으니 다시 시도하기 전에 동영상 서비스의 콘솔에서 확인하세요: {reason}",
+    "canvas.clip.checkProblem": "지금은 진행 상황을 조회할 수 없습니다. 자동으로 다시 시도합니다(다시 보내지 않음): {reason}",
+    "canvas.split.busyClips": "샷 {count}개가 아직 클립을 만드는 중입니다. 클립이 끝난 뒤에 샷을 다시 나누세요.",
+    "canvas.clips.busyDelete": "샷 {count}개가 아직 클립을 만드는 중입니다. 지금 삭제하면 클립을 둘 곳이 없어집니다(이미 요금이 나간 클립이 사라짐). 클립이 끝난 뒤에 삭제하세요."
   }
 }

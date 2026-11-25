@@ -90,7 +90,10 @@ function ClipPlayer({
   // Another clip is shown: back to the button.
   useEffect(() => setLoaded(false), [clipID]);
   useEffect(() => {
-    if (loaded) void video.current?.play().catch(() => {});
+    if (!loaded) return;
+    // The button that was pressed is gone: the keyboard goes to the player.
+    video.current?.focus({ preventScroll: true });
+    void video.current?.play().catch(() => {});
   }, [loaded]);
   useEffect(
     () => () => {
@@ -460,6 +463,11 @@ export const ShotDoc = memo(function ShotDoc({
   const [view, setView] = useState<"images" | "clips">(
     clips.length > 0 || clipRequests.length > 0 ? "clips" : "images",
   );
+  // A clip being asked for brings the card to the clips (also for "all shots").
+  const clipsWaiting = clipWaiting.length > 0;
+  useEffect(() => {
+    if (clipsWaiting) setView("clips");
+  }, [clipsWaiting]);
   const candidates = card.candidates ?? [];
   const chosen = chosenOf(card);
   const requests = (card.requests ?? []).map((id) => ({
@@ -640,6 +648,14 @@ export const ShotDoc = memo(function ShotDoc({
                     {(r.state?.resends ?? 0) > 0 && (
                       <> {t("canvas.clip.resent", { n: r.state!.resends })}</>
                     )}
+                    {r.state?.problem && (
+                      <>
+                        {" "}
+                        {t("canvas.clip.checkProblem", {
+                          reason: r.state.problem,
+                        })}
+                      </>
+                    )}
                   </span>
                 </div>
               ))}
@@ -651,10 +667,14 @@ export const ShotDoc = memo(function ShotDoc({
                         reason: st.error ?? "",
                       })
                     : st.state === "unknown"
-                      ? t("canvas.clip.unknown", {
-                          n: st.resends,
-                          reason: st.error ?? "",
-                        })
+                      ? st.resends > 0
+                        ? t("canvas.clip.unknown", {
+                            n: st.resends,
+                            reason: st.error ?? "",
+                          })
+                        : t("canvas.clip.unknownNoResend", {
+                            reason: st.error ?? "",
+                          })
                       : t("canvas.clip.failed", { reason: st.error ?? "" });
                 return (
                   <div

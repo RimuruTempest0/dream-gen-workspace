@@ -124,7 +124,6 @@ import {
   MAX_CANDIDATES,
   MAX_CLIPS,
   MAX_SCRIPTS,
-  RESOLUTIONS,
   UnsentTracker,
   addLastFrame,
   applySplit,
@@ -154,8 +153,10 @@ import {
   staleScripts,
   stillMaking,
   stillMakingClip,
+  resolutionsFor,
   updateStates,
   VOICES,
+  withDependents,
   yuan,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
@@ -808,10 +809,28 @@ function Editor({
   const removeSelected = useCallback(() => {
     const ids = live.current.selected;
     if (!ids.size) return;
+    // A clip being made (and paid for) has to land on its shot: shots that wait
+    // for one are not deleted, nor the script they belong to.
+    const going = withDependents(hist.current.present.cards, ids);
+    const waiting = hist.current.present.cards.filter(
+      (c) =>
+        c.kind === "shot" &&
+        going.has(c.id) &&
+        (c.clipRequests ?? []).some((r) =>
+          stillMakingClip(clipStatesRef.current, r),
+        ),
+    ).length;
+    if (waiting > 0) {
+      notification.warning({
+        message: t("canvas.clips.busyDelete", { count: waiting }),
+        duration: 8,
+      });
+      return;
+    }
     // A script takes its shots with it (a shot cannot be saved without one).
     change(removeCards(hist.current.present, ids));
     select(new Set());
-  }, [change, select]);
+  }, [change, select, notification, t]);
 
   const addAssets = useCallback(
     (assets: Asset[]) => {
@@ -1079,6 +1098,18 @@ function Editor({
       if (making > 0) {
         notification.warning({
           message: t("canvas.split.busyImages", { count: making }),
+        });
+        return;
+      }
+      // The same for clips: they would have no shot to land on.
+      const makingClips = shotsMakingClips(
+        hist.current.present.cards,
+        id,
+        clipStatesRef.current,
+      ).length;
+      if (makingClips > 0) {
+        notification.warning({
+          message: t("canvas.split.busyClips", { count: makingClips }),
         });
         return;
       }
@@ -2823,9 +2854,29 @@ function Editor({
                       (c) => c.id === settings.videoConnectionID,
                     )}
                     value={settings.videoModel}
-                    onChange={(videoModel) =>
-                      setSettings({ ...settings, videoModel })
-                    }
+                    onChange={(videoModel) => {
+                      // The new line may not make the 清晰度 that was set.
+                      const service = videoConnections.find(
+                        (c) => c.id === settings.videoConnectionID,
+                      );
+                      const model = videoModel || service?.model || "";
+                      const offered = resolutionsFor(
+                        model,
+                        service?.resolution,
+                      );
+                      setSettings({
+                        ...settings,
+                        videoModel,
+                        videoResolution: offered.includes(
+                          settings.videoResolution,
+                        )
+                          ? settings.videoResolution
+                          : service?.resolution &&
+                              offered.includes(service.resolution)
+                            ? service.resolution
+                            : offered[offered.length - 1],
+                      });
+                    }}
                   />
                 </div>
                 <div>
@@ -2836,14 +2887,17 @@ function Editor({
                     id="canvas-video-resolution"
                     className="full-width"
                     value={settings.videoResolution || undefined}
-                    options={[
-                      ...new Set([
-                        ...RESOLUTIONS,
-                        ...(settings.videoResolution
-                          ? [settings.videoResolution]
-                          : []),
-                      ]),
-                    ].map((r) => ({ value: r, label: r }))}
+                    options={resolutionsFor(
+                      settings.videoModel ||
+                        videoConnections.find(
+                          (c) => c.id === settings.videoConnectionID,
+                        )?.model ||
+                        "",
+                      videoConnections.find(
+                        (c) => c.id === settings.videoConnectionID,
+                      )?.resolution,
+                      settings.videoResolution,
+                    ).map((r) => ({ value: r, label: r }))}
                     onChange={(videoResolution) =>
                       setSettings({ ...settings, videoResolution })
                     }
