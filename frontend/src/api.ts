@@ -322,6 +322,10 @@ export type ClipState = {
   stage?: "queued" | "sending" | "making" | "downloading" | "downloadFailed";
   startedAt?: string;
   clipID?: string;
+  // Every finished clip of the request (a resend may have come through too).
+  clipIDs?: string[];
+  // Some attempt is still being worked on or asked about: the request stays on its card.
+  watching?: boolean;
   seconds?: number;
   resends: number;
   error?: string;

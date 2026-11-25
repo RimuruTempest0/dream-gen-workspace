@@ -146,6 +146,7 @@ import {
   removeCards,
   scriptFootprint,
   shotsMaking,
+  shotsHoldingClips,
   shotsMakingClips,
   shotsOf,
   splitFits,
@@ -794,15 +795,30 @@ function Editor({
     );
     if (!same(keep, live.current.selected)) select(keep);
   };
+  // A step that would take away a shot that holds a clip request still alive
+  // would leave a paid clip with nowhere to go: it is refused.
+  const refusesClips = (h: History) => {
+    const keep = new Set(h.present.cards.map((c) => c.id));
+    const lost = shotsHoldingClips(
+      hist.current.present.cards,
+      clipStatesRef.current,
+    ).filter((c) => !keep.has(c.id)).length;
+    if (lost > 0)
+      notification.warning({
+        message: t("canvas.clips.busyUndo", { count: lost }),
+        duration: 8,
+      });
+    return lost > 0;
+  };
   const doUndo = useCallback(() => {
     const h = undo(hist.current);
-    if (h === hist.current) return;
+    if (h === hist.current || refusesClips(h)) return;
     apply(h);
     dropMissing(h);
   }, [apply]);
   const doRedo = useCallback(() => {
     const h = redo(hist.current);
-    if (h === hist.current) return;
+    if (h === hist.current || refusesClips(h)) return;
     apply(h);
     dropMissing(h);
   }, [apply]);
@@ -1373,8 +1389,11 @@ function Editor({
       const ids = every
         ? all
         : all.filter((id) => {
-            const s = clipStatesRef.current.get(id)?.state;
-            return s !== "failed" && s !== "unknown";
+            const st = clipStatesRef.current.get(id);
+            return (
+              !!st?.watching ||
+              (st?.state !== "failed" && st?.state !== "unknown")
+            );
           });
       if (!ids.length) return;
       const mine = ++clipPolls.current.asked;

@@ -617,11 +617,27 @@ export function pendingClipRequests(cards: CanvasCard[]) {
   return cards.filter(isShot).flatMap((c) => c.clipRequests ?? []);
 }
 
-/** A clip request that is not over (or not known yet). */
+/**
+ * A clip request that is not over (or not known yet): being made, or an attempt
+ * of it still asked about (a result that is "unknown" may yet come through). Such
+ * a request is never dropped, and its shot is neither deleted nor split again.
+ */
 export const stillMakingClip = (states: Map<string, ClipState>, id: string) => {
   const s = states.get(id);
-  return !s || s.state === "waiting";
+  return !s || s.state === "waiting" || !!s.watching;
 };
+
+/** The shots of a document that hold a clip request still alive. */
+export function shotsHoldingClips(
+  cards: CanvasCard[],
+  states: Map<string, ClipState>,
+) {
+  return cards
+    .filter(isShot)
+    .filter((c) =>
+      (c.clipRequests ?? []).some((r) => stillMakingClip(states, r)),
+    );
+}
 
 /** The shots of a script that wait for a clip. */
 export function shotsMakingClips(
@@ -655,11 +671,22 @@ export function mergeClipRequests(
   for (const id of requests) {
     const st = states.get(id);
     if (!st || guard.sending.has(id)) keep.push(id);
-    else if (st.state === "done" && st.clipID) {
-      const add = addClipsCounted({ ...shot, clips }, [st.clipID]);
-      clips = add.list;
-      added = true;
-      dropped += add.dropped;
+    else if (st.state === "done" && (st.clipIDs?.length || st.clipID)) {
+      // Every finished clip of the request goes on the shot; while another attempt
+      // is still being asked about the request stays, to take that clip too.
+      const add = addClipsCounted(
+        { ...shot, clips },
+        st.clipIDs?.length ? st.clipIDs : [st.clipID!],
+      );
+      if (
+        add.list.length !== clips.length ||
+        add.list.some((x, i) => x !== clips[i])
+      ) {
+        clips = add.list;
+        added = true;
+        dropped += add.dropped;
+      }
+      if (st.watching) keep.push(id);
     } else if (st.state === "unsent") {
       if (!guard.unsent(id)) keep.push(id);
     } else keep.push(id);

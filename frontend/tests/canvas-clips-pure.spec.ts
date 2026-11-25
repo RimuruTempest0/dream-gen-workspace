@@ -17,6 +17,7 @@ import {
   recordClipRequests,
   resolutionsFor,
   shotSize,
+  shotsHoldingClips,
   shotsMakingClips,
   stillMakingClip,
   yuan,
@@ -279,4 +280,60 @@ test("a wide shot card is tall enough for the clip notes", () => {
   expect(shotSize("16:9").h).toBeGreaterThan(shotSize("9:16", 0).h / 3);
   expect(shotSize("1:1").h).toBeGreaterThan(shotSize("16:9").h);
   expect(shotSize("9:16").h).toBeGreaterThan(shotSize("1:1").h);
+});
+
+test("every finished clip of a request goes on the shot; the request stays while an attempt is watched", () => {
+  const card = shot(1, { clips: ["a"], clipRequests: ["r1"] });
+  const watching = states(
+    state("r1", "done", { clipIDs: ["x", "y"], clipID: "x", watching: true }),
+  );
+  const first = mergeClipRequests(card, watching, guard());
+  expect(first.shot.clips).toEqual(["a", "x", "y"]);
+  expect(first.shot.clipRequests).toEqual(["r1"]);
+  // Looked at again: nothing changes (no churn while the request is watched).
+  const again = mergeClipRequests(first.shot, watching, guard());
+  expect(again.shot).toBe(first.shot);
+  // The watching is over: the request goes.
+  const over = mergeClipRequests(
+    first.shot,
+    states(state("r1", "done", { clipIDs: ["x", "y"], clipID: "x" })),
+    guard(),
+  );
+  expect(over.shot.clipRequests).toBeUndefined();
+  expect(over.shot.clips).toEqual(["a", "x", "y"]);
+  // At the cap the oldest that is not chosen makes room, and says so.
+  const full = shot(1, {
+    clips: ["c1", "c2", "c3", "c4", "c5", "c6"],
+    chosenClip: "c1",
+    clipRequests: ["r1"],
+  });
+  const trimmed = mergeClipRequests(
+    full,
+    states(state("r1", "done", { clipIDs: ["x", "y"], clipID: "x" })),
+    guard(),
+  );
+  expect(trimmed.shot.clips).toEqual(["c1", "c4", "c5", "c6", "x", "y"]);
+  expect(trimmed.dropped).toBe(2);
+});
+
+test("a request with an attempt still asked about counts as being made", () => {
+  const known = states(
+    state("w", "waiting"),
+    state("u", "unknown", { watching: true }),
+    state("d", "done", { watching: true, clipIDs: ["z"] }),
+    state("f", "failed"),
+    state("v", "unknown"),
+  );
+  for (const id of ["w", "u", "d"])
+    expect(stillMakingClip(known, id), id).toBe(true);
+  for (const id of ["f", "v"])
+    expect(stillMakingClip(known, id), id).toBe(false);
+  const cards = [
+    shot(1, { clipRequests: ["u"] }),
+    shot(2, { clipRequests: ["f"] }),
+    shot(3),
+  ] as CanvasCard[];
+  expect(shotsHoldingClips(cards, known).map((c) => c.id)).toEqual(["h1"]);
+  // The delete and the re-split are refused for such a shot.
+  expect(shotsMakingClips(cards, "s1", known).map((c) => c.id)).toEqual(["h1"]);
 });

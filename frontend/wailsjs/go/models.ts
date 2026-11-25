@@ -1081,6 +1081,8 @@ export namespace core {
 	    stage?: string;
 	    startedAt?: string;
 	    clipID?: string;
+	    clipIDs?: string[];
+	    watching: boolean;
 	    seconds?: number;
 	    resends: number;
 	    error?: string;
@@ -1099,6 +1101,8 @@ export namespace core {
 	        this.stage = source["stage"];
 	        this.startedAt = source["startedAt"];
 	        this.clipID = source["clipID"];
+	        this.clipIDs = source["clipIDs"];
+	        this.watching = source["watching"];
 	        this.seconds = source["seconds"];
 	        this.resends = source["resends"];
 	        this.error = source["error"];

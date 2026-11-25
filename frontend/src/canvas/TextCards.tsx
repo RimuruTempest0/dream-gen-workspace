@@ -661,6 +661,15 @@ export const ShotDoc = memo(function ShotDoc({
               ))}
               {clipOver.map((r) => {
                 const st = r.state!;
+                // Its clip is on the shot, and another attempt is still being asked about.
+                if (st.state === "done")
+                  return (
+                    <div className="doc-clip-note is-waiting" key={r.id}>
+                      <LoadingOutlined aria-hidden="true" />
+                      <span>{t("canvas.clip.alsoChecking")}</span>
+                    </div>
+                  );
+                const checking = !!st.watching && st.stage !== "downloadFailed";
                 const text =
                   st.stage === "downloadFailed"
                     ? t("canvas.clip.downloadFailed", {
@@ -686,8 +695,13 @@ export const ShotDoc = memo(function ShotDoc({
                     <span className="doc-reason" title={text}>
                       <WarningOutlined aria-hidden="true" /> {text}
                     </span>
+                    {checking && (
+                      <span className="doc-reason">
+                        {t("canvas.clip.stillChecking")}
+                      </span>
+                    )}
                     <span className="doc-clip-note-actions">
-                      {st.stage === "downloadFailed" ? (
+                      {checking ? null : st.stage === "downloadFailed" ? (
                         <Button
                           size="small"
                           tabIndex={tab}
@@ -705,14 +719,16 @@ export const ShotDoc = memo(function ShotDoc({
                           {t("canvas.shot.retry")}
                         </Button>
                       )}
-                      <Button
-                        size="small"
-                        type="text"
-                        tabIndex={tab}
-                        onClick={() => ops.dismissClip(card.id, r.id)}
-                      >
-                        {t("canvas.clip.dismiss")}
-                      </Button>
+                      {!checking && (
+                        <Button
+                          size="small"
+                          type="text"
+                          tabIndex={tab}
+                          onClick={() => ops.dismissClip(card.id, r.id)}
+                        >
+                          {t("canvas.clip.dismiss")}
+                        </Button>
+                      )}
                     </span>
                   </div>
                 );
