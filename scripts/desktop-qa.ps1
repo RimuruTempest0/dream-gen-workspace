@@ -41,6 +41,30 @@ New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
 Copy-Item -LiteralPath '.tools\claude-code\claude.exe' -Destination (Join-Path $agentDir 'claude.exe') -Force
 # IMAGEWORKBENCH_QA_NO_START=1: build and prepare only; the caller starts the program.
 if ($env:IMAGEWORKBENCH_QA_NO_START -eq '1') { Write-Output 'Desktop QA prepared, not started'; return }
+# Prevent host HTTP(S)_PROXY from intercepting Playwright's connectOverCDP to 127.0.0.1:9223.
+Remove-Item Env:HTTP_PROXY,Env:HTTPS_PROXY,Env:http_proxy,Env:https_proxy -ErrorAction SilentlyContinue
+$env:NO_PROXY = '127.0.0.1,localhost'
+$env:no_proxy = '127.0.0.1,localhost'
 $qaProcess = Start-Process -FilePath (Join-Path $projectRoot '.tools\desktop-qa\ImageWorkbench.exe') -WindowStyle Hidden -PassThru
 $qaProcess.Id | Set-Content '.tools\desktop-qa.pid'
-Write-Output "Desktop QA process: $($qaProcess.Id)"
+$wc = New-Object System.Net.WebClient
+$wc.Proxy = $null
+$cdpReady = $false
+for ($i = 0; $i -lt 30; $i++) {
+    if ($qaProcess.HasExited) {
+        throw "Desktop QA process ($($qaProcess.Id)) exited early with code $($qaProcess.ExitCode). WebView2 requires an interactive WinSta0\Default desktop (sandboxed secondary desktops fail with 80070578). If the bundled fixed runtime fails on this host, try IMAGEWORKBENCH_ALLOW_SYSTEM_RUNTIME=1."
+    }
+    try {
+        $json = $wc.DownloadString('http://127.0.0.1:9223/json/version')
+        if ($json -match 'webSocketDebuggerUrl') {
+            $cdpReady = $true
+            break
+        }
+    } catch {}
+    Start-Sleep -Milliseconds 500
+}
+if (-not $cdpReady) {
+    Stop-Process -Id $qaProcess.Id -Force -ErrorAction SilentlyContinue
+    throw "Desktop QA process ($($qaProcess.Id)) did not open CDP port 9223 within 15s."
+}
+Write-Output "Desktop QA process: $($qaProcess.Id) (CDP ready)"

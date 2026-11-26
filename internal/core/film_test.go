@@ -817,6 +817,9 @@ func TestBuildPinsTheHashOfTheBundledFFmpeg(t *testing.T) {
 	if e != nil {
 		t.Skip(e)
 	}
+	if !bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatal("scripts/build.ps1 must keep its UTF-8 BOM for PowerShell 5.1")
+	}
 	script := string(b)
 	exe := filepath.Join("..", "..", ".tools", "ffmpeg", "bin", "ffmpeg.exe")
 	f, e := os.Open(exe)

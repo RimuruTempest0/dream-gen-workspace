@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
+    "test:unit": "playwright test tests/canvas-clips-pure.spec.ts tests/canvas-film-pure.spec.ts tests/canvas-geometry.spec.ts tests/canvas-saver.spec.ts tests/canvas-script.spec.ts --reporter=list",
     "test:e2e": "playwright test"
   },
   "dependencies": {

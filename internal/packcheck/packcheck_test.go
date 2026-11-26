@@ -176,3 +176,25 @@ func TestBundledFFmpegShipsAsFiveFilesAndNothingElse(t *testing.T) {
 		}
 	}
 }
+
+func TestBundledFFmpegAllowlistMatchesBuildScript(t *testing.T) {
+	b, e := os.ReadFile(filepath.Join("..", "..", "scripts", "build.ps1"))
+	if e != nil {
+		t.Skip(e)
+	}
+	script := string(b)
+	count := 0
+	for _, entry := range shipping {
+		if !strings.HasPrefix(entry, "ffmpeg/") {
+			continue
+		}
+		count++
+		file := strings.TrimPrefix(entry, "ffmpeg/")
+		if !strings.Contains(script, file) {
+			t.Errorf("packcheck allowlist entry %q is not referenced in scripts/build.ps1", entry)
+		}
+	}
+	if count == 0 {
+		t.Fatal("no ffmpeg/ entries found in shipping allowlist")
+	}
+}
