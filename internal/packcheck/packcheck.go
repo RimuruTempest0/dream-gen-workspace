@@ -27,7 +27,7 @@ import (
 
 // shipping lists every path the clean package may contain, including the
 // 《使用说明》 in each display language; anything else fails.
-var shipping = append([]string{"ImageWorkbench.exe", "product-browser.exe", "version.json", "runtime/", "agent/claude-code/claude.exe", "agent/claude-code/version.json", "agent/claude-code/LICENSE.md", "ffmpeg/ffmpeg.exe", "ffmpeg/LICENSE.txt", "ffmpeg/来源说明.txt"}, update.Manuals...)
+var shipping = append([]string{"ImageWorkbench.exe", "product-browser.exe", "version.json", "runtime/", "agent/claude-code/claude.exe", "agent/claude-code/version.json", "agent/claude-code/LICENSE.md", "ffmpeg/ffmpeg.exe", "ffmpeg/LICENSE.txt", "ffmpeg/COPYING.GPLv3.txt", "ffmpeg/THIRD-PARTY.txt", "ffmpeg/来源说明.txt"}, update.Manuals...)
 
 // vendor files are copied unchanged and verified by signature or hash in build.ps1.
 // A connection name is often a common word ("DeepSeek"), which these files can

@@ -136,6 +136,8 @@ export function GetSuiteFeedback(arg1:string):Promise<core.SuiteFeedback>;
 
 export function GetTask(arg1:string):Promise<core.Task>;
 
+export function HasFFmpeg():Promise<boolean>;
+
 export function ImageConcurrency():Promise<number>;
 
 export function ImportAgentFiles():Promise<Array<core.Asset>>;

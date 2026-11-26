@@ -270,6 +270,10 @@ export function GetTask(arg1) {
   return window['go']['main']['App']['GetTask'](arg1);
 }
 
+export function HasFFmpeg() {
+  return window['go']['main']['App']['HasFFmpeg']();
+}
+
 export function ImageConcurrency() {
   return window['go']['main']['App']['ImageConcurrency']();
 }

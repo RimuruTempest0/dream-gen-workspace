@@ -45,6 +45,8 @@ export type FilmProps = {
   states: Map<string, FilmState>;
   /** The script of this card is being split again: its shots are about to be replaced. */
   splitting: boolean;
+  /** Whether ffmpeg is present on this computer to assemble the film. */
+  hasFFmpeg: boolean;
   ops: CardOps;
 };
 
@@ -152,6 +154,7 @@ export const FilmDoc = memo(function FilmDoc({
   stats,
   states,
   splitting,
+  hasFFmpeg,
   ops,
 }: FilmProps) {
   const { t } = useI18n();
@@ -175,7 +178,8 @@ export const FilmDoc = memo(function FilmDoc({
   const volume = card.musicVolume ?? DEFAULT_MUSIC_VOLUME;
   const lacking = stats.missing.length > 0;
   const pct = Math.round((making?.progress ?? 0) * 100);
-  const canMake = !makingID && !splitting && stats.total > 0 && !lacking;
+  const canMake =
+    hasFFmpeg && !makingID && !splitting && stats.total > 0 && !lacking;
   const number = (id: string) => films.indexOf(id) + 1;
   return (
     <div className="doc doc-film">
@@ -193,6 +197,12 @@ export const FilmDoc = memo(function FilmDoc({
             ` · ${t("canvas.film.length", { time: clock(stats.seconds) })}`}
         </span>
       </header>
+      {!hasFFmpeg && (
+        <p className="doc-stale" role="status">
+          <WarningOutlined aria-hidden="true" />
+          {t("canvas.film.noFFmpeg")}
+        </p>
+      )}
       {splitting ? (
         <p className="doc-stale" role="status">
           <WarningOutlined aria-hidden="true" />
@@ -341,7 +351,10 @@ export const FilmDoc = memo(function FilmDoc({
                 </div>
                 <span className="doc-busy">
                   <LoadingOutlined aria-hidden="true" />
-                  {t(stageKeys[making.stage ?? "encoding"])}
+                  {t(
+                    stageKeys[making.stage || "encoding"] ??
+                      "canvas.film.stage.encoding",
+                  )}
                   {` · ${pct}%`}
                 </span>
               </>

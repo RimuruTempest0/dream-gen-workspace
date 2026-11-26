@@ -125,6 +125,8 @@ $ffmpegTarget = Join-Path $releaseRoot 'ffmpeg'
 New-Item -ItemType Directory -Force -Path $ffmpegTarget | Out-Null
 Copy-Item -LiteralPath $ffmpegSourceExe -Destination (Join-Path $ffmpegTarget 'ffmpeg.exe') -Force
 Copy-Item -LiteralPath (Join-Path $ffmpegSource 'LICENSE.txt') -Destination (Join-Path $ffmpegTarget 'LICENSE.txt') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'COPYING.GPLv3.txt') -Destination (Join-Path $ffmpegTarget 'COPYING.GPLv3.txt') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ffmpeg-third-party.txt') -Destination (Join-Path $ffmpegTarget 'THIRD-PARTY.txt') -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ffmpeg-notice.txt') -Destination (Join-Path $ffmpegTarget '来源说明.txt') -Force
 $agentTarget = Join-Path $releaseRoot 'agent\claude-code'
 New-Item -ItemType Directory -Force -Path $agentTarget | Out-Null

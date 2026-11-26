@@ -152,6 +152,44 @@ func TestFilmProbe(t *testing.T) {
 		t.Fatal(e)
 	}
 	t.Log("\n" + report.String())
+
+	// Second verification pass: multilingual opening title (Korean + Vietnamese + Japanese + Chinese)
+	// proving libass/DirectWrite renders without tofu boxes.
+	canvas, e = s.GetCanvas(canvas.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := range canvas.Cards {
+		if canvas.Cards[i].ID == "f1" {
+			canvas.Cards[i].Title = "한국어 제목 Tiếng Việt 日本語 中文"
+		}
+	}
+	if canvas, e = s.SaveCanvas(canvas); e != nil {
+		t.Fatal(e)
+	}
+	started = time.Now()
+	st2, e := s.StartFilm(canvas.ID, "f1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var done2 FilmState
+	for time.Since(started) < 2*time.Minute {
+		states, _ := s.CanvasFilmStates([]string{st2.ID})
+		done2 = states[0]
+		if done2.State != "queued" && done2.State != "running" {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if done2.State != "done" {
+		t.Fatalf("the ko-vi film did not finish: %+v", done2)
+	}
+	koViMP4 := filepath.Join(probe, "m4-film-ko-vi.mp4")
+	if e = s.ExportFilmToPath(st2.ID, "mp4", koViMP4); e != nil {
+		t.Fatal(e)
+	}
+	koViSheet := filepath.Join(probe, "m4-film-ko-vi-sheet.jpg")
+	run(t, ff, "-hide_banner", "-loglevel", "error", "-y", "-ss", "0.4", "-t", "3", "-i", koViMP4, "-vf", "fps=2,scale=360:-1,tile=3x2:padding=4:color=black", "-frames:v", "1", "-q:v", "2", koViSheet)
 }
 
 func run(t *testing.T, exe string, args ...string) {

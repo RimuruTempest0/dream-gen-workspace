@@ -55,6 +55,8 @@ export type FilmInfo = {
   states: Map<string, FilmState>;
   /** The script of this card is being split again. */
   splitting: boolean;
+  /** Whether ffmpeg is present on this computer. */
+  hasFFmpeg: boolean;
 };
 
 export type CardViewProps = {
@@ -180,6 +182,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           stats={film.stats}
           states={film.states}
           splitting={film.splitting}
+          hasFFmpeg={film.hasFFmpeg}
           ops={ops}
         />
       )}

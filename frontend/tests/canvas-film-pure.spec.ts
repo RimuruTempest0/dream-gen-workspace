@@ -26,6 +26,7 @@ import {
   newFilmCard,
   pendingFilms,
   removeCards,
+  safeExportFilename,
   stillMakingFilm,
   withDependents,
 } from "../src/canvas/script";
@@ -243,4 +244,11 @@ test("a length is shown as minutes and seconds, a size in megabytes", () => {
   expect(megabytes(850 * 1024)).toBe("850 KB");
   expect(megabytes(3.4 * 1024 * 1024)).toBe("3.4 MB");
   expect(megabytes(10)).toBe("1 KB");
+});
+
+test("export filenames strip invalid Windows characters and keep the extension", () => {
+  expect(safeExportFilename("海边的一天", "mp4")).toBe("海边的一天.mp4");
+  expect(safeExportFilename('bad<>:"/\\|?*name. ', "srt")).toBe("badname.srt");
+  expect(safeExportFilename("CON", "mp4")).toBe("film.mp4");
+  expect(safeExportFilename("...", "srt")).toBe("film.srt");
 });

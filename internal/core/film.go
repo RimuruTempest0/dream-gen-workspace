@@ -88,10 +88,18 @@ type Film struct {
 
 // MusicFile is a 背景音乐 file taken into the data folder.
 type MusicFile struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	File  string `json:"file"`
-	Bytes int64  `json:"bytes"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	File      string `json:"file"`
+	Bytes     int64  `json:"bytes"`
+	CreatedAt string `json:"createdAt,omitempty"`
+}
+
+// HasFFmpeg reports whether ffmpeg is available on this computer.
+func (s *Service) HasFFmpeg() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return findFFmpeg(s.programDir) != ""
 }
 
 // filmFile is where a film's video (ext ".mp4") or captions (".srt") are kept.
@@ -483,8 +491,14 @@ func (s *Service) filmActiveLocked() int {
 // waitFilms waits for the film being made (the program closes).
 func (s *Service) waitFilms() { s.film.workers.Wait() }
 
+var (
+	filmPruneGrace = 10 * time.Minute
+	filmTempMaxAge = time.Hour
+)
+
 // recoverFilms runs when the program starts: a film that was waiting or being
-// made did not finish, and whatever was half written is deleted.
+// made did not finish, half-written files and old temp folders are deleted, and
+// old films/music no longer held by any card are removed.
 func (s *Service) recoverFilms() error {
 	all, e := List[Film](s.store, "film")
 	if e != nil {
@@ -498,13 +512,129 @@ func (s *Service) recoverFilms() error {
 			}
 		}
 	}
-	entries, _ := os.ReadDir(filepath.Join(s.store.Root, filmDir))
-	for _, d := range entries {
-		if strings.HasPrefix(d.Name(), ".partial-") {
-			_ = os.Remove(filepath.Join(s.store.Root, filmDir, d.Name()))
+	if entries, err := os.ReadDir(filepath.Join(s.store.Root, filmDir)); err == nil {
+		for _, d := range entries {
+			if strings.HasPrefix(d.Name(), ".partial-") {
+				_ = os.Remove(filepath.Join(s.store.Root, filmDir, d.Name()))
+			}
 		}
 	}
+	if entries, err := os.ReadDir(filepath.Join(s.store.Root, musicDir)); err == nil {
+		for _, d := range entries {
+			if strings.HasPrefix(d.Name(), ".tmp-") {
+				_ = os.Remove(filepath.Join(s.store.Root, musicDir, d.Name()))
+			}
+		}
+	}
+	cleanStaleFilmTemp(os.TempDir(), time.Now(), filmTempMaxAge)
+	s.pruneUnusedFilmMediaLocked(time.Now())
 	return nil
+}
+
+// cleanStaleFilmTemp removes orphaned iw-film-* working folders older than maxAge.
+func cleanStaleFilmTemp(tempDir string, now time.Time, maxAge time.Duration) {
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		return
+	}
+	for _, d := range entries {
+		if !d.IsDir() || !strings.HasPrefix(d.Name(), "iw-film-") {
+			continue
+		}
+		info, e := d.Info()
+		if e != nil || now.Sub(info.ModTime()) <= maxAge {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(tempDir, d.Name()))
+	}
+}
+
+// pruneUnusedFilmMediaLocked removes old film and music records (and their files)
+// that no canvas card references and no active film is using.
+func (s *Service) pruneUnusedFilmMediaLocked(now time.Time) {
+	usedFilms, usedMusic, e := heldFilms(s.store)
+	if e != nil {
+		return
+	}
+	films, e := List[Film](s.store, "film")
+	if e != nil {
+		return
+	}
+	for _, f := range films {
+		ts, ok := parseFilmTime(f.FinishedAt, f.UpdatedAt, f.CreatedAt)
+		inGrace := !ok || now.Sub(ts) < filmPruneGrace
+		if activeFilm(f.Status) || usedFilms[f.ID] || inGrace {
+			if f.MusicID != "" {
+				usedMusic[f.MusicID] = true
+			}
+		}
+	}
+	for _, f := range films {
+		if activeFilm(f.Status) || usedFilms[f.ID] || !validMediaID(f.ID) {
+			continue
+		}
+		ts, ok := parseFilmTime(f.FinishedAt, f.UpdatedAt, f.CreatedAt)
+		if !ok || now.Sub(ts) < filmPruneGrace {
+			continue
+		}
+		if mp4, err := owned(s.store.Root, filmFile(f.ID, ".mp4")); err == nil {
+			if err = os.Remove(mp4); err != nil && !errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+		}
+		if srt, err := owned(s.store.Root, filmFile(f.ID, ".srt")); err == nil {
+			if err = os.Remove(srt); err != nil && !errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+		}
+		_ = s.store.Delete("film", f.ID)
+	}
+	ms, e := List[MusicFile](s.store, "music")
+	if e != nil {
+		return
+	}
+	for _, m := range ms {
+		if usedMusic[m.ID] || !musicFileOK(m) {
+			continue
+		}
+		p, err := owned(s.store.Root, m.File)
+		if err != nil {
+			continue
+		}
+		ts, ok := parseFilmTime(m.CreatedAt)
+		if !ok {
+			info, err := os.Stat(p)
+			if err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					_ = s.store.Delete("music", m.ID)
+				}
+				continue
+			}
+			ts = info.ModTime()
+		}
+		if now.Sub(ts) < filmPruneGrace {
+			continue
+		}
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		_ = s.store.Delete("music", m.ID)
+	}
+}
+
+func parseFilmTime(candidates ...string) (time.Time, bool) {
+	for _, s := range candidates {
+		if s == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t, true
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // ---- the queue -----------------------------------------------------------------------------
@@ -583,6 +713,11 @@ func (s *Service) runFilm(ctx context.Context, f Film, st *Store, root, programD
 			r.Width, r.Height, r.Seconds, r.Bytes, r.Captions = out.Width, out.Height, out.Seconds, out.Bytes, out.Captions
 		})
 		_ = st.appendLog("info", "film", f.ID, s.msg("film.log.done", "seconds", fmt.Sprintf("%.1f", out.Seconds), "bytes", out.Bytes))
+		s.mu.Lock()
+		if s.store == st {
+			s.pruneUnusedFilmMediaLocked(time.Now())
+		}
+		s.mu.Unlock()
 	case canceled && errors.Is(e, context.Canceled):
 		s.setFilm(st, f.ID, func(r *Film) { r.Status, r.Error, r.FinishedAt = "canceled", s.msg("film.err.canceled"), Now() })
 		_ = st.appendLog("info", "film", f.ID, s.msg("film.log.canceled"))
@@ -693,6 +828,9 @@ func (s *Service) ImportMusic(path string) (MusicFile, error) {
 	// When ffmpeg is here, the file must have a sound track.
 	s.mu.Lock()
 	ff := findFFmpeg(s.programDir)
+	st := s.store
+	root := s.store.Root
+	epoch := s.media.epoch.Load()
 	s.mu.Unlock()
 	if ff != "" {
 		ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
@@ -702,23 +840,45 @@ func (s *Service) ImportMusic(path string) (MusicFile, error) {
 			return MusicFile{}, s.fail("film.music.unreadable")
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	id := NewID()
-	m := MusicFile{ID: id, Name: musicName(path), File: musicDir + "/" + id + ext, Bytes: info.Size()}
-	dest, e := owned(s.store.Root, m.File)
+	m := MusicFile{ID: id, Name: musicName(path), File: musicDir + "/" + id + ext, Bytes: info.Size(), CreatedAt: Now()}
+	musicRoot, e := owned(root, musicDir)
 	if e != nil {
 		return MusicFile{}, e
 	}
-	if e = os.MkdirAll(filepath.Dir(dest), 0o700); e != nil {
+	tmpPath := filepath.Join(musicRoot, ".tmp-"+id+ext)
+	s.media.fs.RLock()
+	if s.media.epoch.Load() != epoch {
+		s.media.fs.RUnlock()
+		return MusicFile{}, s.fail("film.music.write", "error", errors.New("data directory changed"))
+	}
+	if e = os.MkdirAll(musicRoot, 0o700); e != nil {
+		s.media.fs.RUnlock()
 		return MusicFile{}, s.fail("film.music.write", "error", e)
 	}
-	if e = copyExclusive(path, dest); e != nil {
-		os.Remove(dest)
+	if e = copyExclusive(path, tmpPath); e != nil {
+		_ = os.Remove(tmpPath)
+		s.media.fs.RUnlock()
+		return MusicFile{}, s.fail("film.music.write", "error", e)
+	}
+	s.media.fs.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.store != st || s.store.Root != root || s.media.epoch.Load() != epoch {
+		_ = os.Remove(tmpPath)
+		return MusicFile{}, s.fail("film.music.write", "error", errors.New("data directory changed"))
+	}
+	dest, e := owned(s.store.Root, m.File)
+	if e != nil {
+		_ = os.Remove(tmpPath)
+		return MusicFile{}, e
+	}
+	if e = os.Rename(tmpPath, dest); e != nil {
+		_ = os.Remove(tmpPath)
 		return MusicFile{}, s.fail("film.music.write", "error", e)
 	}
 	if e = s.store.Put("music", id, m); e != nil {
-		os.Remove(dest)
+		_ = os.Remove(dest)
 		return MusicFile{}, e
 	}
 	return m, nil
@@ -754,6 +914,9 @@ func heldFilms(st *Store) (films, music map[string]bool, e error) {
 			}
 			for _, id := range card.Films {
 				films[id] = true
+			}
+			if card.ChosenFilm != "" {
+				films[card.ChosenFilm] = true
 			}
 			if card.MusicID != "" {
 				music[card.MusicID] = true

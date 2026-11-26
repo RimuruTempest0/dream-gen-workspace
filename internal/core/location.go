@@ -90,7 +90,7 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 			if path == filepath.Join(source, dir) {
 				return nil
 			}
-			if strings.HasPrefix(d.Name(), ".partial-") {
+			if strings.HasPrefix(d.Name(), ".partial-") || strings.HasPrefix(d.Name(), ".tmp-") {
 				return nil
 			}
 			rel, err := filepath.Rel(source, path)

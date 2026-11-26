@@ -138,14 +138,16 @@ func TestCustomerPackageAllowsCustomerFileAndRejectsPlainKeys(t *testing.T) {
 	}
 }
 
-// The bundled ffmpeg (0.9.3) ships as three files in ffmpeg/; ffmpeg.exe is a
+// The bundled ffmpeg (0.9.3) ships as five files in ffmpeg/; ffmpeg.exe is a
 // vendor file (searched for addresses and keys only), and nothing else of the
 // download (ffprobe.exe, ffplay.exe, doc/) is allowed.
-func TestBundledFFmpegShipsAsThreeFilesAndNothingElse(t *testing.T) {
+func TestBundledFFmpegShipsAsFiveFilesAndNothingElse(t *testing.T) {
 	root := testData(t)
 	files := clean()
 	files["ffmpeg/ffmpeg.exe"] = []byte("encoder Fixture LLM supplier")
 	files["ffmpeg/LICENSE.txt"] = []byte("LGPL")
+	files["ffmpeg/COPYING.GPLv3.txt"] = []byte("GPLv3")
+	files["ffmpeg/THIRD-PARTY.txt"] = []byte("libass: ISC")
 	files["ffmpeg/来源说明.txt"] = []byte("from https://github.com/BtbN/FFmpeg-Builds")
 	if findings, e := Check(testZip(t, files), Options{DataDir: root}); e != nil || len(findings) != 0 {
 		t.Fatal(e, findings)
@@ -159,11 +161,13 @@ func TestBundledFFmpegShipsAsThreeFilesAndNothingElse(t *testing.T) {
 			t.Errorf("%s was not reported: %v %v", extra, e, findings)
 		}
 	}
-	// A relay address in the note is found, in ffmpeg.exe too.
-	for _, name := range []string{"ffmpeg/来源说明.txt", "ffmpeg/ffmpeg.exe"} {
+	// A relay address in any notice or license file is found, and in ffmpeg.exe too.
+	for _, name := range []string{"ffmpeg/来源说明.txt", "ffmpeg/THIRD-PARTY.txt", "ffmpeg/COPYING.GPLv3.txt", "ffmpeg/ffmpeg.exe"} {
 		bad := clean()
 		bad["ffmpeg/ffmpeg.exe"] = []byte("x")
 		bad["ffmpeg/LICENSE.txt"] = []byte("x")
+		bad["ffmpeg/COPYING.GPLv3.txt"] = []byte("x")
+		bad["ffmpeg/THIRD-PARTY.txt"] = []byte("x")
 		bad["ffmpeg/来源说明.txt"] = []byte("x")
 		bad[name] = []byte("see relay.fixture-images.test/v1")
 		findings, e := Check(testZip(t, bad), Options{DataDir: root})

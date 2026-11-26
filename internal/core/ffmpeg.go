@@ -125,8 +125,8 @@ func (r ffmpegRun) run(ctx context.Context) (ffmpegResult, error) {
 	} else {
 		close(done)
 	}
-	e := cmd.Wait()
 	<-done
+	e := cmd.Wait()
 	res := ffmpegResult{Stderr: errs.String()}
 	if e != nil && ctx.Err() != nil {
 		return res, ctx.Err()

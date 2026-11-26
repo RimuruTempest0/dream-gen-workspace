@@ -147,9 +147,14 @@ func TestCaptionTimesFollowTheSpeechAndNoLineIsShorterThanTheLeast(t *testing.T)
 		}
 	}
 	// Whole shots on the timeline: contiguous, inside the clip, in centiseconds.
-	caps := captionsOfShot("清晨的海边。小狗在跑。", clipInfo{SpeechOn: 0.4, SpeechOff: 5.5}, 10, 6)
+	caps := captionsOfShot("清晨的海边。小狗在跑。", clipInfo{SpeechOn: 0.4, SpeechOff: 5.5}, 10, 6, false)
 	if len(caps) != 2 || caps[0].Start != 10400 || caps[1].End != 15500 || caps[0].End != caps[1].Start {
 		t.Fatal(caps)
+	}
+	// With fade enabled, captions stay outside the 0.3 s fade-in and fade-out windows.
+	faded := captionsOfShot("清晨的海边。小狗在跑。", clipInfo{SpeechOn: 0.05, SpeechOff: 5.95}, 0, 6, true)
+	if len(faded) != 2 || faded[0].Start < 300 || faded[1].End > 5700 {
+		t.Fatal("faded captions overlapped transition:", faded)
 	}
 	for _, c := range caps {
 		if c.Start%10 != 0 || c.End%10 != 0 || c.End <= c.Start || c.End > 16000 {
@@ -161,14 +166,17 @@ func TestCaptionTimesFollowTheSpeechAndNoLineIsShorterThanTheLeast(t *testing.T)
 func TestASSAndSRTAgreeAndAreSafe(t *testing.T) {
 	caps := []Caption{{Start: 500, End: 3000, Text: "清晨的海边"}, {Start: 3000, End: 61230, Text: "A {bold} \\N word"}}
 	srt := writeSRT(caps)
-	want := "1\r\n00:00:00,500 --> 00:00:03,000\r\n清晨的海边\r\n\r\n2\r\n00:00:03,000 --> 00:01:01,230\r\nA {bold} \\N word\r\n\r\n"
+	want := "\xef\xbb\xbf1\r\n00:00:00,500 --> 00:00:03,000\r\n清晨的海边\r\n\r\n2\r\n00:00:03,000 --> 00:01:01,230\r\nA {bold} \\N word\r\n\r\n"
 	if srt != want {
 		t.Fatalf("srt:\n%q\nwant\n%q", srt, want)
 	}
-	ass := writeASS(caps, 768, 1376)
+	ass := writeASS(caps, "한국어 제목 {v} Tiếng Việt 日本語 中文", 768, 1376)
 	for _, part := range []string{
 		"PlayResX: 768", "PlayResY: 1376",
 		"Style: Default,Microsoft YaHei,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,4,0,2,38,38,110,1",
+		"Style: Title,Malgun Gothic,",
+		",8,38,38,",
+		"Dialogue: 1,0:00:00.00,0:00:02.00,Title,,0,0,0,,{\\fad(300,300)}한국어 제목 ｛v｝ Tiếng Việt 日本語 中文",
 		"Dialogue: 0,0:00:00.50,0:00:03.00,Default,,0,0,0,,清晨的海边",
 		"Dialogue: 0,0:00:03.00,0:01:01.23,Default,,0,0,0,,",
 	} {
@@ -176,11 +184,40 @@ func TestASSAndSRTAgreeAndAreSafe(t *testing.T) {
 			t.Errorf("the ASS lacks %q:\n%s", part, ass)
 		}
 	}
+	// Title-only ASS (subtitles off) still writes the Title style and Dialogue.
+	titleOnly := writeASS(nil, "开场标题", 768, 1376)
+	if !strings.Contains(titleOnly, "Style: Title,Microsoft YaHei,96,") || !strings.Contains(titleOnly, "Dialogue: 1,0:00:00.00,0:00:02.00,Title,,0,0,0,,{\\fad(300,300)}开场标题") {
+		t.Errorf("title-only ASS missing Title:\n%s", titleOnly)
+	}
 	// Braces and backslashes of the narration are never read as ASS commands.
 	for _, line := range strings.Split(ass, "\r\n") {
-		if strings.HasPrefix(line, "Dialogue") && strings.Contains(line, "bold") && (strings.Contains(line, "{") || strings.Contains(line, `\N`)) {
+		if strings.HasPrefix(line, "Dialogue: 0") && strings.Contains(line, "bold") && (strings.Contains(line, "{") || strings.Contains(line, `\N`)) {
 			t.Errorf("unsafe text: %s", line)
 		}
+	}
+}
+
+func TestFontForTextAndKoreanSpaceWrapping(t *testing.T) {
+	if g := fontForText("清晨的海边"); g != "Microsoft YaHei" {
+		t.Errorf("zh: %q", g)
+	}
+	if g := fontForText("朝の海辺で走っています"); g != "Yu Gothic" {
+		t.Errorf("ja: %q", g)
+	}
+	if g := fontForText("아침 바닷가에서 강아지가 달립니다"); g != "Malgun Gothic" {
+		t.Errorf("ko: %q", g)
+	}
+	if g := fontForText("Tiếng Việt và lời dẫn"); g != "Segoe UI" {
+		t.Errorf("vi: %q", g)
+	}
+	if g := fontForText("A bright morning"); g != "Segoe UI" {
+		t.Errorf("en: %q", g)
+	}
+	ko := "아침 바닷가에서 강아지가 모래사장을 달립니다"
+	broken := captionBreaks(ko, 768, 1376)
+	rows := strings.Split(broken, `\N`)
+	if len(rows) != 2 || strings.Join(rows, " ") != ko {
+		t.Fatalf("Korean wrap did not break cleanly at a space: %q", broken)
 	}
 }
 

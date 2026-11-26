@@ -17,9 +17,9 @@ The "final video" feature runs the bundled ffmpeg.exe as a separate program on t
 
 许可证 / License
   这是 FFmpeg 的 LGPL 构建（GNU Lesser General Public License 第 3 版），不含 GPL 部分（没有 x264、x265 等）。
-  许可证全文见同目录的 LICENSE.txt。ffmpeg.exe 与本程序是各自独立的程序，本程序只通过命令行调用它。
+  LGPLv3 全文见同目录的 LICENSE.txt，引用的 GPLv3 全文见 COPYING.GPLv3.txt，启用的第三方库及许可证清单见 THIRD-PARTY.txt。ffmpeg.exe 与本程序是各自独立的程序，本程序只通过命令行调用它。
   This is the LGPL build of FFmpeg (GNU Lesser General Public License, version 3) without GPL parts (no x264, x265, ...).
-  The full text is in LICENSE.txt next to this file. ffmpeg.exe and this program are separate programs; this program only calls it on the command line.
+  The full text of LGPLv3 is in LICENSE.txt, the incorporated GPLv3 text is in COPYING.GPLv3.txt, and the enabled third-party libraries and their licenses are listed in THIRD-PARTY.txt. ffmpeg.exe and this program are separate programs; this program only calls it on the command line.
   视频的 H.264 编码使用 Windows 自带的编码器（Media Foundation），不含 x264。
   H.264 video is encoded with the encoder that comes with Windows (Media Foundation), not x264.
 

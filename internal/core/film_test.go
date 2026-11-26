@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestFilmGraphForTheCombinations(t *testing.T) {
 	cut := base
 	g := cut.graph()
 	for _, want := range []string{
-		"[0:v:0]scale=768:1376:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=768:1376:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=197,setpts=PTS-STARTPTS[v0]",
+		"[0:v:0]scale=768:1376:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=768:1376:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=30,tpad=stop_mode=clone:stop=-1,trim=end_frame=197,setpts=PTS-STARTPTS[v0]",
 		"[0:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=6.56667,atrim=end=6.56667,asetpts=PTS-STARTPTS[a0]",
 		// A clip without a sound track gets the same length of silence.
 		"anullsrc=r=48000:cl=stereo:d=5.16667,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[a1]",
@@ -50,26 +51,29 @@ func TestFilmGraphForTheCombinations(t *testing.T) {
 			t.Errorf("the fading graph lacks %q:\n%s", want, g)
 		}
 	}
-	// Captions, title and music.
+	// Overlay (captions and/or title via ASS) and music (narration-only loudnorm + limiter).
 	full := fade
-	full.Captions, full.Title, full.TitleSize, full.FontFile = true, true, 96, `C:\Windows\Fonts\msyh.ttc`
+	full.Overlay, full.HighProfile = true, true
 	full.Music, full.MusicInput, full.MusicVolume = true, 2, 0.3
 	g = full.graph()
 	for _, want := range []string{
-		"[vc]subtitles=sub.ass,drawtext=textfile=title.txt:expansion=none:fontfile='C\\:/Windows/Fonts/msyh.ttc':fontsize=96:fontcolor=white:borderw=6:bordercolor=black:x=(w-text_w)/2:y=(h/3-text_h)/2:alpha='if(lt(t,0.3),t/0.3,if(lt(t,1.7),1,max(0,(2-t)/0.3)))':enable='lt(t,2)',format=nv12[vout]",
-		"[ac]asplit=2[nar][sc]",
+		"[vc]subtitles=sub.ass,format=nv12[vout]",
+		"[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit=2[nar][sc]",
 		"[2:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=11.73333,asetpts=PTS-STARTPTS,volume=0.3,afade=t=in:st=0:d=1,afade=t=out:st=9.73333:d=2[mus]",
 		"[mus][sc]sidechaincompress=",
-		"[nar][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]",
+		"[nar][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:attack=5:release=50:level=disabled,aresample=48000[aout]",
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("the full graph lacks %q:\n%s", want, g)
 		}
 	}
+	if strings.Contains(g, "drawtext") {
+		t.Errorf("drawtext must not appear in graph:\n%s", g)
+	}
 	args := full.args([]string{`D:\数据 文件\a.mp4`, `D:\数据 文件\b.mp4`}, `D:\音乐\m.mp3`, `D:\out.mp4`)
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"-nostdin", "-progress pipe:1", `-i D:\数据 文件\a.mp4`, `-stream_loop -1 -i D:\音乐\m.mp3`, "-/filter_complex graph.txt",
-		"-c:v h264_mf -b:v 6000000", "-c:a aac -b:a 192k -ar 48000 -ac 2", "-movflags +faststart", "-t 11.73333", `-f mp4 D:\out.mp4`} {
+		"-c:v h264_mf -profile:v 100 -b:v 6000000", "-c:a aac -b:a 192k -ar 48000 -ac 2", "-movflags +faststart", "-t 11.73333", `-f mp4 D:\out.mp4`} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("the arguments lack %q:\n%s", want, joined)
 		}
@@ -78,10 +82,9 @@ func TestFilmGraphForTheCombinations(t *testing.T) {
 	if strings.Index(joined, "-i D:\\数据 文件\\b.mp4") > strings.Index(joined, "m.mp3") {
 		t.Error("the music must be the last input")
 	}
-	// Without a font file the font is asked for by name.
-	full.FontFile = ""
-	if g = full.graph(); !strings.Contains(g, "font='Microsoft YaHei'") {
-		t.Error(g)
+	full.HighProfile = false
+	if joinedNoProf := strings.Join(full.args([]string{"a.mp4"}, "m.mp3", "out.mp4"), " "); strings.Contains(joinedNoProf, "-profile:v") {
+		t.Error("fallback args must omit -profile:v")
 	}
 }
 
@@ -274,10 +277,13 @@ func TestFilmIsMadeFromClipsOfDifferentSizesAndSoundTracks(t *testing.T) {
 			t.Errorf("the film lacks %q:\n%s", want, head.Stderr)
 		}
 	}
-	// The .srt has the same lines as the picture: numbered, with times, taken from the narration.
+	// The .srt has the same lines as the picture: UTF-8 BOM, numbered, with times, taken from the narration.
 	srt, e := os.ReadFile(filepath.Join(s.Root(), filmFile(st.ID, ".srt")))
 	if e != nil {
 		t.Fatal(e)
+	}
+	if !bytes.HasPrefix(srt, []byte{0xef, 0xbb, 0xbf}) {
+		t.Fatal("the .srt lacks UTF-8 BOM")
 	}
 	text := string(srt)
 	for _, want := range []string{"1\r\n00:00:00,", "清晨的海边，一只小狗在沙滩上奔跑", "它回头望向远方", "The dog is happy"} {
@@ -420,7 +426,7 @@ func TestFilmRefusesWhatCannotBeMade(t *testing.T) {
 	if plan, _ = s.PlanFilm(canvas.ID, "f1"); plan.FFmpeg {
 		t.Fatal("ffmpeg found where there is none")
 	}
-	if _, e = s.StartFilm(canvas.ID, "f1"); e == nil || !strings.Contains(e.Error(), "完整包里的 ffmpeg") {
+	if _, e = s.StartFilm(canvas.ID, "f1"); e == nil || !strings.Contains(e.Error(), "ffmpeg") || !strings.Contains(e.Error(), "完整包") {
 		t.Fatal(e)
 	}
 	// The music file is gone.
@@ -668,6 +674,12 @@ func TestFilmLeftoversAreGivenUpWhenTheProgramStarts(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	closedFirst := false
+	t.Cleanup(func() {
+		if !closedFirst {
+			s.Dispose()
+		}
+	})
 	s.mu.Lock()
 	s.store.Put("film", "q1", Film{ID: "q1", Status: "queued", CreatedAt: Now(), UpdatedAt: Now()})
 	s.store.Put("film", "r1", Film{ID: "r1", Status: "running", CreatedAt: Now(), UpdatedAt: Now()})
@@ -820,7 +832,7 @@ func TestBuildPinsTheHashOfTheBundledFFmpeg(t *testing.T) {
 	if !strings.Contains(strings.ToLower(script), sum) {
 		t.Fatalf("build.ps1 does not pin the SHA-256 of ffmpeg.exe (%s)", sum)
 	}
-	for _, want := range []string{"ffmpeg.exe", "LICENSE.txt", "来源说明.txt", "-ne $ffmpegExpectedSHA256"} {
+	for _, want := range []string{"ffmpeg.exe", "LICENSE.txt", "COPYING.GPLv3.txt", "THIRD-PARTY.txt", "来源说明.txt", "-ne $ffmpegExpectedSHA256"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("build.ps1 never mentions %s", want)
 		}
@@ -849,5 +861,243 @@ func TestDeletingTheCanvasStopsItsFilms(t *testing.T) {
 	entries, _ := os.ReadDir(filepath.Join(s.Root(), filmDir))
 	if len(entries) != 0 {
 		t.Fatalf("files left behind: %v", entries)
+	}
+}
+
+func TestMusicVolumeChangesLoudnessWithoutNarration(t *testing.T) {
+	ff := testFFmpeg(t)
+	s := testService(t)
+	s.Start(nil)
+	f := filmCanvas(t, s, ff, [][2]int{{240, 426}}, []bool{false}, []string{"一。"}, 4)
+	musicPath := filepath.Join(t.TempDir(), "tone.wav")
+	run := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=4", musicPath)
+	configureHiddenCommand(run)
+	if out, e := run.CombinedOutput(); e != nil {
+		t.Fatal(e, string(out))
+	}
+	m, e := s.ImportMusic(musicPath)
+	if e != nil {
+		t.Fatal(e)
+	}
+	makeAt := func(vol int) float64 {
+		c, _ := s.GetCanvas(f.canvas.ID)
+		for i := range c.Cards {
+			if c.Cards[i].ID == "f1" {
+				c.Cards[i].MusicID, c.Cards[i].MusicName, c.Cards[i].MusicVolume = m.ID, m.Name, &vol
+			}
+		}
+		if _, e := s.SaveCanvas(c); e != nil {
+			t.Fatal(e)
+		}
+		st, e := s.StartFilm(c.ID, "f1")
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.waitFilm(t, st.ID, "done")
+		out := filepath.Join(s.Root(), filmFile(st.ID, ".mp4"))
+		res, _ := ffmpegRun{Exe: ff, Args: []string{"-hide_banner", "-nostdin", "-i", out, "-vn", "-af", "volumedetect", "-f", "null", "-"}}.run(context.Background())
+		re := regexp.MustCompile(`mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB`)
+		match := re.FindStringSubmatch(res.Stderr)
+		if match == nil {
+			t.Fatalf("no mean_volume in stderr:\n%s", res.Stderr)
+		}
+		var db float64
+		fmt.Sscanf(match[1], "%f", &db)
+		return db
+	}
+	low := makeAt(15)
+	high := makeAt(80)
+	if high-low < 6.0 {
+		t.Fatalf("music volume had little effect without narration: 15%%=%.1f dB, 80%%=%.1f dB", low, high)
+	}
+}
+
+func TestShortVideoLongAudioFadesOutAtEndWithTPad(t *testing.T) {
+	ff := testFFmpeg(t)
+	s := testService(t)
+	s.Start(nil)
+	c := newCanvas(t, s, "长音短画")
+	script := scriptCard("s1", "一。")
+	shot := shotCard("h1", "s1", 1)
+	shot.Narration = "一。"
+	id := "clipshortvid"
+	path := filepath.Join(s.Root(), clipFile(id))
+	// Video stream 1.5 s, audio stream 4.0 s: container duration is 4.0 s.
+	cmd := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "color=c=white:size=240x426:rate=24:duration=1.5",
+		"-f", "lavfi", "-i", "sine=frequency=440:sample_rate=32000:duration=4.0",
+		"-c:v", "mpeg4", "-q:v", "5", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", path)
+	configureHiddenCommand(cmd)
+	if out, e := cmd.CombinedOutput(); e != nil {
+		t.Fatal(e, string(out))
+	}
+	info, _ := os.Stat(path)
+	s.mu.Lock()
+	s.store.Put("video_task", id, VideoTask{ID: id, RequestID: id, CanvasID: c.ID, CardID: shot.ID, Status: "succeeded", File: clipFile(id), Bytes: info.Size(), Seconds: 4, CreatedAt: Now(), UpdatedAt: Now()})
+	s.mu.Unlock()
+	shot.Clips = []string{id}
+	c.Cards = []CanvasCard{script, shot, {ID: "f1", Kind: "film", X: 0, Y: 900, W: 380, H: 420, ScriptID: "s1", Title: "한국어 제목 Tiếng Việt 日本語 中文"}}
+	if _, e := s.SaveCanvas(c); e != nil {
+		t.Fatal(e)
+	}
+	st, e := s.StartFilm(c.ID, "f1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	setup := filmSetup{s: s, canvas: c}
+	done := setup.waitFilm(t, st.ID, "done")
+	if done.Seconds < 3.9 || done.Seconds > 4.1 {
+		t.Fatalf("expected ~4s film, got %.2f s", done.Seconds)
+	}
+	out := filepath.Join(s.Root(), filmFile(st.ID, ".mp4"))
+	// Check that video extended past 1.5 s stays bright at 2.0 s, and fades to black at the end.
+	sampleAvg := func(seek string) float64 {
+		cmd := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-ss", seek, "-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-")
+		configureHiddenCommand(cmd)
+		raw, err := cmd.Output()
+		if err != nil || len(raw) == 0 {
+			t.Fatalf("sample frame %s failed: %v (len=%d)", seek, err, len(raw))
+		}
+		var sum int64
+		for _, b := range raw {
+			sum += int64(b)
+		}
+		return float64(sum) / float64(len(raw))
+	}
+	if mid := sampleAvg("2.0"); mid < 200 {
+		t.Fatalf("tpad should keep white frame past 1.5s; avg luma at 2.0s = %.1f", mid)
+	}
+	if tail := sampleAvg("3.96"); tail > 40 {
+		t.Fatalf("expected fade to black at end; avg luma at 3.96s = %.1f", tail)
+	}
+}
+
+func TestFilmPruneAndTempCleanupAndHelpers(t *testing.T) {
+	// Stale iw-film-* temp folders older than 1 hour are removed; fresh ones stay.
+	tmp := t.TempDir()
+	oldDir := filepath.Join(tmp, "iw-film-old")
+	freshDir := filepath.Join(tmp, "iw-film-fresh")
+	otherDir := filepath.Join(tmp, "other-folder")
+	for _, d := range []string{oldDir, freshDir, otherDir} {
+		if e := os.MkdirAll(d, 0o700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	now := time.Now()
+	oldTime := now.Add(-2 * time.Hour)
+	_ = os.Chtimes(oldDir, oldTime, oldTime)
+	cleanStaleFilmTemp(tmp, now, time.Hour)
+	if _, e := os.Stat(oldDir); e == nil {
+		t.Error("old iw-film-* folder was not cleaned")
+	}
+	if _, e := os.Stat(freshDir); e != nil {
+		t.Error("fresh iw-film-* folder must stay")
+	}
+	if _, e := os.Stat(otherDir); e != nil {
+		t.Error("unrelated folder must stay")
+	}
+
+	// Startup cleans .tmp-* files in music/ and unreferenced films/music older than 10 min.
+	root := filepath.Join(t.TempDir(), "data")
+	s, e := NewService(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	closedFirst := false
+	t.Cleanup(func() {
+		if !closedFirst {
+			s.Dispose()
+		}
+	})
+	oldTS := now.Add(-15 * time.Minute).UTC().Format(time.RFC3339Nano)
+	freshTS := now.Add(-2 * time.Minute).UTC().Format(time.RFC3339Nano)
+	_ = os.MkdirAll(filepath.Join(root, filmDir), 0o700)
+	_ = os.MkdirAll(filepath.Join(root, musicDir), 0o700)
+	tmpMusic := filepath.Join(root, musicDir, ".tmp-abc.mp3")
+	_ = os.WriteFile(tmpMusic, []byte("tmp"), 0o600)
+	// Unreferenced stray file (not a record) must NEVER be deleted.
+	nonRecord := filepath.Join(root, filmDir, "manual-keep.mp4")
+	_ = os.WriteFile(nonRecord, []byte("keep"), 0o600)
+
+	c := newCanvas(t, s, "清理测试")
+	c.Cards = []CanvasCard{
+		scriptCard("s1", "一"),
+		{ID: "f1", Kind: "film", X: 0, Y: 0, W: 380, H: 420, ScriptID: "s1", Films: []string{"held1", "chosen1"}, ChosenFilm: "chosen1", MusicID: "mheld", MusicName: "h.mp3"},
+	}
+	if _, e := s.SaveCanvas(c); e != nil {
+		t.Fatal(e)
+	}
+	s.mu.Lock()
+	for _, f := range []Film{
+		{ID: "held1", Status: "succeeded", FinishedAt: oldTS, CreatedAt: oldTS, UpdatedAt: oldTS},
+		{ID: "chosen1", Status: "succeeded", FinishedAt: oldTS, CreatedAt: oldTS, UpdatedAt: oldTS},
+		{ID: "active1", Status: "running", MusicID: "mactive", CreatedAt: oldTS, UpdatedAt: oldTS},
+		{ID: "fresh1", Status: "succeeded", FinishedAt: freshTS, CreatedAt: freshTS, UpdatedAt: freshTS},
+		{ID: "orphan1", Status: "succeeded", FinishedAt: oldTS, CreatedAt: oldTS, UpdatedAt: oldTS},
+	} {
+		_ = s.store.Put("film", f.ID, f)
+		_ = os.WriteFile(filepath.Join(root, filmDir, f.ID+".mp4"), []byte(f.ID), 0o600)
+		_ = os.WriteFile(filepath.Join(root, filmDir, f.ID+".srt"), []byte(f.ID), 0o600)
+	}
+	for _, m := range []MusicFile{
+		{ID: "mheld", Name: "h.mp3", File: "music/mheld.mp3", CreatedAt: oldTS},
+		{ID: "mactive", Name: "a.mp3", File: "music/mactive.mp3", CreatedAt: oldTS},
+		{ID: "mfresh", Name: "f.mp3", File: "music/mfresh.mp3", CreatedAt: freshTS},
+		{ID: "morphan", Name: "o.mp3", File: "music/morphan.mp3", CreatedAt: oldTS},
+	} {
+		_ = s.store.Put("music", m.ID, m)
+		_ = os.WriteFile(filepath.Join(root, m.File), []byte(m.ID), 0o600)
+	}
+	s.mu.Unlock()
+	closedFirst = true
+	s.Dispose()
+
+	s, e = NewService(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.Dispose()
+
+	if _, e := os.Stat(tmpMusic); e == nil {
+		t.Error(".tmp-* music file was not cleaned on startup")
+	}
+	if _, e := os.Stat(nonRecord); e != nil {
+		t.Error("non-record file in films/ must not be deleted")
+	}
+	for _, keep := range []string{"held1", "chosen1", "fresh1"} {
+		if _, e := os.Stat(filepath.Join(root, filmDir, keep+".mp4")); e != nil {
+			t.Errorf("kept film %s missing: %v", keep, e)
+		}
+	}
+	// active1 became failed during recoverFilms; its FinishedAt is Now() (< 10 min) so it is not pruned on this startup.
+	if _, e := os.Stat(filepath.Join(root, filmDir, "orphan1.mp4")); e == nil {
+		t.Error("old orphan film mp4 was not pruned")
+	}
+	if _, e := os.Stat(filepath.Join(root, filmDir, "orphan1.srt")); e == nil {
+		t.Error("old orphan film srt was not pruned")
+	}
+	for _, keep := range []string{"mheld", "mactive", "mfresh"} {
+		if _, e := os.Stat(filepath.Join(root, musicDir, keep+".mp3")); e != nil {
+			t.Errorf("kept music %s missing: %v", keep, e)
+		}
+	}
+	if _, e := os.Stat(filepath.Join(root, musicDir, "morphan.mp3")); e == nil {
+		t.Error("old orphan music was not pruned")
+	}
+
+	// shortFFmpegError & HasFFmpeg.
+	stderr := "[h264_mf @ 000001] MFT error: invalid parameter\nError submitting video frame\nConversion failed!\n"
+	if got := shortFFmpegError(stderr); got != "Error submitting video frame" {
+		t.Errorf("shortFFmpegError = %q", got)
+	}
+	origFF := os.Getenv(ffmpegEnv)
+	t.Setenv(ffmpegEnv, filepath.Join(t.TempDir(), "missing.exe"))
+	if s.HasFFmpeg() {
+		t.Error("HasFFmpeg should be false when missing")
+	}
+	t.Setenv(ffmpegEnv, origFF)
+	testFFmpeg(t)
+	if !s.HasFFmpeg() {
+		t.Error("HasFFmpeg should be true when present")
 	}
 }

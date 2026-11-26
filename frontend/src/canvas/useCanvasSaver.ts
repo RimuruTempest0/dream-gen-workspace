@@ -48,6 +48,7 @@ export const timings = {
 };
 
 export type Saver = {
+  name: string;
   state: SaveState;
   /** Why the last save failed, without the technical marker. */
   error: string;
@@ -210,11 +211,15 @@ export class SaveJob {
     this.dirty = false;
     this.failed = false;
     try {
+      const prevName = this.base.name;
       const saved = await call<Canvas>("SaveCanvas", doc);
       this.base = saved;
       this.error = "";
       this.tries = 0;
       void this.qc.invalidateQueries({ queryKey: ["canvases"] });
+      if (saved.name !== prevName) {
+        for (const l of [...this.listeners]) l();
+      }
     } catch (e) {
       // The customer gave up while this was running: it is of no concern now.
       if (epoch !== this.epoch) return;
@@ -384,6 +389,7 @@ export function useCanvasSaver(
     };
   }, [job]);
   return {
+    name: job.base.name,
     state: job.state,
     error: job.error,
     latest: job.latest,

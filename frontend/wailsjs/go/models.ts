@@ -2202,6 +2202,7 @@ export namespace core {
 	    name: string;
 	    file: string;
 	    bytes: number;
+	    createdAt?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new MusicFile(source);
@@ -2213,6 +2214,7 @@ export namespace core {
 	        this.name = source["name"];
 	        this.file = source["file"];
 	        this.bytes = source["bytes"];
+	        this.createdAt = source["createdAt"];
 	    }
 	}
 	export class NudgeInput {

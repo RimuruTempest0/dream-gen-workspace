@@ -67,14 +67,14 @@ func (s *Service) makeFilm(ctx context.Context, f Film, st *Store, root, program
 	if e != nil {
 		return filmOutput{}, s.fail("film.err.clipUnreadable", "n", f.Shots[0].Order)
 	}
-	spec := filmSpec{Width: w, Height: h, Fade: f.Fade}
+	spec := filmSpec{Width: w, Height: h, Fade: f.Fade, HighProfile: true}
 	var caps []Caption
 	offset := 0.0
 	for i, sh := range f.Shots {
 		frames := framesOf(infos[i].Duration)
 		length := float64(frames) / filmFPS
 		spec.Clips = append(spec.Clips, filmClip{Frames: frames, HasAudio: infos[i].HasAudio})
-		caps = append(caps, captionsOfShot(sh.Narration, infos[i], offset, length)...)
+		caps = append(caps, captionsOfShot(sh.Narration, infos[i], offset, length, f.Fade)...)
 		offset += length
 	}
 	total := spec.seconds()
@@ -86,19 +86,14 @@ func (s *Service) makeFilm(ctx context.Context, f Film, st *Store, root, program
 		return filmOutput{}, s.fail("film.err.work", "error", e)
 	}
 	defer os.RemoveAll(work)
-	if f.Subtitles && len(caps) > 0 {
-		spec.Captions = true
-		if e = os.WriteFile(filepath.Join(work, "sub.ass"), []byte(writeASS(caps, w, h)), 0o600); e != nil {
-			return filmOutput{}, s.fail("film.err.work", "error", e)
-		}
+	title := oneLine(f.Title)
+	var burnCaps []Caption
+	if f.Subtitles {
+		burnCaps = caps
 	}
-	if title := oneLine(f.Title); title != "" {
-		spec.Title = true
-		spec.TitleSize = titleFontSize(title, w, h)
-		if dir := systemFontsDir(); dir != "" {
-			spec.FontFile = filepath.Join(dir, "msyh.ttc")
-		}
-		if e = os.WriteFile(filepath.Join(work, "title.txt"), []byte(title), 0o600); e != nil {
+	if len(burnCaps) > 0 || title != "" {
+		spec.Overlay = true
+		if e = os.WriteFile(filepath.Join(work, "sub.ass"), []byte(writeASS(burnCaps, title, w, h)), 0o600); e != nil {
 			return filmOutput{}, s.fail("film.err.work", "error", e)
 		}
 	}
@@ -150,13 +145,24 @@ func (s *Service) makeFilm(ctx context.Context, f Film, st *Store, root, program
 	if ctx.Err() != nil {
 		return filmOutput{}, ctx.Err()
 	}
-	tail := lastLines(res.Stderr, 12)
+	if runErr != nil && spec.HighProfile {
+		_ = st.appendLog("info", "film", f.ID, s.msg("film.log.output", "output", strings.TrimSpace(res.Stderr)))
+		spec.HighProfile = false
+		args = spec.args(paths, music, partial)
+		_ = st.appendLog("info", "film", f.ID, s.msg("film.log.command", "command", quoteArgs(ff, args), "graph", graph))
+		res, runErr = ffmpegRun{Exe: ff, Dir: work, Args: args, Progress: func(sec float64) {
+			s.film.setProgress(f.ID, filmProgress{Fraction: math.Min(0.99, sec/total), Stage: "encoding"})
+		}}.run(ctx)
+		if ctx.Err() != nil {
+			return filmOutput{}, ctx.Err()
+		}
+	}
 	if runErr != nil {
-		_ = st.appendLog("error", "film", f.ID, s.msg("film.log.output", "output", tail))
-		if mentionsEncoder(tail) {
+		_ = st.appendLog("error", "film", f.ID, s.msg("film.log.output", "output", strings.TrimSpace(res.Stderr)))
+		if mentionsEncoder(res.Stderr) {
 			return filmOutput{}, s.fail("film.err.encoderMissing")
 		}
-		return filmOutput{}, s.fail("film.err.encode", "reason", tail)
+		return filmOutput{}, s.fail("film.err.encode", "reason", shortFFmpegError(res.Stderr))
 	}
 	_ = st.appendLog("info", "film", f.ID, s.msg("film.log.output", "output", lastLines(res.Stderr, 4)))
 	info, e := os.Stat(partial)
@@ -191,4 +197,30 @@ func (s *Service) makeFilm(ctx context.Context, f Film, st *Store, root, program
 func mentionsEncoder(tail string) bool {
 	l := strings.ToLower(tail)
 	return strings.Contains(l, "h264_mf") && (strings.Contains(l, "error") || strings.Contains(l, "could not") || strings.Contains(l, "failed") || strings.Contains(l, "unknown encoder") || strings.Contains(l, "not found"))
+}
+
+// shortFFmpegError extracts a concise single-line reason from ffmpeg's stderr
+// for the card, leaving the full output in the log.
+func shortFFmpegError(stderr string) string {
+	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(stderr, "\r\n", "\n"), "\r", "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" || line == "Conversion failed!" || strings.HasPrefix(line, "Error exiting") || strings.HasPrefix(line, "Exiting") || strings.HasPrefix(line, "frame=") {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			if close := strings.Index(line, "] "); close > 0 && strings.Contains(line[:close], "@") {
+				line = strings.TrimSpace(line[close+2:])
+			}
+		}
+		if line == "" {
+			continue
+		}
+		rs := []rune(line)
+		if len(rs) > 140 {
+			return string(rs[:137]) + "..."
+		}
+		return line
+	}
+	return "ffmpeg error"
 }

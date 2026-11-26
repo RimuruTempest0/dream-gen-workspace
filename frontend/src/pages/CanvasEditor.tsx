@@ -158,6 +158,7 @@ import {
   pendingFilms,
   pendingRequests,
   recordClipRequests,
+  safeExportFilename,
   recordRequests,
   removeCards,
   scriptFootprint,
@@ -630,6 +631,7 @@ function Editor({
   const filmStatesRef = useRef(filmStates);
   filmStatesRef.current = filmStates;
   const filmStarting = useRef(new Set<string>());
+  const [hasFFmpeg, setHasFFmpeg] = useState(true);
   // Which "unsent" answers can be believed (see UnsentTracker), and the order of
   // the answers to the look-ups of images (one that was overtaken is dropped).
   const tracker = useRef(new UnsentTracker());
@@ -1980,7 +1982,7 @@ function Editor({
       try {
         const path = await call<string>(
           "ChooseExportPath",
-          `${initial.name}.${kind}`,
+          safeExportFilename(saverRef.current.name, kind),
         );
         if (!path) return;
         await call("ExportFilmToPath", filmID, kind, path);
@@ -1999,7 +2001,7 @@ function Editor({
         });
       }
     },
-    [initial.name, notification, t],
+    [notification, t],
   );
   const filmReveal = useCallback(
     (filmID: string) => {
@@ -2723,6 +2725,19 @@ function Editor({
     () => new Set(cards.filter(isFilm).map((c) => c.scriptID)),
     [cards],
   );
+  const hasFilmCard = filmScripts.size > 0;
+  useEffect(() => {
+    if (!hasFilmCard) return;
+    let alive = true;
+    call<boolean>("HasFFmpeg")
+      .then((ok) => {
+        if (alive) setHasFFmpeg(ok);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [hasFilmCard]);
   // The place of each script among the scripts (for the accessible names).
   const scriptNo = useMemo(() => {
     const m = new Map<string, number>();
@@ -2821,6 +2836,7 @@ function Editor({
           filmStates,
         ),
         splitting: splits.has(c.scriptID),
+        hasFFmpeg,
       });
     }
     return (
@@ -2922,8 +2938,8 @@ function Editor({
               onClick={() => nav("/canvas")}
             />
           </Tooltip>
-          <h1 className="canvas-title" title={initial.name}>
-            {initial.name}
+          <h1 className="canvas-title" title={saver.name}>
+            {saver.name}
           </h1>
           <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
         </div>

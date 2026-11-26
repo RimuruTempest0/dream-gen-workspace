@@ -206,7 +206,7 @@ func hardSplit(s string, limit float64, wide bool) []string {
 				rest := append([]rune(nil), cur[cut:]...)
 				cur = cur[:cut]
 				flush()
-				cur = []rune(strings.TrimLeft(string(rest), " "))
+				cur = []rune(strings.TrimLeftFunc(string(rest), unicode.IsSpace))
 				width = captionWidth(string(cur), wide)
 			} else {
 				flush()
@@ -343,13 +343,28 @@ func shareTimes(lines []string, from, to float64) []float64 {
 func centi(seconds float64) int { return int(math.Round(seconds*100)) * 10 }
 
 // captionsOfShot gives the lines of one shot their times on the timeline of the
-// film; offset is where the shot's clip starts there, length its length.
-func captionsOfShot(narration string, info clipInfo, offset, length float64) []Caption {
+// film; offset is where the shot's clip starts there, length its length. When
+// fade is true, captions stay outside the 0.3 s fade-in and fade-out.
+func captionsOfShot(narration string, info clipInfo, offset, length float64, fade bool) []Caption {
 	lines := captionsOf(narration)
 	if len(lines) == 0 {
 		return nil
 	}
 	from, to := speechSpan(info, length)
+	if fade {
+		f := math.Min(fadeSeconds, length/3)
+		if length-2*f >= 0.3 {
+			if from < f {
+				from = f
+			}
+			if to > length-f {
+				to = length - f
+			}
+			if to-from < 0.3 {
+				from, to = f, length-f
+			}
+		}
+	}
 	times := shareTimes(lines, from, to)
 	out := make([]Caption, 0, len(lines))
 	at := from
@@ -373,7 +388,7 @@ func captionsOfShot(narration string, info clipInfo, offset, length float64) []C
 		if out[i].Start < out[i-1].End {
 			out[i].Start = out[i-1].End
 			if out[i].End <= out[i].Start {
-				out[i].End = out[i].Start + 10
+				out[i].End = min(end, out[i].Start+10)
 			}
 		}
 	}
@@ -390,17 +405,66 @@ func assTime(ms int) string {
 	return fmt.Sprintf("%d:%02d:%02d.%02d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000/10)
 }
 
-// writeSRT is the .srt file: numbered lines with their times.
+// writeSRT is the .srt file: UTF-8 with BOM, numbered lines with their times.
 func writeSRT(caps []Caption) string {
 	var b strings.Builder
+	b.WriteString("\xef\xbb\xbf")
 	for i, c := range caps {
 		fmt.Fprintf(&b, "%d\r\n%s --> %s\r\n%s\r\n\r\n", i+1, srtTime(c.Start), srtTime(c.End), c.Text)
 	}
 	return b.String()
 }
 
-// The look of the 字幕: one fixed style, white with a black outline, at the foot
-// of the picture, in the system's Microsoft YaHei.
+// fontForText picks a Windows system font suited to the script of text; libass
+// uses DirectWrite so any characters of another script fall back cleanly.
+func fontForText(text string) string {
+	kana, hangul, han := 0, 0, 0
+	for _, r := range text {
+		switch {
+		case unicode.Is(unicode.Hiragana, r), unicode.Is(unicode.Katakana, r):
+			kana++
+		case unicode.Is(unicode.Hangul, r):
+			hangul++
+		case unicode.Is(unicode.Han, r):
+			han++
+		}
+	}
+	switch {
+	case kana > 0:
+		return "Yu Gothic"
+	case hangul > 0 && hangul*2 >= han:
+		return "Malgun Gothic"
+	case han > 0:
+		return "Microsoft YaHei"
+	default:
+		return "Segoe UI"
+	}
+}
+
+// titleFontSize is the size of the 片头标题: 7% of the height, smaller when the
+// title would be wider than 90% of the picture.
+func titleFontSize(title string, width, height int) int {
+	size := int(math.Round(float64(height) * titleSizeRatio))
+	em := 0.0
+	for _, r := range title {
+		switch {
+		case isWide(r):
+			em++
+		case unicode.IsSpace(r):
+			em += 0.35
+		default:
+			em += 0.62
+		}
+	}
+	if em > 0 {
+		if fit := int(math.Floor(float64(width) * titleBox / em)); fit < size {
+			size = fit
+		}
+	}
+	return max(12, size)
+}
+
+// The look of the 字幕: white with a black outline, at the foot of the picture.
 const (
 	captionFont       = "Microsoft YaHei"
 	captionSizeRatio  = 0.045
@@ -462,6 +526,9 @@ func balanceRows(rs []rune, rows int, total, capacity float64) string {
 		if unicode.IsSpace(next) || strings.ContainsRune(closing, next) || strings.ContainsRune(opening, prev) {
 			return false
 		}
+		if unicode.Is(unicode.Hangul, prev) && unicode.Is(unicode.Hangul, next) {
+			return false
+		}
 		return isWide(prev) || isWide(next)
 	}
 	var cuts []int
@@ -517,18 +584,40 @@ func assText(s string) string {
 	return strings.NewReplacer("{", "｛", "}", "｝", "\\", "＼", "\n", " ").Replace(s)
 }
 
-// writeASS is the ASS file that is laid over the picture of the given size.
-func writeASS(caps []Caption, width, height int) string {
+// writeASS is the ASS file that is laid over the picture of the given size:
+// the 字幕 in Default style at the foot and, when title is non-empty, the 片头标题
+// in Title style near the top with a 0.3 s fade in and out.
+func writeASS(caps []Caption, title string, width, height int) string {
 	size := int(math.Round(float64(height) * captionSizeRatio))
 	outline := math.Max(2, math.Round(float64(size)/captionOutlineDiv))
 	foot := int(math.Round(float64(height) * captionFootRatio))
 	side := int(math.Round(float64(width) * captionSideRatio))
+	capFont := captionFont
+	if len(caps) > 0 {
+		var joined strings.Builder
+		for _, c := range caps {
+			joined.WriteString(c.Text)
+		}
+		capFont = fontForText(joined.String())
+	}
 	var b strings.Builder
 	b.WriteString("[Script Info]\r\nScriptType: v4.00+\r\n")
 	fmt.Fprintf(&b, "PlayResX: %d\r\nPlayResY: %d\r\nWrapStyle: 2\r\nScaledBorderAndShadow: yes\r\n\r\n", width, height)
 	b.WriteString("[V4+ Styles]\r\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\r\n")
-	fmt.Fprintf(&b, "Style: Default,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,%g,0,2,%d,%d,%d,1\r\n\r\n", captionFont, size, outline, side, side, foot)
-	b.WriteString("[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n")
+	fmt.Fprintf(&b, "Style: Default,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,%g,0,2,%d,%d,%d,1\r\n", capFont, size, outline, side, side, foot)
+	if title != "" {
+		titleFont := fontForText(title)
+		titleSize := titleFontSize(title, width, height)
+		titleOutline := math.Max(2, math.Round(float64(titleSize)/14.0))
+		titleTop := max(16, (height/3-titleSize)/2)
+		fmt.Fprintf(&b, "Style: Title,%s,%d,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,%g,0,8,%d,%d,%d,1\r\n", titleFont, titleSize, titleOutline, side, side, titleTop)
+	}
+	b.WriteString("\r\n[Events]\r\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\r\n")
+	if title != "" {
+		fadeMs := int(math.Round(titleFade * 1000))
+		end := assTime(int(math.Round(titleSeconds * 1000)))
+		fmt.Fprintf(&b, "Dialogue: 1,0:00:00.00,%s,Title,,0,0,0,,{\\fad(%d,%d)}%s\r\n", end, fadeMs, fadeMs, assText(title))
+	}
 	for _, c := range caps {
 		fmt.Fprintf(&b, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\r\n", assTime(c.Start), assTime(c.End), captionBreaks(assText(c.Text), width, height))
 	}

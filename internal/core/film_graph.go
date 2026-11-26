@@ -9,18 +9,16 @@ package core
 //	              sound track of exactly the same length (silence when the clip has
 //	              none); with the fade transition it fades in and out of black
 //	all clips:    joined with concat (no overlap, so the length is the sum)
-//	picture:      字幕 laid over it (ASS, libass), the 片头标题 (drawtext), nv12
-//	sound:        the clips' sound; with 背景音乐 the music, looped, lowered and
-//	              made lower still while the narration speaks (sidechain), mixed
-//	              in; one loudness pass at the end
+//	picture:      字幕 and 片头标题 laid over it (ASS, libass), nv12
+//	sound:        the clips' sound (normalized first); with 背景音乐 the music,
+//	              looped, at its own set volume and made lower while the narration
+//	              speaks (sidechain), mixed in with a limiter at the end
 
 import (
 	"fmt"
 	"math"
-	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 const (
@@ -55,12 +53,10 @@ type filmSpec struct {
 	Width, Height int
 	Clips         []filmClip
 	Fade          bool
-	// Captions: the working folder holds sub.ass. Title: it holds title.txt, drawn
-	// at TitleSize pixels in the font file (or by font name when FontFile is "").
-	Captions  bool
-	Title     bool
-	TitleSize int
-	FontFile  string
+	// Overlay: the working folder holds sub.ass (字幕 and/or 片头标题).
+	Overlay bool
+	// HighProfile asks h264_mf for H.264 High profile (-profile:v 100).
+	HighProfile bool
 	// Music: input number MusicInput is the music, played at MusicVolume (0 to 1).
 	Music       bool
 	MusicInput  int
@@ -80,13 +76,6 @@ func sec(v float64) string {
 	return strings.TrimRight(strings.TrimRight(strconv.FormatFloat(v, 'f', 5, 64), "0"), ".")
 }
 
-// escapeFilterPath writes a Windows path for the argument of a filter: slashes
-// forward, the colon of the drive escaped.
-func escapeFilterPath(p string) string {
-	p = strings.ReplaceAll(filepath.ToSlash(p), ":", `\:`)
-	return strings.ReplaceAll(p, "'", `'\''`)
-}
-
 // graph is the filter graph of the film: its text and the labels of its two
 // outputs, [vout] and [aout].
 func (f filmSpec) graph() string {
@@ -95,7 +84,7 @@ func (f filmSpec) graph() string {
 	for i, c := range f.Clips {
 		dur := float64(c.Frames) / filmFPS
 		fade := math.Min(fadeSeconds, dur/3)
-		v := fmt.Sprintf("[%d:v:0]scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=%d,setpts=PTS-STARTPTS",
+		v := fmt.Sprintf("[%d:v:0]scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=%d,tpad=stop_mode=clone:stop=-1,trim=end_frame=%d,setpts=PTS-STARTPTS",
 			i, f.Width, f.Height, f.Width, f.Height, filmFPS, c.Frames)
 		if f.Fade {
 			v += fmt.Sprintf(",fade=t=in:st=0:d=%s,fade=t=out:st=%s:d=%s", sec(fade), sec(dur-fade), sec(fade))
@@ -115,29 +104,19 @@ func (f filmSpec) graph() string {
 	}
 	g = append(g, fmt.Sprintf("%sconcat=n=%d:v=1:a=1[vc][ac]", join.String(), len(f.Clips)))
 	chain := []string{}
-	if f.Captions {
+	if f.Overlay {
 		chain = append(chain, "subtitles=sub.ass")
-	}
-	if f.Title {
-		font := "font='Microsoft YaHei'"
-		if f.FontFile != "" {
-			font = "fontfile='" + escapeFilterPath(f.FontFile) + "'"
-		}
-		alpha := fmt.Sprintf("if(lt(t,%s),t/%s,if(lt(t,%s),1,max(0,(%s-t)/%s)))",
-			sec(titleFade), sec(titleFade), sec(titleSeconds-titleFade), sec(titleSeconds), sec(titleFade))
-		chain = append(chain, fmt.Sprintf("drawtext=textfile=title.txt:expansion=none:%s:fontsize=%d:fontcolor=white:borderw=%d:bordercolor=black:x=(w-text_w)/2:y=(h/3-text_h)/2:alpha='%s':enable='lt(t,%s)'",
-			font, f.TitleSize, max(2, f.TitleSize/14), alpha, sec(titleSeconds)))
 	}
 	chain = append(chain, "format=nv12")
 	g = append(g, "[vc]"+strings.Join(chain, ",")+"[vout]")
 	total := f.seconds()
 	if f.Music {
 		g = append(g,
-			"[ac]asplit=2[nar][sc]",
+			fmt.Sprintf("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=%d,asplit=2[nar][sc]", filmAudioRate),
 			fmt.Sprintf("[%d:a:0]aresample=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=duration=%s,asetpts=PTS-STARTPTS,volume=%s,afade=t=in:st=0:d=%s,afade=t=out:st=%s:d=%s[mus]",
 				f.MusicInput, filmAudioRate, sec(total), sec(f.MusicVolume), sec(musicFadeIn), sec(math.Max(0, total-musicFadeOut)), sec(musicFadeOut)),
 			"[mus][sc]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[duck]",
-			fmt.Sprintf("[nar][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=%d[aout]", filmAudioRate),
+			fmt.Sprintf("[nar][duck]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:attack=5:release=50:level=disabled,aresample=%d[aout]", filmAudioRate),
 		)
 	} else {
 		g = append(g, fmt.Sprintf("[ac]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=%d[aout]", filmAudioRate))
@@ -149,29 +128,6 @@ func (f filmSpec) graph() string {
 func bitrate(w, h int) int {
 	b := int(math.Round(float64(w*h)*filmFPS*bitsPerPixel/100000)) * 100000
 	return min(maxBitrate, max(minBitrate, b))
-}
-
-// titleFontSize is the size of the 片头标题: 7% of the height, smaller when the
-// title would be wider than 90% of the picture.
-func titleFontSize(title string, width, height int) int {
-	size := int(math.Round(float64(height) * titleSizeRatio))
-	em := 0.0
-	for _, r := range title {
-		switch {
-		case isWide(r):
-			em++
-		case unicode.IsSpace(r):
-			em += 0.35
-		default:
-			em += 0.62
-		}
-	}
-	if em > 0 {
-		if fit := int(math.Floor(float64(width) * titleBox / em)); fit < size {
-			size = fit
-		}
-	}
-	return max(12, size)
 }
 
 // args are the arguments of the run that makes the film: the input files in
@@ -189,7 +145,13 @@ func (f filmSpec) args(inputs []string, music string, output string) []string {
 		"-/filter_complex", "graph.txt",
 		"-map", "[vout]", "-map", "[aout]", "-map_metadata", "-1",
 		"-r", strconv.Itoa(filmFPS),
-		"-c:v", "h264_mf", "-b:v", strconv.Itoa(bitrate(f.Width, f.Height)), "-g", strconv.Itoa(filmFPS*2),
+		"-c:v", "h264_mf",
+	)
+	if f.HighProfile {
+		a = append(a, "-profile:v", "100")
+	}
+	a = append(a,
+		"-b:v", strconv.Itoa(bitrate(f.Width, f.Height)), "-g", strconv.Itoa(filmFPS*2),
 		"-c:a", "aac", "-b:a", "192k", "-ar", strconv.Itoa(filmAudioRate), "-ac", "2",
 		"-movflags", "+faststart",
 		"-t", sec(f.seconds()),

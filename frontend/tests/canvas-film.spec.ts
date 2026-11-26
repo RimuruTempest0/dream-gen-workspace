@@ -501,7 +501,8 @@ test("the video and the captions are exported through the save-path hook", async
   expect(fs.readFileSync(mp4).equals(fs.readFileSync(original))).toBe(true);
   expect(fs.statSync(mp4).size).toBeGreaterThan(1000);
   const text = fs.readFileSync(srt, "utf8");
-  expect(text).toMatch(/^1\r\n00:00:00,\d{3} --> /);
+  expect(text.startsWith("\uFEFF")).toBe(true);
+  expect(text.slice(1)).toMatch(/^1\r\n00:00:00,\d{3} --> /);
   expect(text).toContain("清晨的海边，风很轻");
   expect(text).toContain("她沿着沙滩慢慢走");
   // Showing it in a folder is asked of the program (QA never opens a window).
@@ -619,6 +620,28 @@ test("both appearances and the five languages, with the accessibility check", as
   await go("SetAppearance", "dark");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("when ffmpeg is missing the card shows the hint and disables make before clicking", async () => {
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+    app.__origHasFFmpeg = app.HasFFmpeg;
+    app.HasFFmpeg = async () => false;
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(filmCard()).toContainText("缺少拼成片需要的 ffmpeg");
+  await expect(makeButton("重拼")).toBeDisabled();
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+    if (app.__origHasFFmpeg) app.HasFFmpeg = app.__origHasFFmpeg;
+  });
 });
 
 test("no errors or warnings were logged while all of this was used", async () => {

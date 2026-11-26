@@ -1,6 +1,6 @@
 {
   "zh-CN": {
-    "film.err.noFFmpeg": "需要完整包里的 ffmpeg，请用完整包覆盖程序目录",
+    "film.err.noFFmpeg": "缺少拼成片需要的 ffmpeg（一键更新不含此组件）。请下载完整包，覆盖程序目录或补齐其中的 ffmpeg 文件夹。",
     "film.err.canceled": "已取消",
     "film.err.interrupted": "程序关闭时还没拼完，已放弃，可以重新拼",
     "film.err.clipMissing": "镜头 {n} 的片段文件找不到了",
@@ -26,7 +26,7 @@
     "film.music.write": "保存音乐文件失败：{error}"
   },
   "en": {
-    "film.err.noFFmpeg": "The final video needs the ffmpeg that comes with the full package. Copy the full package over the program folder.",
+    "film.err.noFFmpeg": "Missing ffmpeg needed to make the final video (one-click update does not include it). Download the full package and copy it over the program folder, or restore its ffmpeg folder.",
     "film.err.canceled": "Canceled",
     "film.err.interrupted": "The program closed before it was finished, so it was given up. You can make it again.",
     "film.err.clipMissing": "The clip file of shot {n} cannot be found.",
@@ -52,7 +52,7 @@
     "film.music.write": "Could not keep the music file: {error}"
   },
   "vi": {
-    "film.err.noFFmpeg": "Cần ffmpeg có trong gói đầy đủ để tạo video hoàn chỉnh. Hãy chép gói đầy đủ đè lên thư mục chương trình.",
+    "film.err.noFFmpeg": "Thiếu ffmpeg cần thiết để ghép video hoàn chỉnh (cập nhật một chạm không kèm thành phần này). Hãy tải gói đầy đủ để chép đè lên thư mục chương trình hoặc bổ sung thư mục ffmpeg.",
     "film.err.canceled": "Đã hủy",
     "film.err.interrupted": "Chương trình đã đóng khi chưa ghép xong nên đã bỏ dở. Bạn có thể ghép lại.",
     "film.err.clipMissing": "Không tìm thấy tệp clip của cảnh quay {n}.",
@@ -78,7 +78,7 @@
     "film.music.write": "Không lưu được tệp nhạc: {error}"
   },
   "ja": {
-    "film.err.noFFmpeg": "完成動画の作成にはフルパッケージに入っている ffmpeg が必要です。フルパッケージをプログラムのフォルダーに上書きしてください。",
+    "film.err.noFFmpeg": "完成動画の作成に必要な ffmpeg が見つかりません（ワンクリック更新には含まれません）。フルパッケージをダウンロードしてプログラムフォルダーに上書きするか、ffmpeg フォルダーを補ってください。",
     "film.err.canceled": "キャンセルしました",
     "film.err.interrupted": "完成する前にプログラムが終了したため中止しました。もう一度作れます。",
     "film.err.clipMissing": "ショット {n} のクリップのファイルが見つかりません。",
@@ -104,7 +104,7 @@
     "film.music.write": "音楽ファイルを保存できませんでした：{error}"
   },
   "ko": {
-    "film.err.noFFmpeg": "완성 영상을 만들려면 전체 패키지에 들어 있는 ffmpeg가 필요합니다. 전체 패키지를 프로그램 폴더에 덮어써 주세요.",
+    "film.err.noFFmpeg": "완성 영상을 만드는 데 필요한 ffmpeg가 없습니다(원클릭 업데이트에는 포함되지 않습니다). 전체 패키지를 내려받아 프로그램 폴더에 덮어쓰거나 ffmpeg 폴더를 채워 넣어 주세요.",
     "film.err.canceled": "취소했습니다",
     "film.err.interrupted": "끝나기 전에 프로그램이 종료되어 중단되었습니다. 다시 만들 수 있습니다.",
     "film.err.clipMissing": "샷 {n}의 클립 파일을 찾을 수 없습니다.",

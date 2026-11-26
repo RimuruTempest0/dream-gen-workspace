@@ -57,6 +57,7 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	}
 	return false
 }
+
 // quit asks the window to close again (through beforeClose).
 func (a *App) quit() {
 	if a.quitHook != nil {
@@ -108,6 +109,7 @@ func (a *App) SetInterfaceLanguage(code string) error {
 	}
 	return nil
 }
+
 // Appearance is the saved appearance: system, light (明) or dark (暗).
 func (a *App) Appearance() string { return a.service.Appearance() }
 
@@ -239,7 +241,29 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 		title = a.msg("app.dialog.saveSrt")
 		label = a.msg("app.filter.srt")
 	}
-	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: filepath.Base(name), Filters: []runtime.FileFilter{{DisplayName: label, Pattern: "*" + ext}}})
+	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: sanitizeExportFilename(name, ext), Filters: []runtime.FileFilter{{DisplayName: label, Pattern: "*" + ext}}})
+}
+
+func sanitizeExportFilename(name, ext string) string {
+	base := filepath.Base(strings.TrimSpace(name))
+	if strings.EqualFold(filepath.Ext(base), ext) {
+		base = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	var b strings.Builder
+	for _, r := range base {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	stem := strings.TrimRight(strings.TrimSpace(b.String()), ". ")
+	switch strings.ToUpper(stem) {
+	case "", ".", "..", "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		stem = "export"
+	}
+	return stem + ext
 }
 func (a *App) ExportAssetToPath(id, path string) error        { return a.service.ExportAsset(id, path) }
 func (a *App) ExportBatchToPath(id, path string) (int, error) { return a.service.ExportBatch(id, path) }
@@ -370,6 +394,7 @@ func (a *App) SaveClipFrame(canvasID string, order int, data string) (core.Asset
 // 成片 on the canvas (0.9.3; see internal/core/film.go). The page saves the canvas,
 // asks StartFilm, writes the film's id on the 成片 card and watches it with
 // CanvasFilmStates. Exporting asks for a place with ChooseExportPath first.
+func (a *App) HasFFmpeg() bool { return a.service.HasFFmpeg() }
 func (a *App) PlanFilm(canvasID, cardID string) (core.FilmPlan, error) {
 	return a.service.PlanFilm(canvasID, cardID)
 }
