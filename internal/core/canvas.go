@@ -22,6 +22,7 @@ const (
 	cardImage  = "image"
 	cardScript = "script"
 	cardShot   = "shot"
+	cardFilm   = "film"
 
 	maxScriptCards    = 5
 	maxShotsPerScript = 30
@@ -124,6 +125,19 @@ type CanvasCard struct {
 	Clips        []string `json:"clips,omitempty"`
 	ChosenClip   string   `json:"chosenClip,omitempty"`
 	ClipRequests []string `json:"clipRequests,omitempty"`
+	// 成片 (0.9.3), a card of kind "film" (it belongs to the script in ScriptID): the
+	// 片头标题, the 转场 ("" or "fade" fades through black, "cut" cuts), the 字幕
+	// ("" or "on" burns them in, "off" does not), the 背景音乐 (its id, the name of
+	// the file it came from and its volume in percent; nil means 30), the films made
+	// (ids, at most 3, oldest first) and the one chosen ("" means the newest).
+	Title       string   `json:"title,omitempty"`
+	Transition  string   `json:"transition,omitempty"`
+	Subtitles   string   `json:"subtitles,omitempty"`
+	MusicID     string   `json:"musicID,omitempty"`
+	MusicName   string   `json:"musicName,omitempty"`
+	MusicVolume *int     `json:"musicVolume,omitempty"`
+	Films       []string `json:"films,omitempty"`
+	ChosenFilm  string   `json:"chosenFilm,omitempty"`
 }
 
 // same compares every field (a card holds lists, so == does not apply).
@@ -133,7 +147,13 @@ func (a CanvasCard) same(b CanvasCard) bool {
 		a.ScriptID == b.ScriptID && a.Order == b.Order && a.Narration == b.Narration && a.Visual == b.Visual &&
 		a.Seconds == b.Seconds && a.Check == b.Check && a.Chosen == b.Chosen &&
 		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests) &&
-		slices.Equal(a.Clips, b.Clips) && a.ChosenClip == b.ChosenClip && slices.Equal(a.ClipRequests, b.ClipRequests)
+		slices.Equal(a.Clips, b.Clips) && a.ChosenClip == b.ChosenClip && slices.Equal(a.ClipRequests, b.ClipRequests) &&
+		a.Title == b.Title && a.Transition == b.Transition && a.Subtitles == b.Subtitles && a.MusicID == b.MusicID && a.MusicName == b.MusicName &&
+		sameInt(a.MusicVolume, b.MusicVolume) && slices.Equal(a.Films, b.Films) && a.ChosenFilm == b.ChosenFilm
+}
+
+func sameInt(a, b *int) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // CanvasLink says that card From is used as a reference of card To; Role names
@@ -252,7 +272,7 @@ func (s *Service) checkCanvas(c *Canvas) error {
 	}
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
 	kinds := make(map[string]string, len(c.Cards))
-	scripts, shots := 0, map[string]int{}
+	scripts, shots, filmCards := 0, map[string]int{}, map[string]int{}
 	numbers := map[string]bool{} // script + number of each shot
 	for _, card := range c.Cards {
 		if !validCanvasID(card.ID) || ids[card.ID] {
@@ -277,12 +297,22 @@ func (s *Service) checkCanvas(c *Canvas) error {
 				return s.fail("canvas.shot.order")
 			}
 			numbers[key] = true
+		case cardFilm:
+			filmCards[card.ScriptID]++
 		}
 	}
 	if scripts > maxScriptCards {
 		return s.fail("canvas.script.max", "max", maxScriptCards)
 	}
 	for _, card := range c.Cards {
+		if card.Kind == cardFilm {
+			if kinds[card.ScriptID] != cardScript {
+				return s.fail("canvas.film.script")
+			}
+			if filmCards[card.ScriptID] > 1 {
+				return s.fail("canvas.film.one")
+			}
+		}
 		if card.Kind != cardShot {
 			continue
 		}
@@ -325,14 +355,16 @@ func (s *Service) checkCanvas(c *Canvas) error {
 // checkCardFields checks what is particular to one kind of card: its own fields
 // are in range and the fields of the other kinds are empty.
 func (s *Service) checkCardFields(card CanvasCard) error {
-	isImage, isScript, isShot := card.Kind == cardImage, card.Kind == cardScript, card.Kind == cardShot
-	if !isImage && !isScript && !isShot {
+	isImage, isScript, isShot, isFilm := card.Kind == cardImage, card.Kind == cardScript, card.Kind == cardShot, card.Kind == cardFilm
+	if !isImage && !isScript && !isShot && !isFilm {
 		return s.fail("canvas.card.kind")
 	}
 	foreign := (!isImage && card.AssetID != "") ||
 		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "")) ||
-		(!isShot && (card.ScriptID != "" || card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
-			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0))
+		(!isShot && !isFilm && card.ScriptID != "") ||
+		(!isShot && (card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
+			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0)) ||
+		(!isFilm && (card.Title != "" || card.Transition != "" || card.Subtitles != "" || card.MusicID != "" || card.MusicName != "" || card.MusicVolume != nil || len(card.Films) > 0 || card.ChosenFilm != ""))
 	if foreign {
 		return s.fail("canvas.card.fields")
 	}
@@ -402,6 +434,8 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		if card.ChosenClip != "" && !slices.Contains(card.Clips, card.ChosenClip) {
 			return s.fail("canvas.shot.chosenClip")
 		}
+	case isFilm:
+		return s.checkFilmFields(card)
 	}
 	return nil
 }
@@ -570,4 +604,40 @@ func (s *Service) DeleteCanvas(id string) error {
 	s.forgetSplitsLocked(id)
 	s.dropUnsentClipsLocked(id)
 	return s.store.Delete("canvas", id)
+}
+
+// checkFilmFields checks a 成片 card: its settings are in range and the lists
+// of films hold what the page can have made.
+func (s *Service) checkFilmFields(card CanvasCard) error {
+	if !validCanvasID(card.ScriptID) {
+		return s.fail("canvas.film.script")
+	}
+	if utf8.RuneCountInString(card.Title) > maxFilmTitleRunes || strings.ContainsFunc(card.Title, unicode.IsControl) {
+		return s.fail("canvas.film.title", "max", maxFilmTitleRunes)
+	}
+	if card.Transition != "" && card.Transition != transitionFade && card.Transition != transitionCut {
+		return s.fail("canvas.film.settings")
+	}
+	if card.Subtitles != "" && card.Subtitles != subtitlesOn && card.Subtitles != subtitlesOff {
+		return s.fail("canvas.film.settings")
+	}
+	if (card.MusicID == "") != (card.MusicName == "") || (card.MusicID != "" && !validMediaID(card.MusicID)) ||
+		utf8.RuneCountInString(card.MusicName) > maxMusicNameRunes || strings.ContainsFunc(card.MusicName, unicode.IsControl) {
+		return s.fail("canvas.film.music")
+	}
+	if card.MusicVolume != nil && (*card.MusicVolume < 0 || *card.MusicVolume > 100) {
+		return s.fail("canvas.film.volume")
+	}
+	if len(card.Films) > maxFilms {
+		return s.fail("canvas.film.lists", "max", maxFilms)
+	}
+	for i, id := range card.Films {
+		if !validCanvasID(id) || slices.Contains(card.Films[:i], id) {
+			return s.fail("canvas.film.lists", "max", maxFilms)
+		}
+	}
+	if card.ChosenFilm != "" && !slices.Contains(card.Films, card.ChosenFilm) {
+		return s.fail("canvas.film.chosen")
+	}
+	return nil
 }

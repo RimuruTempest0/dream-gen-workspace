@@ -40,6 +40,11 @@ func (s *Service) CreateBackup(destination string) error {
 		snapshot.Close()
 		return e
 	}
+	keepFiles, e := keptFilmFiles(snapshot)
+	if e != nil {
+		snapshot.Close()
+		return e
+	}
 	if e = snapshot.Close(); e != nil {
 		return e
 	}
@@ -58,7 +63,7 @@ func (s *Service) CreateBackup(destination string) error {
 		defer f.Close()
 		// A video is compressed already: it is stored, not deflated again.
 		method := zip.Deflate
-		if strings.HasSuffix(entry, ".mp4") {
+		if strings.HasSuffix(entry, ".mp4") || strings.HasPrefix(entry, musicDir+"/") {
 			method = zip.Store
 		}
 		w, e := writer.CreateHeader(&zip.FileHeader{Name: entry, Method: method, Modified: time.Now()})
@@ -70,7 +75,7 @@ func (s *Service) CreateBackup(destination string) error {
 	}
 	e = add(filepath.Join(temp, "app.db"), "app.db")
 	if e == nil {
-		for _, dir := range []string{"images", "references", "thumbnails", "skills", videoDir} {
+		for _, dir := range []string{"images", "references", "thumbnails", "skills", videoDir, filmDir, musicDir} {
 			e = filepath.WalkDir(filepath.Join(s.store.Root, dir), func(path string, d os.DirEntry, walkErr error) error {
 				if walkErr != nil {
 					return walkErr
@@ -84,6 +89,10 @@ func (s *Service) CreateBackup(destination string) error {
 				// A clip no card holds any more (trimmed, abandoned, of a deleted canvas)
 				// stays in the live folder only.
 				if dir == videoDir && strings.HasSuffix(d.Name(), ".mp4") && !keep[strings.TrimSuffix(d.Name(), ".mp4")] {
+					return nil
+				}
+				// A film or a music file no card uses stays in the live folder only.
+				if (dir == filmDir || dir == musicDir) && !keepFiles[strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))] {
 					return nil
 				}
 				rel, e := filepath.Rel(s.store.Root, path)
@@ -244,6 +253,9 @@ func sanitizeBackup(st *Store, lang string) error {
 			}
 		}
 	}
+	if e = sanitizeFilms(st, lang); e != nil {
+		return e
+	}
 	_, e = st.db.Exec("VACUUM")
 	return e
 }
@@ -262,7 +274,7 @@ func (s *Service) RestoreBackup(source string) error {
 			return s.fail("data.restore.busy")
 		}
 	}
-	if s.videoBusyLocked() {
+	if s.videoBusyLocked() || s.filmBusyLocked() {
 		return s.fail("data.restore.busy")
 	}
 	s.paused = true
@@ -285,7 +297,7 @@ func (s *Service) RestoreBackup(source string) error {
 			continue
 		}
 		n := f.Name
-		valid := n == "app.db" || strings.HasPrefix(n, "images/") || strings.HasPrefix(n, "references/") || strings.HasPrefix(n, "thumbnails/") || strings.HasPrefix(n, "skills/") || strings.HasPrefix(n, videoDir+"/")
+		valid := n == "app.db" || strings.HasPrefix(n, "images/") || strings.HasPrefix(n, "references/") || strings.HasPrefix(n, "thumbnails/") || strings.HasPrefix(n, "skills/") || strings.HasPrefix(n, videoDir+"/") || strings.HasPrefix(n, filmDir+"/") || strings.HasPrefix(n, musicDir+"/")
 		if !valid || strings.Contains(n, "\\") || f.Mode()&os.ModeSymlink != 0 {
 			return s.fail("data.restore.badFile")
 		}

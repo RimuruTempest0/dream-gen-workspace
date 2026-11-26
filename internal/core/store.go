@@ -37,7 +37,7 @@ func Now() string { return time.Now().UTC().Format(storedTime) }
 const storedTime = "2006-01-02T15:04:05.000000000Z07:00"
 
 func Open(root string) (*Store, error) {
-	for _, dir := range []string{"references", "images", "thumbnails", "secrets", "skills", "agent-cache", videoDir} {
+	for _, dir := range []string{"references", "images", "thumbnails", "secrets", "skills", "agent-cache", videoDir, filmDir, musicDir} {
 		if e := os.MkdirAll(filepath.Join(root, dir), 0700); e != nil {
 			return nil, e
 		}

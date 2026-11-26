@@ -86,3 +86,24 @@ func openDirectory(path string) error {
 	}
 	return nil
 }
+
+// revealFile opens the folder of a file in Explorer with the file selected.
+func revealFile(path string) error {
+	path, e := filepath.Abs(path)
+	if e != nil {
+		return e
+	}
+	if info, e := os.Stat(path); e != nil || !info.Mode().IsRegular() {
+		return i18n.Fail("film.export.notReady")
+	}
+	verb, _ := windows.UTF16PtrFromString("open")
+	exe, _ := windows.UTF16PtrFromString("explorer.exe")
+	args, e := windows.UTF16PtrFromString(`/select,"` + path + `"`)
+	if e != nil {
+		return e
+	}
+	if e = windows.ShellExecute(0, verb, exe, args, nil, windows.SW_SHOWNORMAL); e != nil {
+		return i18n.Fail("app.openData.failed", "error", e)
+	}
+	return nil
+}

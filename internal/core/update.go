@@ -387,6 +387,10 @@ func (s *Service) StartUpdate() error {
 	if s.videoUnsentLocked() > 0 {
 		return updateBusy(s.msg("update.wait.clips"))
 	}
+	// A film is made again by asking again, but a restart would throw its work away.
+	if s.filmBusyLocked() {
+		return updateBusy(s.msg("update.wait.film"))
+	}
 	exe := filepath.Join(s.upd.staged, "ImageWorkbench.exe")
 	if e = startUpdater(exe, updateFlag, "-pid", fmt.Sprint(os.Getpid()), "-program", s.programDir, "-stage", s.upd.staged, "-lang", s.Language()); e != nil {
 		return s.fail("update.startFailed", "error", e)

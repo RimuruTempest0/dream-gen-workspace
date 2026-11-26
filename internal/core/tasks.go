@@ -475,6 +475,8 @@ func (s *Service) Dashboard() (Summary, error) {
 	}
 	// Clip requests not sent yet, or being sent, would be lost by closing now.
 	r.Active += s.videoUnsentLocked()
+	// A film being made (or waiting) is stopped by closing now.
+	r.Active += s.filmActiveLocked()
 	for status, n := range counts {
 		r.Tasks += n
 		if active(status) {

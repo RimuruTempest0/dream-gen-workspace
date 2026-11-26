@@ -70,6 +70,8 @@ type Service struct {
 	videoWorkers sync.WaitGroup
 	videoDone    chan struct{}
 	videoStarted bool
+	// film is the film being made and its progress (film.go).
+	film filmQueue
 }
 
 const (
@@ -106,7 +108,7 @@ func (s *Service) SetImageConcurrency(n int) error {
 	return nil
 }
 
-func (s *Service) Dispose()     { s.cancel(); s.waitAgent(); s.store.Close() }
+func (s *Service) Dispose()     { s.cancel(); s.waitAgent(); s.waitFilms(); s.store.Close() }
 func (s *Service) StopForExit() { s.mu.Lock(); s.paused = true; s.mu.Unlock(); s.cancel() }
 func (s *Service) StopAllQueued() {
 	s.mu.Lock()
@@ -204,6 +206,11 @@ func NewService(root string) (*Service, error) {
 		cancel()
 		return nil, e
 	}
+	if e = s.recoverFilms(); e != nil {
+		st.Close()
+		cancel()
+		return nil, e
+	}
 	s.inflight = map[string]bool{}
 	s.downloads = map[string]bool{}
 	s.genGateway = map[string]string{}
@@ -239,6 +246,7 @@ func (s *Service) Close() {
 	s.waitAgent()
 	<-s.done
 	s.waitVideo()
+	s.waitFilms()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

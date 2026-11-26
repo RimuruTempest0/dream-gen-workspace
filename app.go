@@ -218,7 +218,7 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 	if ext == "" {
 		ext = ".png"
 	}
-	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".zip" && ext != ".csv" {
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".zip" && ext != ".csv" && ext != ".mp4" && ext != ".srt" {
 		return "", errors.New(a.msg("app.export.format"))
 	}
 	title := a.msg("app.dialog.saveImage")
@@ -230,6 +230,14 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 	if ext == ".csv" {
 		title = a.msg("app.dialog.saveCalls")
 		label = a.msg("app.filter.csv")
+	}
+	if ext == ".mp4" {
+		title = a.msg("app.dialog.saveFilm")
+		label = a.msg("app.filter.film")
+	}
+	if ext == ".srt" {
+		title = a.msg("app.dialog.saveSrt")
+		label = a.msg("app.filter.srt")
 	}
 	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: filepath.Base(name), Filters: []runtime.FileFilter{{DisplayName: label, Pattern: "*" + ext}}})
 }
@@ -358,3 +366,35 @@ func (a *App) RetryClipDownload(requestID string) error {
 func (a *App) SaveClipFrame(canvasID string, order int, data string) (core.Asset, error) {
 	return a.service.SaveClipFrame(canvasID, order, data)
 }
+
+// 成片 on the canvas (0.9.3; see internal/core/film.go). The page saves the canvas,
+// asks StartFilm, writes the film's id on the 成片 card and watches it with
+// CanvasFilmStates. Exporting asks for a place with ChooseExportPath first.
+func (a *App) PlanFilm(canvasID, cardID string) (core.FilmPlan, error) {
+	return a.service.PlanFilm(canvasID, cardID)
+}
+func (a *App) StartFilm(canvasID, cardID string) (core.FilmState, error) {
+	return a.service.StartFilm(canvasID, cardID)
+}
+func (a *App) CanvasFilmStates(ids []string) ([]core.FilmState, error) {
+	return a.service.CanvasFilmStates(ids)
+}
+func (a *App) CancelFilm(id string) error { return a.service.CancelFilm(id) }
+func (a *App) ExportFilmToPath(id, kind, path string) error {
+	return a.service.ExportFilmToPath(id, kind, path)
+}
+
+// RevealFilm shows the film's file in Explorer.
+func (a *App) RevealFilm(id string) error {
+	path, e := a.service.FilmFilePath(id)
+	if e != nil {
+		return e
+	}
+	return a.service.LocalError(revealFile(path))
+}
+
+// ChooseMusicFile asks for a 背景音乐 file ("" when the customer cancels).
+func (a *App) ChooseMusicFile() (string, error) {
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: a.msg("app.dialog.music"), Filters: []runtime.FileFilter{{DisplayName: a.msg("app.filter.music"), Pattern: "*.mp3;*.m4a;*.wav;*.aac;*.flac;*.ogg"}}})
+}
+func (a *App) ImportMusic(path string) (core.MusicFile, error) { return a.service.ImportMusic(path) }

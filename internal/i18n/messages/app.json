@@ -41,7 +41,13 @@
     "app.openData.failed": "无法打开数据目录：{error}",
     "app.openData.windowsOnly": "打开数据目录仅支持 Windows",
     "app.languageInvalid": "界面语言无效",
-    "app.appearanceInvalid": "外观设置无效"
+    "app.appearanceInvalid": "外观设置无效",
+    "app.dialog.saveFilm": "保存成片",
+    "app.filter.film": "MP4 视频",
+    "app.dialog.saveSrt": "保存字幕",
+    "app.filter.srt": "SRT 字幕",
+    "app.dialog.music": "选择背景音乐",
+    "app.filter.music": "音乐文件"
   },
   "en": {
     "app.dialog.dataDirectory": "Choose a new save location (an empty folder)",
@@ -85,7 +91,13 @@
     "app.openData.failed": "Cannot open the data folder: {error}",
     "app.openData.windowsOnly": "Opening the data folder works only on Windows",
     "app.languageInvalid": "Invalid display language",
-    "app.appearanceInvalid": "Invalid appearance"
+    "app.appearanceInvalid": "Invalid appearance",
+    "app.dialog.saveFilm": "Save the final video",
+    "app.filter.film": "MP4 video",
+    "app.dialog.saveSrt": "Save the subtitles",
+    "app.filter.srt": "SRT subtitles",
+    "app.dialog.music": "Choose the background music",
+    "app.filter.music": "Music files"
   },
   "vi": {
     "app.dialog.dataDirectory": "Chọn vị trí lưu mới (một thư mục trống)",
@@ -129,7 +141,13 @@
     "app.openData.failed": "Không mở được thư mục dữ liệu: {error}",
     "app.openData.windowsOnly": "Chỉ mở được thư mục dữ liệu trên Windows",
     "app.languageInvalid": "Ngôn ngữ giao diện không hợp lệ",
-    "app.appearanceInvalid": "Chế độ giao diện không hợp lệ"
+    "app.appearanceInvalid": "Chế độ giao diện không hợp lệ",
+    "app.dialog.saveFilm": "Lưu video hoàn chỉnh",
+    "app.filter.film": "Video MP4",
+    "app.dialog.saveSrt": "Lưu phụ đề",
+    "app.filter.srt": "Phụ đề SRT",
+    "app.dialog.music": "Chọn nhạc nền",
+    "app.filter.music": "Tệp nhạc"
   },
   "ja": {
     "app.dialog.dataDirectory": "新しい保存先を選択（空のフォルダー）",
@@ -173,7 +191,13 @@
     "app.openData.failed": "データフォルダーを開けません：{error}",
     "app.openData.windowsOnly": "データフォルダーを開くのは Windows だけで使えます",
     "app.languageInvalid": "表示言語が無効です",
-    "app.appearanceInvalid": "外観の設定が無効です"
+    "app.appearanceInvalid": "外観の設定が無効です",
+    "app.dialog.saveFilm": "完成動画を保存",
+    "app.filter.film": "MP4 動画",
+    "app.dialog.saveSrt": "字幕を保存",
+    "app.filter.srt": "SRT 字幕",
+    "app.dialog.music": "背景音楽を選ぶ",
+    "app.filter.music": "音楽ファイル"
   },
   "ko": {
     "app.dialog.dataDirectory": "새 저장 위치 선택(빈 폴더)",
@@ -217,6 +241,12 @@
     "app.openData.failed": "데이터 폴더를 열 수 없습니다: {error}",
     "app.openData.windowsOnly": "데이터 폴더 열기는 Windows에서만 됩니다",
     "app.languageInvalid": "표시 언어가 올바르지 않습니다",
-    "app.appearanceInvalid": "화면 모드가 올바르지 않습니다"
+    "app.appearanceInvalid": "화면 모드가 올바르지 않습니다",
+    "app.dialog.saveFilm": "완성 영상 저장",
+    "app.filter.film": "MP4 영상",
+    "app.dialog.saveSrt": "자막 저장",
+    "app.filter.srt": "SRT 자막",
+    "app.dialog.music": "배경 음악 선택",
+    "app.filter.music": "음악 파일"
   }
 }

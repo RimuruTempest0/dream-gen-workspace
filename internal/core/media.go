@@ -138,6 +138,10 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request) {
 		s.serveClipMedia(w, r, rest)
 		return
 	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, MediaPrefix+"film/"); ok {
+		s.serveFilmMedia(w, r, rest)
+		return
+	}
 	id := strings.TrimPrefix(r.URL.Path, MediaPrefix)
 	size := r.URL.Query().Get("size")
 	if !strings.HasPrefix(r.URL.Path, MediaPrefix) || !validMediaID(id) || (size != "thumb" && size != "preview" && size != "full") {
@@ -471,4 +475,70 @@ func makePreview(data []byte) ([]byte, error) {
 		return nil, e
 	}
 	return b.Bytes(), nil
+}
+
+// serveFilmMedia answers GET /media/film/<id> (0.9.3): the finished video of a
+// 成片, with Range. Only a film of the database that succeeded, and only the file
+// films/<id>.mp4.
+func (s *Service) serveFilmMedia(w http.ResponseWriter, r *http.Request, id string) {
+	if !validMediaID(id) {
+		mediaError(w, http.StatusNotFound)
+		return
+	}
+	for attempt := 0; attempt < mediaAttempts; attempt++ {
+		if !s.serveFilm(w, r, id) {
+			return
+		}
+	}
+	mediaError(w, http.StatusServiceUnavailable)
+}
+
+func (s *Service) serveFilm(w http.ResponseWriter, r *http.Request, id string) (retry bool) {
+	m := &s.media
+	s.mu.Lock()
+	var f Film
+	e := s.store.Get("film", id, &f)
+	root := s.store.Root
+	epoch := m.epoch.Load()
+	s.mu.Unlock()
+	if e != nil {
+		if errors.Is(e, sql.ErrNoRows) {
+			mediaError(w, http.StatusNotFound)
+		} else {
+			mediaError(w, http.StatusInternalServerError)
+		}
+		return false
+	}
+	if f.Status != "succeeded" {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	path, e := owned(root, filmFile(id, ".mp4"))
+	if e != nil {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	m.fs.RLock()
+	defer m.fs.RUnlock()
+	if m.epoch.Load() != epoch {
+		return true
+	}
+	file, e := os.Open(path)
+	if e != nil {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	defer file.Close()
+	info, e := file.Stat()
+	if e != nil || !info.Mode().IsRegular() {
+		mediaError(w, http.StatusNotFound)
+		return false
+	}
+	h := w.Header()
+	h.Set("Content-Type", "video/mp4")
+	h.Set("Cache-Control", mediaCacheControl)
+	h.Set("ETag", `"film-`+id+`"`)
+	h.Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "", info.ModTime(), file)
+	return false
 }
