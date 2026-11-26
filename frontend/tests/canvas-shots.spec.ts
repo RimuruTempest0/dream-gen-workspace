@@ -177,6 +177,7 @@ test.afterAll(async () => {
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await browser?.close();
+  server?.closeAllConnections?.();
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
