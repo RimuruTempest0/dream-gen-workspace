@@ -67,6 +67,8 @@ import {
   type ClipState,
   type ClipSubmitted,
   type Connection,
+  type FilmState,
+  type MusicFile,
   type ShotImagePlan,
   type ShotImageState,
   type ShotImageSubmitted,
@@ -114,32 +116,46 @@ import {
 } from "../canvas/useCanvasSaver";
 import {
   CanvasCardView,
+  type FilmInfo,
   type ScriptInfo,
   type ShotInfo,
 } from "../canvas/CanvasCardView";
-import type { CardOps, Field } from "../canvas/TextCards";
+import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
+import type { FilmStats } from "../canvas/FilmCard";
 import {
+  DEFAULT_MUSIC_VOLUME,
+  FILM_SIZE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
   MAX_CLIPS,
   MAX_SCRIPTS,
   UnsentTracker,
+  addFilm,
   addLastFrame,
   applySplit,
   candidateCount,
+  chosenFilmOf,
   clipCount,
+  dropFilm,
+  filmCardOf,
+  filmShotStats,
+  filmSpot,
+  filmsMakingIn,
   forgetClipRequests,
   forgetRequests,
+  isFilm,
   isScript,
   isShot,
   linkBetween,
   mergeClipRequests,
   mergeRequestsCounted,
+  newFilmCard,
   newScriptCard,
   nextShotOf,
   ownStates,
   pendingClipRequests,
+  pendingFilms,
   pendingRequests,
   recordClipRequests,
   recordRequests,
@@ -154,6 +170,7 @@ import {
   staleScripts,
   stillMaking,
   stillMakingClip,
+  stillMakingFilm,
   resolutionsFor,
   updateStates,
   VOICES,
@@ -606,6 +623,13 @@ function Editor({
   const clipPolls = useRef({ asked: 0, applied: 0, failed: 0 });
   const [clipPollError, setClipPollError] = useState("");
   const [framing, setFraming] = useState<Set<string>>(new Set());
+  // 成片: the states of the films written on the 成片 cards.
+  const [filmStates, setFilmStates] = useState<Map<string, FilmState>>(
+    new Map(),
+  );
+  const filmStatesRef = useRef(filmStates);
+  filmStatesRef.current = filmStates;
+  const filmStarting = useRef(new Set<string>());
   // Which "unsent" answers can be believed (see UnsentTracker), and the order of
   // the answers to the look-ups of images (one that was overtaken is dropped).
   const tracker = useRef(new UnsentTracker());
@@ -808,7 +832,23 @@ function Editor({
         message: t("canvas.clips.busyUndo", { count: lost }),
         duration: 8,
       });
-    return lost > 0;
+    // And a 成片 card whose film is being made would be left without a card.
+    const gone = new Set(
+      hist.current.present.cards
+        .filter((c) => !keep.has(c.id))
+        .map((c) => c.id),
+    );
+    const films = filmsMakingIn(
+      hist.current.present.cards,
+      gone,
+      filmStatesRef.current,
+    ).length;
+    if (films > 0 && lost === 0)
+      notification.warning({
+        message: t("canvas.film.busyUndo", { count: films }),
+        duration: 8,
+      });
+    return lost > 0 || films > 0;
   };
   const doUndo = useCallback(() => {
     const h = undo(hist.current);
@@ -843,7 +883,21 @@ function Editor({
       });
       return;
     }
-    // A script takes its shots with it (a shot cannot be saved without one).
+    // A film that is being made has to land on its card: the card (and its
+    // script) stay until it is over.
+    const making = filmsMakingIn(
+      hist.current.present.cards,
+      going,
+      filmStatesRef.current,
+    ).length;
+    if (making > 0) {
+      notification.warning({
+        message: t("canvas.film.busyDelete", { count: making }),
+        duration: 8,
+      });
+      return;
+    }
+    // A script takes its shots and its final video with it (neither can be saved without it).
     change(removeCards(hist.current.present, ids));
     select(new Set());
   }, [change, select, notification, t]);
@@ -1725,6 +1779,246 @@ function Editor({
     [change, framing, initial.id, notification, select, t],
   );
 
+  // ---- 成片: the card, the look-up, asking for a film, exporting ----
+  // The states of the films on the cards. Looked at once the page opens and then
+  // every second while a film waits or is made, else only when something happens.
+  const filmKey = pendingFilms(doc.cards).join(",");
+  const pollFilms = useCallback(async () => {
+    const ids = pendingFilms(hist.current.present.cards);
+    if (!ids.length) return false;
+    let states: FilmState[];
+    try {
+      states = await call<FilmState[]>("CanvasFilmStates", ids);
+    } catch {
+      return true;
+    }
+    const before = filmStatesRef.current;
+    const next = new Map<string, FilmState>();
+    for (const s of states) {
+      const old = before.get(s.id);
+      // The same object while nothing changed: its card is not drawn again.
+      next.set(
+        s.id,
+        old && JSON.stringify(old) === JSON.stringify(s) ? old : s,
+      );
+      const was = old ? stillMakingFilm(before, s.id) : false;
+      if (was && s.state === "done") setAnnouncement(t("canvas.film.say.done"));
+      else if (was && (s.state === "failed" || s.state === "gone"))
+        setAnnouncement(t("canvas.film.say.failed"));
+    }
+    const same =
+      next.size === before.size &&
+      [...next].every(([id, s]) => before.get(id) === s);
+    if (!same) {
+      filmStatesRef.current = next;
+      setFilmStates(next);
+    }
+    return states.some((s) => s.state === "queued" || s.state === "running");
+  }, [t]);
+  useEffect(() => {
+    if (!filmKey) {
+      setFilmStates((old) => (old.size ? new Map() : old));
+      return;
+    }
+    let stopped = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      window.clearTimeout(timer);
+      const active = await pollFilms();
+      if (!stopped) timer = window.setTimeout(tick, active ? 1000 : 10000);
+    };
+    void tick();
+    const off = window.runtime?.EventsOn("tasks:changed", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, EVENT_QUIET_MS);
+    });
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      off?.();
+    };
+  }, [filmKey, pollFilms]);
+
+  /** The button of a script: goes to its 成片 card, making one when there is none. */
+  const makeFilm = useCallback(
+    (scriptID: string) => {
+      const d = hist.current.present;
+      const script = d.cards.find((c) => c.id === scriptID);
+      if (!script || !isScript(script)) return;
+      const existing = filmCardOf(d.cards, scriptID);
+      if (existing) {
+        select(new Set([existing.id]));
+        focusCard(existing.id);
+        return;
+      }
+      if (d.cards.length + 1 > MAX_CARDS) {
+        notification.warning({
+          message: t("canvas.cardsMax", { max: MAX_CARDS }),
+        });
+        return;
+      }
+      const [spot] = placeCards(
+        [FILM_SIZE],
+        filmSpot(d.cards, script),
+        d.cards,
+        FILM_SIZE.w * 2,
+      );
+      const card = newFilmCard(crypto.randomUUID(), scriptID, spot);
+      change({ ...d, cards: [...d.cards, card] });
+      select(new Set([card.id]));
+      focusCard(card.id);
+    },
+    [change, notification, select, t],
+  );
+  /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
+  const filmSet = useCallback(
+    (id: string, patch: FilmPatch) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isFilm(card)) return;
+      const next: Record<string, unknown> = { ...card, ...patch };
+      for (const k of Object.keys(patch))
+        if (next[k] === undefined) delete next[k];
+      // The defaults are written as nothing.
+      if (next.transition === "fade") delete next.transition;
+      if (next.subtitles === "on") delete next.subtitles;
+      if (next.musicVolume === DEFAULT_MUSIC_VOLUME) delete next.musicVolume;
+      if (!next.musicID) {
+        delete next.musicID;
+        delete next.musicName;
+        delete next.musicVolume;
+      }
+      change({
+        ...d,
+        cards: d.cards.map((c) => (c.id === id ? (next as CanvasCard) : c)),
+      });
+    },
+    [change],
+  );
+  const filmMusic = useCallback(
+    async (id: string) => {
+      try {
+        const path = await call<string>("ChooseMusicFile");
+        if (!path) return;
+        const music = await call<MusicFile>("ImportMusic", path);
+        filmSet(id, { musicID: music.id, musicName: music.name });
+      } catch (e) {
+        notification.error({
+          message: t("canvas.film.musicFailed"),
+          description: canvasErrorText(e),
+        });
+      }
+    },
+    [filmSet, notification, t],
+  );
+  const filmStart = useCallback(
+    async (id: string) => {
+      const card = hist.current.present.cards.find((c) => c.id === id);
+      if (!card || !isFilm(card)) return;
+      if (filmStarting.current.has(id)) return;
+      filmStarting.current.add(id);
+      try {
+        // The program makes the film from the canvas as saved.
+        const end = await saverRef.current.flush();
+        if (end !== "saved") {
+          notification.error({ message: t("canvas.clips.notSaved") });
+          return;
+        }
+        const state = await call<FilmState>("StartFilm", initial.id, id);
+        const known = new Map(filmStatesRef.current).set(state.id, state);
+        filmStatesRef.current = known;
+        setFilmStates(known);
+        // The film is written on its card in every undo step.
+        apply(mapAll(hist.current, (d) => addFilm(d, id, state.id, known)));
+        setAnnouncement(t("canvas.film.say.started"));
+      } catch (e) {
+        notification.error({
+          message: t("canvas.film.startFailed"),
+          description: canvasErrorText(e),
+          duration: 0,
+        });
+      } finally {
+        filmStarting.current.delete(id);
+      }
+    },
+    [apply, initial.id, notification, t],
+  );
+  const filmCancel = useCallback(
+    (filmID: string) => {
+      call("CancelFilm", filmID)
+        .catch((e) =>
+          notification.error({
+            message: t("ui.action.failed"),
+            description: canvasErrorText(e),
+          }),
+        )
+        .finally(() => void pollFilms());
+    },
+    [notification, pollFilms, t],
+  );
+  const filmChoose = useCallback(
+    (id: string, filmID: string) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (
+        !card ||
+        !isFilm(card) ||
+        chosenFilmOf(card, filmStatesRef.current) === filmID
+      )
+        return;
+      change({
+        ...d,
+        cards: d.cards.map((c) =>
+          c.id === id ? ({ ...c, chosenFilm: filmID } as CanvasCard) : c,
+        ),
+      });
+    },
+    [change],
+  );
+  const filmExport = useCallback(
+    async (filmID: string, kind: "mp4" | "srt") => {
+      try {
+        const path = await call<string>(
+          "ChooseExportPath",
+          `${initial.name}.${kind}`,
+        );
+        if (!path) return;
+        await call("ExportFilmToPath", filmID, kind, path);
+        notification.success({
+          message: t(
+            kind === "mp4"
+              ? "canvas.film.exportedMp4"
+              : "canvas.film.exportedSrt",
+          ),
+          description: path,
+        });
+      } catch (e) {
+        notification.error({
+          message: t("canvas.film.exportFailed"),
+          description: canvasErrorText(e),
+        });
+      }
+    },
+    [initial.name, notification, t],
+  );
+  const filmReveal = useCallback(
+    (filmID: string) => {
+      call("RevealFilm", filmID).catch((e) =>
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+        }),
+      );
+    },
+    [notification, t],
+  );
+  const filmDismiss = useCallback(
+    (id: string, filmID: string) => {
+      apply(mapAll(hist.current, (d) => dropFilm(d, id, filmID)));
+    },
+    [apply],
+  );
+
   const handlers = useRef<CardOps>(null as unknown as CardOps);
   handlers.current = {
     startEdit,
@@ -1758,6 +2052,15 @@ function Editor({
     redownload,
     dismissClip,
     lastFrame: (id, clipID) => void lastFrame(id, clipID),
+    makeFilm,
+    filmSet,
+    filmStart: (id) => void filmStart(id),
+    filmCancel,
+    filmMusic: (id) => void filmMusic(id),
+    filmChoose,
+    filmExport: (filmID, kind) => void filmExport(filmID, kind),
+    filmReveal,
+    filmDismiss,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -1775,6 +2078,15 @@ function Editor({
       redownload: (...a) => handlers.current.redownload(...a),
       dismissClip: (...a) => handlers.current.dismissClip(...a),
       lastFrame: (...a) => handlers.current.lastFrame(...a),
+      makeFilm: (...a) => handlers.current.makeFilm(...a),
+      filmSet: (...a) => handlers.current.filmSet(...a),
+      filmStart: (...a) => handlers.current.filmStart(...a),
+      filmCancel: (...a) => handlers.current.filmCancel(...a),
+      filmMusic: (...a) => handlers.current.filmMusic(...a),
+      filmChoose: (...a) => handlers.current.filmChoose(...a),
+      filmExport: (...a) => handlers.current.filmExport(...a),
+      filmReveal: (...a) => handlers.current.filmReveal(...a),
+      filmDismiss: (...a) => handlers.current.filmDismiss(...a),
     }),
     [],
   );
@@ -1937,7 +2249,14 @@ function Editor({
         if (card && card.kind !== "image") {
           e.preventDefault();
           if (!e.repeat)
-            startEdit(card.id, card.kind === "script" ? "text" : "visual");
+            startEdit(
+              card.id,
+              card.kind === "script"
+                ? "text"
+                : card.kind === "film"
+                  ? "title"
+                  : "visual",
+            );
           return;
         }
       }
@@ -2399,6 +2718,11 @@ function Editor({
         m.add(c.id);
     return m;
   }, [cards, clipStates]);
+  // The scripts that have a 成片 card.
+  const filmScripts = useMemo(
+    () => new Set(cards.filter(isFilm).map((c) => c.scriptID)),
+    [cards],
+  );
   // The place of each script among the scripts (for the accessible names).
   const scriptNo = useMemo(() => {
     const m = new Map<string, number>();
@@ -2408,6 +2732,8 @@ function Editor({
   const infos = useRef({
     script: new Map<string, ScriptInfo>(),
     shot: new Map<string, ShotInfo>(),
+    film: new Map<string, FilmInfo>(),
+    stats: new Map<string, FilmStats>(),
   });
   const keep = <T extends object>(
     cache: Map<string, T>,
@@ -2426,12 +2752,14 @@ function Editor({
   const visible = inView.map(({ c, n }) => {
     let script: ScriptInfo | undefined;
     let shot: ShotInfo | undefined;
+    let film: FilmInfo | undefined;
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
       script = keep(infos.current.script, c.id, {
         no: scriptNo.get(c.id) ?? n,
         split: splits.get(c.id),
         shotCount: count,
+        hasFilm: filmScripts.has(c.id),
         stale: stale.has(c.id),
         canDraw:
           count > 0 &&
@@ -2471,6 +2799,29 @@ function Editor({
         hasNext: !!nextShotOf(cards, c),
         framing: framing.has(c.id),
       });
+    } else if (isFilm(c)) {
+      // The same numbers give the same object, so the card is not drawn again.
+      const raw = filmShotStats(cards, c.scriptID);
+      const old = infos.current.stats.get(c.id);
+      const stats =
+        old &&
+        old.total === raw.total &&
+        old.withClip === raw.withClip &&
+        old.seconds === raw.seconds &&
+        old.missing.join() === raw.missing.join()
+          ? old
+          : raw;
+      infos.current.stats.set(c.id, stats);
+      film = keep(infos.current.film, c.id, {
+        scriptNo: scriptNo.get(c.scriptID) ?? 0,
+        stats,
+        states: ownStates(
+          infos.current.film.get(c.id)?.states,
+          c.films,
+          filmStates,
+        ),
+        splitting: splits.has(c.scriptID),
+      });
     }
     return (
       <CanvasCardView
@@ -2486,6 +2837,7 @@ function Editor({
         editing={editing?.id === c.id ? editing.field : null}
         script={script}
         shot={shot}
+        film={film}
       />
     );
   });

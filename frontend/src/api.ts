@@ -226,7 +226,28 @@ export type CanvasShotCard = CanvasCardBase & {
   chosenClip?: string;
   clipRequests?: string[];
 };
-export type CanvasCard = CanvasImageCard | CanvasScriptCard | CanvasShotCard;
+// 成片 (0.9.3): the card of the final video of one script. The settings are the ones the
+// next film is made with; films are film ids (at most 3, oldest first).
+export type CanvasFilmCard = CanvasCardBase & {
+  kind: "film";
+  scriptID: string;
+  title?: string;
+  // "" means fade (through black).
+  transition?: "fade" | "cut";
+  // "" means on.
+  subtitles?: "on" | "off";
+  musicID?: string;
+  musicName?: string;
+  // Percent; missing means 30.
+  musicVolume?: number;
+  films?: string[];
+  chosenFilm?: string;
+};
+export type CanvasCard =
+  | CanvasImageCard
+  | CanvasScriptCard
+  | CanvasShotCard
+  | CanvasFilmCard;
 // The result of cutting a script into shots (internal/core/canvas_script.go).
 export type SplitShot = {
   narration: string;
@@ -332,6 +353,41 @@ export type ClipState = {
   lastUnknown?: string;
   problem?: string;
   estimateYuan?: number;
+};
+// 成片 (0.9.3; internal/core/film.go).
+export type FilmPlan = {
+  ffmpeg: boolean;
+  shots: number;
+  withClip: number;
+  missing: number[];
+  seconds: number;
+  musicMissing: boolean;
+};
+export type FilmState = {
+  id: string;
+  state: "queued" | "running" | "done" | "failed" | "canceled" | "gone";
+  progress: number;
+  stage?: "probing" | "encoding";
+  position: number;
+  error?: string;
+  seconds?: number;
+  bytes?: number;
+  width?: number;
+  height?: number;
+  shots: number;
+  captions: number;
+  title?: string;
+  fade: boolean;
+  subtitles: boolean;
+  music?: string;
+  cardID: string;
+  createdAt: string;
+};
+export type MusicFile = {
+  id: string;
+  name: string;
+  file: string;
+  bytes: number;
 };
 export type CanvasLink = {
   id: string;

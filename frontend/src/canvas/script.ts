@@ -3,11 +3,13 @@
 // a browser, and the limits match internal/core/canvas.go.
 import type {
   CanvasCard,
+  CanvasFilmCard,
   CanvasLink,
   CanvasScriptCard,
   CanvasShotCard,
   CanvasSplit,
   ClipState,
+  FilmState,
   ShotImageState,
 } from "../api";
 import type { Rect } from "./geometry";
@@ -89,6 +91,7 @@ const SCRIPT_GAP = 56;
 export const isScript = (c: CanvasCard): c is CanvasScriptCard =>
   c.kind === "script";
 export const isShot = (c: CanvasCard): c is CanvasShotCard => c.kind === "shot";
+export const isFilm = (c: CanvasCard): c is CanvasFilmCard => c.kind === "film";
 
 // ---- the fingerprint -----------------------------------------------------------------
 
@@ -239,12 +242,13 @@ export function applySplit(
 
 /**
  * The ids a delete takes with the cards asked for: a deleted script takes its
- * shots (a shot without its script cannot be saved), and the links that end at
- * any of them go too.
+ * shots and its 成片 card (neither can be saved without the script), and the
+ * links that end at any of them go too.
  */
 export function withDependents(cards: CanvasCard[], ids: Set<string>) {
   const all = new Set(ids);
-  for (const c of cards) if (isShot(c) && all.has(c.scriptID)) all.add(c.id);
+  for (const c of cards)
+    if ((isShot(c) || isFilm(c)) && all.has(c.scriptID)) all.add(c.id);
   return all;
 }
 
@@ -802,4 +806,184 @@ export function yuan(v: number) {
   return v >= 1 || Math.abs(v * 100 - Math.round(v * 100)) < 1e-6
     ? v.toFixed(2)
     : v.toFixed(3);
+}
+
+// ---- 成片 (0.9.3) ------------------------------------------------------------------------
+
+/** The size a new 成片 card has, and the limits of internal/core/canvas.go. */
+export const FILM_SIZE = { w: 380, h: 640 };
+export const MAX_FILMS = 3;
+export const FILM_TITLE_MAX = 40;
+export const DEFAULT_MUSIC_VOLUME = 30;
+const FILM_GAP = 56;
+
+/** The 成片 card of a script (a script has at most one). */
+export function filmCardOf(cards: CanvasCard[], scriptID: string) {
+  return cards.filter(isFilm).find((c) => c.scriptID === scriptID);
+}
+
+export function newFilmCard(
+  id: string,
+  scriptID: string,
+  at: { x: number; y: number },
+): CanvasFilmCard {
+  return {
+    id,
+    kind: "film",
+    x: at.x,
+    y: at.y,
+    w: FILM_SIZE.w,
+    h: FILM_SIZE.h,
+    scriptID,
+  };
+}
+
+/**
+ * Where a new 成片 card of a script is wanted: below the script and its shots,
+ * the left edges level. Returns the middle of the card.
+ */
+export function filmSpot(cards: CanvasCard[], script: CanvasScriptCard) {
+  const mine = [script, ...shotsOf(cards, script.id)];
+  const bottom = Math.max(...mine.map((c) => c.y + c.h));
+  return {
+    x: script.x + FILM_SIZE.w / 2,
+    y: bottom + FILM_GAP + FILM_SIZE.h / 2,
+  };
+}
+
+/** The clip a shot would give a film: the chosen one, else the newest ("" when none). */
+export const filmClipOf = (shot: CanvasShotCard) => chosenClipOf(shot);
+
+/**
+ * What a 成片 card says about its script's shots: how many there are, how many
+ * have a clip, the numbers of the ones that have none, and about how long the
+ * film will be (the seconds asked for every clip with a clip: 估计 + 1).
+ */
+export function filmShotStats(cards: CanvasCard[], scriptID: string) {
+  const shots = shotsOf(cards, scriptID);
+  const missing: number[] = [];
+  let seconds = 0;
+  for (const s of shots) {
+    if (filmClipOf(s)) seconds += Math.min(15, Math.max(3, s.seconds + 1));
+    else missing.push(s.order);
+  }
+  return {
+    total: shots.length,
+    withClip: shots.length - missing.length,
+    missing,
+    seconds,
+  };
+}
+
+/** A film that is waiting or being made (a state not known yet counts as such). */
+export const stillMakingFilm = (states: Map<string, FilmState>, id: string) => {
+  const s = states.get(id);
+  return !s || s.state === "queued" || s.state === "running";
+};
+
+/** All film ids written on 成片 cards, for one look-up. */
+export function pendingFilms(cards: CanvasCard[]) {
+  return cards.filter(isFilm).flatMap((c) => c.films ?? []);
+}
+
+/** The film a card shows as its own: the chosen one, else the newest finished. */
+export function chosenFilmOf(
+  card: CanvasFilmCard,
+  states: Map<string, FilmState>,
+) {
+  const films = card.films ?? [];
+  if (card.chosenFilm && films.includes(card.chosenFilm))
+    return card.chosenFilm;
+  for (let i = films.length - 1; i >= 0; i--)
+    if (states.get(films[i])?.state === "done") return films[i];
+  return "";
+}
+
+/** The film being made (or waiting) on a card, if any. */
+export function filmInProgress(
+  card: CanvasFilmCard,
+  states: Map<string, FilmState>,
+) {
+  return (card.films ?? []).find((id) => stillMakingFilm(states, id)) ?? "";
+}
+
+/**
+ * The document with a new film written on its 成片 card. Films that failed, were
+ * canceled or are gone make way first; when more than three would be kept, the
+ * oldest ones that are not the chosen one are let go (their files stay in the
+ * data folder).
+ */
+export function addFilm(
+  doc: Doc,
+  cardID: string,
+  filmID: string,
+  states: Map<string, FilmState>,
+): Doc {
+  let changed = false;
+  const cards = doc.cards.map((c) => {
+    if (c.id !== cardID || !isFilm(c)) return c;
+    changed = true;
+    let list = (c.films ?? []).filter((id) => {
+      const s = states.get(id);
+      return (
+        !s ||
+        (s.state !== "failed" && s.state !== "canceled" && s.state !== "gone")
+      );
+    });
+    if (!list.includes(filmID)) list.push(filmID);
+    const keep = chosenFilmOf({ ...c, films: list }, states);
+    while (list.length > MAX_FILMS) {
+      const drop = list.findIndex((id) => id !== keep && id !== filmID);
+      list = list.filter((_, i) => i !== drop);
+    }
+    const next: CanvasFilmCard = { ...c, films: list };
+    if (c.chosenFilm && !list.includes(c.chosenFilm)) delete next.chosenFilm;
+    return next;
+  });
+  return changed ? { ...doc, cards } : doc;
+}
+
+/** The document without a film on its card (it failed, was canceled, or the customer let it go). */
+export function dropFilm(doc: Doc, cardID: string, filmID: string): Doc {
+  let changed = false;
+  const cards = doc.cards.map((c) => {
+    if (c.id !== cardID || !isFilm(c) || !c.films?.includes(filmID)) return c;
+    changed = true;
+    const next: CanvasFilmCard = {
+      ...c,
+      films: c.films.filter((id) => id !== filmID),
+    };
+    if (!next.films?.length) delete next.films;
+    if (c.chosenFilm === filmID) delete next.chosenFilm;
+    return next;
+  });
+  return changed ? { ...doc, cards } : doc;
+}
+
+/** The 成片 cards of a delete's cards that have a film still being made. */
+export function filmsMakingIn(
+  cards: CanvasCard[],
+  ids: Set<string>,
+  states: Map<string, FilmState>,
+) {
+  return cards
+    .filter(isFilm)
+    .filter(
+      (c) =>
+        ids.has(c.id) &&
+        (c.films ?? []).some((f) => stillMakingFilm(states, f)),
+    );
+}
+
+/** Seconds as "1:05" for a film's length. */
+export function clock(seconds: number) {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** A file size as "12.3 MB" (or "850 KB"). */
+export function megabytes(bytes: number) {
+  return bytes >= 1 << 20
+    ? `${(bytes / (1 << 20)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

@@ -5,10 +5,11 @@
 // commit once at the end.
 import { memo, type CSSProperties } from "react";
 import { useI18n } from "../i18n";
-import type { CanvasCard, ClipState, ShotImageState } from "../api";
+import type { CanvasCard, ClipState, FilmState, ShotImageState } from "../api";
 import type { Corner, Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
-import { SCRIPT_SIZE, SHOT_SIZE } from "./script";
+import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
+import { FilmDoc, type FilmStats } from "./FilmCard";
 import {
   ScriptDoc,
   ShotDoc,
@@ -22,7 +23,7 @@ const corners: Corner[] = ["nw", "ne", "sw", "se"];
 /** What a 文字稿 card needs to know besides itself. */
 export type ScriptInfo = Pick<
   ScriptProps,
-  "split" | "shotCount" | "stale" | "canDraw" | "canClip"
+  "split" | "shotCount" | "stale" | "canDraw" | "canClip" | "hasFilm"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -45,6 +46,17 @@ export type ShotInfo = {
   framing: boolean;
 };
 
+/** And a 成片 card. */
+export type FilmInfo = {
+  /** The script's own place among the scripts of the canvas (from 1), for the accessible name. */
+  scriptNo: number;
+  stats: FilmStats;
+  /** Only the states of this card's own films. */
+  states: Map<string, FilmState>;
+  /** The script of this card is being split again. */
+  splitting: boolean;
+};
+
 export type CardViewProps = {
   card: CanvasCard;
   /** 1-based number in the canvas, for the accessible name. */
@@ -62,11 +74,16 @@ export type CardViewProps = {
   editing: Field | null;
   script?: ScriptInfo;
   shot?: ShotInfo;
+  film?: FilmInfo;
 };
 
 /** The width a text card is laid out at; the page scales it to the card's. */
 export const designWidth = (kind: CanvasCard["kind"]) =>
-  kind === "script" ? SCRIPT_SIZE.w : SHOT_SIZE.w;
+  kind === "script"
+    ? SCRIPT_SIZE.w
+    : kind === "film"
+      ? FILM_SIZE.w
+      : SHOT_SIZE.w;
 
 export const CanvasCardView = memo(function CanvasCardView({
   card,
@@ -80,6 +97,7 @@ export const CanvasCardView = memo(function CanvasCardView({
   editing,
   script,
   shot,
+  film,
 }: CardViewProps) {
   // Read for the language: a switch renders the card again in the new one.
   const { t } = useI18n();
@@ -91,7 +109,9 @@ export const CanvasCardView = memo(function CanvasCardView({
             script: shot?.scriptNo ?? 0,
             n: card.order,
           })
-        : t("canvas.card.label", { n });
+        : card.kind === "film"
+          ? t("canvas.card.labelFilm", { script: film?.scriptNo ?? 0 })
+          : t("canvas.card.label", { n });
   const label = name + (selected ? `, ${t("canvas.card.selected")}` : "");
   const text = card.kind !== "image";
   const base = designWidth(card.kind);
@@ -133,6 +153,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           stale={script.stale}
           canDraw={script.canDraw}
           canClip={script.canClip}
+          hasFilm={script.hasFilm}
         />
       )}
       {card.kind === "shot" && shot && (
@@ -149,6 +170,17 @@ export const CanvasCardView = memo(function CanvasCardView({
           clipStates={shot.clipStates}
           hasNext={shot.hasNext}
           framing={shot.framing}
+        />
+      )}
+      {card.kind === "film" && film && (
+        <FilmDoc
+          card={card}
+          editing={editing}
+          active={tabbable || selected}
+          stats={film.stats}
+          states={film.states}
+          splitting={film.splitting}
+          ops={ops}
         />
       )}
       {handles &&

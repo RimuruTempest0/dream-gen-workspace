@@ -603,6 +603,7 @@ func (s *Service) DeleteCanvas(id string) error {
 	}
 	s.forgetSplitsLocked(id)
 	s.dropUnsentClipsLocked(id)
+	s.cancelFilmsOfLocked(id)
 	return s.store.Delete("canvas", id)
 }
 

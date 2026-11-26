@@ -10,3 +10,6 @@ import "time"
 func SetTestVideoTimes(first, every, resend time.Duration) {
 	videoFirstPoll, videoPollEvery, videoResendWait = first, every, resend
 }
+
+// SetTestFilmDelay makes a film wait this long before ffmpeg runs (desktop QA).
+func SetTestFilmDelay(d time.Duration) { filmTestDelay = d }

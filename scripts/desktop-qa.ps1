@@ -33,6 +33,9 @@ if (-not (Test-Path '.tools\desktop-qa\runtime\msedgewebview2.exe')) {
     if (-not $runtimeTarget) { throw 'No WebView2 fixed runtime found for desktop QA' }
     New-Item -ItemType Junction -Path '.tools\desktop-qa\runtime' -Target $runtimeTarget | Out-Null }
 $env:IMAGEWORKBENCH_DATA_DIR = Join-Path $projectRoot ('.tools\qa-data-' + [guid]::NewGuid().ToString('N'))
+# The QA program folder has no ffmpeg\ (the full package does): the final video of the canvas
+# uses the development copy, as the Go tests do (IW_FFMPEG).
+if (-not $env:IW_FFMPEG -and (Test-Path '.tools\ffmpeg\bin\ffmpeg.exe')) { $env:IW_FFMPEG = (Resolve-Path '.tools\ffmpeg\bin\ffmpeg.exe').Path }
 $agentDir = Join-Path $projectRoot '.tools\desktop-qa\agent\claude-code'
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
 Copy-Item -LiteralPath '.tools\claude-code\claude.exe' -Destination (Join-Path $agentDir 'claude.exe') -Force

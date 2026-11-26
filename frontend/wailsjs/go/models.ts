@@ -734,6 +734,14 @@ export namespace core {
 	    clips?: string[];
 	    chosenClip?: string;
 	    clipRequests?: string[];
+	    title?: string;
+	    transition?: string;
+	    subtitles?: string;
+	    musicID?: string;
+	    musicName?: string;
+	    musicVolume?: number;
+	    films?: string[];
+	    chosenFilm?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasCard(source);
@@ -765,6 +773,14 @@ export namespace core {
 	        this.clips = source["clips"];
 	        this.chosenClip = source["chosenClip"];
 	        this.clipRequests = source["clipRequests"];
+	        this.title = source["title"];
+	        this.transition = source["transition"];
+	        this.subtitles = source["subtitles"];
+	        this.musicID = source["musicID"];
+	        this.musicName = source["musicName"];
+	        this.musicVolume = source["musicVolume"];
+	        this.films = source["films"];
+	        this.chosenFilm = source["chosenFilm"];
 	    }
 	}
 	export class CanvasViewport {
@@ -1410,6 +1426,74 @@ export namespace core {
 		    }
 		    return a;
 		}
+	}
+	export class FilmPlan {
+	    ffmpeg: boolean;
+	    shots: number;
+	    withClip: number;
+	    missing: number[];
+	    seconds: number;
+	    musicMissing: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ffmpeg = source["ffmpeg"];
+	        this.shots = source["shots"];
+	        this.withClip = source["withClip"];
+	        this.missing = source["missing"];
+	        this.seconds = source["seconds"];
+	        this.musicMissing = source["musicMissing"];
+	    }
+	}
+	export class FilmState {
+	    id: string;
+	    state: string;
+	    progress: number;
+	    stage?: string;
+	    position: number;
+	    error?: string;
+	    seconds?: number;
+	    bytes?: number;
+	    width?: number;
+	    height?: number;
+	    shots: number;
+	    captions: number;
+	    title?: string;
+	    fade: boolean;
+	    subtitles: boolean;
+	    music?: string;
+	    cardID: string;
+	    createdAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.state = source["state"];
+	        this.progress = source["progress"];
+	        this.stage = source["stage"];
+	        this.position = source["position"];
+	        this.error = source["error"];
+	        this.seconds = source["seconds"];
+	        this.bytes = source["bytes"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.shots = source["shots"];
+	        this.captions = source["captions"];
+	        this.title = source["title"];
+	        this.fade = source["fade"];
+	        this.subtitles = source["subtitles"];
+	        this.music = source["music"];
+	        this.cardID = source["cardID"];
+	        this.createdAt = source["createdAt"];
+	    }
 	}
 	export class GatewayCall {
 	    taskID: string;
@@ -2113,6 +2197,24 @@ export namespace core {
 		}
 	}
 	
+	export class MusicFile {
+	    id: string;
+	    name: string;
+	    file: string;
+	    bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.file = source["file"];
+	        this.bytes = source["bytes"];
+	    }
+	}
 	export class NudgeInput {
 	    requestID: string;
 	    taskID: string;

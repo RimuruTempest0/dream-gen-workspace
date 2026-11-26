@@ -207,3 +207,15 @@ func TestLongCaptionsAreBrokenIntoRowsThatFit(t *testing.T) {
 		}
 	}
 }
+
+func TestARowBreaksAtACommaWhenOneIsNearTheMiddle(t *testing.T) {
+	got := captionBreaks("清晨的海边，一只小狗在沙滩上奔跑", 768, 1376)
+	if got != `清晨的海边，\N一只小狗在沙滩上奔跑` {
+		t.Fatal(got)
+	}
+	// Not when the comma is far from the middle: the rows are then balanced by width.
+	got = captionBreaks("好，我们现在一起去海边看日出吧朋友", 768, 1376)
+	if strings.HasPrefix(got, `好，\N`) {
+		t.Fatal(got)
+	}
+}

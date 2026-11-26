@@ -10,7 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// filmTestDelay is zero except in the desktop QA build (see video_qa.go).
+var filmTestDelay time.Duration
 
 // filmOutput is what a finished film is.
 type filmOutput struct {
@@ -113,6 +117,18 @@ func (s *Service) makeFilm(ctx context.Context, f Film, st *Store, root, program
 		}
 		music = p
 		spec.Music, spec.MusicInput, spec.MusicVolume = true, len(paths), float64(f.MusicVolume)/100
+	}
+	// Desktop QA only: a film waits (and says how far it is) before ffmpeg runs.
+	if filmTestDelay > 0 {
+		start := time.Now()
+		for time.Since(start) < filmTestDelay {
+			s.film.setProgress(f.ID, filmProgress{Fraction: 0.5 * float64(time.Since(start)) / float64(filmTestDelay), Stage: "encoding"})
+			select {
+			case <-ctx.Done():
+				return filmOutput{}, ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
 	}
 	graph := spec.graph()
 	if e = os.WriteFile(filepath.Join(work, "graph.txt"), []byte(graph), 0o600); e != nil {

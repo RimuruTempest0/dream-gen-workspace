@@ -826,3 +826,28 @@ func TestBuildPinsTheHashOfTheBundledFFmpeg(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletingTheCanvasStopsItsFilms(t *testing.T) {
+	ff := testFFmpeg(t)
+	filmTestDelay = 30 * time.Second
+	t.Cleanup(func() { filmTestDelay = 0 })
+	s := testService(t)
+	s.Start(nil)
+	f := filmCanvas(t, s, ff, [][2]int{{240, 426}, {240, 426}}, []bool{true, true}, []string{"一。", "二。"}, 2)
+	st, e := s.StartFilm(f.canvas.ID, "f1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	waitFor(t, "the film to run", func() bool {
+		got, _ := s.CanvasFilmStates([]string{st.ID})
+		return got[0].State == "running" && got[0].Progress > 0
+	})
+	if e = s.DeleteCanvas(f.canvas.ID); e != nil {
+		t.Fatal(e)
+	}
+	f.waitFilm(t, st.ID, "canceled")
+	entries, _ := os.ReadDir(filepath.Join(s.Root(), filmDir))
+	if len(entries) != 0 {
+		t.Fatalf("files left behind: %v", entries)
+	}
+}

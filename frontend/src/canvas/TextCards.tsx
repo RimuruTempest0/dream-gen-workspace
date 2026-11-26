@@ -23,6 +23,7 @@ import {
   LoadingOutlined,
   PictureOutlined,
   PlayCircleOutlined,
+  PlaySquareOutlined,
   VideoCameraOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -30,6 +31,7 @@ import { durationText } from "../ui";
 import { useI18n, type MessageKey } from "../i18n";
 import { fill } from "../i18n/fill";
 import type {
+  CanvasFilmCard,
   CanvasScriptCard,
   CanvasShotCard,
   CanvasSplit,
@@ -47,7 +49,7 @@ import {
   chosenOf,
 } from "./script";
 
-export type Field = "text" | "look" | "visual";
+export type Field = "text" | "look" | "visual" | "title";
 
 /** What a card can ask the page to do. Stable for the life of the page. */
 export type CardOps = {
@@ -65,7 +67,25 @@ export type CardOps = {
   redownload: (requestID: string) => void;
   dismissClip: (id: string, requestID: string) => void;
   lastFrame: (id: string, clipID: string) => void;
+  // 成片 (0.9.3)
+  makeFilm: (scriptID: string) => void;
+  filmSet: (id: string, patch: FilmPatch) => void;
+  filmStart: (id: string) => void;
+  filmCancel: (filmID: string) => void;
+  filmMusic: (id: string) => void;
+  filmChoose: (id: string, filmID: string) => void;
+  filmExport: (filmID: string, kind: "mp4" | "srt") => void;
+  filmReveal: (filmID: string) => void;
+  filmDismiss: (id: string, filmID: string) => void;
 };
+
+/** What a 成片 card's settings can be changed to (one undo step each). */
+export type FilmPatch = Partial<
+  Pick<
+    CanvasFilmCard,
+    "transition" | "subtitles" | "musicVolume" | "musicID" | "musicName"
+  >
+>;
 
 /** The clip that is playing now: starting another one stops it. */
 let playing: HTMLVideoElement | null = null;
@@ -75,20 +95,25 @@ let playing: HTMLVideoElement | null = null;
  * the button becomes a player (metadata only, with controls) and starts it. Its
  * keys are the player's own (Space plays, arrows seek), never the canvas's.
  */
-function ClipPlayer({
-  clipID,
-  n,
+export function Player({
+  src,
+  play,
+  label,
   tab,
+  className = "doc-clip-video",
+  buttonClass = "doc-clip-play",
 }: {
-  clipID: string;
-  n: number;
+  src: string;
+  play: string;
+  label: string;
   tab: number;
+  className?: string;
+  buttonClass?: string;
 }) {
-  const { t } = useI18n();
   const [loaded, setLoaded] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
-  // Another clip is shown: back to the button.
-  useEffect(() => setLoaded(false), [clipID]);
+  // Another video is shown: back to the button.
+  useEffect(() => setLoaded(false), [src]);
   useEffect(() => {
     if (!loaded) return;
     // The button that was pressed is gone: the keyboard goes to the player.
@@ -105,31 +130,31 @@ function ClipPlayer({
     return (
       <button
         type="button"
-        className="doc-clip-play"
+        className={buttonClass}
         data-nodrag
         tabIndex={tab}
-        aria-label={t("canvas.clip.play", { n })}
+        aria-label={play}
         onClick={() => setLoaded(true)}
       >
         <PlayCircleOutlined aria-hidden="true" />
-        <span>{t("canvas.clip.play", { n })}</span>
+        <span>{play}</span>
       </button>
     );
   return (
     <div
-      className="doc-clip-video"
+      className={className}
       data-nodrag
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
     >
       <video
         ref={video}
-        src={`/media/clip/${encodeURIComponent(clipID)}`}
+        src={src}
         controls
         playsInline
         preload="metadata"
         tabIndex={tab}
-        aria-label={t("canvas.clip.player", { n })}
+        aria-label={label}
         onPlay={(e) => {
           if (playing && playing !== e.currentTarget) playing.pause();
           playing = e.currentTarget;
@@ -142,6 +167,27 @@ function ClipPlayer({
         }}
       />
     </div>
+  );
+}
+
+/** A clip of a shot, played by Player. */
+function ClipPlayer({
+  clipID,
+  n,
+  tab,
+}: {
+  clipID: string;
+  n: number;
+  tab: number;
+}) {
+  const { t } = useI18n();
+  return (
+    <Player
+      src={`/media/clip/${encodeURIComponent(clipID)}`}
+      play={t("canvas.clip.play", { n })}
+      label={t("canvas.clip.player", { n })}
+      tab={tab}
+    />
   );
 }
 
@@ -170,7 +216,7 @@ function Elapsed({ since }: { since: string }) {
  * button, or the textarea while it is being edited. Double-clicking the text or
  * pressing Enter on the card starts the edit too (the page handles those).
  */
-function TextField({
+export function TextField({
   id,
   field,
   label,
@@ -185,6 +231,7 @@ function TextField({
   lines,
   hint,
   locked,
+  single,
 }: {
   id: string;
   field: Field;
@@ -202,6 +249,8 @@ function TextField({
   hint?: string;
   /** The text cannot be edited for now (its card is about to be replaced). */
   locked?: boolean;
+  /** One line: Enter ends the edit and a line break is never kept. */
+  single?: boolean;
 }) {
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -225,6 +274,10 @@ function TextField({
     // ends the edit and puts the keyboard back on the card.
     e.stopPropagation();
     if (e.key === "Escape") {
+      e.preventDefault();
+      ops.endEdit(id, field, true);
+    } else if (single && e.key === "Enter") {
+      // A single line: Enter is the end of it.
       e.preventDefault();
       ops.endEdit(id, field, true);
     }
@@ -252,17 +305,20 @@ function TextField({
         <>
           <textarea
             ref={box}
-            className="doc-input"
+            className={single ? "doc-input is-single" : "doc-input"}
             data-nodrag
             aria-labelledby={labelId}
             aria-invalid={empty || undefined}
             maxLength={max}
+            rows={single ? 1 : undefined}
             value={draft}
             onChange={(e) => {
-              setDraft(e.target.value);
+              const value = single
+                ? e.target.value.replace(/[\r\n]+/g, " ")
+                : e.target.value;
+              setDraft(value);
               // An empty required text is not written: it would not save.
-              if (!(required && !e.target.value.trim()))
-                ops.change(id, field, e.target.value);
+              if (!(required && !value.trim())) ops.change(id, field, value);
             }}
             onBlur={() => ops.endEdit(id, field, false)}
             onKeyDown={onKey}
@@ -300,6 +356,8 @@ export type ScriptProps = {
   canDraw: boolean;
   /** Some shot of this script has a picture and none is waiting for a clip. */
   canClip: boolean;
+  /** The script already has a 成片 card (its button then goes to it). */
+  hasFilm: boolean;
   ops: CardOps;
 };
 
@@ -312,6 +370,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   stale,
   canDraw,
   canClip,
+  hasFilm,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
@@ -398,6 +457,15 @@ export const ScriptDoc = memo(function ScriptDoc({
             onClick={() => ops.makeClips(card.id)}
           >
             {t("canvas.script.makeClips")}
+          </Button>
+          <Button
+            size="small"
+            icon={<PlaySquareOutlined aria-hidden="true" />}
+            disabled={shotCount === 0 || running}
+            tabIndex={tab}
+            onClick={() => ops.makeFilm(card.id)}
+          >
+            {t(hasFilm ? "canvas.script.openFilm" : "canvas.script.makeFilm")}
           </Button>
         </div>
       </footer>

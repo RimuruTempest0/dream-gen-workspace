@@ -419,6 +419,25 @@ func (s *Service) CancelFilm(id string) error {
 	if s.store.Get("film", id, &f) != nil {
 		return s.fail("canvas.film.gone")
 	}
+	return s.cancelFilmLocked(f)
+}
+
+// cancelFilmsOfLocked stops the films of a canvas that is deleted: with no card to
+// land on they would only fill the data folder.
+func (s *Service) cancelFilmsOfLocked(canvasID string) {
+	all, e := List[Film](s.store, "film")
+	if e != nil {
+		return
+	}
+	for _, f := range all {
+		if f.CanvasID == canvasID && activeFilm(f.Status) {
+			_ = s.cancelFilmLocked(f)
+		}
+	}
+}
+
+func (s *Service) cancelFilmLocked(f Film) error {
+	id := f.ID
 	switch f.Status {
 	case "queued":
 		f.Status, f.Error, f.FinishedAt, f.UpdatedAt = "canceled", s.msg("film.err.canceled"), Now(), Now()

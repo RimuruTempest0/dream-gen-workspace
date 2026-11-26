@@ -427,7 +427,7 @@ func captionBreaks(text string, width, height int) string {
 		return text
 	}
 	rows := int(math.Ceil(total / capacity))
-	return balanceRows([]rune(text), rows, total)
+	return balanceRows([]rune(text), rows, total, capacity)
 }
 
 // glyphEm is the width of a character in units of a Chinese character.
@@ -446,8 +446,9 @@ func glyphEm(r rune) float64 {
 }
 
 // balanceRows breaks a line into rows of about equal width, at a space or between
-// wide characters (not before a closing mark or after an opening one).
-func balanceRows(rs []rune, rows int, total float64) string {
+// wide characters (not before a closing mark or after an opening one). A break
+// right after a comma is preferred when it is near the middle and both rows fit.
+func balanceRows(rs []rune, rows int, total, capacity float64) string {
 	const closing = "。，、！？；：）」』”’》】,.!?;:)\"'…"
 	const opening = "（「『“‘《【(\"'"
 	ok := func(i int) bool { // may a row begin at rs[i]?
@@ -473,6 +474,9 @@ func balanceRows(rs []rune, rows int, total float64) string {
 		for i := range rs {
 			if i > last && ok(i) {
 				d := math.Abs(acc - target)
+				if rows == 2 && strings.ContainsRune(clauseMarks, rs[i-1]) && acc <= capacity && total-acc <= capacity && d <= 3 {
+					d -= 2.5
+				}
 				if d < bestDist {
 					best, bestDist = i, d
 				}

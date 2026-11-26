@@ -34,6 +34,10 @@ export function CancelConnectionTest(arg1) {
   return window['go']['main']['App']['CancelConnectionTest'](arg1);
 }
 
+export function CancelFilm(arg1) {
+  return window['go']['main']['App']['CancelFilm'](arg1);
+}
+
 export function CancelTask(arg1) {
   return window['go']['main']['App']['CancelTask'](arg1);
 }
@@ -48,6 +52,10 @@ export function CanvasClipStates(arg1) {
 
 export function CanvasCloseHeld() {
   return window['go']['main']['App']['CanvasCloseHeld']();
+}
+
+export function CanvasFilmStates(arg1) {
+  return window['go']['main']['App']['CanvasFilmStates'](arg1);
 }
 
 export function CanvasFlushed() {
@@ -92,6 +100,10 @@ export function ChooseExportPath(arg1) {
 
 export function ChooseFeedbackPath() {
   return window['go']['main']['App']['ChooseFeedbackPath']();
+}
+
+export function ChooseMusicFile() {
+  return window['go']['main']['App']['ChooseMusicFile']();
 }
 
 export function ChooseSkillSource(arg1) {
@@ -180,6 +192,10 @@ export function ExportDiagnosticsToPath(arg1) {
 
 export function ExportFeedbackPackageToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportFeedbackPackageToPath'](arg1, arg2);
+}
+
+export function ExportFilmToPath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ExportFilmToPath'](arg1, arg2, arg3);
 }
 
 export function ExportGatewayCallsToPath(arg1, arg2) {
@@ -274,6 +290,10 @@ export function ImportImage(arg1, arg2) {
   return window['go']['main']['App']['ImportImage'](arg1, arg2);
 }
 
+export function ImportMusic(arg1) {
+  return window['go']['main']['App']['ImportMusic'](arg1);
+}
+
 export function ImportSkill(arg1, arg2) {
   return window['go']['main']['App']['ImportSkill'](arg1, arg2);
 }
@@ -366,6 +386,10 @@ export function PlanClips(arg1, arg2) {
   return window['go']['main']['App']['PlanClips'](arg1, arg2);
 }
 
+export function PlanFilm(arg1, arg2) {
+  return window['go']['main']['App']['PlanFilm'](arg1, arg2);
+}
+
 export function PlanShotImages(arg1, arg2) {
   return window['go']['main']['App']['PlanShotImages'](arg1, arg2);
 }
@@ -424,6 +448,10 @@ export function RetryDownload(arg1) {
 
 export function RetryFailedAgentImages(arg1) {
   return window['go']['main']['App']['RetryFailedAgentImages'](arg1);
+}
+
+export function RevealFilm(arg1) {
+  return window['go']['main']['App']['RevealFilm'](arg1);
 }
 
 export function SaveCanvas(arg1) {
@@ -528,6 +556,10 @@ export function SmartMode() {
 
 export function StartAgentAnalysis(arg1) {
   return window['go']['main']['App']['StartAgentAnalysis'](arg1);
+}
+
+export function StartFilm(arg1, arg2) {
+  return window['go']['main']['App']['StartFilm'](arg1, arg2);
 }
 
 export function StartSmartGeneration(arg1, arg2) {

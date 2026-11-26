@@ -18,6 +18,8 @@ export function CancelAgentAnalysis(arg1:string):Promise<void>;
 
 export function CancelConnectionTest(arg1:string):Promise<void>;
 
+export function CancelFilm(arg1:string):Promise<void>;
+
 export function CancelTask(arg1:string):Promise<void>;
 
 export function CancelUpdateWait():Promise<void>;
@@ -25,6 +27,8 @@ export function CancelUpdateWait():Promise<void>;
 export function CanvasClipStates(arg1:Array<string>):Promise<Array<core.ClipState>>;
 
 export function CanvasCloseHeld():Promise<void>;
+
+export function CanvasFilmStates(arg1:Array<string>):Promise<Array<core.FilmState>>;
 
 export function CanvasFlushed():Promise<void>;
 
@@ -47,6 +51,8 @@ export function ChooseDiagnosticsPath():Promise<string>;
 export function ChooseExportPath(arg1:string):Promise<string>;
 
 export function ChooseFeedbackPath():Promise<string>;
+
+export function ChooseMusicFile():Promise<string>;
 
 export function ChooseSkillSource(arg1:boolean):Promise<string>;
 
@@ -91,6 +97,8 @@ export function ExportBatchToPath(arg1:string,arg2:string):Promise<number>;
 export function ExportDiagnosticsToPath(arg1:string):Promise<void>;
 
 export function ExportFeedbackPackageToPath(arg1:string,arg2:string):Promise<void>;
+
+export function ExportFilmToPath(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ExportGatewayCallsToPath(arg1:core.MonitorQuery,arg2:string):Promise<number>;
 
@@ -138,6 +146,8 @@ export function ImportFiles():Promise<Array<core.Asset>>;
 
 export function ImportImage(arg1:string,arg2:string):Promise<core.Asset>;
 
+export function ImportMusic(arg1:string):Promise<core.MusicFile>;
+
 export function ImportSkill(arg1:string,arg2:boolean):Promise<core.SkillRecord>;
 
 export function InstallUpdate():Promise<void>;
@@ -184,6 +194,8 @@ export function OpenDataDirectory():Promise<void>;
 
 export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
 
+export function PlanFilm(arg1:string,arg2:string):Promise<core.FilmPlan>;
+
 export function PlanShotImages(arg1:string,arg2:Array<string>):Promise<core.ShotImagePlan>;
 
 export function PreviewFeedbackPackage(arg1:string):Promise<core.FeedbackPackagePreview>;
@@ -213,6 +225,8 @@ export function RetryClipDownload(arg1:string):Promise<void>;
 export function RetryDownload(arg1:string):Promise<void>;
 
 export function RetryFailedAgentImages(arg1:string):Promise<number>;
+
+export function RevealFilm(arg1:string):Promise<void>;
 
 export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
 
@@ -265,6 +279,8 @@ export function SkillCategories():Promise<Array<string>>;
 export function SmartMode():Promise<string>;
 
 export function StartAgentAnalysis(arg1:core.AgentInput):Promise<string>;
+
+export function StartFilm(arg1:string,arg2:string):Promise<core.FilmState>;
 
 export function StartSmartGeneration(arg1:core.AgentInput,arg2:string):Promise<string>;
 

@@ -166,3 +166,8 @@ func (a *App) QACloseDone() {
 func (a *App) SetQAVideoTimes(firstMs, everyMs, resendMs int) {
 	core.SetTestVideoTimes(time.Duration(firstMs)*time.Millisecond, time.Duration(everyMs)*time.Millisecond, time.Duration(resendMs)*time.Millisecond)
 }
+
+// SetQAFilmDelay makes every film wait this long (milliseconds, showing its
+// progress) before ffmpeg runs, so the progress and the cancel button can be
+// looked at: the test clips are so short that a film is over in a moment.
+func (a *App) SetQAFilmDelay(ms int) { core.SetTestFilmDelay(time.Duration(ms) * time.Millisecond) }
