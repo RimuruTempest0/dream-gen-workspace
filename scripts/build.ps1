@@ -113,6 +113,19 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'build\bin\product-browser.exe') 
 # the Chinese one: versions before 0.8.0 refuse an update with any other file.
 $manuals = @('使用说明.txt','User Guide.txt','Hướng dẫn sử dụng.txt','使い方ガイド.txt','사용 설명서.txt')
 foreach ($manual in $manuals) { Copy-Item -LiteralPath (Join-Path 'docs' $manual) -Destination (Join-Path $releaseRoot $manual) -Force }
+# The bundled ffmpeg (docs/adr/0007, an LGPL build): its fingerprint is checked before it
+# is copied. The package carries ffmpeg.exe, the licence text and a note on where it
+# comes from, nothing else of the download (no ffprobe.exe, ffplay.exe or doc folder).
+$ffmpegSource = Join-Path $projectRoot '.tools\ffmpeg'
+$ffmpegExpectedSHA256 = 'F5B1839C0DD71BB78D690628C1A72ADF169365F10402B8038430E3C759E42D4B'
+$ffmpegSourceExe = Join-Path $ffmpegSource 'bin\ffmpeg.exe'
+if (-not (Test-Path -LiteralPath $ffmpegSourceExe)) { throw 'ffmpeg.exe not found in .tools\ffmpeg\bin (docs/adr/0007)' }
+if ((Get-FileHash -LiteralPath $ffmpegSourceExe -Algorithm SHA256).Hash -ne $ffmpegExpectedSHA256) { throw 'ffmpeg.exe fingerprint does not match the one pinned in build.ps1' }
+$ffmpegTarget = Join-Path $releaseRoot 'ffmpeg'
+New-Item -ItemType Directory -Force -Path $ffmpegTarget | Out-Null
+Copy-Item -LiteralPath $ffmpegSourceExe -Destination (Join-Path $ffmpegTarget 'ffmpeg.exe') -Force
+Copy-Item -LiteralPath (Join-Path $ffmpegSource 'LICENSE.txt') -Destination (Join-Path $ffmpegTarget 'LICENSE.txt') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ffmpeg-notice.txt') -Destination (Join-Path $ffmpegTarget '来源说明.txt') -Force
 $agentTarget = Join-Path $releaseRoot 'agent\claude-code'
 New-Item -ItemType Directory -Force -Path $agentTarget | Out-Null
 foreach ($file in @('claude.exe','version.json','LICENSE.md')) { Copy-Item -LiteralPath (Join-Path $ClaudeSource $file) -Destination (Join-Path $agentTarget $file) -Force }
@@ -120,7 +133,7 @@ $manifest = @{version=$Version;platform='windows-x64';runtime=(Get-Item $runtime
 if ($ProductLine) { $manifest.productLine = $ProductLine }
 $manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $releaseRoot 'version.json') -Encoding utf8
 # Only explicit shipping files; data/cache and development fixtures never enter the ZIP.
-$shipping = @((Join-Path $releaseRoot 'ImageWorkbench.exe'),(Join-Path $releaseRoot 'product-browser.exe'),$runtimeTarget,(Join-Path $releaseRoot 'agent'),(Join-Path $releaseRoot 'version.json')) + @($manuals | ForEach-Object { Join-Path $releaseRoot $_ })
+$shipping = @((Join-Path $releaseRoot 'ImageWorkbench.exe'),(Join-Path $releaseRoot 'product-browser.exe'),$runtimeTarget,(Join-Path $releaseRoot 'agent'),(Join-Path $releaseRoot 'ffmpeg'),(Join-Path $releaseRoot 'version.json')) + @($manuals | ForEach-Object { Join-Path $releaseRoot $_ })
 # Customer builds (admin tool) pass their own ZIP path so the generic package is not replaced.
 $zipPath = if ($ZipPath) { [IO.Path]::GetFullPath((Join-Path $projectRoot $ZipPath)) } else { Join-Path $projectRoot "release\ImageWorkbench-portable-x64-$Version.zip" }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $zipPath) | Out-Null

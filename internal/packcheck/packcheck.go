@@ -27,12 +27,12 @@ import (
 
 // shipping lists every path the clean package may contain, including the
 // 《使用说明》 in each display language; anything else fails.
-var shipping = append([]string{"ImageWorkbench.exe", "product-browser.exe", "version.json", "runtime/", "agent/claude-code/claude.exe", "agent/claude-code/version.json", "agent/claude-code/LICENSE.md"}, update.Manuals...)
+var shipping = append([]string{"ImageWorkbench.exe", "product-browser.exe", "version.json", "runtime/", "agent/claude-code/claude.exe", "agent/claude-code/version.json", "agent/claude-code/LICENSE.md", "ffmpeg/ffmpeg.exe", "ffmpeg/LICENSE.txt", "ffmpeg/来源说明.txt"}, update.Manuals...)
 
 // vendor files are copied unchanged and verified by signature or hash in build.ps1.
 // A connection name is often a common word ("DeepSeek"), which these files can
 // legitimately contain, so they are searched for addresses and keys only.
-var vendor = []string{"runtime/", "agent/claude-code/claude.exe"}
+var vendor = []string{"runtime/", "agent/claude-code/claude.exe", "ffmpeg/ffmpeg.exe"}
 
 type marker struct {
 	kind     string
@@ -117,7 +117,7 @@ func allowed(name string) bool {
 			return true
 		}
 	}
-	return name == "runtime" || name == "agent/" || name == "agent/claude-code/"
+	return name == "runtime" || name == "agent/" || name == "agent/claude-code/" || name == "ffmpeg/"
 }
 
 func isVendor(name string) bool {
