@@ -12,6 +12,8 @@ Windows x64 便携桌面应用，采用 Wails v2、React、Go、SQLite。Base UR
 
 片段（0.9.2 起）：“系统 → 连接”新增视频服务（TOKEN 源头 H3 等，`POST /videos` 异步任务）。镜头用旁白、画面说明和挑中的图生成片段，片段自带念旁白的声音、画面不出现字幕；同时提交（最多 6 个在途），结果未知时自动重发最多 2 次，重启后继续等待；片段存在数据目录的 `videos/`，可截最后一帧作为下一个镜头的参考图。设计见 `docs/canvas/spec.md` 里程碑 3。
 
+成片（0.9.3 起）：文字稿上点“拼成片”生成成片卡片，把各镜头挑中的片段按顺序连同旁白声音、按标点切分的字幕（同时可导出带 UTF-8 BOM 的 `.srt`）、可选的片头标题（支持中/英/越/日/韩多种文字）、淡入淡出或直接切换转场，以及可选的背景音乐（有旁白时自动压低）在本机由随包附带的 LGPL 版 ffmpeg（`ffmpeg/`）拼成完整 mp4；可播放、导出或取消，并会在启动和完成后自动清理过期无人引用的旧成片与音乐文件。设计见 `docs/canvas/spec.md` 里程碑 4 与 `docs/adr/0007-bundle-lgpl-ffmpeg.md`。
+
 1. 完整解压 `release/ImageWorkbench-portable-x64-0.9.0.zip`，保留 EXE 同级的 `runtime`、`agent` 目录和 `product-browser.exe`。
 2. 双击 `ImageWorkbench.exe`，打开“连接与设置”，分别添加生图连接与 LLM 连接。
 3. 填写 API 前缀地址（例如 `https://example.com/v1`）、API Key 和默认模型 ID。测试连接只查询模型，不提交付费生成。
