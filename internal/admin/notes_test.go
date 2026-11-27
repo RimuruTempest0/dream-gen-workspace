@@ -41,7 +41,7 @@ func TestTranslateNotesUsesAFreeVerifiedPoolKey(t *testing.T) {
 	}
 	stock(t, a, 2, llm.URL+"/v1")
 	// The keys with a customer are left alone: their quota is the customer's.
-	c, _ := a.CreateCustomer("客户 T", 1)
+	c, _ := a.CreateCustomer("客户 T", 1, -1)
 	a.AutoAssign(c.ID)
 	held := []string{}
 	a.mu.Lock()

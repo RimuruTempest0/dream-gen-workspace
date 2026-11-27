@@ -15,7 +15,7 @@ import {
 } from "antd";
 import type { CheckboxProps } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
-import { call } from "../api";
+import { call, errorText, type TestResult } from "../api";
 import { DataState, Header, time, useActions } from "../ui";
 import { useAdminState } from "./AdminApp";
 import {
@@ -34,6 +34,10 @@ export function KeyPool() {
   const actions = useActions();
   const { modal, notification } = AntApp.useApp();
   const [editing, setEditing] = useState<Partial<Upstream> | null>(null);
+  const [testKey, setTestKey] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [testError, setTestError] = useState("");
   const [upForm] = Form.useForm();
   const [importForm] = Form.useForm();
   const [filter, setFilter] = useState({ kind: "", use: "", status: "" });
@@ -148,7 +152,11 @@ export function KeyPool() {
                 authMode: "api-key",
                 perKeyQuota: false,
                 protocol: "",
+                resolution: "768p",
               });
+              setTestKey("");
+              setTestResult(null);
+              setTestError("");
               setEditing({});
             }}
           >
@@ -172,7 +180,13 @@ export function KeyPool() {
                 title: "地址",
                 render: (_, u) => <code className="mono">{u.baseURL}</code>,
               },
-              { title: "模型", dataIndex: "model" },
+              {
+                title: "模型",
+                render: (_, u) =>
+                  u.kind === "video" && u.resolution
+                    ? `${u.model}（${u.resolution}）`
+                    : u.model,
+              },
               {
                 title: "单 Key 额度",
                 render: (_, u) =>
@@ -189,7 +203,14 @@ export function KeyPool() {
                     <Button
                       size="small"
                       onClick={() => {
-                        upForm.setFieldsValue({ protocol: "", ...u });
+                        upForm.setFieldsValue({
+                          protocol: "",
+                          resolution: "768p",
+                          ...u,
+                        });
+                        setTestKey("");
+                        setTestResult(null);
+                        setTestError("");
                         setEditing(u);
                       }}
                     >
@@ -225,7 +246,8 @@ export function KeyPool() {
           <span className="muted">
             可用：图片 主用 {counts("image", "primary")} / 备用{" "}
             {counts("image", "backup")}；LLM 主用 {counts("llm", "primary")} /
-            备用 {counts("llm", "backup")}
+            备用 {counts("llm", "backup")}；视频 主用{" "}
+            {counts("video", "primary")} / 备用 {counts("video", "backup")}
           </span>
         </div>
         <p className="hint">
@@ -336,6 +358,7 @@ export function KeyPool() {
                 { value: "", label: "全部类型" },
                 { value: "image", label: "图片" },
                 { value: "llm", label: "LLM" },
+                { value: "video", label: "视频" },
               ]}
             />
             <Select
@@ -702,9 +725,20 @@ export function KeyPool() {
           <Form.Item name="kind" label="类型">
             <Select
               disabled={!!editing?.id}
+              onChange={(kind) => {
+                setTestResult(null);
+                setTestError("");
+                if (kind === "video") {
+                  upForm.setFieldsValue({
+                    model: upForm.getFieldValue("model") || "h3-enhanced-fast",
+                    resolution: upForm.getFieldValue("resolution") || "768p",
+                  });
+                }
+              }}
               options={[
                 { value: "image", label: "图片中转站" },
                 { value: "llm", label: "LLM 供应商" },
+                { value: "video", label: "视频服务" },
               ]}
             />
           </Form.Item>
@@ -752,6 +786,84 @@ export function KeyPool() {
                     ]}
                   />
                 </Form.Item>
+              )
+            }
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate>
+            {() =>
+              upForm.getFieldValue("kind") === "video" && (
+                <>
+                  <Form.Item name="resolution" label="默认清晰度">
+                    <Select
+                      style={{ width: 160 }}
+                      options={[
+                        { value: "768p", label: "768p（默认）" },
+                        { value: "608p", label: "608p" },
+                        { value: "480p", label: "480p" },
+                      ]}
+                    />
+                  </Form.Item>
+                  <Form.Item
+                    label="免费测试连接（只读模型列表，不调用付费生成）"
+                    extra="填写一个测试用 Key，发送 GET /models 验证地址与认证。"
+                  >
+                    <Space.Compact style={{ width: "100%" }}>
+                      <Input.Password
+                        aria-label="测试用 Key"
+                        value={testKey}
+                        placeholder="粘贴一个视频服务 Key 用于测试"
+                        onChange={(e) => setTestKey(e.target.value)}
+                      />
+                      <Button
+                        loading={testing}
+                        onClick={async () => {
+                          setTestResult(null);
+                          setTestError("");
+                          const baseURL = upForm.getFieldValue("baseURL") || "";
+                          setTesting(true);
+                          try {
+                            const r = await call<TestResult>(
+                              "TestVideoUpstream",
+                              baseURL,
+                              testKey,
+                            );
+                            setTestResult(r);
+                          } catch (e) {
+                            setTestError(errorText(e));
+                          } finally {
+                            setTesting(false);
+                          }
+                        }}
+                      >
+                        测试连接
+                      </Button>
+                    </Space.Compact>
+                    {testError && (
+                      <Alert
+                        type="error"
+                        showIcon
+                        style={{ marginTop: 8 }}
+                        message={testError}
+                      />
+                    )}
+                    {testResult && (
+                      <Alert
+                        type={testResult.ids.length ? "success" : "warning"}
+                        showIcon
+                        style={{ marginTop: 8 }}
+                        message={`${testResult.auth} · ${testResult.models}`}
+                        description={
+                          <>
+                            <div>{testResult.generation}</div>
+                            {testResult.ids.length > 0 && (
+                              <div>模型：{testResult.ids.join("、")}</div>
+                            )}
+                          </>
+                        }
+                      />
+                    )}
+                  </Form.Item>
+                </>
               )
             }
           </Form.Item>
