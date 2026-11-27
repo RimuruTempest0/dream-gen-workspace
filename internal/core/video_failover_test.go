@@ -57,9 +57,9 @@ func TestDefiniteUnbilledVideoFailure(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := definiteUnbilledVideoFailure(tc.status, tc.resp, "secret-key", "zh-CN", tc.err)
+			got := classifyVideoPost(nil, tc.status, tc.resp, "secret-key", "zh-CN", tc.err).kind == videoPostUnbilledFail
 			if got != tc.want {
-				t.Fatalf("definiteUnbilledVideoFailure(%d, %q, %v) = %v, want %v", tc.status, string(tc.resp), tc.err, got, tc.want)
+				t.Fatalf("classifyVideoPost(%d, %q, %v).kind == videoPostUnbilledFail = %v, want %v", tc.status, string(tc.resp), tc.err, got, tc.want)
 			}
 		})
 	}

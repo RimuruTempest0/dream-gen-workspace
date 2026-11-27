@@ -30,14 +30,14 @@ $id = [guid]::NewGuid().ToString('N')
 $repo = Join-Path $projectRoot ".tools\admin-qa-repo-$id"
 New-Item -ItemType Directory -Force -Path (Join-Path $repo 'scripts') | Out-Null
 Set-Content -LiteralPath (Join-Path $repo 'scripts\build.ps1') -Value '# stand-in: the QA admin build uses a fake builder' -Encoding utf8
-Set-Content -LiteralPath (Join-Path $repo 'wails.json') -Value '{ "info": { "productVersion": "0.7.34" } }' -Encoding utf8
-# A real Git repository as the admin tool reads it: the mass-market line on main
-# at 0.7.34, built in its own build folder next to it (<repo>-build). release/ is
+Set-Content -LiteralPath (Join-Path $repo 'wails.json') -Value '{ "info": { "productVersion": "0.9.4" } }' -Encoding utf8
+# A real Git repository as the admin tool reads it: the mass-market line on canvas
+# at 0.9.4, built in its own build folder next to it (<repo>-build). release/ is
 # ignored, as in the real repository. (The e-commerce line was retired in admin 1.12.0.)
 New-Item -ItemType Directory -Force -Path (Join-Path $repo 'docs') | Out-Null
-[IO.File]::WriteAllText((Join-Path $repo 'docs\CHANGELOG.md'), "# Changelog`n`n## 0.7.34 - QA creative build`n`nQA creative notes, first paragraph.`n`n- first item`n`n### Verification`n- not for people using the app`n")
+[IO.File]::WriteAllText((Join-Path $repo 'docs\CHANGELOG.md'), "# Changelog`n`n## 0.9.4 - QA creative build`n`nQA creative notes, first paragraph.`n`n- first item`n`n### Verification`n- not for people using the app`n")
 [IO.File]::WriteAllText((Join-Path $repo '.gitignore'), "release/`n")
-git -C $repo init -q -b main
+git -C $repo init -q -b canvas
 if ($LASTEXITCODE -ne 0) { throw 'git init failed for the admin QA source folder' }
 git -C $repo add -A
 git -C $repo -c user.name=qa -c user.email=qa@example.invalid commit -q -m 'QA creative source'

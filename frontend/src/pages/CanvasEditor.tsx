@@ -1627,6 +1627,11 @@ function Editor({
       const send = plan.items.map((i) => i.cardID);
       const trialMode = license?.mode === "trial";
       const videoBlocked = isVideoTrialBlocked(license, plan.clips);
+      const licenseLink = (
+        <Link to="/settings#license" onClick={() => Modal.destroyAll()}>
+          {t("canvas.clips.trialActivateLink")}
+        </Link>
+      );
       actions.confirm(
         t("canvas.clips.confirmTitle", { count: plan.clips }),
         <>
@@ -1647,13 +1652,7 @@ function Editor({
             <p>
               {license.videoTrialLimit === 0 ? (
                 <>
-                  {t("canvas.clips.trialDisabled")}{" "}
-                  <Link
-                    to="/settings#license"
-                    onClick={() => Modal.destroyAll()}
-                  >
-                    {t("canvas.clips.trialActivateLink")}
-                  </Link>
+                  {t("canvas.clips.trialDisabled")} {licenseLink}
                 </>
               ) : plan.clips > license.videoTrialRemaining ? (
                 <>
@@ -1661,12 +1660,7 @@ function Editor({
                     clips: plan.clips,
                     left: license.videoTrialRemaining,
                   })}{" "}
-                  <Link
-                    to="/settings#license"
-                    onClick={() => Modal.destroyAll()}
-                  >
-                    {t("canvas.clips.trialActivateLink")}
-                  </Link>
+                  {licenseLink}
                 </>
               ) : (
                 t("canvas.clips.trialQuota", {
@@ -3279,113 +3273,118 @@ function Editor({
                 {t("canvas.settings.videoNone")}
               </p>
             ) : (
-              <>
-                {!videoHosted && (
-                  <div>
-                    <label htmlFor="canvas-video-service">
-                      {t("canvas.settings.videoService")}
-                    </label>
-                    <Select
-                      id="canvas-video-service"
-                      className="full-width"
-                      value={settings.videoConnectionID || undefined}
-                      placeholder={t("canvas.settings.videoServicePlaceholder")}
-                      options={videoConnections.map((c) => ({
-                        value: c.id,
-                        label: c.name,
-                      }))}
-                      onChange={(id) =>
-                        setSettings({
-                          ...settings,
-                          videoConnectionID: id,
-                          videoModel: "",
-                          videoResolution:
-                            videoConnections.find((c) => c.id === id)
-                              ?.resolution ?? "",
-                        })
-                      }
-                    />
-                  </div>
-                )}
-                <div>
-                  <label htmlFor="canvas-video-model">
-                    {t("canvas.settings.videoModel")}
-                  </label>
-                  {videoHosted ? (
-                    <Select
-                      id="canvas-video-model"
-                      className="full-width"
-                      value={
-                        settings.videoModel || videoLine?.model || undefined
-                      }
-                      options={hostedVideoModels(
-                        videoLine?.model,
-                        settings.videoModel,
-                      ).map((m) => ({ value: m, label: m }))}
-                      onChange={handleVideoModelChange}
-                    />
-                  ) : (
-                    <ModelSelect
-                      id="canvas-video-model"
-                      connection={videoConnections.find(
-                        (c) => c.id === settings.videoConnectionID,
+              (() => {
+                const selectedVideoConn = videoConnections.find(
+                  (c) => c.id === settings.videoConnectionID,
+                );
+                return (
+                  <>
+                    {!videoHosted && (
+                      <div>
+                        <label htmlFor="canvas-video-service">
+                          {t("canvas.settings.videoService")}
+                        </label>
+                        <Select
+                          id="canvas-video-service"
+                          className="full-width"
+                          value={settings.videoConnectionID || undefined}
+                          placeholder={t(
+                            "canvas.settings.videoServicePlaceholder",
+                          )}
+                          options={videoConnections.map((c) => ({
+                            value: c.id,
+                            label: c.name,
+                          }))}
+                          onChange={(id) =>
+                            setSettings({
+                              ...settings,
+                              videoConnectionID: id,
+                              videoModel: "",
+                              videoResolution:
+                                videoConnections.find((c) => c.id === id)
+                                  ?.resolution ?? "",
+                            })
+                          }
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label htmlFor="canvas-video-model">
+                        {t("canvas.settings.videoModel")}
+                      </label>
+                      {videoHosted ? (
+                        <Select
+                          id="canvas-video-model"
+                          className="full-width"
+                          value={
+                            settings.videoModel || videoLine?.model || undefined
+                          }
+                          options={hostedVideoModels(
+                            videoLine?.model,
+                            settings.videoModel,
+                          ).map((m) => ({ value: m, label: m }))}
+                          onChange={handleVideoModelChange}
+                        />
+                      ) : (
+                        <ModelSelect
+                          id="canvas-video-model"
+                          connection={selectedVideoConn}
+                          value={settings.videoModel}
+                          onChange={handleVideoModelChange}
+                        />
                       )}
-                      value={settings.videoModel}
-                      onChange={handleVideoModelChange}
-                    />
-                  )}
-                </div>
-                <div>
-                  <label htmlFor="canvas-video-resolution">
-                    {t("canvas.settings.resolution")}
-                  </label>
-                  <Select
-                    id="canvas-video-resolution"
-                    className="full-width"
-                    value={settings.videoResolution || undefined}
-                    options={resolutionsFor(
-                      settings.videoModel ||
-                        (videoHosted
-                          ? videoLine?.model
-                          : videoConnections.find(
-                              (c) => c.id === settings.videoConnectionID,
-                            )?.model) ||
-                        "",
-                      videoHosted
-                        ? videoLine?.resolution
-                        : videoConnections.find(
-                            (c) => c.id === settings.videoConnectionID,
-                          )?.resolution,
-                      settings.videoResolution,
-                    ).map((r) => ({ value: r, label: r }))}
-                    onChange={(videoResolution) =>
-                      setSettings({ ...settings, videoResolution })
-                    }
-                  />
-                </div>
-                <div>
-                  <label htmlFor="canvas-voice">
-                    {t("canvas.settings.voice")}
-                  </label>
-                  <Select
-                    id="canvas-voice"
-                    className="full-width"
-                    value={settings.voice || "female"}
-                    options={VOICES.map((v) => ({
-                      value: v,
-                      label: t(
-                        v === "male"
-                          ? "canvas.settings.voiceMale"
-                          : "canvas.settings.voiceFemale",
-                      ),
-                    }))}
-                    onChange={(voice) => setSettings({ ...settings, voice })}
-                  />
-                </div>
-                <p className="canvas-settings-note">
-                  {t("canvas.settings.videoNote")}
-                </p>
-              </>
+                    </div>
+                    <div>
+                      <label htmlFor="canvas-video-resolution">
+                        {t("canvas.settings.resolution")}
+                      </label>
+                      <Select
+                        id="canvas-video-resolution"
+                        className="full-width"
+                        value={settings.videoResolution || undefined}
+                        options={resolutionsFor(
+                          settings.videoModel ||
+                            (videoHosted
+                              ? videoLine?.model
+                              : selectedVideoConn?.model) ||
+                            "",
+                          videoHosted
+                            ? videoLine?.resolution
+                            : selectedVideoConn?.resolution,
+                          settings.videoResolution,
+                        ).map((r) => ({ value: r, label: r }))}
+                        onChange={(videoResolution) =>
+                          setSettings({ ...settings, videoResolution })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="canvas-voice">
+                        {t("canvas.settings.voice")}
+                      </label>
+                      <Select
+                        id="canvas-voice"
+                        className="full-width"
+                        value={settings.voice || "female"}
+                        options={VOICES.map((v) => ({
+                          value: v,
+                          label: t(
+                            v === "male"
+                              ? "canvas.settings.voiceMale"
+                              : "canvas.settings.voiceFemale",
+                          ),
+                        }))}
+                        onChange={(voice) =>
+                          setSettings({ ...settings, voice })
+                        }
+                      />
+                    </div>
+                    <p className="canvas-settings-note">
+                      {t("canvas.settings.videoNote")}
+                    </p>
+                  </>
+                );
+              })()
             )}
           </div>
         )}

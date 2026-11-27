@@ -31,7 +31,7 @@
 - `scripts/build.ps1` 复制前核对 `.tools/ffmpeg/bin/ffmpeg.exe` 的 SHA-256（写死在脚本里），不符就中止构建；`scripts/packcheck` 的允许清单正好是这五个文件（`ffmpeg.exe` 按“供应商文件”处理，只查地址和密钥），多出任何别的文件，或 ZIP 里有本机连接的地址、密钥，就删除 ZIP。
 - 一键更新包不含 `ffmpeg/`（更新包的顶层文件夹只有 `runtime` 和 `agent`，`internal/update` 不接受别的）；换 ffmpeg 版本要发完整包，并同时改 `scripts/build.ps1` 里的指纹和 `scripts/ffmpeg-notice.txt`。
 - 程序找 ffmpeg 的顺序：程序目录的 `ffmpeg\ffmpeg.exe`；没有时看环境变量 `IW_FFMPEG`（开发、Go 测试和桌面 QA 指向 `.tools/ffmpeg/bin/ffmpeg.exe`）。都没有时，成片卡片直接提示并禁用“拼成片”。
-- 待办（只记录，当前不改代码）：管理工具打客户包用的文件清单（`internal/admin/package.go` 的 `programEntries`）还没有加 `ffmpeg/`，而且一键更新包也拒绝新的顶层文件夹，所以托管版的客户包目前不带 ffmpeg；托管版视频线路在里程碑 5 才用到，到时在里程碑 5 一起加。
+- 里程碑 5（管理工具 `1.13.0`，ADR 0008）已将 `"ffmpeg"` 纳入 `internal/admin/package.go` 的 `programEntries`，完整包与托管版交付包现均随包携带上述 5 个 `ffmpeg/` 文件并通过 `packcheck`；一键更新包保持轻量不含 `ffmpeg/`。
 
 ## 对外分发前清单
 

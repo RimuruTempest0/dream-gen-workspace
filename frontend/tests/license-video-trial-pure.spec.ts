@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import {
   isVideoTrialBlocked,
+  shouldShowLicenseBadgeTooltip,
   videoTrialPercent,
   type LicenseStatus,
 } from "../src/licenseHelpers";
@@ -67,4 +68,22 @@ test("videoTrialPercent computes bounded percentage", () => {
       }),
     ),
   ).toBe(100);
+});
+
+test("shouldShowLicenseBadgeTooltip enables tooltip in expanded sidebar when video trial is present", () => {
+  expect(
+    shouldShowLicenseBadgeTooltip(false, baseLicense({ hasVideoLine: false })),
+  ).toBe(false);
+  expect(
+    shouldShowLicenseBadgeTooltip(true, baseLicense({ hasVideoLine: false })),
+  ).toBe(true);
+  expect(
+    shouldShowLicenseBadgeTooltip(false, baseLicense({ hasVideoLine: true })),
+  ).toBe(true);
+  expect(
+    shouldShowLicenseBadgeTooltip(
+      false,
+      baseLicense({ mode: "active", hasVideoLine: true }),
+    ),
+  ).toBe(false);
 });

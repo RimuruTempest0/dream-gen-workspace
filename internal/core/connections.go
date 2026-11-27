@@ -41,7 +41,7 @@ func (s *Service) saveConnectionLocked(in ConnectionInput) (Connection, error) {
 		return Connection{}, e
 	}
 	if in.Kind == kindVideo {
-		base = videoBase(base)
+		base = VideoBase(base)
 	}
 	if strings.TrimSpace(in.Name) == "" {
 		return Connection{}, s.fail("connection.nameRequired")
@@ -184,7 +184,7 @@ func (s *Service) TestConnection(in ConnectionInput) (result TestResult, resultE
 		return TestResult{}, e
 	}
 	if in.Kind == kindVideo {
-		base = videoBase(base)
+		base = VideoBase(base)
 	}
 	key := in.Key
 	if key == "" && in.ID != "" {

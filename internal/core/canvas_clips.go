@@ -55,54 +55,7 @@ func (s *Service) videoLineLocked(c Canvas) CanvasVideoLine {
 	if c.Voice == voiceMale {
 		line.Voice = voiceMale
 	}
-	if s.hostedLocked() || s.lic.mode != "" {
-		line.Hosted = true
-		all, _ := List[Connection](s.store, "connection")
-		for _, raw := range all {
-			conn := normalizeConnection(raw)
-			if conn.Managed != "video-1" || conn.Kind != kindVideo {
-				continue
-			}
-			key, e := s.key(conn.Credential)
-			if e != nil || key == "" {
-				break
-			}
-			line.Ready = true
-			line.ConnectionID = conn.ID
-			line.ConnectionName = conn.Name
-			line.Model = conn.Model
-			line.Resolution = conn.Resolution
-			if c.VideoModel != "" {
-				line.Model = c.VideoModel
-			}
-			if c.VideoResolution != "" {
-				line.Resolution = c.VideoResolution
-			}
-			if line.Model == "" {
-				line.Model = defaultVideoModel
-			}
-			if line.Resolution == "" {
-				line.Resolution = defaultVideoResolution
-			}
-			line.Priced = false
-			line.PerSecond = 0
-			return line
-		}
-		return line
-	}
-	usable := func(id string) (Connection, bool) {
-		var conn Connection
-		if id == "" || s.store.Get("connection", id, &conn) != nil {
-			return conn, false
-		}
-		conn = normalizeConnection(conn)
-		if conn.Kind != kindVideo {
-			return conn, false
-		}
-		key, e := s.key(conn.Credential)
-		return conn, e == nil && key != ""
-	}
-	take := func(conn Connection, own bool) CanvasVideoLine {
+	take := func(conn Connection, own, priced bool) CanvasVideoLine {
 		line.Ready, line.ConnectionID, line.ConnectionName, line.FromSettings = true, conn.ID, conn.Name, own
 		line.Model, line.Resolution = conn.Model, conn.Resolution
 		if own {
@@ -119,25 +72,55 @@ func (s *Service) videoLineLocked(c Canvas) CanvasVideoLine {
 		if line.Resolution == "" {
 			line.Resolution = defaultVideoResolution
 		}
-		line.PerSecond, line.Priced = videoPrice(conn, line.Model, line.Resolution)
+		if priced {
+			line.PerSecond, line.Priced = videoPrice(conn, line.Model, line.Resolution)
+		}
 		return line
 	}
+	if s.hostedLocked() || s.lic.mode != "" {
+		line.Hosted = true
+		all, _ := List[Connection](s.store, "connection")
+		for _, raw := range all {
+			conn := normalizeConnection(raw)
+			if conn.Managed != "video-1" || conn.Kind != kindVideo {
+				continue
+			}
+			key, e := s.key(conn.Credential)
+			if e != nil || key == "" {
+				break
+			}
+			return take(conn, true, false)
+		}
+		return line
+	}
+	usable := func(id string) (Connection, bool) {
+		var conn Connection
+		if id == "" || s.store.Get("connection", id, &conn) != nil {
+			return conn, false
+		}
+		conn = normalizeConnection(conn)
+		if conn.Kind != kindVideo {
+			return conn, false
+		}
+		key, e := s.key(conn.Credential)
+		return conn, e == nil && key != ""
+	}
 	if conn, ok := usable(c.VideoConnectionID); ok {
-		return take(conn, true)
+		return take(conn, true, true)
 	}
 	var last struct {
 		ConnectionID string `json:"connectionID"`
 	}
 	if s.store.Get("preferences", videoLastPref, &last) == nil {
 		if conn, ok := usable(last.ConnectionID); ok {
-			return take(conn, false)
+			return take(conn, false, true)
 		}
 	}
 	all, _ := List[Connection](s.store, "connection")
 	// The list is newest first: the first service is the oldest one.
 	for i := len(all) - 1; i >= 0; i-- {
 		if conn, ok := usable(all[i].ID); ok {
-			return take(conn, false)
+			return take(conn, false, true)
 		}
 	}
 	return line

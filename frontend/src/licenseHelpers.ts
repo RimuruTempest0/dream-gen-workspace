@@ -44,3 +44,11 @@ export function videoTrialPercent(l: LicenseStatus): number {
     ),
   );
 }
+
+/** Returns true when the sidebar LicenseBadge should show a hover tooltip. */
+export function shouldShowLicenseBadgeTooltip(
+  collapsed: boolean | undefined,
+  l: LicenseStatus,
+): boolean {
+  return !!collapsed || (l.mode === "trial" && !!l.hasVideoLine);
+}

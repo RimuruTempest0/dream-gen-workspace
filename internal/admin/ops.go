@@ -15,14 +15,6 @@ import (
 	"imageworkbench/internal/license"
 )
 
-func normalizeVideoBase(base string) string {
-	base = strings.TrimRight(base, "/")
-	if len(base) >= 7 && strings.EqualFold(base[len(base)-7:], "/videos") {
-		base = strings.TrimRight(base[:len(base)-7], "/")
-	}
-	return base
-}
-
 // ---- upstreams ---------------------------------------------------------------
 
 func (a *Admin) SaveUpstream(u Upstream) (Upstream, error) {
@@ -33,7 +25,7 @@ func (a *Admin) SaveUpstream(u Upstream) (Upstream, error) {
 		return u, e
 	}
 	if u.Kind == "video" {
-		base = normalizeVideoBase(base)
+		base = core.VideoBase(base)
 	}
 	u.BaseURL, u.Name, u.Model = base, strings.TrimSpace(u.Name), strings.TrimSpace(u.Model)
 	if u.Kind == "video" {
@@ -659,7 +651,7 @@ func (a *Admin) TestVideoUpstream(baseURL, key string) (core.TestResult, error) 
 	if e != nil {
 		return core.TestResult{}, e
 	}
-	base = normalizeVideoBase(base)
+	base = core.VideoBase(base)
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return core.TestResult{}, errors.New("请填写测试用的 Key")

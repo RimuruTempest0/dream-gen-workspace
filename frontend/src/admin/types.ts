@@ -86,7 +86,13 @@ export type UploadPlan = {
   /** The version update.json on the release announces now; "" = none. */
   published: string;
 };
-export type HostedSource = { version: string; at: string; blocked: string };
+export type HostedSource = {
+  version: string;
+  at: string;
+  blocked: string;
+  videoSince?: string;
+  videoBlocked?: string;
+};
 export type LineSource = {
   line: string;
   branch: string;

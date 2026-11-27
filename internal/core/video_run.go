@@ -555,43 +555,71 @@ func maybeAccepted(status int) bool {
 	return status == 502 || status == 504 || (status >= 520 && status <= 524)
 }
 
-// classifyUnbilledVideoFailure reports whether a video POST failure definitely
-// occurred before the provider accepted or billed the request, and returns a
-// redacted reason string when it did.
-func classifyUnbilledVideoFailure(s *Service, status int, resp []byte, key, lang string, err error) (string, bool) {
-	switch {
-	case err != nil && status == 0:
-		if !notSent(err) {
-			return "", false
-		}
-		if s == nil {
-			return redactIn(lang, err.Error(), key), true
-		}
-		return redactIn(lang, s.errText(err), key), true
-	case status >= 300:
-		if maybeAccepted(status) {
-			return "", false
-		}
-		if m := apiMessage(resp, key, lang); m != "" {
-			return fmt.Sprintf("HTTP %d: %s", status, m), true
-		}
-		return fmt.Sprintf("HTTP %d", status), true
-	case status >= 200 && status < 300:
-		msg := bodyError(resp, key, lang)
-		if remoteID(resp) != "" || msg == "" {
-			return "", false
-		}
-		return msg, true
-	default:
-		return "", false
-	}
+type videoPostKind int
+
+const (
+	videoPostAccepted videoPostKind = iota
+	videoPostUnbilledFail
+	videoPostMaybeAcceptedFail
+	videoPostUnknown
+)
+
+type videoPostOutcome struct {
+	kind   videoPostKind
+	reason string // localized error/unknown reason for videoSent
+	detail string // redacted failure detail for failover logging
+	note   string // short ledger note for unknown results
+	remote string // provider task ID when accepted
 }
 
-// definiteUnbilledVideoFailure reports whether a video POST failure definitely
-// occurred before the provider accepted or billed the request.
-func definiteUnbilledVideoFailure(status int, resp []byte, key, lang string, err error) bool {
-	_, ok := classifyUnbilledVideoFailure(nil, status, resp, key, lang, err)
-	return ok
+// classifyVideoPost classifies the response to POST /videos once so failover
+// eligibility (videoSubmit) and final task state handling (videoSent) share one
+// source of truth.
+func classifyVideoPost(s *Service, status int, resp []byte, key, lang string, err error) videoPostOutcome {
+	redact := func(msg string) string {
+		return redactIn(lang, msg, key)
+	}
+	errStr := func(e error) string {
+		if s != nil {
+			return s.errText(e)
+		}
+		return e.Error()
+	}
+	msg := func(k string, args ...any) string {
+		if s != nil {
+			return s.msg(k, args...)
+		}
+		return k
+	}
+	switch {
+	case status >= 300:
+		// Refused: the provider does not charge for 4xx and 5xx (its published rule);
+		// a redirect was not accepted either. A gateway's 502, 504 or 520-524 may
+		// have been answered for a provider that took the request: it is not sent
+		// again by itself, and the customer is told to look at the provider's page.
+		apiMsg := apiMessage(resp, key, lang)
+		if maybeAccepted(status) {
+			return videoPostOutcome{kind: videoPostMaybeAcceptedFail, reason: msg("video.err.refusedMaybe", "status", status, "error", apiMsg)}
+		}
+		detail := fmt.Sprintf("HTTP %d", status)
+		if apiMsg != "" {
+			detail += ": " + apiMsg
+		}
+		return videoPostOutcome{kind: videoPostUnbilledFail, reason: msg("video.err.refused", "status", status, "error", apiMsg), detail: detail}
+	case err != nil && status == 0 && notSent(err):
+		detail := redact(errStr(err))
+		return videoPostOutcome{kind: videoPostUnbilledFail, reason: msg("video.err.notSent", "error", redact(err.Error())), detail: detail}
+	case err != nil && status == 0:
+		return videoPostOutcome{kind: videoPostUnknown, reason: msg("video.err.noReply", "error", redact(err.Error())), note: "no reply"}
+	case remoteID(resp) == "":
+		if m := bodyError(resp, key, lang); m != "" {
+			// An error in the body of a 2xx answer is a refusal like any other.
+			return videoPostOutcome{kind: videoPostUnbilledFail, reason: msg("video.err.refused", "status", status, "error", m), detail: m}
+		}
+		return videoPostOutcome{kind: videoPostUnknown, reason: msg("video.err.noTaskID"), note: "no task id"}
+	default:
+		return videoPostOutcome{kind: videoPostAccepted, remote: remoteID(resp)}
+	}
 }
 
 func (s *Service) backupVideoLineLocked() (Connection, string, bool) {
@@ -707,7 +735,8 @@ func (s *Service) videoSubmit(id string) {
 	if s.ctx.Err() != nil && err != nil {
 		return
 	}
-	if rawReason, ok := classifyUnbilledVideoFailure(s, status, resp, key, s.Language(), err); s.ctx.Err() == nil && conn.Managed == "video-1" && ok {
+	if out := classifyVideoPost(s, status, resp, key, s.Language(), err); s.ctx.Err() == nil && conn.Managed == "video-1" && out.kind == videoPostUnbilledFail {
+		rawReason := out.detail
 		s.mu.Lock()
 		lang := s.Language()
 		var latest VideoTask
@@ -775,34 +804,16 @@ func (s *Service) videoSent(t VideoTask, key string, status int, resp []byte, er
 		_ = s.store.appendLog("error", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
 		s.videoLedgerLocked(cur, accepted, reason)
 	}
-	switch {
-	case status >= 300:
-		// Refused: the provider does not charge for 4xx and 5xx (its published rule);
-		// a redirect was not accepted either. A gateway's 502 or 504 may have been
-		// answered for a provider that took the request: it is not sent again, and
-		// the customer is told to look at the provider's own page first.
-		if maybeAccepted(status) {
-			fail(s.msg("video.err.refusedMaybe", "status", status, "error", apiMessage(resp, key, lang)), false)
-		} else {
-			fail(s.msg("video.err.refused", "status", status, "error", apiMessage(resp, key, lang)), false)
-		}
-	case err != nil && status == 0 && notSent(err):
-		fail(s.msg("video.err.notSent", "error", s.redact(err.Error(), key)), false)
-	case err != nil && status == 0:
-		s.videoLedgerLocked(cur, false, "no reply")
-		s.videoUnknownLocked(&cur, s.msg("video.err.noReply", "error", s.redact(err.Error(), key)), false)
+	out := classifyVideoPost(s, status, resp, key, lang, err)
+	switch out.kind {
+	case videoPostUnbilledFail, videoPostMaybeAcceptedFail:
+		fail(out.reason, false)
+	case videoPostUnknown:
+		s.videoLedgerLocked(cur, false, out.note)
+		s.videoUnknownLocked(&cur, out.reason, false)
 		return
-	case remoteID(resp) == "":
-		if m := bodyError(resp, key, lang); m != "" {
-			// An error in the body of a 2xx answer is a refusal like any other.
-			fail(s.msg("video.err.refused", "status", status, "error", m), false)
-			break
-		}
-		s.videoLedgerLocked(cur, false, "no task id")
-		s.videoUnknownLocked(&cur, s.msg("video.err.noTaskID"), false)
-		return
-	default:
-		cur.Status, cur.RemoteID, cur.AcceptedAt, cur.Error = "polling", remoteID(resp), Now(), ""
+	case videoPostAccepted:
+		cur.Status, cur.RemoteID, cur.AcceptedAt, cur.Error = "polling", out.remote, Now(), ""
 		cur.NextPollAt = time.Now().Add(videoFirstPoll).UTC().Format(time.RFC3339Nano)
 		cur.UpdatedAt = Now()
 		_ = s.store.Put("video_task", cur.ID, cur)

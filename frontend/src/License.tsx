@@ -15,7 +15,11 @@ import { call } from "./api";
 import { dateTime, notImages, useActions, useData, time } from "./ui";
 import { t } from "./i18n";
 import { fill } from "./i18n/fill";
-import { videoTrialPercent, type LicenseStatus } from "./licenseHelpers";
+import {
+  shouldShowLicenseBadgeTooltip,
+  videoTrialPercent,
+  type LicenseStatus,
+} from "./licenseHelpers";
 
 export type { LicenseStatus };
 
@@ -55,7 +59,12 @@ export function LicenseBadge({ tooltip }: { tooltip?: boolean }) {
         })
       : text;
   return (
-    <Tooltip title={tooltip ? fullTooltip : undefined} placement="right">
+    <Tooltip
+      title={
+        shouldShowLicenseBadgeTooltip(tooltip, l) ? fullTooltip : undefined
+      }
+      placement="right"
+    >
       <Link
         to="/settings#license"
         className={`license-badge license-${l.mode}`}

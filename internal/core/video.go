@@ -17,7 +17,7 @@ import (
 	"hash/fnv"
 	"image"
 	"image/jpeg"
-	"regexp"
+	"imageworkbench/internal/license"
 	"strings"
 	"time"
 	"unicode"
@@ -74,13 +74,11 @@ var (
 	videoWatchMax        = 24 * time.Hour
 )
 
-var resolutionForm = regexp.MustCompile(`^[0-9]{3,4}p$`)
+func validResolution(r string) bool { return license.ValidVideoResolution(r) }
 
-func validResolution(r string) bool { return resolutionForm.MatchString(r) }
-
-// videoBase is the API prefix of a 视频服务: the address may be given ending in
+// VideoBase is the API prefix of a 视频服务: the address may be given ending in
 // /videos, which is not part of it.
-func videoBase(base string) string {
+func VideoBase(base string) string {
 	base = strings.TrimRight(base, "/")
 	if len(base) >= 7 && strings.EqualFold(base[len(base)-7:], "/videos") {
 		base = strings.TrimRight(base[:len(base)-7], "/")

@@ -49,19 +49,6 @@ function hasBackupImage(c: Customer) {
   return backupImageSlots.some((s) => c.slots[s]);
 }
 // A package needs image line 1, LLM line 1 and at least one backup image line;
-const hostedVideoSince = "0.9.4";
-
-function versionLess(a: string, b: string): boolean {
-  const x = a.split(".").map((n) => parseInt(n, 10) || 0);
-  const y = b.split(".").map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    const m = x[i] ?? 0;
-    const n = y[i] ?? 0;
-    if (m !== n) return m < n;
-  }
-  return false;
-}
-
 // video-2 cannot be packaged without video-1.
 function ready(c: Customer) {
   return (
@@ -258,13 +245,9 @@ export function CustomerDetail() {
   );
   const version = program.data?.version || "";
   const hasVideo = !!(c?.slots["video-1"] || c?.slots["video-2"]);
-  const videoBlocked =
-    hasVideo && version && versionLess(version, hostedVideoSince)
-      ? `这位顾客配置了视频线路，需要大众版 ${hostedVideoSince} 或更高版本（当前最新构建是 ${version}）。请先到“发布大众版”构建新版本。`
-      : "";
   const blocked = retired
     ? "这条记录属于已停用的电商版，不能再生成交付包或授权文件。"
-    : program.data?.blocked || videoBlocked;
+    : program.data?.blocked || (hasVideo ? program.data?.videoBlocked : "");
   const [log, setLog] = useState<string[]>([]);
   const [building, setBuilding] = useState(false);
   const [notes] = Form.useForm();

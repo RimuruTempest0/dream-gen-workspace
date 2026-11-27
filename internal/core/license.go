@@ -664,10 +664,7 @@ func mainLine(c Connection) bool {
 	return c.Managed == "image-1" || c.Managed == "llm-1" || c.Managed == "video-1"
 }
 
-// ensureCanGenerateLocked refuses new images when the licence blocks generation,
-// the trial has fewer images left than requested, or a trial request names a line
-// other than the main ones.
-func (s *Service) ensureCanGenerateLocked(n int, lines ...string) error {
+func (s *Service) ensureLicenseForLinesLocked(lines ...string) error {
 	if expired, msg := s.expiredLocked(time.Now()); expired {
 		return errors.New(msg)
 	}
@@ -679,10 +676,20 @@ func (s *Service) ensureCanGenerateLocked(n int, lines ...string) error {
 			}
 		}
 	}
-	switch s.lic.mode {
-	case "invalid", "mismatch":
+	if s.lic.mode == "invalid" || s.lic.mode == "mismatch" {
 		return errors.New(s.text(s.lic.message))
-	case "trial":
+	}
+	return nil
+}
+
+// ensureCanGenerateLocked refuses new images when the licence blocks generation,
+// the trial has fewer images left than requested, or a trial request names a line
+// other than the main ones.
+func (s *Service) ensureCanGenerateLocked(n int, lines ...string) error {
+	if e := s.ensureLicenseForLinesLocked(lines...); e != nil {
+		return e
+	}
+	if s.lic.mode == "trial" {
 		for _, id := range lines {
 			if !s.trialLineLocked(id) {
 				return errors.New(s.text(trialLinesOnly))
@@ -719,19 +726,10 @@ func (s *Service) trialStopLocked() bool {
 // requested, or a trial request names a line other than video-1. Independent of
 // image trial quota.
 func (s *Service) ensureCanGenerateVideoLocked(n int, connID string) error {
-	if expired, msg := s.expiredLocked(time.Now()); expired {
-		return errors.New(msg)
+	if e := s.ensureLicenseForLinesLocked(connID); e != nil {
+		return e
 	}
-	if s.hostedLocked() && connID != "" {
-		var c Connection
-		if s.store.Get("connection", connID, &c) == nil && c.Managed == "" {
-			return errors.New(s.text(hostedLinesOnly))
-		}
-	}
-	switch s.lic.mode {
-	case "invalid", "mismatch":
-		return errors.New(s.text(s.lic.message))
-	case "trial":
+	if s.lic.mode == "trial" {
 		if !s.trialLineLocked(connID) {
 			return s.fail("license.videoTrial.linesOnly")
 		}

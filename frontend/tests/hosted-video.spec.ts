@@ -38,9 +38,9 @@ async function openSettings() {
   await page.waitForFunction(() => !!window.go?.main?.App);
 }
 
-async function seedCanvasWithShot(): Promise<{
+async function seedCanvasWithShots(count = 1): Promise<{
   canvasID: string;
-  shotID: string;
+  shotIDs: string[];
 }> {
   const c = await go<{ id: string }>("CreateCanvas", "托管视频QA");
   const img = await go<{ id: string }>(
@@ -54,7 +54,27 @@ async function seedCanvasWithShot(): Promise<{
     cards: Record<string, unknown>[];
   }>("GetCanvas", c.id);
   const scriptID = "script-1";
-  const shotID = "shot-1";
+  const shotIDs: string[] = [];
+  const shotCards: Record<string, unknown>[] = [];
+  for (let i = 1; i <= count; i++) {
+    const id = `shot-${i}`;
+    shotIDs.push(id);
+    shotCards.push({
+      id,
+      kind: "shot",
+      scriptID,
+      order: i,
+      x: 100 + (i - 1) * 320,
+      y: 360,
+      width: 280,
+      height: 260,
+      narration: `清晨的海边第 ${i} 镜。`,
+      prompt: "海边日出",
+      seconds: 4,
+      candidates: [img.id],
+      chosen: img.id,
+    });
+  }
   const next = {
     ...doc,
     cards: [
@@ -69,25 +89,41 @@ async function seedCanvasWithShot(): Promise<{
         text: "清晨的海边。",
         style: "清新写实",
       },
-      {
-        id: shotID,
-        kind: "shot",
-        scriptID,
-        order: 1,
-        x: 100,
-        y: 360,
-        width: 280,
-        height: 260,
-        narration: "清晨的海边。",
-        prompt: "海边日出",
-        seconds: 4,
-        candidates: [img.id],
-        chosen: img.id,
-      },
+      ...shotCards,
     ],
   };
   await go("SaveCanvas", c.id, next);
-  return { canvasID: c.id, shotID };
+  return { canvasID: c.id, shotIDs };
+}
+
+async function submitClips(canvasID: string, shotIDs: string[]) {
+  const plan = await go<{
+    line: { hosted: boolean; ready: boolean };
+    clips: number;
+    priced: boolean;
+    estimateYuan: number;
+    token: string;
+  }>("PlanClips", canvasID, shotIDs);
+  const doc = await go<{
+    revision: number;
+    cards: Record<string, unknown>[];
+  }>("GetCanvas", canvasID);
+  const reqs = shotIDs.map((cardID, idx) => ({
+    cardID,
+    requestID: `qa-req-${Date.now()}-${idx}`,
+  }));
+  const reqByCard = new Map(reqs.map((r) => [r.cardID, r.requestID]));
+  const next = {
+    ...doc,
+    cards: doc.cards.map((card) => {
+      const reqID = reqByCard.get(card.id as string);
+      if (!reqID) return card;
+      const existing = (card.clipRequests as string[] | undefined) || [];
+      return { ...card, clipRequests: [...existing, reqID] };
+    }),
+  };
+  await go("SaveCanvas", canvasID, next);
+  return go("GenerateClips", canvasID, reqs, plan.token);
 }
 
 test.beforeAll(async () => {
@@ -156,9 +192,12 @@ test("托管版无视频线路：隐藏视频服务面板并提示联系提供�
     page.locator(".connection-row").filter({ hasText: "视频线路" }),
   ).toHaveCount(0);
 
-  const { canvasID, shotID } = await seedCanvasWithShot();
-  await expect(go("PlanClips", canvasID, [shotID])).rejects.toThrow(
-    /未包含视频线路|不含视频线路|video/i,
+  const { canvasID, shotIDs } = await seedCanvasWithShots(1);
+  await expect(go("PlanClips", canvasID, shotIDs)).resolves.toMatchObject({
+    line: { hosted: true, ready: false },
+  });
+  await expect(submitClips(canvasID, shotIDs)).rejects.toThrow(
+    /不含视频线路|未包含视频线路|video/i,
   );
 });
 
@@ -176,7 +215,7 @@ test("托管版视频试用为 0：试用期拦截，激活后解锁视频线路
   await openSettings();
 
   const panel = page.locator("#license");
-  await expect(panel.getByText(/0\s*\/\s*0/)).toBeVisible();
+  await expect(panel.getByText(/暂不含视频试用|激活后可用/)).toBeVisible();
   await expect(
     page.locator(".connection-row").filter({ hasText: "视频线路 1" }),
   ).toBeVisible();
@@ -184,10 +223,8 @@ test("托管版视频试用为 0：试用期拦截，激活后解锁视频线路
     page.locator(".connection-row").filter({ hasText: "视频线路 2" }),
   ).toHaveCount(0);
 
-  const { canvasID, shotID } = await seedCanvasWithShot();
-  await expect(go("GenerateClips", canvasID, [shotID])).rejects.toThrow(
-    /试用|激活/,
-  );
+  const { canvasID, shotIDs } = await seedCanvasWithShots(1);
+  await expect(submitClips(canvasID, shotIDs)).rejects.toThrow(/试用|激活/);
 
   await page.getByLabel("激活码", { exact: true }).fill(hosted.code);
   await page.getByRole("button", { name: "激活", exact: true }).click();
@@ -196,7 +233,7 @@ test("托管版视频试用为 0：试用期拦截，激活后解锁视频线路
     page.locator(".connection-row").filter({ hasText: "视频线路 2" }),
   ).toBeVisible();
 
-  await expect(go("PlanClips", canvasID, [shotID])).resolves.toMatchObject({
+  await expect(go("PlanClips", canvasID, shotIDs)).resolves.toMatchObject({
     clips: 1,
     priced: false,
   });
@@ -214,16 +251,22 @@ test("托管版视频试用 2 片段：画布设置开放模型与清晰度、�
   await go("ImportCustomerFile", hosted.file);
   await go("SetQAVideoTimes", 20, 20, 50);
 
-  const { canvasID, shotID } = await seedCanvasWithShot();
+  const { canvasID, shotIDs } = await seedCanvasWithShots(2);
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+
+  // Expanded sidebar LicenseBadge shows compact dual quota and full tooltip on hover.
+  const badge = page.locator(".license-badge");
+  await expect(badge).toContainText("2片段");
+  await badge.hover();
+  await expect(page.getByRole("tooltip")).toContainText(/视频试用/);
 
   // Generation settings dialog hides service selector/URL and opens all models & resolutions.
   await page.getByRole("button", { name: "生成设置" }).click();
   const dlg = page.getByRole("dialog", { name: "生成设置" });
   await expect(dlg).toBeVisible();
-  await expect(dlg.locator("#canvas-video-connection")).toHaveCount(0);
+  await expect(dlg.locator("#canvas-video-service")).toHaveCount(0);
   await expect(dlg.locator("#canvas-video-model")).toBeVisible();
   await expect(dlg.locator("#canvas-video-resolution")).toBeVisible();
   await dlg.getByRole("button", { name: "取消" }).click();
@@ -232,13 +275,13 @@ test("托管版视频试用 2 片段：画布设置开放模型与清晰度、�
   const plan = await go<{ priced: boolean; estimateYuan: number }>(
     "PlanClips",
     canvasID,
-    [shotID],
+    [shotIDs[0]],
   );
   expect(plan.priced).toBe(false);
   expect(plan.estimateYuan).toBe(0);
 
   // Generate 1 clip -> remaining becomes 1 / 2; requesting 2 clips is blocked.
-  await go("GenerateClips", canvasID, [shotID]);
+  await submitClips(canvasID, [shotIDs[0]]);
   await expect
     .poll(
       async () =>
@@ -247,7 +290,7 @@ test("托管版视频试用 2 片段：画布设置开放模型与清晰度、�
       { timeout: 10000 },
     )
     .toBe(1);
-  await expect(go("GenerateClips", canvasID, [shotID, shotID])).rejects.toThrow(
+  await expect(submitClips(canvasID, shotIDs)).rejects.toThrow(
     /试用|剩余|激活/,
   );
 
