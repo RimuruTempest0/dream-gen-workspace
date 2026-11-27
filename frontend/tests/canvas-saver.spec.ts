@@ -5,7 +5,7 @@
 import { test, expect } from "@playwright/test";
 import type { Canvas } from "../src/api";
 
-type Doc = Pick<Canvas, "viewport" | "cards" | "links">;
+type Doc = Pick<Canvas, "viewport" | "ratio" | "cards" | "links">;
 const calls: { name: string; args: unknown[] }[] = [];
 let stored = new Map<string, Canvas>();
 // What SaveCanvas does next: a delay, or errors to refuse with.
@@ -59,7 +59,7 @@ const canvas = (id: string): Canvas => ({
 });
 const card = (x: number) => ({
   id: "c1",
-  kind: "image",
+  kind: "image" as const,
   x,
   y: 0,
   w: 10,
@@ -90,6 +90,7 @@ async function page(id: string, doc: Canvas = canvas(id)) {
   if (!stored.has(id)) stored.set(id, doc);
   let held: Doc = {
     viewport: doc.viewport,
+    ratio: doc.ratio,
     cards: doc.cards,
     links: doc.links,
   };

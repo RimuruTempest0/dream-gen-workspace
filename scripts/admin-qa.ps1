@@ -4,8 +4,7 @@ $ErrorActionPreference = 'Stop'
 # the QA WebView2 with remote debugging on port 9223. Stop the app QA first.
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
-$env:GOPATH = Join-Path $projectRoot '.tools\gopath'
-$env:GOCACHE = Join-Path $projectRoot '.tools\gocache'
+. (Join-Path $PSScriptRoot 'env.ps1')
 $qaModule = Join-Path $projectRoot '.tools\qa-webview2'
 if (-not (Test-Path $qaModule)) {
     Copy-Item -LiteralPath (Join-Path $env:GOPATH 'pkg\mod\github.com\wailsapp\go-webview2@v1.0.22') -Destination $qaModule -Recurse
@@ -19,7 +18,7 @@ Copy-Item -LiteralPath 'go.mod' -Destination '.tools\admin-qa.mod' -Force
 Copy-Item -LiteralPath 'go.sum' -Destination '.tools\admin-qa.sum' -Force
 Add-Content -LiteralPath '.tools\admin-qa.mod' -Value "`nreplace github.com/wailsapp/go-webview2 => `"$($qaModule.Replace('\','/'))`"`n"
 Push-Location frontend
-& (Join-Path $projectRoot '.tools\node.ps1') node_modules\vite\bin\vite.js build --config vite.admin.config.ts
+node node_modules\vite\bin\vite.js build --config vite.admin.config.ts
 $uiExit = $LASTEXITCODE
 Pop-Location
 if ($uiExit -ne 0) { throw 'Admin UI build failed' }

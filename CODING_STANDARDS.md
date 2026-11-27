@@ -20,4 +20,5 @@ Judgement-call invariants enforced during `/code-review`. Mechanical checks live
 
 - **Sample URLs**: use `https://example.com/v1` in user-facing strings, guides, and code comments that enter shipping artifacts; never embed real relay hosts or keys (`packcheck` rejects them).
 - **Five-language parity**: keep `zh-CN`, `en`, `vi`, `ja`, and `ko` keys aligned with `internal/i18n/glossary.json` across UI messages, backend messages, and the five user manuals in `docs/`.
-- **Bundled file sync**: whenever bundled files change, update `scripts/build.ps1`, `internal/packcheck/packcheck.go`, and `docs/adr/0007-bundle-lgpl-ffmpeg.md` together.
+- **Bundled file sync**: whenever bundled files change, update `scripts/build.ps1`, `internal/packcheck/packcheck.go`, `internal/admin/package.go` (`programEntries`), `cmd/admin/builder_qa.go`, and `docs/adr/0007-bundle-lgpl-ffmpeg.md` together.
+- **UI & QA call-site checks**: when changing controlled props on shared UI components (such as `tooltip` or `disabled`) or adding desktop QA tests, verify real caller prop passing (e.g. `App.tsx`) and exported Go bindings (`app*.go`, `cmd/admin/main.go`).

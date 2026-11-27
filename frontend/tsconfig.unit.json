@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src",
+    "tests/canvas-clips-pure.spec.ts",
+    "tests/canvas-film-pure.spec.ts",
+    "tests/canvas-geometry.spec.ts",
+    "tests/canvas-saver.spec.ts",
+    "tests/canvas-script.spec.ts",
+    "tests/license-video-trial-pure.spec.ts"
+  ]
+}

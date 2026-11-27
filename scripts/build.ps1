@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
+. (Join-Path $PSScriptRoot 'env.ps1')
 . (Join-Path $PSScriptRoot 'local-profile.ps1')
 . (Join-Path $PSScriptRoot 'signing.ps1')
 $thumbprint = Get-SignThumbprint $SignThumbprint
@@ -29,8 +30,6 @@ function Test-PackageClean([string]$Archive) {
     return $true
 }
 $env:CI = 'true'
-if (Test-Path '.tools\go\bin\go.exe') { $env:PATH = (Join-Path $projectRoot '.tools\go\bin') + ';' + $env:PATH }
-if (Test-Path '.tools\gopath') { $env:GOPATH = Join-Path $projectRoot '.tools\gopath'; $env:GOCACHE = Join-Path $projectRoot '.tools\gocache' }
 $wailsCommand = if (Test-Path '.tools\bin\wails.exe') { Join-Path $projectRoot '.tools\bin\wails.exe' } else { (Get-Command wails -ErrorAction Stop).Source }
 if (Get-Command pnpm -ErrorAction SilentlyContinue) {
     pnpm --dir frontend install --frozen-lockfile

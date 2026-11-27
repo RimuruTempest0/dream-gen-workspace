@@ -44,8 +44,7 @@ async function seedCanvasWithShots(count = 1): Promise<{
 }> {
   const c = await go<{ id: string }>("CreateCanvas", "托管视频QA");
   const img = await go<{ id: string }>(
-    "ImportCanvasImage",
-    c.id,
+    "ImportImage",
     "shot.png",
     `data:image/png;base64,${fixture}`,
   );
@@ -92,7 +91,7 @@ async function seedCanvasWithShots(count = 1): Promise<{
       ...shotCards,
     ],
   };
-  await go("SaveCanvas", c.id, next);
+  await go("SaveCanvas", next);
   return { canvasID: c.id, shotIDs };
 }
 
@@ -122,7 +121,7 @@ async function submitClips(canvasID: string, shotIDs: string[]) {
       return { ...card, clipRequests: [...existing, reqID] };
     }),
   };
-  await go("SaveCanvas", canvasID, next);
+  await go("SaveCanvas", next);
   return go("GenerateClips", canvasID, reqs, plan.token);
 }
 
@@ -297,11 +296,11 @@ test("托管版视频试用 2 片段：画布设置开放模型与清晰度、�
   // 5 languages + light/dark themes + Axe scan on Settings License panel.
   await openSettings();
   for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
-    await go("SetLanguage", lang);
+    await go("SetInterfaceLanguage", lang);
     await expect(page.locator("#license")).toBeVisible();
     await expect(page.locator(".license-badge")).toBeVisible();
   }
-  await go("SetLanguage", "zh-CN");
+  await go("SetInterfaceLanguage", "zh-CN");
   await go("SetAppearance", "light");
   await page.waitForFunction(() => document.getAnimations().length === 0);
   const lightScan = await new AxeBuilder({ page })

@@ -1,13 +1,19 @@
 # Dev Environment & Commands
 
-Run the unified verification script after edits (configures `.tools` Go, Node, and `IW_FFMPEG` automatically):
+Run the unified verification script after edits (loads `scripts/env.ps1` for `.tools` Go, Node, and `IW_FFMPEG`, and automatically handles git worktrees by temporarily linking `frontend/node_modules`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
+## Iteration Speed & Wails Bindings
+
+- **Fast targeted Go tests**: `go test ./internal/core/...` takes ~79s (dominated by FFmpeg film integration tests). During active edits, run `go test ./internal/core -run '<Pattern>'` and reserve full `scripts\check.ps1` for wave merges and final verification.
+- **Wails TypeScript models**: after adding or renaming fields on exported Go structs (such as `LicenseStatus`), run a Wails build/bind check and commit the regenerated `frontend/wailsjs/go/models.ts`.
+
 ## Local Toolchains
 
+- Shared setup lives in `scripts/env.ps1` (loaded by `check.ps1`, `build.ps1`, `build-admin.ps1`, and `admin-qa.ps1`).
 - **Go**: `.tools\go\bin\go.exe` (`CGO_ENABLED=1`, `GOPATH=.tools\gopath`, `GOCACHE=.tools\gocache`)
 - **Node**: `C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin`
 - **FFmpeg / ffprobe**: `.tools\ffmpeg\bin` (set `IW_FFMPEG=.tools\ffmpeg\bin\ffmpeg.exe` for Go tests and QA)
@@ -35,4 +41,5 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 - Commit locally on `canvas` only; the pre-push hook blocks pushing `canvas`.
 - Build with `-ProfileName canvas`: `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version '0.9.x' -ProfileName canvas`.
 - Keep `scripts/build.ps1` UTF-8 with BOM (`EF BB BF`) so PowerShell 5.1 parses Chinese filenames correctly (enforced by `TestBuildPinsTheHashOfTheBundledFFmpeg`).
+- **Keep `release\admin\` untouched on `canvas`**: `release\admin\ImageWorkbenchAdmin.exe` is the `main` (0.8.x) admin tool. Build `canvas`-line admin test binaries to `release\admin-canvas\ImageWorkbenchAdmin.exe` (`go build -tags production -trimpath -ldflags '-H windowsgui -s -w' -o release\admin-canvas\ImageWorkbenchAdmin.exe ./cmd/admin`).
 - After changing build or local-profile scripts, run `scripts\test-local-profile.ps1`.
