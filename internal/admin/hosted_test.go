@@ -38,7 +38,7 @@ func TestHostedPackageIsTheBuiltMassMarketProgramPlusALicenceFile(t *testing.T) 
 	a := open(t)
 	dir := creativeRepo(t, a, "0.7.33")
 	stock(t, a, 2, "http://127.0.0.1:1/v1")
-	c, e := a.CreateCustomer("顾客 甲", 5)
+	c, e := a.CreateCustomer("顾客 甲", 5, -1)
 	if e != nil || c.Line != CreativeLine {
 		t.Fatal(c, e)
 	}
@@ -109,7 +109,7 @@ func TestHostedPackageIsTheBuiltMassMarketProgramPlusALicenceFile(t *testing.T) 
 	}
 
 	// Someone who already has the program gets the licence file alone.
-	other, _ := a.CreateCustomer("顾客 乙", 0)
+	other, _ := a.CreateCustomer("顾客 乙", 0, -1)
 	a.AutoAssign(other.ID)
 	dest := filepath.Join(t.TempDir(), "customer.dat")
 	if e = a.WriteCustomerFile(other.ID, dest); e != nil {
@@ -128,7 +128,7 @@ func TestRetiredEcommerceRecordsAreRefused(t *testing.T) {
 	a := open(t)
 	repo(t, a)
 	stock(t, a, 1, "http://127.0.0.1:1/v1")
-	c, _ := a.CreateCustomer("顾客 丙", 0)
+	c, _ := a.CreateCustomer("顾客 丙", 0, -1)
 	a.AutoAssign(c.ID)
 	if c.Line != CreativeLine {
 		t.Fatal("a new person is not a hosted user:", c.Line)

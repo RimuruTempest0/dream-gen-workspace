@@ -119,7 +119,10 @@ func (x *App) detectRepo() {
 func (x *App) State() admin.State                                    { return x.a.State() }
 func (x *App) ToolVersion() string                                   { return admin.ToolVersion }
 func (x *App) SaveUpstream(u admin.Upstream) (admin.Upstream, error) { return x.a.SaveUpstream(u) }
-func (x *App) DeleteUpstream(id string) error                        { return x.a.DeleteUpstream(id) }
+func (x *App) TestVideoUpstream(baseURL, key string) (core.TestResult, error) {
+	return x.a.TestVideoUpstream(baseURL, key)
+}
+func (x *App) DeleteUpstream(id string) error { return x.a.DeleteUpstream(id) }
 func (x *App) ImportKeys(upstreamID, use, text, note string) (admin.ImportResult, error) {
 	return x.a.ImportKeys(upstreamID, use, text, note)
 }
@@ -134,18 +137,21 @@ func (x *App) SetKeyUse(id, use string) error                { return x.a.SetKey
 func (x *App) RevealCode(customerID string) (string, error)  { return x.a.RevealCode(customerID) }
 
 // CreateCustomer creates a hosted user of the mass-market line.
-func (x *App) CreateCustomer(name string, trial int) (admin.Customer, error) {
-	return x.a.CreateCustomer(name, trial)
+func (x *App) CreateCustomer(name string, trial, trialVideoClips int) (admin.Customer, error) {
+	return x.a.CreateCustomer(name, trial, trialVideoClips)
 }
 
 // HostedSource is the built mass-market version a hosted package would be made of.
 func (x *App) HostedSource() admin.HostedSource { return x.a.HostedSource() }
-func (x *App) SetCustomerNotes(id, plan, quota string, trial int) error {
-	return x.a.SetCustomerNotes(id, plan, quota, trial)
+func (x *App) SetCustomerNotes(id, plan, quota string, trial, trialVideoClips int) error {
+	return x.a.SetCustomerNotes(id, plan, quota, trial, trialVideoClips)
 }
-func (x *App) DeleteCustomer(id string) error                  { return x.a.DeleteCustomer(id) }
-func (x *App) AddEvent(id, kind, text string) error            { return x.a.AddEvent(id, kind, text) }
-func (x *App) AutoAssign(id string) ([]string, error)          { return x.a.AutoAssign(id) }
+func (x *App) DeleteCustomer(id string) error         { return x.a.DeleteCustomer(id) }
+func (x *App) AddEvent(id, kind, text string) error   { return x.a.AddEvent(id, kind, text) }
+func (x *App) AutoAssign(id string) ([]string, error) { return x.a.AutoAssign(id) }
+func (x *App) AutoAssignVideo(id string) ([]string, error) {
+	return x.a.AutoAssignVideo(id)
+}
 func (x *App) MarkPaid(id, note string) error                  { return x.a.MarkPaid(id, note) }
 func (x *App) AssignKey(id, slot, keyID string) error          { return x.a.AssignKey(id, slot, keyID) }
 func (x *App) UnassignKey(id, slot string) error               { return x.a.UnassignKey(id, slot) }

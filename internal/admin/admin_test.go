@@ -83,12 +83,12 @@ func TestImportDeduplicatesAndAssignmentNeverRepeats(t *testing.T) {
 	if e != nil || r.Added != 1 || r.Duplicates != 2 || r.Invalid != 1 {
 		t.Fatal(r, e)
 	}
-	c1, _ := a.CreateCustomer("客户 A", 0)
-	c2, _ := a.CreateCustomer("客户 B", 0)
+	c1, _ := a.CreateCustomer("客户 A", 0, -1)
+	c2, _ := a.CreateCustomer("客户 B", 0, -1)
 	if c1.TrialImages != 20 || c1.SoftwareID == c2.SoftwareID {
 		t.Fatal(c1, c2)
 	}
-	if _, e = a.CreateCustomer("客户 A", 0); e == nil {
+	if _, e = a.CreateCustomer("客户 A", 0, -1); e == nil {
 		t.Fatal("duplicate customer name accepted")
 	}
 	missing, e := a.AutoAssign(c1.ID)
@@ -143,7 +143,7 @@ func TestImportDeduplicatesAndAssignmentNeverRepeats(t *testing.T) {
 func TestStateAndLedgerHoldNoSecrets(t *testing.T) {
 	a := open(t)
 	stock(t, a, 1, "")
-	c, _ := a.CreateCustomer("客户 A", 0)
+	c, _ := a.CreateCustomer("客户 A", 0, -1)
 	a.AutoAssign(c.ID)
 	code, _ := a.RevealCode(c.ID)
 	raw, _ := json.Marshal(a.State())
@@ -242,7 +242,7 @@ func buildPackage(a *Admin, customerID, version string, log func(string)) (Deliv
 
 func TestPackageRefusesIncompleteOrUnverifiedLines(t *testing.T) {
 	a := open(t)
-	c, _ := a.CreateCustomer("客户 A", 0)
+	c, _ := a.CreateCustomer("客户 A", 0, -1)
 	repo(t, a)
 	if _, e := buildPackage(a, c.ID, "0.8.2", func(string) {}); e == nil || !strings.Contains(e.Error(), "还没有分配 Key") {
 		t.Fatal(e)
@@ -264,7 +264,7 @@ func TestPackageRefusesIncompleteOrUnverifiedLines(t *testing.T) {
 func TestPackageNeedsOnlyMainLines(t *testing.T) {
 	a := open(t)
 	p := stock(t, a, 1, "")
-	c, _ := a.CreateCustomer("客户 B", 0)
+	c, _ := a.CreateCustomer("客户 B", 0, -1)
 	repo(t, a)
 	assign := func(slot, upstreamID, use string) {
 		t.Helper()
@@ -317,7 +317,7 @@ func TestDeleteCustomerFreesUndeliveredAndDisablesDeliveredKeys(t *testing.T) {
 	a := open(t)
 	stock(t, a, 1, "")
 	repo(t, a)
-	c, _ := a.CreateCustomer("客户 C", 0)
+	c, _ := a.CreateCustomer("客户 C", 0, -1)
 	a.AutoAssign(c.ID)
 	if _, e := buildPackage(a, c.ID, "0.8.15", func(string) {}); e != nil {
 		t.Fatal(e)
@@ -375,7 +375,7 @@ func TestDeleteCustomerFreesUndeliveredAndDisablesDeliveredKeys(t *testing.T) {
 	if e := a.EnableKey(delivered); e != nil {
 		t.Fatal(e)
 	}
-	c2, _ := a.CreateCustomer("客户 D", 0)
+	c2, _ := a.CreateCustomer("客户 D", 0, -1)
 	if e := a.AssignKey(c2.ID, "image-1", delivered); e != nil {
 		t.Fatal(e)
 	}
@@ -395,7 +395,7 @@ func TestBulkDeleteAndDisableKeys(t *testing.T) {
 	a := open(t)
 	stock(t, a, 1, "")
 	repo(t, a)
-	c, _ := a.CreateCustomer("客户 E", 0)
+	c, _ := a.CreateCustomer("客户 E", 0, -1)
 	a.AutoAssign(c.ID)
 	if _, e := buildPackage(a, c.ID, "0.8.17", func(string) {}); e != nil {
 		t.Fatal(e)
@@ -464,7 +464,7 @@ func TestBulkDeleteAndDisableKeys(t *testing.T) {
 func TestBuildPackageZipsChecksAndRecords(t *testing.T) {
 	a := open(t)
 	stock(t, a, 1, "")
-	c, _ := a.CreateCustomer("客户:A", 0)
+	c, _ := a.CreateCustomer("客户:A", 0, -1)
 	a.AutoAssign(c.ID)
 	dir := repo(t, a)
 	var logs []string
@@ -594,7 +594,7 @@ func TestPackageActivatesInTheApp(t *testing.T) {
 	defer relay.Close()
 	a := open(t)
 	stock(t, a, 1, relay.URL+"/v1")
-	c, _ := a.CreateCustomer("客户 A", 2)
+	c, _ := a.CreateCustomer("客户 A", 2, -1)
 	a.AutoAssign(c.ID)
 	data, _, e := a.CustomerProfile(c.ID)
 	if e != nil {
@@ -709,7 +709,7 @@ func TestPaymentStepAndUsageAddress(t *testing.T) {
 	if _, e = a.ImportKeys(u.ID, "trial", "sk-old-style-trial-key", ""); e == nil {
 		t.Fatal("trial keys are no longer a separate use")
 	}
-	c, _ := a.CreateCustomer("客户 A", 0)
+	c, _ := a.CreateCustomer("客户 A", 0, -1)
 	if a.State().Customers[0].Paid {
 		t.Fatal("new customer marked paid")
 	}
@@ -778,7 +778,7 @@ func TestKeyUseChangeUpstreamDeletionAndModelChange(t *testing.T) {
 		}
 	}
 	// Keys that a customer holds keep their upstream.
-	c, _ := a.CreateCustomer("客户", 20)
+	c, _ := a.CreateCustomer("客户", 20, -1)
 	if _, e := a.AutoAssign(c.ID); e != nil {
 		t.Fatal(e)
 	}
@@ -796,7 +796,7 @@ func TestExpiryAndRenewalFile(t *testing.T) {
 	a := open(t)
 	stock(t, a, 1, "http://127.0.0.1:1/v1")
 	repo(t, a)
-	c, _ := a.CreateCustomer("客户 B", 3)
+	c, _ := a.CreateCustomer("客户 B", 3, -1)
 	a.AutoAssign(c.ID)
 	if e := a.SetCustomerExpiry(c.ID, "tomorrow"); e == nil {
 		t.Fatal("bad expiry saved")
@@ -869,7 +869,7 @@ func TestUpstreamProtocolReachesThePackage(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	c, _ := a.CreateCustomer("客户 D", 3)
+	c, _ := a.CreateCustomer("客户 D", 3, -1)
 	a.AutoAssign(c.ID)
 	data, _, e := a.CustomerProfile(c.ID)
 	if e != nil {
@@ -890,7 +890,7 @@ func TestBuiltinSkillSelectionPerCustomer(t *testing.T) {
 	isolate(t)
 	a := open(t)
 	stock(t, a, 1, "http://127.0.0.1:1/v1")
-	c, _ := a.CreateCustomer("客户 E", 3)
+	c, _ := a.CreateCustomer("客户 E", 3, -1)
 	a.AutoAssign(c.ID)
 	if e := a.SetCustomerSkills(c.ID, []string{"no-such-skill"}); e == nil {
 		t.Fatal("unknown skill chosen")
