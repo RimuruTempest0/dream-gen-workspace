@@ -790,7 +790,9 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
   await expect(
     page.locator(".ant-table-row").filter({ hasText: "QA 顾客" }),
   ).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "产品线" })).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "产品线" })).toHaveCount(
+    0,
+  );
   await settle();
   const a11y = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -800,4 +802,59 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
     path: "../docs/admin-hosted-1.8.0.png",
     fullPage: true,
   });
+});
+
+test("管理工具：视频上游、视频 Key 池、试用片段数与自动分配视频线路，canvas 分支锁定上传", async () => {
+  type St = {
+    upstreams: { id: string; name: string; kind: string }[];
+    keys: { id: string; upstreamID: string; role: string }[];
+    customers: {
+      id: string;
+      name: string;
+      trialVideoClips?: number;
+      lines?: Record<string, string>;
+    }[];
+  };
+  const app = <T>(name: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
+      [name, args] as const,
+    ) as Promise<T>;
+
+  const videoUp = await app<{ id: string }>("SaveUpstream", {
+    kind: "video",
+    name: "QA 视频",
+    baseURL: `${base}/videos`,
+    model: "h3-enhanced-fast",
+    resolution: "768p",
+  });
+  await app(
+    "ImportKeys",
+    videoUp.id,
+    "video-1",
+    "sk-qa-video-1-0123456789",
+    "",
+  );
+  await app(
+    "ImportKeys",
+    videoUp.id,
+    "video-2",
+    "sk-qa-video-2-0123456789",
+    "",
+  );
+
+  const cust = await app<{ id: string }>("CreateCustomer", {
+    name: "QA 视频顾客",
+    trialImages: 10,
+    trialVideoClips: 2,
+  });
+  await app("AutoAssignVideo", cust.id);
+  const st = await app<St>("State");
+  const updated = st.customers.find((c) => c.id === cust.id)!;
+  expect(updated.trialVideoClips).toBe(2);
+  expect(updated.lines?.["video-1"]).toBeTruthy();
+  expect(updated.lines?.["video-2"]).toBeTruthy();
+
+  // On canvas branch, UploadCreative is locked and rejects public uploads.
+  await expect(app("UploadCreative", "0.9.4")).rejects.toThrow(/canvas|画布线/);
 });

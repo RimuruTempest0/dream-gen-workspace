@@ -1,0 +1,269 @@
+// 托管版视频线路与按片段试用 (0.9.4) desktop QA: hosted without video lines,
+// hosted with video-1/video-2 and trialVideoClips (2 and 0), quota-exceeded
+// blocking, activation unlocking video-2, 5 languages, and light/dark themes.
+import {
+  test,
+  expect,
+  chromium,
+  type Browser,
+  type Page,
+} from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+
+test.describe.configure({ mode: "serial" });
+
+const fixture = fs
+  .readFileSync(path.resolve(import.meta.dirname, "fixture.png"))
+  .toString("base64");
+const clipBytes = fs.readFileSync(
+  path.resolve(import.meta.dirname, "clip.mp4"),
+);
+
+let browser: Browser, page: Page, server: http.Server, base: string;
+let nextVideoID = 1;
+
+async function go<T>(name: string, ...args: unknown[]): Promise<T> {
+  return page.evaluate(
+    ([n, a]) => (window.go!.main!.App as any)[n as string](...(a as [])),
+    [name, args] as const,
+  ) as Promise<T>;
+}
+
+async function openSettings() {
+  await page.goto("http://wails.localhost/#/settings");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+}
+
+async function seedCanvasWithShot(): Promise<{
+  canvasID: string;
+  shotID: string;
+}> {
+  const c = await go<{ id: string }>("CreateCanvas", "托管视频QA");
+  const img = await go<{ id: string }>(
+    "ImportCanvasImage",
+    c.id,
+    "shot.png",
+    `data:image/png;base64,${fixture}`,
+  );
+  const doc = await go<{
+    revision: number;
+    cards: Record<string, unknown>[];
+  }>("GetCanvas", c.id);
+  const scriptID = "script-1";
+  const shotID = "shot-1";
+  const next = {
+    ...doc,
+    cards: [
+      ...doc.cards,
+      {
+        id: scriptID,
+        kind: "script",
+        x: 100,
+        y: 100,
+        width: 300,
+        height: 220,
+        text: "清晨的海边。",
+        style: "清新写实",
+      },
+      {
+        id: shotID,
+        kind: "shot",
+        scriptID,
+        order: 1,
+        x: 100,
+        y: 360,
+        width: 280,
+        height: 260,
+        narration: "清晨的海边。",
+        prompt: "海边日出",
+        seconds: 4,
+        candidates: [img.id],
+        chosen: img.id,
+      },
+    ],
+  };
+  await go("SaveCanvas", c.id, next);
+  return { canvasID: c.id, shotID };
+}
+
+test.beforeAll(async () => {
+  server = http.createServer((req, res) => {
+    req.resume();
+    if (req.url?.endsWith("/models")) {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          data: [{ id: "mock-image" }, { id: "h3-enhanced-fast" }],
+        }),
+      );
+      return;
+    }
+    if (req.url === "/v1/videos" && req.method === "POST") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ id: `vid-${nextVideoID++}`, status: "queued" }));
+      return;
+    }
+    if (req.url?.endsWith("/content")) {
+      res.writeHead(200, { "content-type": "video/mp4" });
+      res.end(clipBytes);
+      return;
+    }
+    if (req.url?.startsWith("/v1/videos/")) {
+      const id = req.url.slice("/v1/videos/".length);
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          id,
+          status: "completed",
+          video_url: `${base}/videos/${id}/content`,
+        }),
+      );
+      return;
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ data: [{ b64_json: fixture }] }));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;
+  browser = await chromium.connectOverCDP(
+    process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223",
+  );
+  page = browser.contexts().flatMap((c) => c.pages())[0];
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test.afterAll(async () => {
+  await go("ResetDesktopQA").catch(() => {});
+  await page?.reload();
+  await browser?.close();
+  server.closeAllConnections();
+  await new Promise<void>((r) => server.close(() => r()));
+});
+
+test("托管版无视频线路：隐藏视频服务面板并提示联系提供方开通", async () => {
+  const hosted = await go<{ file: string }>("StartTestHosted", base, base, 5);
+  await go("ImportCustomerFile", hosted.file);
+  await openSettings();
+
+  const panel = page.locator("#license");
+  await expect(panel.getByText("试用中")).toBeVisible();
+  await expect(panel.getByText(/视频试用/)).toHaveCount(0);
+  await expect(
+    page.locator(".connection-row").filter({ hasText: "视频线路" }),
+  ).toHaveCount(0);
+
+  const { canvasID, shotID } = await seedCanvasWithShot();
+  await expect(go("PlanClips", canvasID, [shotID])).rejects.toThrow(
+    /未包含视频线路|不含视频线路|video/i,
+  );
+});
+
+test("托管版视频试用为 0：试用期拦截，激活后解锁视频线路 2 并允许生成", async () => {
+  const hosted = await go<{ file: string; code: string }>(
+    "StartTestHostedWithVideo",
+    base,
+    base,
+    base,
+    5,
+    0,
+  );
+  await go("ImportCustomerFile", hosted.file);
+  await go("SetQAVideoTimes", 20, 20, 50);
+  await openSettings();
+
+  const panel = page.locator("#license");
+  await expect(panel.getByText(/0\s*\/\s*0/)).toBeVisible();
+  await expect(
+    page.locator(".connection-row").filter({ hasText: "视频线路 1" }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".connection-row").filter({ hasText: "视频线路 2" }),
+  ).toHaveCount(0);
+
+  const { canvasID, shotID } = await seedCanvasWithShot();
+  await expect(go("GenerateClips", canvasID, [shotID])).rejects.toThrow(
+    /试用|激活/,
+  );
+
+  await page.getByLabel("激活码", { exact: true }).fill(hosted.code);
+  await page.getByRole("button", { name: "激活", exact: true }).click();
+  await expect(panel.getByText("已激活", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".connection-row").filter({ hasText: "视频线路 2" }),
+  ).toBeVisible();
+
+  await expect(go("PlanClips", canvasID, [shotID])).resolves.toMatchObject({
+    clips: 1,
+    priced: false,
+  });
+});
+
+test("托管版视频试用 2 片段：画布设置开放模型与清晰度、隐藏人民币、扣减与超额拦截", async () => {
+  const hosted = await go<{ file: string; code: string }>(
+    "StartTestHostedWithVideo",
+    base,
+    base,
+    base,
+    5,
+    2,
+  );
+  await go("ImportCustomerFile", hosted.file);
+  await go("SetQAVideoTimes", 20, 20, 50);
+
+  const { canvasID, shotID } = await seedCanvasWithShot();
+  await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+
+  // Generation settings dialog hides service selector/URL and opens all models & resolutions.
+  await page.getByRole("button", { name: "生成设置" }).click();
+  const dlg = page.getByRole("dialog", { name: "生成设置" });
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator("#canvas-video-connection")).toHaveCount(0);
+  await expect(dlg.locator("#canvas-video-model")).toBeVisible();
+  await expect(dlg.locator("#canvas-video-resolution")).toBeVisible();
+  await dlg.getByRole("button", { name: "取消" }).click();
+
+  // PlanClips hides CNY estimate.
+  const plan = await go<{ priced: boolean; estimateYuan: number }>(
+    "PlanClips",
+    canvasID,
+    [shotID],
+  );
+  expect(plan.priced).toBe(false);
+  expect(plan.estimateYuan).toBe(0);
+
+  // Generate 1 clip -> remaining becomes 1 / 2; requesting 2 clips is blocked.
+  await go("GenerateClips", canvasID, [shotID]);
+  await expect
+    .poll(
+      async () =>
+        (await go<{ videoTrialRemaining: number }>("LicenseStatus"))
+          .videoTrialRemaining,
+      { timeout: 10000 },
+    )
+    .toBe(1);
+  await expect(go("GenerateClips", canvasID, [shotID, shotID])).rejects.toThrow(
+    /试用|剩余|激活/,
+  );
+
+  // 5 languages + light/dark themes + Axe scan on Settings License panel.
+  await openSettings();
+  for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+    await go("SetLanguage", lang);
+    await expect(page.locator("#license")).toBeVisible();
+    await expect(page.locator(".license-badge")).toBeVisible();
+  }
+  await go("SetLanguage", "zh-CN");
+  await go("SetAppearance", "light");
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  const lightScan = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(lightScan.violations).toEqual([]);
+  await go("SetAppearance", "dark");
+});
