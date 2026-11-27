@@ -425,7 +425,7 @@ func feedbackMarkdown(p feedbackPackage) string {
 		line("- 生图线路：%s（%s）", r.ImageLine.Name, r.ImageLine.Model)
 	}
 	if r.LLMLine != nil {
-		line("- AI 模型线路：%s（%s）", r.LLMLine.Name, r.LLMLine.Model)
+		line("- 语言模型线路：%s（%s）", r.LLMLine.Name, r.LLMLine.Model)
 	}
 	line("")
 	line("## 顾客原要求")

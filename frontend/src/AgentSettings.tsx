@@ -36,7 +36,6 @@ import {
   useData,
 } from "./ui";
 import { t, textIn, type MessageKey } from "./i18n";
-import { useLicense } from "./License";
 
 // The backend stores where a skill came from as a fixed Chinese word.
 const skillSources: Record<string, MessageKey> = {
@@ -213,8 +212,6 @@ export function ConnectionFields({
 
 export function LLMConnections({ embedded = false }: { embedded?: boolean }) {
   const q = useData<Connection[]>(["connections"], "ListConnections");
-  const license = useLicense();
-  const customer = !!license.data && license.data.mode !== "developer";
   const actions = useActions();
   const qc = useQueryClient();
   const { notification } = AntApp.useApp();
@@ -370,7 +367,7 @@ export function LLMConnections({ embedded = false }: { embedded?: boolean }) {
         <h2>
           <ApiOutlined aria-hidden="true" /> {t("agentSettings.llm.title")}
         </h2>
-        {!customer && !llms.some((c) => c.managed) && (
+        {!llms.some((c) => c.managed) && (
           <Button
             icon={<PlusOutlined aria-hidden="true" />}
             onClick={() => open(null)}
