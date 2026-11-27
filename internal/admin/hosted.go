@@ -24,6 +24,10 @@ import (
 // An older program would run as the open edition and ignore the licence.
 const HostedSince = "0.7.34"
 
+// HostedVideoSince is the first mass-market version supporting video lines
+// (Format 4 customer.dat, ADR 0008).
+const HostedVideoSince = "0.9.4"
+
 // versionLess orders versions like 0.7.9 < 0.7.34.
 func versionLess(a, b string) bool {
 	x, y := strings.Split(a, "."), strings.Split(b, ".")
@@ -102,6 +106,7 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	}
 	repo := a.d.RepoRoot
 	softwareID, name := c.SoftwareID, c.Name
+	hasVideo := c.Slots["video-1"] != "" || c.Slots["video-2"] != ""
 	profile, revision, e := a.profileLocked(customerID)
 	secrets := a.customerSecretsLocked(c)
 	var built CreativeRelease
@@ -118,6 +123,9 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	}
 	if built.Version != version {
 		return Delivery{}, fmt.Errorf("托管版的包用最新构建的大众版 %s 组装，不是 %s", built.Version, version)
+	}
+	if hasVideo && versionLess(built.Version, HostedVideoSince) {
+		return Delivery{}, fmt.Errorf("这位顾客配置了视频线路，需要大众版 %s 或更高版本（当前最新构建是 %s）。请先到“发布大众版”构建新版本", HostedVideoSince, built.Version)
 	}
 	log(fmt.Sprintf("组装托管版的包：大众版 %s 的程序（构建于 %s）加这位顾客的授权文件，不重新构建。", built.Version, built.At))
 	out := filepath.Join(repo, "release", "customers", softwareID)

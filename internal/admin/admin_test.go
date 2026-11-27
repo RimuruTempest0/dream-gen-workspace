@@ -165,7 +165,9 @@ type fakeBuilder struct {
 	update bool
 	// agentInUpdate puts the bundled Claude Code into the update package.
 	agentInUpdate bool
-	seen          *BuildRequest
+	// ffmpegInUpdate puts the bundled ffmpeg into the update package.
+	ffmpegInUpdate bool
+	seen           *BuildRequest
 }
 
 func (f fakeBuilder) Build(_ context.Context, b BuildRequest, log func(string)) error {
@@ -173,7 +175,19 @@ func (f fakeBuilder) Build(_ context.Context, b BuildRequest, log func(string)) 
 		*f.seen = b
 	}
 	dir := filepath.Join(b.RepoRoot, b.ReleaseDir)
-	files := map[string]string{"ImageWorkbench.exe": "exe", "product-browser.exe": "pb", "runtime/msedgewebview2.exe": "rt", "agent/claude-code/claude.exe": "agent", "使用说明.txt": "help " + f.leak, "version.json": `{"version":"` + b.Version + `","productLine":"` + b.ProductLine + `"}`}
+	files := map[string]string{
+		"ImageWorkbench.exe":           "exe",
+		"product-browser.exe":          "pb",
+		"runtime/msedgewebview2.exe":   "rt",
+		"agent/claude-code/claude.exe": "agent",
+		"ffmpeg/ffmpeg.exe":            "ffmpeg",
+		"ffmpeg/LICENSE.txt":           "lgpl3",
+		"ffmpeg/COPYING.GPLv3.txt":     "gpl3",
+		"ffmpeg/THIRD-PARTY.txt":       "third-party",
+		"ffmpeg/来源说明.txt":              "notice",
+		"使用说明.txt":                     "help " + f.leak,
+		"version.json":                 `{"version":"` + b.Version + `","productLine":"` + b.ProductLine + `"}`,
+	}
 	for name, body := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		os.MkdirAll(filepath.Dir(p), 0o755)
@@ -187,6 +201,9 @@ func (f fakeBuilder) Build(_ context.Context, b BuildRequest, log func(string)) 
 		names := []string{"ImageWorkbench.exe", "version.json"}
 		if f.agentInUpdate {
 			names = append(names, "agent/claude-code/claude.exe")
+		}
+		if f.ffmpegInUpdate {
+			names = append(names, "ffmpeg/ffmpeg.exe")
 		}
 		for _, name := range names {
 			x, _ := w.Create(name)
