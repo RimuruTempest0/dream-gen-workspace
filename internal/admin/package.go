@@ -45,7 +45,7 @@ type BuildRequest struct {
 }
 
 // Program entries of a package, as in scripts/build.ps1.
-var programEntries = []string{"ImageWorkbench.exe", "product-browser.exe", "runtime", "agent", "使用说明.txt", "version.json"}
+var programEntries = []string{"ImageWorkbench.exe", "product-browser.exe", "runtime", "agent", "ffmpeg", "使用说明.txt", "version.json"}
 
 // CustomerProfile assembles and signs customer.dat for a customer: image line 1,
 // LLM line 1 and whichever optional lines have a key (keys obfuscated; each

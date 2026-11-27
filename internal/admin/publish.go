@@ -128,6 +128,9 @@ func (a *Admin) publishedVersion(ctx context.Context, host ReleaseHost) (string,
 
 // CreativeUploadPlan lists what UploadCreative would send, for the confirmation.
 func (a *Admin) CreativeUploadPlan(ctx context.Context, version string, host ReleaseHost) (UploadPlan, error) {
+	if CreativeBranch != "main" {
+		return UploadPlan{}, errors.New(canvasUploadBlockedMsg)
+	}
 	r, _, e := a.creativeRecord(version)
 	if e != nil {
 		return UploadPlan{}, e
@@ -149,6 +152,9 @@ func (a *Admin) CreativeUploadPlan(ctx context.Context, version string, host Rel
 // UploadCreative puts a built version on the creative release: the package
 // first, then update.json, then reads both back from the public addresses.
 func (a *Admin) UploadCreative(ctx context.Context, version string, host ReleaseHost, log func(string)) (CreativeRelease, error) {
+	if CreativeBranch != "main" {
+		return CreativeRelease{}, errors.New(canvasUploadBlockedMsg)
+	}
 	r, manifest, e := a.creativeRecord(version)
 	if e != nil {
 		return r, e

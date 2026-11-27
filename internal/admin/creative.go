@@ -257,6 +257,9 @@ func checkCreativeUpdate(path, version string) error {
 		if strings.HasPrefix(name, "agent/") {
 			return errors.New("大众版的更新包不能带内置 Claude Code（" + name + "），已删除")
 		}
+		if strings.HasPrefix(name, "ffmpeg/") {
+			return errors.New("大众版的更新包不能带随包 ffmpeg（" + name + "），已删除")
+		}
 	}
 	dir, e := os.MkdirTemp("", "iw-creative-check")
 	if e != nil {

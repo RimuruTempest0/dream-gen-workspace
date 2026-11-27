@@ -16,9 +16,15 @@ import (
 // admin tool never switches its branch, commits, fetches or pushes there. See
 // docs/adr/0002-build-folders-per-product-line.md.
 const (
-	CreativeLine   = "creative"
-	CreativeBranch = "main"
+	CreativeLine = "creative"
+	// canvasUploadBlockedMsg refuses public uploads while CreativeBranch != "main".
+	canvasUploadBlockedMsg = "画布线仅本机测试，未合并 main 前不可上传公开更新发布位"
 )
+
+// CreativeBranch is the branch the mass-market line is built from.
+// Per ADR 0006/0008, the canvas line builds from "canvas" for local testing
+// only; restore to "main" when merging canvas into main.
+var CreativeBranch = "canvas"
 
 // lineBranch is the branch a product line is built from. The e-commerce line
 // was retired in admin 1.12.0 (docs/adr/0005-retire-ecommerce-line.md): the
@@ -249,9 +255,11 @@ type LineSource struct {
 	// changes while it is on this line's branch: they will not be in the build.
 	Uncommitted int `json:"uncommitted"`
 	// Blocked is why a build would be refused now, or "".
-	Blocked     string `json:"blocked"`
-	ReleasePage string `json:"releasePage,omitempty"`
-	ReleaseURL  string `json:"releaseURL,omitempty"`
+	Blocked string `json:"blocked"`
+	// UploadBlocked is why public uploads are refused now, or "".
+	UploadBlocked string `json:"uploadBlocked,omitempty"`
+	ReleasePage   string `json:"releasePage,omitempty"`
+	ReleaseURL    string `json:"releaseURL,omitempty"`
 }
 
 func (a *Admin) lineHead(repo, branch string) (LineHead, error) {
@@ -266,6 +274,9 @@ func (a *Admin) LineSource(line string) LineSource {
 	s := LineSource{Line: line}
 	if line == CreativeLine {
 		s.ReleasePage, s.ReleaseURL = CreativeReleasePage, CreativeReleaseURL
+		if CreativeBranch != "main" {
+			s.UploadBlocked = canvasUploadBlockedMsg
+		}
 	}
 	branch, e := lineBranch(line)
 	if e != nil {

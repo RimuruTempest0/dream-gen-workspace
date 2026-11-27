@@ -96,6 +96,7 @@ export type LineSource = {
   at: string;
   uncommitted: number;
   blocked: string;
+  uploadBlocked?: string;
   releasePage?: string;
   releaseURL?: string;
 };
