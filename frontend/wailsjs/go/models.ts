@@ -2028,6 +2028,12 @@ export namespace core {
 	    trialPending: number;
 	    trialRemaining: number;
 	    upstreamRemaining?: string;
+	    hasVideoLine?: boolean;
+	    videoTrialLimit: number;
+	    videoTrialUsed: number;
+	    videoTrialPending: number;
+	    videoTrialRemaining: number;
+	    videoUpstreamRemaining?: string;
 	    activatedAt?: string;
 	    message?: string;
 	    expiresAt?: string;
@@ -2050,6 +2056,12 @@ export namespace core {
 	        this.trialPending = source["trialPending"];
 	        this.trialRemaining = source["trialRemaining"];
 	        this.upstreamRemaining = source["upstreamRemaining"];
+	        this.hasVideoLine = source["hasVideoLine"];
+	        this.videoTrialLimit = source["videoTrialLimit"];
+	        this.videoTrialUsed = source["videoTrialUsed"];
+	        this.videoTrialPending = source["videoTrialPending"];
+	        this.videoTrialRemaining = source["videoTrialRemaining"];
+	        this.videoUpstreamRemaining = source["videoUpstreamRemaining"];
 	        this.activatedAt = source["activatedAt"];
 	        this.message = source["message"];
 	        this.expiresAt = source["expiresAt"];
