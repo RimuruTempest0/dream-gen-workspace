@@ -293,6 +293,9 @@ export function Creative() {
         <div className="panel-heading">
           <h2 id="creative-upload-title">上传到 GitHub</h2>
         </div>
+        {src?.uploadBlocked && (
+          <Alert type="warning" showIcon message={src.uploadBlocked} />
+        )}
         {done && !doneUploaded && uploading !== done.version && (
           <Alert
             type="info"
@@ -302,6 +305,7 @@ export function Creative() {
               <Button
                 size="small"
                 type="primary"
+                disabled={!!src?.uploadBlocked}
                 onClick={() => upload(done.version)}
               >
                 上传 {done.version}
@@ -366,7 +370,7 @@ export function Creative() {
                     size="small"
                     icon={<CloudUploadOutlined aria-hidden="true" />}
                     loading={uploading === r.version}
-                    disabled={!!uploading || building}
+                    disabled={!!src?.uploadBlocked || !!uploading || building}
                     onClick={() => upload(r.version)}
                   >
                     上传到 GitHub

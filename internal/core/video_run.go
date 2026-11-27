@@ -212,6 +212,9 @@ func (s *Service) videoConnKeyLocked(id string) (Connection, string, error) {
 	if s.hostedLocked() && c.Managed == "" {
 		return c, "", s.fail("canvas.clips.hosted")
 	}
+	if s.trialLocked() && !mainLine(c) {
+		return c, "", s.fail("license.trial.linesOnly")
+	}
 	key, e := s.key(c.Credential)
 	if e != nil {
 		return c, "", e
@@ -552,6 +555,56 @@ func maybeAccepted(status int) bool {
 	return status == 502 || status == 504 || (status >= 520 && status <= 524)
 }
 
+// definiteUnbilledVideoFailure reports whether a video POST failure definitely
+// occurred before the provider accepted or billed the request.
+func definiteUnbilledVideoFailure(status int, resp []byte, key, lang string, err error) bool {
+	switch {
+	case err != nil && status == 0:
+		return notSent(err)
+	case status >= 300:
+		return !maybeAccepted(status)
+	case status >= 200 && status < 300:
+		return remoteID(resp) == "" && bodyError(resp, key, lang) != ""
+	default:
+		return false
+	}
+}
+
+func (s *Service) backupVideoLineLocked() (Connection, string, bool) {
+	lines, e := List[Connection](s.store, "connection")
+	if e != nil {
+		return Connection{}, "", false
+	}
+	for _, raw := range lines {
+		c := normalizeConnection(raw)
+		if c.Kind != kindVideo || c.Managed != "video-2" {
+			continue
+		}
+		key, e := s.key(c.Credential)
+		if e != nil || key == "" {
+			return Connection{}, "", false
+		}
+		return c, key, true
+	}
+	return Connection{}, "", false
+}
+
+func (s *Service) videoFailureReason(status int, resp []byte, key, lang string, err error) string {
+	switch {
+	case err != nil && status == 0:
+		return redactIn(lang, s.errText(err), key)
+	case status >= 300:
+		if m := apiMessage(resp, key, lang); m != "" {
+			return fmt.Sprintf("HTTP %d: %s", status, m)
+		}
+		return fmt.Sprintf("HTTP %d", status)
+	case status >= 200 && status < 300:
+		return bodyError(resp, key, lang)
+	default:
+		return ""
+	}
+}
+
 // videoSubmit sends a queued task once. Before anything leaves the program the
 // task is saved as "submitting"; what the provider answers decides the rest.
 func (s *Service) videoSubmit(id string) {
@@ -645,6 +698,38 @@ func (s *Service) videoSubmit(id string) {
 	// none, the task stays "submitting" and is unknown when the program starts.
 	if s.ctx.Err() != nil && err != nil {
 		return
+	}
+	if s.ctx.Err() == nil && conn.Managed == "video-1" && definiteUnbilledVideoFailure(status, resp, key, s.Language(), err) {
+		s.mu.Lock()
+		lang := s.Language()
+		var latest VideoTask
+		if s.hostedLocked() && s.lic.mode == "active" && s.store.Get("video_task", id, &latest) == nil && latest.Status == "submitting" {
+			if backup, backupKey, ok := s.backupVideoLineLocked(); ok {
+				reason := redactIn(lang, redactIn(lang, s.videoFailureReason(status, resp, key, lang, err), key), backupKey)
+				note := "failover video-1 -> video-2"
+				if reason != "" {
+					note += ": " + reason
+				}
+				attempt1 := latest
+				attempt1.HTTPStatus = status
+				s.videoLedgerLocked(attempt1, false, note)
+				latest.ConnectionID = backup.ID
+				latest.UpdatedAt = Now()
+				if s.store.Put("video_task", latest.ID, latest) == nil {
+					_ = s.store.appendLog("warn", "video", latest.RequestID, s.msg("video.log.failover", "from", conn.Managed, "to", backup.Managed, "reason", reason))
+					s.mu.Unlock()
+					ctx2, cancel2 := context.WithTimeout(s.ctx, videoPostTimeout)
+					status2, resp2, err2 := s.videoRequest(ctx2, http.MethodPost, backup.BaseURL+"/videos", backupKey, body)
+					cancel2()
+					if s.ctx.Err() != nil && err2 != nil {
+						return
+					}
+					s.videoSent(latest, backupKey, status2, resp2, err2)
+					return
+				}
+			}
+		}
+		s.mu.Unlock()
 	}
 	s.videoSent(t, key, status, resp, err)
 }

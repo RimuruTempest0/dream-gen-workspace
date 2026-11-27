@@ -33,6 +33,7 @@
     "video.err.notNeeded": "这个镜头的片段已经有了，这次重发不需要了，没有发出",
     "video.log.unknownStop": "结果未知，不会自动重发，可能已被扣费，请到视频服务后台确认。原因：{reason}",
     "video.log.checkFailed": "第 {attempt} 次提交的片段查询失败（连续第 {n} 次），{seconds} 秒后再查，不会重发：{reason}",
+    "video.log.failover": "主线路 {from} 未扣费失败（{reason}），已自动切换至备用线路 {to} 重试",
     "video.err.watchEnded": "等了 {hours} 小时仍没有这个片段的结果，程序不再查询，也不会自动重发。可能已被扣费，请到视频服务的后台确认。",
     "video.log.trialResendStopped": "视频试用片段额度已用完，停止自动重发（原原因：{reason}）",
     "video.err.trialResendStopped": "{reason}（视频试用额度已用完，已停止自动重发）"
@@ -71,6 +72,7 @@
     "video.err.notNeeded": "This shot already has its clip, so this resend was not needed and was not sent",
     "video.log.unknownStop": "Result unknown; it is not sent again by itself and may have been charged. Check the video service's console. Reason: {reason}",
     "video.log.checkFailed": "Looking up the clip of attempt {attempt} failed ({n} in a row); asking again in {seconds} s, nothing is resent: {reason}",
+    "video.log.failover": "Primary line {from} failed without charge ({reason}); automatically switched to backup line {to} and retrying",
     "video.err.watchEnded": "No result for this clip after {hours} hours. The program stops asking and does not send it again by itself. It may have been charged; check the video service's console.",
     "video.log.trialResendStopped": "Video trial clip allowance is used up; automatic resend stopped (original reason: {reason})",
     "video.err.trialResendStopped": "{reason} (video trial allowance used up; automatic resend stopped)"
@@ -109,6 +111,7 @@
     "video.err.notNeeded": "Cảnh quay này đã có clip nên lần gửi lại này không cần và chưa được gửi",
     "video.log.unknownStop": "Chưa rõ kết quả; sẽ không tự gửi lại và có thể đã bị tính phí. Hãy kiểm tra trang quản trị của dịch vụ video. Lý do: {reason}",
     "video.log.checkFailed": "Tra cứu clip của lần gửi {attempt} thất bại (liên tiếp lần {n}); sẽ hỏi lại sau {seconds} giây, không gửi lại: {reason}",
+    "video.log.failover": "Tuyến chính {from} thất bại không tính phí ({reason}); đã tự động chuyển sang tuyến dự phòng {to} để thử lại",
     "video.err.watchEnded": "Đã {hours} giờ vẫn chưa có kết quả của clip này. Chương trình ngừng hỏi và không tự gửi lại. Có thể đã bị tính phí; hãy kiểm tra trang quản trị của dịch vụ video.",
     "video.log.trialResendStopped": "Đã dùng hết hạn mức clip video dùng thử; đã dừng tự động gửi lại (lý do ban đầu: {reason})",
     "video.err.trialResendStopped": "{reason} (đã hết hạn mức dùng thử video; đã dừng tự động gửi lại)"
@@ -147,6 +150,7 @@
     "video.err.notNeeded": "このショットのクリップはすでにあるため、この再送は不要となり送信していません",
     "video.log.unknownStop": "結果が不明で、自動では再送しません。課金されている可能性があるため、動画サービスの管理画面で確認してください。理由：{reason}",
     "video.log.checkFailed": "{attempt} 回目のクリップの確認に失敗しました（{n} 回連続）。{seconds} 秒後にもう一度確認します。再送はしません：{reason}",
+    "video.log.failover": "主回線 {from} が未課金で失敗しました（{reason}）。予備回線 {to} に自動切替して再試行します",
     "video.err.watchEnded": "{hours} 時間待ってもこのクリップの結果が出ませんでした。確認を打ち切り、自動での再送もしません。課金されている可能性があるため、動画サービスの管理画面で確認してください。",
     "video.log.trialResendStopped": "動画の試用クリップ枠を使い切ったため自動再送を停止しました（元の理由：{reason}）",
     "video.err.trialResendStopped": "{reason}（動画の試用枠を使い切ったため自動再送を停止しました）"
@@ -185,6 +189,7 @@
     "video.err.notNeeded": "이 샷의 클립이 이미 있어 이번 재전송은 필요 없어 보내지 않았습니다",
     "video.log.unknownStop": "결과를 알 수 없으며 자동으로 다시 보내지 않습니다. 요금이 청구되었을 수 있으니 동영상 서비스의 콘솔에서 확인하세요. 이유: {reason}",
     "video.log.checkFailed": "{attempt}번째 전송의 클립 조회에 실패했습니다({n}번 연속). {seconds}초 뒤에 다시 조회하며 다시 보내지는 않습니다: {reason}",
+    "video.log.failover": "주 회선 {from}이(가) 요금 청구 없이 실패했습니다({reason}). 예비 회선 {to}(으)로 자동 전환하여 다시 시도합니다",
     "video.err.watchEnded": "{hours}시간이 지나도 이 클립의 결과가 없습니다. 조회를 멈추며 자동으로 다시 보내지도 않습니다. 요금이 청구되었을 수 있으니 동영상 서비스의 콘솔에서 확인하세요.",
     "video.log.trialResendStopped": "동영상 체험 클립 한도를 모두 써서 자동 재전송을 멈췄습니다(원래 이유: {reason})",
     "video.err.trialResendStopped": "{reason} (동영상 체험 한도를 모두 써서 자동 재전송을 멈췄습니다)"

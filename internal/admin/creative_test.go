@@ -51,8 +51,11 @@ func TestCreativeReleaseIsBuiltSignedAndLaidOutForUpload(t *testing.T) {
 		t.Fatalf("build request %+v", req)
 	}
 	// The full package stays on this computer; only the upload folder is public.
-	if !strings.Contains(strings.Join(zipNames(t, r.FullZip), " "), "agent/claude-code/claude.exe") {
-		t.Fatal("full package incomplete")
+	fullNames := strings.Join(zipNames(t, r.FullZip), " ")
+	for _, want := range []string{"agent/claude-code/claude.exe", "ffmpeg/ffmpeg.exe", "ffmpeg/LICENSE.txt", "ffmpeg/COPYING.GPLv3.txt", "ffmpeg/THIRD-PARTY.txt", "ffmpeg/来源说明.txt"} {
+		if !strings.Contains(fullNames, want) {
+			t.Fatal("full package lacks", want, fullNames)
+		}
 	}
 	entries, _ := os.ReadDir(r.UploadDir)
 	if len(entries) != 2 || filepath.Dir(r.UpdateZip) != r.UploadDir || filepath.Dir(r.Manifest) != r.UploadDir || filepath.Dir(r.FullZip) == r.UploadDir {
@@ -125,7 +128,10 @@ func TestBuildsTakeTheirLinesCommitAndIgnoreTheSourceFolder(t *testing.T) {
 		t.Fatal("0.7.32 code labelled 0.7.40:", e)
 	}
 	// What the page shows before building; the retired e-commerce line is gone.
-	if s := a.LineSource(CreativeLine); s.Version != "0.7.32" || s.Uncommitted != 1 || s.ReleasePage == "" || s.Branch != "main" {
+	if CreativeBranch != "canvas" {
+		t.Fatalf("CreativeBranch = %q, want canvas", CreativeBranch)
+	}
+	if s := a.LineSource(CreativeLine); s.Version != "0.7.32" || s.Uncommitted != 1 || s.ReleasePage == "" || s.Branch != "canvas" || s.UploadBlocked != "画布线仅本机测试，未合并 main 前不可上传公开更新发布位" {
 		t.Fatalf("%+v", s)
 	}
 	if s := a.LineSource("ecommerce"); s.Blocked == "" {
@@ -143,13 +149,25 @@ type builderFunc func()
 
 func (f builderFunc) Build(context.Context, BuildRequest, func(string)) error { f(); return nil }
 
-// The public update package of the mass-market line never carries Claude Code.
+// The public update package of the mass-market line never carries Claude Code or ffmpeg.
 func TestCreativeUpdatePackageWithClaudeCodeIsRefused(t *testing.T) {
 	a := open(t)
 	dir := creativeRepo(t, a, "0.7.32")
 	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, agentInUpdate: true}, "", func(string) {})
 	if e == nil || !strings.Contains(e.Error(), "Claude Code") {
 		t.Fatal("update package with the agent accepted:", e)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "release", "creative", "0.7.32", "upload", "*")); len(left) != 0 {
+		t.Fatal("refused files left in the upload folder", left)
+	}
+}
+
+func TestCreativeUpdatePackageWithFFmpegIsRefused(t *testing.T) {
+	a := open(t)
+	dir := creativeRepo(t, a, "0.7.32")
+	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, ffmpegInUpdate: true}, "", func(string) {})
+	if e == nil || !strings.Contains(e.Error(), "ffmpeg") {
+		t.Fatal("update package with ffmpeg accepted:", e)
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "release", "creative", "0.7.32", "upload", "*")); len(left) != 0 {
 		t.Fatal("refused files left in the upload folder", left)

@@ -40,6 +40,7 @@ func sourceRepo(t *testing.T) string {
 	write("docs/CHANGELOG.md", "# 更新记录\n\n## 0.7.33 · 打磨\n\n主路径更顺了。\n")
 	run("add", "-A")
 	run("commit", "-q", "-m", "大众版 0.7.33")
+	run("branch", "canvas")
 	run("checkout", "-q", "-b", "work")
 	write("scripts/build.ps1", "# work")
 	write("wails.json", `{"info": {"productVersion": "0.7.40"}}`)
