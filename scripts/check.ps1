@@ -35,6 +35,7 @@ try {
             tests/canvas-geometry.spec.ts `
             tests/canvas-saver.spec.ts `
             tests/canvas-script.spec.ts `
+            tests/license-video-trial-pure.spec.ts `
             --reporter=list
     }
     Invoke-Checked 'Vite build (main)' { node node_modules\vite\bin\vite.js build }
