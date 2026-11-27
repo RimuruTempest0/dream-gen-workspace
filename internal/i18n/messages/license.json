@@ -43,7 +43,11 @@
     "license.import.other": "这个授权文件属于另一份软件（{id}），本软件是 {current}",
     "license.import.write": "无法写入软件目录（{error}），请把软件放在可写的文件夹后再导入",
     "license.log.imported": "已导入新的软件授权文件",
-    "license.log.importedUntil": "已导入新的软件授权文件，有效期至 {date}"
+    "license.log.importedUntil": "已导入新的软件授权文件，有效期至 {date}",
+    "license.videoTrial.disabled": "试用期不含视频片段额度，请在“系统 → 连接”输入激活码后使用。",
+    "license.videoTrial.usedUp": "视频试用额度已用完，请在“系统 → 连接”输入激活码后继续使用。",
+    "license.videoTrial.notEnough": "视频试用剩余 {left} 个片段，本次需要 {n} 个。请减少片段数，或输入激活码后继续。",
+    "license.videoTrial.linesOnly": "试用期只能使用视频线路 1，输入激活码后可使用全部线路。"
   },
   "en": {
     "license.file.invalid": "The license file is invalid or has been changed",
@@ -89,7 +93,11 @@
     "license.import.other": "This license file belongs to another copy of the software ({id}); this one is {current}",
     "license.import.write": "Cannot write to the program folder ({error}). Move the software to a folder you can write to, then import again",
     "license.log.imported": "Imported the new license file",
-    "license.log.importedUntil": "Imported the new license file, valid until {date}"
+    "license.log.importedUntil": "Imported the new license file, valid until {date}",
+    "license.videoTrial.disabled": "The trial includes no video clips. Enter an activation code under \"System → Connections\" to use video generation.",
+    "license.videoTrial.usedUp": "The video trial allowance is used up. Enter an activation code under \"System → Connections\" to continue.",
+    "license.videoTrial.notEnough": "The video trial has {left} clip(s) left; this needs {n}. Make fewer clips, or enter an activation code to continue.",
+    "license.videoTrial.linesOnly": "During the trial only video line 1 can be used. Enter an activation code to use all lines."
   },
   "vi": {
     "license.file.invalid": "Tệp giấy phép không hợp lệ hoặc đã bị sửa",
@@ -135,7 +143,11 @@
     "license.import.other": "Tệp giấy phép này thuộc về một bản phần mềm khác ({id}); phần mềm này là {current}",
     "license.import.write": "Không ghi được vào thư mục phần mềm ({error}). Hãy đặt phần mềm vào thư mục có quyền ghi rồi nhập lại",
     "license.log.imported": "Đã nhập tệp giấy phép mới",
-    "license.log.importedUntil": "Đã nhập tệp giấy phép mới, có hiệu lực đến {date}"
+    "license.log.importedUntil": "Đã nhập tệp giấy phép mới, có hiệu lực đến {date}",
+    "license.videoTrial.disabled": "Bản dùng thử không gồm hạn mức clip video. Hãy nhập mã kích hoạt ở \"Hệ thống → Kết nối\" để dùng tính năng tạo video.",
+    "license.videoTrial.usedUp": "Đã dùng hết hạn mức dùng thử video. Hãy nhập mã kích hoạt ở \"Hệ thống → Kết nối\" để tiếp tục.",
+    "license.videoTrial.notEnough": "Bản dùng thử video còn {left} clip, lần này cần {n} clip. Hãy giảm số clip hoặc nhập mã kích hoạt để tiếp tục.",
+    "license.videoTrial.linesOnly": "Trong thời gian dùng thử chỉ dùng được tuyến video 1. Nhập mã kích hoạt để dùng tất cả các tuyến."
   },
   "ja": {
     "license.file.invalid": "ライセンスファイルが無効か、変更されています",
@@ -181,7 +193,11 @@
     "license.import.other": "このライセンスファイルは別のソフトウェア（{id}）のものです。このソフトウェアは {current} です",
     "license.import.write": "プログラムフォルダーに書き込めません（{error}）。書き込めるフォルダーにソフトウェアを移してから読み込んでください",
     "license.log.imported": "新しいライセンスファイルを読み込みました",
-    "license.log.importedUntil": "新しいライセンスファイルを読み込みました（有効期限 {date}）"
+    "license.log.importedUntil": "新しいライセンスファイルを読み込みました（有効期限 {date}）",
+    "license.videoTrial.disabled": "試用版には動画クリップ枠がありません。動画生成を使うには「システム → 接続」でアクティベーションコードを入力してください。",
+    "license.videoTrial.usedUp": "動画の試用枠を使い切りました。「システム → 接続」でアクティベーションコードを入力すると続けられます。",
+    "license.videoTrial.notEnough": "動画の試用残りは {left} クリップで、今回は {n} クリップ必要です。クリップ数を減らすか、アクティベーションコードを入力して続けてください。",
+    "license.videoTrial.linesOnly": "試用中は動画回線 1 だけを使えます。アクティベーションコードを入力するとすべての回線を使えます。"
   },
   "ko": {
     "license.file.invalid": "라이선스 파일이 올바르지 않거나 변경되었습니다",
@@ -227,6 +243,10 @@
     "license.import.other": "이 라이선스 파일은 다른 소프트웨어({id})의 것입니다. 이 소프트웨어는 {current}입니다",
     "license.import.write": "프로그램 폴더에 쓸 수 없습니다({error}). 쓰기 가능한 폴더로 소프트웨어를 옮긴 뒤 다시 가져오세요",
     "license.log.imported": "새 라이선스 파일을 가져왔습니다",
-    "license.log.importedUntil": "새 라이선스 파일을 가져왔습니다. 유효 기간: {date}까지"
+    "license.log.importedUntil": "새 라이선스 파일을 가져왔습니다. 유효 기간: {date}까지",
+    "license.videoTrial.disabled": "체험판에는 동영상 클립 한도가 없습니다. 동영상 생성을 쓰려면 \"시스템 → 연결\"에서 활성화 코드를 입력하세요.",
+    "license.videoTrial.usedUp": "동영상 체험 한도를 모두 썼습니다. \"시스템 → 연결\"에서 활성화 코드를 입력하면 계속 쓸 수 있습니다.",
+    "license.videoTrial.notEnough": "동영상 체험으로 남은 클립은 {left}개인데 이번에 {n}개가 필요합니다. 클립 수를 줄이거나 활성화 코드를 입력해 계속하세요.",
+    "license.videoTrial.linesOnly": "체험 기간에는 동영상 회선 1만 쓸 수 있습니다. 활성화 코드를 입력하면 모든 회선을 쓸 수 있습니다."
   }
 }

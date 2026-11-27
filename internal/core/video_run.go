@@ -83,6 +83,8 @@ type VideoTask struct {
 	CheckErrors  int    `json:"checkErrors,omitempty"`
 	CheckProblem string `json:"checkProblem,omitempty"`
 	LastCheckAt  string `json:"lastCheckAt,omitempty"`
+	// Trial marks a clip queued during the trial so it counts against TrialVideoClips.
+	Trial bool `json:"trial,omitempty"`
 }
 
 // activeVideo says whether a task is still being worked on (download_failed waits
@@ -397,6 +399,16 @@ func (s *Service) videoUnknownLocked(t *VideoTask, reason string, noResend bool)
 		}
 		return
 	}
+	if s.trialLocked() {
+		// Persist t as unknown/Lost first so videoTrialCountLocked accounts for it.
+		_ = s.store.Put("video_task", t.ID, *t)
+		if s.videoTrialStopLocked() {
+			t.Error = s.msg("video.err.trialResendStopped", "reason", reason)
+			_ = s.store.Put("video_task", t.ID, *t)
+			_ = s.store.appendLog("warn", "video", t.RequestID, s.msg("video.log.trialResendStopped", "reason", reason))
+			return
+		}
+	}
 	next := *t
 	next.ID, next.Attempt, next.ResendOf, next.ResentAs = NewID(), t.Attempt+1, t.ID, ""
 	next.RemoteID, next.Error, next.HTTPStatus, next.File, next.Bytes = "", "", 0, "", 0
@@ -405,6 +417,7 @@ func (s *Service) videoUnknownLocked(t *VideoTask, reason string, noResend bool)
 	next.SubmittedAt, next.AcceptedAt, next.FinishedAt, next.NextPollAt = "", "", "", ""
 	next.AutoDownloads, next.DownloadRetryAt = 0, ""
 	next.Lost, next.CheckErrors, next.CheckProblem, next.LastCheckAt = false, 0, "", ""
+	next.Trial = s.trialLocked()
 	t.ResentAs = next.ID
 	// The old task first: a task that says "resent" while the new one is missing
 	// is harmless; two live tasks for one request would not be.
@@ -607,6 +620,13 @@ func (s *Service) videoSubmit(id string) {
 	if cur.Attempt > 0 && s.requestHasClipLocked(cur) {
 		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.msg("video.err.notNeeded"), Now(), Now()
 		_ = s.store.Put("video_task", cur.ID, cur)
+		s.mu.Unlock()
+		return
+	}
+	if s.videoTrialStopLocked() {
+		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.videoTrialStopReasonLocked(), Now(), Now()
+		_ = s.store.Put("video_task", cur.ID, cur)
+		_ = s.store.appendLog("warn", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
 		s.mu.Unlock()
 		return
 	}

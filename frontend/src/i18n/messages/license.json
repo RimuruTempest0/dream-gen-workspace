@@ -39,7 +39,15 @@
     "license.trial.upstream": "试用线路剩余额度：{amount}（以图片服务为准）",
     "license.code": "激活码",
     "license.activate": "激活",
-    "license.activate.hint": "激活后启用全部线路（含备用线路），试用期间的图片和任务都会保留。不需要填写任何地址或 Key。"
+    "license.activate.hint": "激活后启用全部线路（含备用线路），试用期间的图片和任务都会保留。不需要填写任何地址或 Key。",
+    "license.badge.trialWithVideo": "试用 {left}张 · {videoLeft}片段",
+    "license.badge.trialWithVideoTooltip": "图片试用剩余 {left} / {limit} 张 · 视频试用剩余 {videoLeft} / {videoLimit} 个片段",
+    "license.active.videoUpstream": "视频线路 1 剩余额度：{amount}（以视频服务为准）",
+    "license.videoTrial.left": "视频试用剩余 {left} / {limit} 个片段",
+    "license.videoTrial.pending": "（{count} 个生成中）",
+    "license.videoTrial.used": "视频已用 {used} / {limit} 个片段",
+    "license.videoTrial.disabled": "试用期不含视频片段额度，激活后可用。",
+    "license.videoTrial.upstream": "视频试用线路剩余额度：{amount}（以视频服务为准）"
   },
   "en": {
     "license.badge.trial": "Trial: {left} of {limit} images left",
@@ -81,7 +89,15 @@
     "license.trial.upstream": "Trial line balance: {amount} (as reported by the image service)",
     "license.code": "Activation code",
     "license.activate": "Activate",
-    "license.activate.hint": "Activation turns on all lines, backups included. Images and tasks from the trial are kept. No addresses or keys to fill in."
+    "license.activate.hint": "Activation turns on all lines, backups included. Images and tasks from the trial are kept. No addresses or keys to fill in.",
+    "license.badge.trialWithVideo": "Trial: {left} img · {videoLeft} clip",
+    "license.badge.trialWithVideoTooltip": "Image trial: {left} of {limit} left · Video trial: {videoLeft} of {videoLimit} clips left",
+    "license.active.videoUpstream": "Video line 1 balance: {amount} (as reported by the video service)",
+    "license.videoTrial.left": "Video trial: {left} of {limit} clips left",
+    "license.videoTrial.pending": " ({count} generating)",
+    "license.videoTrial.used": "{used} of {limit} video clips used",
+    "license.videoTrial.disabled": "The trial includes no video clips; activate to use video generation.",
+    "license.videoTrial.upstream": "Video trial line balance: {amount} (as reported by the video service)"
   },
   "vi": {
     "license.badge.trial": "Dùng thử: còn {left} / {limit} ảnh",
@@ -123,7 +139,15 @@
     "license.trial.upstream": "Hạn mức còn lại của đường dùng thử: {amount} (theo dịch vụ ảnh)",
     "license.code": "Mã kích hoạt",
     "license.activate": "Kích hoạt",
-    "license.activate.hint": "Sau khi kích hoạt, tất cả đường truyền (kể cả dự phòng) được bật; ảnh và tác vụ trong thời gian dùng thử đều được giữ. Không cần điền địa chỉ hay Key."
+    "license.activate.hint": "Sau khi kích hoạt, tất cả đường truyền (kể cả dự phòng) được bật; ảnh và tác vụ trong thời gian dùng thử đều được giữ. Không cần điền địa chỉ hay Key.",
+    "license.badge.trialWithVideo": "Thử: {left} ảnh · {videoLeft} clip",
+    "license.badge.trialWithVideoTooltip": "Dùng thử ảnh: còn {left} / {limit} · Dùng thử video: còn {videoLeft} / {videoLimit} clip",
+    "license.active.videoUpstream": "Hạn mức còn lại của tuyến video 1: {amount} (theo dịch vụ video)",
+    "license.videoTrial.left": "Dùng thử video: còn {left} / {limit} clip",
+    "license.videoTrial.pending": " ({count} đang tạo)",
+    "license.videoTrial.used": "Đã dùng {used} / {limit} clip video",
+    "license.videoTrial.disabled": "Bản dùng thử không gồm clip video; hãy kích hoạt để dùng.",
+    "license.videoTrial.upstream": "Hạn mức còn lại của tuyến video dùng thử: {amount} (theo dịch vụ video)"
   },
   "ja": {
     "license.badge.trial": "試用 残り {left} / {limit} 枚",
@@ -165,7 +189,15 @@
     "license.trial.upstream": "試用回線の残り利用枠：{amount}（画像サービスの表示が正）",
     "license.code": "アクティベーションコード",
     "license.activate": "有効化",
-    "license.activate.hint": "有効化するとすべての回線（予備回線を含む）が使えるようになり、試用中の画像とタスクもそのまま残ります。アドレスや Key の入力は不要です。"
+    "license.activate.hint": "有効化するとすべての回線（予備回線を含む）が使えるようになり、試用中の画像とタスクもそのまま残ります。アドレスや Key の入力は不要です。",
+    "license.badge.trialWithVideo": "試用 {left}枚 · {videoLeft}本",
+    "license.badge.trialWithVideoTooltip": "画像試用残り {left} / {limit} 枚 · 動画試用残り {videoLeft} / {videoLimit} クリップ",
+    "license.active.videoUpstream": "動画回線 1 残高：{amount}（動画サービス基準）",
+    "license.videoTrial.left": "動画試用残り {left} / {limit} クリップ",
+    "license.videoTrial.pending": "（{count} 本生成中）",
+    "license.videoTrial.used": "動画 {used} / {limit} クリップ使用済み",
+    "license.videoTrial.disabled": "試用版には動画クリップ枠がありません。アクティベート後に使えます。",
+    "license.videoTrial.upstream": "動画試用回線の残高：{amount}（動画サービス基準）"
   },
   "ko": {
     "license.badge.trial": "체험 {left} / {limit}장 남음",
@@ -207,6 +239,14 @@
     "license.trial.upstream": "체험 회선 남은 한도: {amount} (이미지 서비스 기준)",
     "license.code": "활성화 코드",
     "license.activate": "활성화",
-    "license.activate.hint": "활성화하면 모든 회선(예비 회선 포함)이 켜지고, 체험 기간의 이미지와 작업은 그대로 유지됩니다. 주소나 Key를 입력할 필요가 없습니다."
+    "license.activate.hint": "활성화하면 모든 회선(예비 회선 포함)이 켜지고, 체험 기간의 이미지와 작업은 그대로 유지됩니다. 주소나 Key를 입력할 필요가 없습니다.",
+    "license.badge.trialWithVideo": "체험 {left}장 · {videoLeft}클립",
+    "license.badge.trialWithVideoTooltip": "이미지 체험 잔여 {left} / {limit}장 · 동영상 체험 잔여 {videoLeft} / {videoLimit}클립",
+    "license.active.videoUpstream": "동영상 회선 1 잔액: {amount}(동영상 서비스 기준)",
+    "license.videoTrial.left": "동영상 체험 잔여 {left} / {limit}클립",
+    "license.videoTrial.pending": "({count}개 생성 중)",
+    "license.videoTrial.used": "동영상 {used} / {limit}클립 사용됨",
+    "license.videoTrial.disabled": "체험판에는 동영상 클립 한도가 없습니다. 활성화 후 사용할 수 있습니다.",
+    "license.videoTrial.upstream": "동영상 체험 회선 잔액: {amount}(동영상 서비스 기준)"
   }
 }

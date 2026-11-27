@@ -14,8 +14,9 @@ import (
 // resets fail; the hard limit is still each key's quota at the upstream.
 
 type sharedLicense struct {
-	Used int    `json:"used"`
-	Code string `json:"code,omitempty"` // the activation code once activated
+	Used      int    `json:"used"`
+	VideoUsed int    `json:"videoUsed,omitempty"`
+	Code      string `json:"code,omitempty"` // the activation code once activated
 	// LastSeen is the latest time this software was seen running (RFC 3339): a
 	// clock set back before it cannot extend a licence with an expiry date.
 	LastSeen string `json:"lastSeen,omitempty"`
@@ -70,6 +71,7 @@ func loadShared(softwareID string) (sharedLicense, bool) {
 			return
 		}
 		out.Used = max(out.Used, v.Used)
+		out.VideoUsed = max(out.VideoUsed, v.VideoUsed)
 		if v.Code != "" {
 			out.Code = v.Code
 		}

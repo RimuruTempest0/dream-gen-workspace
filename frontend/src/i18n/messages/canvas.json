@@ -261,7 +261,11 @@
     "canvas.film.say.done": "成片完成",
     "canvas.film.say.failed": "拼成片没有成功",
     "canvas.film.busyDelete": "有 {count} 张成片卡片正在拼成片。请先取消，或等它完成再删除。",
-    "canvas.film.busyUndo": "有 {count} 张成片卡片正在拼成片，撤销会让它们消失。请先取消，或等它完成再撤销。"
+    "canvas.film.busyUndo": "有 {count} 张成片卡片正在拼成片，撤销会让它们消失。请先取消，或等它完成再撤销。",
+    "canvas.clips.trialQuota": "本次消耗 {clips} 个试用片段，当前剩余 {left} 个。",
+    "canvas.clips.trialNotEnough": "本次需要 {clips} 个片段，但试用仅剩 {left} 个。",
+    "canvas.clips.trialDisabled": "试用期不含视频片段额度，激活后可用。",
+    "canvas.clips.trialActivateLink": "前往输入激活码"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -525,7 +529,11 @@
     "canvas.film.say.done": "The final video is finished",
     "canvas.film.say.failed": "Making the final video did not succeed",
     "canvas.film.busyDelete": "{count} final video cards are being made. Cancel them, or wait until they are finished, before deleting.",
-    "canvas.film.busyUndo": "{count} final video cards are being made, and undoing would make them disappear. Cancel them, or wait until they are finished, before undoing."
+    "canvas.film.busyUndo": "{count} final video cards are being made, and undoing would make them disappear. Cancel them, or wait until they are finished, before undoing.",
+    "canvas.clips.trialQuota": "This uses {clips} trial clip(s); {left} left.",
+    "canvas.clips.trialNotEnough": "This needs {clips} clip(s), but only {left} trial clip(s) left.",
+    "canvas.clips.trialDisabled": "The trial includes no video clips; activate to use video generation.",
+    "canvas.clips.trialActivateLink": "Enter activation code"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -789,7 +797,11 @@
     "canvas.film.say.done": "Video hoàn chỉnh đã xong",
     "canvas.film.say.failed": "Tạo video hoàn chỉnh không thành công",
     "canvas.film.busyDelete": "{count} thẻ video hoàn chỉnh đang được ghép. Hãy hủy hoặc chờ xong rồi mới xóa.",
-    "canvas.film.busyUndo": "{count} thẻ video hoàn chỉnh đang được ghép và hoàn tác sẽ làm chúng biến mất. Hãy hủy hoặc chờ xong rồi mới hoàn tác."
+    "canvas.film.busyUndo": "{count} thẻ video hoàn chỉnh đang được ghép và hoàn tác sẽ làm chúng biến mất. Hãy hủy hoặc chờ xong rồi mới hoàn tác.",
+    "canvas.clips.trialQuota": "Lần này dùng {clips} clip dùng thử, hiện còn {left} clip.",
+    "canvas.clips.trialNotEnough": "Lần này cần {clips} clip nhưng bản dùng thử chỉ còn {left} clip.",
+    "canvas.clips.trialDisabled": "Bản dùng thử không gồm clip video; hãy kích hoạt để dùng.",
+    "canvas.clips.trialActivateLink": "Nhập mã kích hoạt"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -1053,7 +1065,11 @@
     "canvas.film.say.done": "完成動画ができました",
     "canvas.film.say.failed": "完成動画の作成に失敗しました",
     "canvas.film.busyDelete": "{count} 枚の完成動画カードで作成中です。キャンセルするか、終わってから削除してください。",
-    "canvas.film.busyUndo": "{count} 枚の完成動画カードで作成中で、元に戻すとカードが消えてしまいます。キャンセルするか、終わってから元に戻してください。"
+    "canvas.film.busyUndo": "{count} 枚の完成動画カードで作成中で、元に戻すとカードが消えてしまいます。キャンセルするか、終わってから元に戻してください。",
+    "canvas.clips.trialQuota": "今回は試用クリップを {clips} 本使います（残り {left} 本）。",
+    "canvas.clips.trialNotEnough": "今回は {clips} 本必要ですが、試用残りは {left} 本です。",
+    "canvas.clips.trialDisabled": "試用版には動画クリップ枠がありません。アクティベート後に使えます。",
+    "canvas.clips.trialActivateLink": "アクティベーションコードを入力"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -1317,6 +1333,10 @@
     "canvas.film.say.done": "완성 영상이 완료되었습니다",
     "canvas.film.say.failed": "완성 영상 만들기에 실패했습니다",
     "canvas.film.busyDelete": "완성 영상 카드 {count}장에서 만드는 중입니다. 취소하거나 끝난 뒤에 삭제해 주세요.",
-    "canvas.film.busyUndo": "완성 영상 카드 {count}장에서 만드는 중이라 실행 취소하면 사라집니다. 취소하거나 끝난 뒤에 실행 취소해 주세요."
+    "canvas.film.busyUndo": "완성 영상 카드 {count}장에서 만드는 중이라 실행 취소하면 사라집니다. 취소하거나 끝난 뒤에 실행 취소해 주세요.",
+    "canvas.clips.trialQuota": "이번에 체험 클립 {clips}개를 사용합니다(남은 수량 {left}개).",
+    "canvas.clips.trialNotEnough": "이번에 {clips}개가 필요하지만 남은 체험 클립은 {left}개입니다.",
+    "canvas.clips.trialDisabled": "체험판에는 동영상 클립 한도가 없습니다. 활성화 후 사용할 수 있습니다.",
+    "canvas.clips.trialActivateLink": "활성화 코드 입력하러 가기"
   }
 }

@@ -238,6 +238,7 @@ export function useActions() {
     danger = false,
     okText?: string,
     cancelText?: string,
+    okDisabled?: boolean,
   ) {
     if (dialogOpen.current) return;
     dialogOpen.current = true;
@@ -246,7 +247,7 @@ export function useActions() {
       content,
       okText: okText || t(danger ? "ui.confirm.danger" : "ui.confirm.ok"),
       cancelText: cancelText || t("ui.confirm.cancel"),
-      okButtonProps: { danger },
+      okButtonProps: { danger, disabled: okDisabled },
       autoFocusButton: "cancel",
       afterClose: () => {
         dialogOpen.current = false;
