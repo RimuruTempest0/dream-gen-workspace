@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -15,8 +14,6 @@ import (
 	"imageworkbench/internal/core"
 	"imageworkbench/internal/license"
 )
-
-var videoResolutionPattern = regexp.MustCompile(`^[0-9]{3,4}p$`)
 
 func normalizeVideoBase(base string) string {
 	base = strings.TrimRight(base, "/")
@@ -47,7 +44,7 @@ func (a *Admin) SaveUpstream(u Upstream) (Upstream, error) {
 		if u.Resolution == "" {
 			u.Resolution = "768p"
 		}
-		if !videoResolutionPattern.MatchString(u.Resolution) {
+		if !license.ValidVideoResolution(u.Resolution) {
 			return u, errors.New("清晰度格式无效，例如 768p、608p、480p")
 		}
 	}
@@ -507,15 +504,35 @@ func (a *Admin) AutoAssign(customerID string) ([]string, error) {
 	if e != nil {
 		return nil, e
 	}
+	return a.autoAssignSlotsLocked(c, slices.Concat(ImageSlots, LLMSlots), false)
+}
+
+// AutoAssignVideo fills empty video-1 and video-2 slots from available video
+// keys matching each slot's use (primary/backup), preferring distinct upstreams
+// across all assigned video slots of that customer.
+func (a *Admin) AutoAssignVideo(customerID string) ([]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, e := a.customerLocked(customerID)
+	if e != nil {
+		return nil, e
+	}
+	return a.autoAssignSlotsLocked(c, VideoSlots, true)
+}
+
+func (a *Admin) autoAssignSlotsLocked(c *Customer, slots []string, crossUseDedup bool) ([]string, error) {
 	missing := []string{}
-	for _, slot := range slices.Concat(ImageSlots, LLMSlots) {
+	for _, slot := range slots {
 		if c.Slots[slot] != "" {
 			continue
 		}
 		kind, use := SlotNeeds(slot)
 		taken := map[string]bool{}
-		for _, s := range c.Slots {
-			if k, e := a.keyLocked(s); e == nil && k.Kind == kind && k.Use == use {
+		for _, id := range c.Slots {
+			if id == "" {
+				continue
+			}
+			if k, e := a.keyLocked(id); e == nil && k.Kind == kind && (crossUseDedup || k.Use == use) {
 				taken[k.UpstreamID] = true
 			}
 		}
@@ -533,53 +550,7 @@ func (a *Admin) AutoAssign(customerID string) ([]string, error) {
 			missing = append(missing, SlotName(slot))
 			continue
 		}
-		if e = a.assignLocked(c, slot, pick); e != nil {
-			return nil, e
-		}
-		c.log("assigned", fmt.Sprintf("%s 分配 Key …%s", SlotName(slot), pick.Tail))
-	}
-	return missing, a.saveLocked()
-}
-
-// AutoAssignVideo fills empty video-1 and video-2 slots from available video
-// keys matching each slot's use (primary/backup), preferring distinct upstreams
-// across all assigned video slots of that customer.
-func (a *Admin) AutoAssignVideo(customerID string) ([]string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	c, e := a.customerLocked(customerID)
-	if e != nil {
-		return nil, e
-	}
-	missing := []string{}
-	for _, slot := range VideoSlots {
-		if c.Slots[slot] != "" {
-			continue
-		}
-		kind, use := SlotNeeds(slot)
-		taken := map[string]bool{}
-		for _, vs := range VideoSlots {
-			if id := c.Slots[vs]; id != "" {
-				if k, e := a.keyLocked(id); e == nil {
-					taken[k.UpstreamID] = true
-				}
-			}
-		}
-		var pick *PoolKey
-		for i := range a.d.Keys {
-			k := &a.d.Keys[i]
-			if k.Status != "available" || k.Kind != kind || k.Use != use {
-				continue
-			}
-			if pick == nil || (taken[pick.UpstreamID] && !taken[k.UpstreamID]) {
-				pick = k
-			}
-		}
-		if pick == nil {
-			missing = append(missing, SlotName(slot))
-			continue
-		}
-		if e = a.assignLocked(c, slot, pick); e != nil {
+		if e := a.assignLocked(c, slot, pick); e != nil {
 			return nil, e
 		}
 		c.log("assigned", fmt.Sprintf("%s 分配 Key …%s", SlotName(slot), pick.Tail))

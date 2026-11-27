@@ -39,6 +39,11 @@ const (
 
 var resolutionPattern = regexp.MustCompile(`^[0-9]{3,4}p$`)
 
+// ValidVideoResolution reports whether r matches the supported video resolution format (e.g. 768p).
+func ValidVideoResolution(r string) bool {
+	return resolutionPattern.MatchString(r)
+}
+
 // Crockford base32: no I, L, O, U, so codes read and type unambiguously.
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
@@ -342,7 +347,7 @@ func CheckLines(conns []Connection, backups []string) error {
 		if (c.Kind == "video") != isVideoSlot {
 			return i18n.Fail("license.lines.videoSlot", "slot", c.Slot)
 		}
-		if c.Resolution != "" && !resolutionPattern.MatchString(c.Resolution) {
+		if c.Resolution != "" && !ValidVideoResolution(c.Resolution) {
 			return i18n.Fail("license.lines.videoResolution", "slot", c.Slot, "resolution", c.Resolution)
 		}
 		if _, dup := seen[c.Slot]; dup {

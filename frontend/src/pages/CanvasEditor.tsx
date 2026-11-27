@@ -2150,6 +2150,27 @@ function Editor({
   const videoConnections = (connections.data ?? []).filter(
     (c) => c.kind === "video" && c.hasKey,
   );
+  const handleVideoModelChange = (videoModel: string) => {
+    if (!settings) return;
+    // The new line or model may not make the 清晰度 that was set.
+    const service = videoHosted
+      ? null
+      : videoConnections.find((c) => c.id === settings.videoConnectionID);
+    const defaultRes = videoHosted
+      ? videoLine?.resolution
+      : service?.resolution;
+    const model = videoHosted ? videoModel : videoModel || service?.model || "";
+    const offered = resolutionsFor(model, defaultRes);
+    setSettings({
+      ...settings,
+      videoModel,
+      videoResolution: offered.includes(settings.videoResolution)
+        ? settings.videoResolution
+        : defaultRes && offered.includes(defaultRes)
+          ? defaultRes
+          : offered[offered.length - 1],
+    });
+  };
   const openSettings = async () => {
     let resolved: CanvasImageLine | null = null;
     let video: CanvasVideoLine | null = null;
@@ -3301,24 +3322,7 @@ function Editor({
                         videoLine?.model,
                         settings.videoModel,
                       ).map((m) => ({ value: m, label: m }))}
-                      onChange={(videoModel) => {
-                        const offered = resolutionsFor(
-                          videoModel,
-                          videoLine?.resolution,
-                        );
-                        setSettings({
-                          ...settings,
-                          videoModel,
-                          videoResolution: offered.includes(
-                            settings.videoResolution,
-                          )
-                            ? settings.videoResolution
-                            : videoLine?.resolution &&
-                                offered.includes(videoLine.resolution)
-                              ? videoLine.resolution
-                              : offered[offered.length - 1],
-                        });
-                      }}
+                      onChange={handleVideoModelChange}
                     />
                   ) : (
                     <ModelSelect
@@ -3327,29 +3331,7 @@ function Editor({
                         (c) => c.id === settings.videoConnectionID,
                       )}
                       value={settings.videoModel}
-                      onChange={(videoModel) => {
-                        // The new line may not make the 清晰度 that was set.
-                        const service = videoConnections.find(
-                          (c) => c.id === settings.videoConnectionID,
-                        );
-                        const model = videoModel || service?.model || "";
-                        const offered = resolutionsFor(
-                          model,
-                          service?.resolution,
-                        );
-                        setSettings({
-                          ...settings,
-                          videoModel,
-                          videoResolution: offered.includes(
-                            settings.videoResolution,
-                          )
-                            ? settings.videoResolution
-                            : service?.resolution &&
-                                offered.includes(service.resolution)
-                              ? service.resolution
-                              : offered[offered.length - 1],
-                        });
-                      }}
+                      onChange={handleVideoModelChange}
                     />
                   )}
                 </div>

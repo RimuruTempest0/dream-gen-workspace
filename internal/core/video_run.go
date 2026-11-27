@@ -555,19 +555,43 @@ func maybeAccepted(status int) bool {
 	return status == 502 || status == 504 || (status >= 520 && status <= 524)
 }
 
+// classifyUnbilledVideoFailure reports whether a video POST failure definitely
+// occurred before the provider accepted or billed the request, and returns a
+// redacted reason string when it did.
+func classifyUnbilledVideoFailure(s *Service, status int, resp []byte, key, lang string, err error) (string, bool) {
+	switch {
+	case err != nil && status == 0:
+		if !notSent(err) {
+			return "", false
+		}
+		if s == nil {
+			return redactIn(lang, err.Error(), key), true
+		}
+		return redactIn(lang, s.errText(err), key), true
+	case status >= 300:
+		if maybeAccepted(status) {
+			return "", false
+		}
+		if m := apiMessage(resp, key, lang); m != "" {
+			return fmt.Sprintf("HTTP %d: %s", status, m), true
+		}
+		return fmt.Sprintf("HTTP %d", status), true
+	case status >= 200 && status < 300:
+		msg := bodyError(resp, key, lang)
+		if remoteID(resp) != "" || msg == "" {
+			return "", false
+		}
+		return msg, true
+	default:
+		return "", false
+	}
+}
+
 // definiteUnbilledVideoFailure reports whether a video POST failure definitely
 // occurred before the provider accepted or billed the request.
 func definiteUnbilledVideoFailure(status int, resp []byte, key, lang string, err error) bool {
-	switch {
-	case err != nil && status == 0:
-		return notSent(err)
-	case status >= 300:
-		return !maybeAccepted(status)
-	case status >= 200 && status < 300:
-		return remoteID(resp) == "" && bodyError(resp, key, lang) != ""
-	default:
-		return false
-	}
+	_, ok := classifyUnbilledVideoFailure(nil, status, resp, key, lang, err)
+	return ok
 }
 
 func (s *Service) backupVideoLineLocked() (Connection, string, bool) {
@@ -587,22 +611,6 @@ func (s *Service) backupVideoLineLocked() (Connection, string, bool) {
 		return c, key, true
 	}
 	return Connection{}, "", false
-}
-
-func (s *Service) videoFailureReason(status int, resp []byte, key, lang string, err error) string {
-	switch {
-	case err != nil && status == 0:
-		return redactIn(lang, s.errText(err), key)
-	case status >= 300:
-		if m := apiMessage(resp, key, lang); m != "" {
-			return fmt.Sprintf("HTTP %d: %s", status, m)
-		}
-		return fmt.Sprintf("HTTP %d", status)
-	case status >= 200 && status < 300:
-		return bodyError(resp, key, lang)
-	default:
-		return ""
-	}
 }
 
 // videoSubmit sends a queued task once. Before anything leaves the program the
@@ -699,13 +707,13 @@ func (s *Service) videoSubmit(id string) {
 	if s.ctx.Err() != nil && err != nil {
 		return
 	}
-	if s.ctx.Err() == nil && conn.Managed == "video-1" && definiteUnbilledVideoFailure(status, resp, key, s.Language(), err) {
+	if rawReason, ok := classifyUnbilledVideoFailure(s, status, resp, key, s.Language(), err); s.ctx.Err() == nil && conn.Managed == "video-1" && ok {
 		s.mu.Lock()
 		lang := s.Language()
 		var latest VideoTask
 		if s.hostedLocked() && s.lic.mode == "active" && s.store.Get("video_task", id, &latest) == nil && latest.Status == "submitting" {
 			if backup, backupKey, ok := s.backupVideoLineLocked(); ok {
-				reason := redactIn(lang, redactIn(lang, s.videoFailureReason(status, resp, key, lang, err), key), backupKey)
+				reason := redactIn(lang, rawReason, backupKey)
 				note := "failover video-1 -> video-2"
 				if reason != "" {
 					note += ": " + reason
