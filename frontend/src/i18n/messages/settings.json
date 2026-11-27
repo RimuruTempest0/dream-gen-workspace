@@ -88,7 +88,9 @@
     "settings.video.getModels": "读取线路列表",
     "settings.video.cancelQuery": "取消查询",
     "settings.video.queryOnly": "只读模型列表，不生成视频，免费",
-    "settings.video.lines": "视频线路"
+    "settings.video.lines": "视频线路",
+    "settings.video.unavailableTitle": "未开通",
+    "settings.video.unavailableBody": "当前授权不包含视频模型线路。如需使用视频生成，请联系提供方开通。"
   },
   "en": {
     "settings.title": "Connections",
@@ -179,7 +181,9 @@
     "settings.video.getModels": "Read the line list",
     "settings.video.cancelQuery": "Cancel the query",
     "settings.video.queryOnly": "Only reads the model list; no video is made; free",
-    "settings.video.lines": "Video lines"
+    "settings.video.lines": "Video lines",
+    "settings.video.unavailableTitle": "Not enabled",
+    "settings.video.unavailableBody": "Your current license does not include video model lines. To use video generation, please contact your provider to enable it."
   },
   "vi": {
     "settings.title": "Kết nối",
@@ -270,7 +274,9 @@
     "settings.video.getModels": "Đọc danh sách tuyến",
     "settings.video.cancelQuery": "Hủy truy vấn",
     "settings.video.queryOnly": "Chỉ đọc danh sách mô hình, không tạo video, miễn phí",
-    "settings.video.lines": "Tuyến video"
+    "settings.video.lines": "Tuyến video",
+    "settings.video.unavailableTitle": "Chưa được kích hoạt",
+    "settings.video.unavailableBody": "Giấy phép hiện tại không bao gồm tuyến mô hình video. Để sử dụng tính năng tạo video, vui lòng liên hệ nhà cung cấp để kích hoạt."
   },
   "ja": {
     "settings.title": "接続",
@@ -361,7 +367,9 @@
     "settings.video.getModels": "回線一覧を読み取る",
     "settings.video.cancelQuery": "問い合わせをキャンセル",
     "settings.video.queryOnly": "モデル一覧を読み取るだけで、動画は生成しません（無料）",
-    "settings.video.lines": "動画の回線"
+    "settings.video.lines": "動画の回線",
+    "settings.video.unavailableTitle": "未契約",
+    "settings.video.unavailableBody": "現在のライセンスには動画モデル回線が含まれていません。動画生成をご利用になる場合は、提供元にお問い合わせください。"
   },
   "ko": {
     "settings.title": "연결",
@@ -452,6 +460,8 @@
     "settings.video.getModels": "회선 목록 읽기",
     "settings.video.cancelQuery": "조회 취소",
     "settings.video.queryOnly": "모델 목록만 읽으며 동영상은 만들지 않습니다(무료)",
-    "settings.video.lines": "동영상 회선"
+    "settings.video.lines": "동영상 회선",
+    "settings.video.unavailableTitle": "미개통",
+    "settings.video.unavailableBody": "현재 라이선스에는 동영상 모델 회선이 포함되어 있지 않습니다. 동영상 생성을 사용하려면 제공자에게 문의하여 개통하세요."
   }
 }

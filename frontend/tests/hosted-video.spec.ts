@@ -183,7 +183,18 @@ test("托管版无视频线路：隐藏视频服务面板并提示联系提供�
   const hosted = await go<{ file: string }>("StartTestHosted", base, base, 5);
   await go("ImportCustomerFile", hosted.file);
   await openSettings();
-  await page.getByRole("tab", { name: "视频模型" }).click();
+
+  const videoTab = page.getByRole("tab", { name: "视频模型" });
+  await expect(videoTab).toBeVisible();
+  await videoTab.click();
+
+  const videoPane = page.getByRole("tabpanel", { name: "视频模型" });
+  await expect(videoPane.getByText("未开通")).toBeVisible();
+  await expect(videoPane.getByText(/联系提供方开通/)).toBeVisible();
+  await expect(videoPane.locator(".connection-row")).toHaveCount(0);
+  await expect(
+    videoPane.getByRole("button", { name: /添加|编辑/ }),
+  ).toHaveCount(0);
 
   const panel = page.locator("#license");
   await expect(panel.getByText("试用中")).toBeVisible();
