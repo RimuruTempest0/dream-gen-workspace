@@ -590,6 +590,16 @@ export function resolutionsFor(model: string, ...also: (string | undefined)[]) {
     (a, b) => parseInt(a) - parseInt(b),
   );
 }
+/** Video models offered in the hosted edition: the built-in lines plus any active/default model. */
+export function hostedVideoModels(...also: (string | undefined)[]): string[] {
+  return [
+    ...new Set([
+      "h3-enhanced-fast",
+      "h3-turbo",
+      ...also.filter((m): m is string => !!m),
+    ]),
+  ];
+}
 
 /** The clip a shot shows as its own: the chosen one, else the newest. */
 export function chosenClipOf(shot: CanvasShotCard) {

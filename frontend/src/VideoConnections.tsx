@@ -16,12 +16,21 @@ import {
 } from "antd";
 import { ApiOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { call, errorText, type Connection, type TestResult } from "./api";
-import { DataState, SecretInput, useActions, useData } from "./ui";
+import {
+  DataState,
+  SecretInput,
+  hostedLineName,
+  useActions,
+  useData,
+} from "./ui";
+import { useLicense } from "./License";
 import { t } from "./i18n";
 import { resolutionsFor } from "./canvas/script";
 
 export function VideoConnections() {
   const q = useData<Connection[]>(["connections"], "ListConnections");
+  const license = useLicense();
+  const customer = !!license.data && license.data.mode !== "developer";
   const actions = useActions();
   const [editing, setEditing] = useState<Connection | null | undefined>();
   const [form] = UIForm.useForm();
@@ -134,12 +143,14 @@ export function VideoConnections() {
         <h2 id="video-services-title">
           <ApiOutlined aria-hidden="true" /> {t("settings.video.title")}
         </h2>
-        <Button
-          icon={<PlusOutlined aria-hidden="true" />}
-          onClick={() => open(null)}
-        >
-          {t("settings.video.add")}
-        </Button>
+        {!customer && (
+          <Button
+            icon={<PlusOutlined aria-hidden="true" />}
+            onClick={() => open(null)}
+          >
+            {t("settings.video.add")}
+          </Button>
+        )}
       </div>
       <p className="hint">{t("settings.video.hint")}</p>
       <DataState
@@ -155,61 +166,77 @@ export function VideoConnections() {
               </div>
               <div className="connection-info">
                 <strong>
-                  {c.name}{" "}
+                  {hostedLineName(c)}{" "}
                   <Tag color={c.hasKey ? "success" : "warning"}>
                     {c.hasKey
                       ? t("settings.key.saved")
                       : t("settings.key.needed")}
                   </Tag>
                 </strong>
-                <p className="mono">{c.baseURL}</p>
+                {c.managed ? (
+                  <p className="hint">{t("settings.managed.by")}</p>
+                ) : (
+                  <p className="mono">{c.baseURL}</p>
+                )}
                 <small>
                   {t("settings.video.line", {
                     model: c.model,
                     resolution: c.resolution || "768p",
                   })}
-                  {" · "}
-                  {c.perSecond
-                    ? t("settings.video.price", { price: c.perSecond })
-                    : t("settings.video.priceBuiltin")}
+                  {!c.managed && (
+                    <>
+                      {" · "}
+                      {c.perSecond
+                        ? t("settings.video.price", { price: c.perSecond })
+                        : t("settings.video.priceBuiltin")}
+                    </>
+                  )}
                 </small>
               </div>
-              <Space wrap>
-                <Button onClick={() => open(c)}>
-                  {t("settings.editTest")}
-                </Button>
-                {c.hasKey && (
+              {c.managed ? (
+                <Tag>{t("settings.managed.tag")}</Tag>
+              ) : (
+                <Space wrap>
+                  <Button onClick={() => open(c)}>
+                    {t("settings.editTest")}
+                  </Button>
+                  {c.hasKey && (
+                    <Button
+                      onClick={() =>
+                        actions.confirm(
+                          t("settings.clearKey.title"),
+                          t("settings.clearKey.body"),
+                          () =>
+                            call("SaveConnection", {
+                              ...c,
+                              key: "",
+                              clearKey: true,
+                            }),
+                        )
+                      }
+                    >
+                      {t("settings.clearKey")}
+                    </Button>
+                  )}
                   <Button
+                    danger
+                    aria-label={t("settings.delete.aria", {
+                      name: hostedLineName(c),
+                    })}
+                    icon={<DeleteOutlined aria-hidden="true" />}
                     onClick={() =>
                       actions.confirm(
-                        t("settings.clearKey.title"),
-                        t("settings.clearKey.body"),
-                        () =>
-                          call("SaveConnection", {
-                            ...c,
-                            key: "",
-                            clearKey: true,
-                          }),
+                        t("settings.delete.title", {
+                          name: hostedLineName(c),
+                        }),
+                        t("settings.delete.body"),
+                        () => call("DeleteConnection", c.id),
+                        true,
                       )
                     }
-                  >
-                    {t("settings.clearKey")}
-                  </Button>
-                )}
-                <Button
-                  danger
-                  aria-label={t("settings.delete.aria", { name: c.name })}
-                  icon={<DeleteOutlined aria-hidden="true" />}
-                  onClick={() =>
-                    actions.confirm(
-                      t("settings.delete.title", { name: c.name }),
-                      t("settings.delete.body"),
-                      () => call("DeleteConnection", c.id),
-                      true,
-                    )
-                  }
-                />
-              </Space>
+                  />
+                </Space>
+              )}
             </div>
           ))}
         </div>

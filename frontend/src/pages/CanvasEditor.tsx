@@ -172,6 +172,7 @@ import {
   stillMaking,
   stillMakingClip,
   stillMakingFilm,
+  hostedVideoModels,
   resolutionsFor,
   updateStates,
   VOICES,
@@ -590,8 +591,9 @@ function Editor({
   const lineRef = useRef(line);
   lineRef.current = line;
   const [settings, setSettings] = useState<null | typeof line>(null);
-  // The video service of the canvas is not available in the hosted edition yet.
-  const [videoHosted, setVideoHosted] = useState(false);
+  const [videoLine, setVideoLine] = useState<CanvasVideoLine | null>(null);
+  const videoHosted = !!videoLine?.hosted;
+  const videoReady = !!videoLine?.ready;
   // The text being edited, and the key of the undo step the edit is.
   const [editing, setEditing] = useState<{ id: string; field: Field } | null>(
     null,
@@ -1607,8 +1609,8 @@ function Editor({
         });
         return;
       }
-      if (plan.line.hosted) {
-        notification.info({ message: t("canvas.clips.hosted") });
+      if (plan.line.hosted && !plan.line.ready) {
+        notification.info({ message: t("canvas.clips.hostedNoVideo") });
         return;
       }
       if (!plan.line.ready) {
@@ -1626,18 +1628,25 @@ function Editor({
           <p>
             {t("canvas.clips.confirmBody", {
               seconds: plan.seconds,
-              name: plan.line.connectionName,
+              name: plan.line.hosted
+                ? hostedLineName({
+                    name: plan.line.connectionName,
+                    managed: "video-1",
+                  })
+                : plan.line.connectionName,
               model: plan.line.model,
               resolution: plan.line.resolution,
             })}
           </p>
-          <p>
-            {plan.priced
-              ? t("canvas.clips.confirmEstimate", {
-                  yuan: yuan(plan.estimateYuan),
-                })
-              : t("canvas.clips.confirmNoPrice", { seconds: plan.seconds })}
-          </p>
+          {!plan.line.hosted && (
+            <p>
+              {plan.priced
+                ? t("canvas.clips.confirmEstimate", {
+                    yuan: yuan(plan.estimateYuan),
+                  })
+                : t("canvas.clips.confirmNoPrice", { seconds: plan.seconds })}
+            </p>
+          )}
           {plan.skipped.length > 0 && (
             <p>
               {t("canvas.clips.confirmSkipped", {
@@ -2117,7 +2126,7 @@ function Editor({
     } catch {
       // Same for the video part.
     }
-    setVideoHosted(!!video?.hosted);
+    setVideoLine(video);
     const now = lineRef.current;
     setSettings({
       connectionID:
@@ -2126,10 +2135,12 @@ function Editor({
       ratio: now.ratio,
       videoConnectionID:
         now.videoConnectionID || (video?.ready ? video.connectionID : ""),
-      videoModel: now.videoConnectionID ? now.videoModel : (video?.model ?? ""),
+      videoModel: now.videoConnectionID
+        ? now.videoModel
+        : now.videoModel || (video?.model ?? ""),
       videoResolution: now.videoConnectionID
         ? now.videoResolution
-        : (video?.resolution ?? ""),
+        : now.videoResolution || (video?.resolution ?? ""),
       voice: now.voice || video?.voice || "female",
     });
   };
@@ -3198,73 +3209,109 @@ function Editor({
             <h3 className="canvas-settings-head">
               {t("canvas.settings.videoHead")}
             </h3>
-            {videoHosted ? (
-              <p className="canvas-settings-note">{t("canvas.clips.hosted")}</p>
-            ) : !videoConnections.length ? (
+            {videoHosted && !videoReady ? (
+              <p className="canvas-settings-note">
+                {t("canvas.clips.hostedNoVideo")}
+              </p>
+            ) : !videoHosted && !videoConnections.length ? (
               <p className="canvas-settings-note">
                 {t("canvas.settings.videoNone")}
               </p>
             ) : (
               <>
-                <div>
-                  <label htmlFor="canvas-video-service">
-                    {t("canvas.settings.videoService")}
-                  </label>
-                  <Select
-                    id="canvas-video-service"
-                    className="full-width"
-                    value={settings.videoConnectionID || undefined}
-                    placeholder={t("canvas.settings.videoServicePlaceholder")}
-                    options={videoConnections.map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                    }))}
-                    onChange={(id) =>
-                      setSettings({
-                        ...settings,
-                        videoConnectionID: id,
-                        videoModel: "",
-                        videoResolution:
-                          videoConnections.find((c) => c.id === id)
-                            ?.resolution ?? "",
-                      })
-                    }
-                  />
-                </div>
+                {!videoHosted && (
+                  <div>
+                    <label htmlFor="canvas-video-service">
+                      {t("canvas.settings.videoService")}
+                    </label>
+                    <Select
+                      id="canvas-video-service"
+                      className="full-width"
+                      value={settings.videoConnectionID || undefined}
+                      placeholder={t("canvas.settings.videoServicePlaceholder")}
+                      options={videoConnections.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                      }))}
+                      onChange={(id) =>
+                        setSettings({
+                          ...settings,
+                          videoConnectionID: id,
+                          videoModel: "",
+                          videoResolution:
+                            videoConnections.find((c) => c.id === id)
+                              ?.resolution ?? "",
+                        })
+                      }
+                    />
+                  </div>
+                )}
                 <div>
                   <label htmlFor="canvas-video-model">
                     {t("canvas.settings.videoModel")}
                   </label>
-                  <ModelSelect
-                    id="canvas-video-model"
-                    connection={videoConnections.find(
-                      (c) => c.id === settings.videoConnectionID,
-                    )}
-                    value={settings.videoModel}
-                    onChange={(videoModel) => {
-                      // The new line may not make the 清晰度 that was set.
-                      const service = videoConnections.find(
+                  {videoHosted ? (
+                    <Select
+                      id="canvas-video-model"
+                      className="full-width"
+                      value={
+                        settings.videoModel || videoLine?.model || undefined
+                      }
+                      options={hostedVideoModels(
+                        videoLine?.model,
+                        settings.videoModel,
+                      ).map((m) => ({ value: m, label: m }))}
+                      onChange={(videoModel) => {
+                        const offered = resolutionsFor(
+                          videoModel,
+                          videoLine?.resolution,
+                        );
+                        setSettings({
+                          ...settings,
+                          videoModel,
+                          videoResolution: offered.includes(
+                            settings.videoResolution,
+                          )
+                            ? settings.videoResolution
+                            : videoLine?.resolution &&
+                                offered.includes(videoLine.resolution)
+                              ? videoLine.resolution
+                              : offered[offered.length - 1],
+                        });
+                      }}
+                    />
+                  ) : (
+                    <ModelSelect
+                      id="canvas-video-model"
+                      connection={videoConnections.find(
                         (c) => c.id === settings.videoConnectionID,
-                      );
-                      const model = videoModel || service?.model || "";
-                      const offered = resolutionsFor(
-                        model,
-                        service?.resolution,
-                      );
-                      setSettings({
-                        ...settings,
-                        videoModel,
-                        videoResolution: offered.includes(
-                          settings.videoResolution,
-                        )
-                          ? settings.videoResolution
-                          : service?.resolution &&
-                              offered.includes(service.resolution)
-                            ? service.resolution
-                            : offered[offered.length - 1],
-                      });
-                    }}
-                  />
+                      )}
+                      value={settings.videoModel}
+                      onChange={(videoModel) => {
+                        // The new line may not make the 清晰度 that was set.
+                        const service = videoConnections.find(
+                          (c) => c.id === settings.videoConnectionID,
+                        );
+                        const model = videoModel || service?.model || "";
+                        const offered = resolutionsFor(
+                          model,
+                          service?.resolution,
+                        );
+                        setSettings({
+                          ...settings,
+                          videoModel,
+                          videoResolution: offered.includes(
+                            settings.videoResolution,
+                          )
+                            ? settings.videoResolution
+                            : service?.resolution &&
+                                offered.includes(service.resolution)
+                              ? service.resolution
+                              : offered[offered.length - 1],
+                        });
+                      }}
+                    />
+                  )}
                 </div>
                 <div>
                   <label htmlFor="canvas-video-resolution">
@@ -3276,13 +3323,17 @@ function Editor({
                     value={settings.videoResolution || undefined}
                     options={resolutionsFor(
                       settings.videoModel ||
-                        videoConnections.find(
-                          (c) => c.id === settings.videoConnectionID,
-                        )?.model ||
+                        (videoHosted
+                          ? videoLine?.model
+                          : videoConnections.find(
+                              (c) => c.id === settings.videoConnectionID,
+                            )?.model) ||
                         "",
-                      videoConnections.find(
-                        (c) => c.id === settings.videoConnectionID,
-                      )?.resolution,
+                      videoHosted
+                        ? videoLine?.resolution
+                        : videoConnections.find(
+                            (c) => c.id === settings.videoConnectionID,
+                          )?.resolution,
                       settings.videoResolution,
                     ).map((r) => ({ value: r, label: r }))}
                     onChange={(videoResolution) =>

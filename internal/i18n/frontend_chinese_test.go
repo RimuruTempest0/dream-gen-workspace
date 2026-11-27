@@ -39,14 +39,14 @@ var frontendChineseAllowed = map[string]map[string]string{
 		`准备素材: "preparing"`:                "stage text saved before 0.8.0",
 	},
 	"ui.tsx": {
-		`"样板图："`:                      "recognises the Chinese sample line of an image prompt",
-		`/^用途[：:]\s*/`:                "recognises the Chinese purpose line of an image prompt",
-		`余额|额度|欠费|充值`:                 "recognises upstream balance errors",
-		`"图片服务账户余额不足"`:                "recognises task errors saved before 0.8.0",
-		`"中转站账户余额不足"`:                 "recognises task errors saved before 0.8.0",
-		`"API Key 无效"`:                "recognises task errors saved before 0.8.0",
-		`"生图模型的内容审核拒绝了这张图"`:           "recognises task errors saved before 0.8.0",
-		`/^(?:(图片线路)|LLM 线路) (\d+)$/`: "default line names the admin tool writes into the license file (shown translated)",
+		`"样板图："`:                               "recognises the Chinese sample line of an image prompt",
+		`/^用途[：:]\s*/`:                         "recognises the Chinese purpose line of an image prompt",
+		`余额|额度|欠费|充值`:                          "recognises upstream balance errors",
+		`"图片服务账户余额不足"`:                         "recognises task errors saved before 0.8.0",
+		`"中转站账户余额不足"`:                          "recognises task errors saved before 0.8.0",
+		`"API Key 无效"`:                         "recognises task errors saved before 0.8.0",
+		`"生图模型的内容审核拒绝了这张图"`:                    "recognises task errors saved before 0.8.0",
+		`/^(?:(图片线路)|(LLM 线路)|(视频线路)) (\d+)$/`: "default line names the admin tool writes into the license file (shown translated)",
 	},
 }
 

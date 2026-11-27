@@ -45,15 +45,16 @@ export function useData<T>(
 }
 
 // The admin tool writes each hosted line's name into the license file as
-// 图片线路 N / LLM 线路 N. Such a default name on a hosted line is shown in the
-// display language; any other name is the provider's or customer's data and is
-// shown as written. These are for display only: never put the result into
-// data that is edited or saved.
-const defaultLineName = /^(?:(图片线路)|LLM 线路) (\d+)$/;
+// 图片线路 N / LLM 线路 N / 视频线路 N. Such a default name on a hosted line is
+// shown in the display language; any other name is the provider's or customer's
+// data and is shown as written. These are for display only: never put the result
+// into data that is edited or saved.
+const defaultLineName = /^(?:(图片线路)|(LLM 线路)|(视频线路)) (\d+)$/;
 function lineName(name: string): string {
   const m = defaultLineName.exec(name);
   if (!m) return name;
-  return t(m[1] ? "ui.line.image" : "ui.line.llm", { n: m[2] });
+  const key = m[1] ? "ui.line.image" : m[2] ? "ui.line.llm" : "ui.line.video";
+  return t(key, { n: m[4] });
 }
 // A connection's name for display: localized only for a hosted line.
 export function hostedLineName(c: { name: string; managed?: string }): string {

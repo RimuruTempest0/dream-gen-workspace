@@ -239,8 +239,10 @@ func (s *Service) applyLinesLocked(rec *licenseRecord) error {
 			}
 		}
 	}
-	if rec.LinesRevision != p.LinesRevision || len(ids) < len(p.Connections) {
+	if rec.LinesRevision != p.LinesRevision || len(ids) != len(p.Connections) {
+		want := map[string]bool{}
 		for _, c := range p.Connections {
+			want[c.Slot] = true
 			key, e := license.RevealKey(c.KeyObf, p.SoftwareID)
 			if e != nil {
 				return e
@@ -251,6 +253,17 @@ func (s *Service) applyLinesLocked(rec *licenseRecord) error {
 				return e
 			}
 			ids[c.Slot] = saved.ID
+		}
+		for _, c := range cs {
+			if c.Managed != "" && !want[c.Managed] {
+				if c.Credential != "" {
+					_ = os.Remove(filepath.Join(s.store.Root, "secrets", c.Credential+".bin"))
+				}
+				if e := s.store.Delete("connection", c.ID); e != nil {
+					return e
+				}
+				delete(ids, c.Managed)
+			}
 		}
 		rec.LinesRevision = p.LinesRevision
 	}
@@ -291,7 +304,7 @@ func (s *Service) upsertManagedLocked(c license.Connection) (Connection, error) 
 			id = existing.ID
 		}
 	}
-	saved, e := s.saveConnectionLocked(ConnectionInput{ID: id, Kind: c.Kind, Name: c.Name, BaseURL: c.BaseURL, Model: c.Model, Key: c.Key, Mode: c.Mode, AuthMode: c.AuthMode, MaxOutputTokens: c.MaxOutputTokens, Protocol: c.Protocol})
+	saved, e := s.saveConnectionLocked(ConnectionInput{ID: id, Kind: c.Kind, Name: c.Name, BaseURL: c.BaseURL, Model: c.Model, Resolution: c.Resolution, Key: c.Key, Mode: c.Mode, AuthMode: c.AuthMode, MaxOutputTokens: c.MaxOutputTokens, Protocol: c.Protocol})
 	if e != nil {
 		return Connection{}, i18n.Fail("license.lines.save", "name", c.Name, "error", e)
 	}
@@ -550,7 +563,9 @@ func (s *Service) trialLineLocked(id string) bool {
 	return s.store.Get("connection", id, &c) == nil && mainLine(c)
 }
 
-func mainLine(c Connection) bool { return c.Managed == "image-1" || c.Managed == "llm-1" }
+func mainLine(c Connection) bool {
+	return c.Managed == "image-1" || c.Managed == "llm-1" || c.Managed == "video-1"
+}
 
 // ensureCanGenerateLocked refuses new images when the licence blocks generation,
 // the trial has fewer images left than requested, or a trial request names a line

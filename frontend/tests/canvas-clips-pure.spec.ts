@@ -11,6 +11,7 @@ import {
   chosenClipOf,
   clipCount,
   forgetClipRequests,
+  hostedVideoModels,
   mergeClipRequests,
   nextShotOf,
   pendingClipRequests,
@@ -336,4 +337,15 @@ test("a request with an attempt still asked about counts as being made", () => {
   expect(shotsHoldingClips(cards, known).map((c) => c.id)).toEqual(["h1"]);
   // The delete and the re-split are refused for such a shot.
   expect(shotsMakingClips(cards, "s1", known).map((c) => c.id)).toEqual(["h1"]);
+});
+
+test("hosted video models include built-in lines and deduplicate custom/default", () => {
+  expect(hostedVideoModels()).toEqual(["h3-enhanced-fast", "h3-turbo"]);
+  expect(hostedVideoModels("h3-turbo", "h3-custom")).toEqual([
+    "h3-enhanced-fast",
+    "h3-turbo",
+    "h3-custom",
+  ]);
+  expect(resolutionsFor("h3-turbo")).toEqual(["480p", "608p"]);
+  expect(resolutionsFor("h3-enhanced-fast")).toEqual(["480p", "768p"]);
 });

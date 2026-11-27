@@ -212,3 +212,143 @@ func TestMassMarketInvalidOrExpiredLicenceDoesNotBecomeTheOpenEdition(t *testing
 		t.Fatal("a program with an invalid licence file took the user's own line")
 	}
 }
+
+func TestHostedVideoLinesLifecycle(t *testing.T) {
+	isolateLicenseState(t)
+	_, relay := newKeyRelay(t)
+	base := writeCustomer(t, relay.URL, 2, 1, "line-image-1", nil)
+	massMarket(t)
+	program := t.TempDir()
+	s := testService(t)
+
+	signWith := func(rev int, conns []license.Connection) {
+		for i := range conns {
+			conns[i].KeyObf, _ = license.ObfuscateKey("k-"+conns[i].Slot, base.id)
+		}
+		check, _ := license.NewCodeCheck(base.code, base.id)
+		data, e := license.Sign(license.Profile{
+			SoftwareID:      base.id,
+			Customer:        "顾客 V",
+			TrialImages:     2,
+			TrialVideoClips: 2,
+			Connections:     conns,
+			ImageBackups:    []string{"image-2"},
+			LinesRevision:   rev,
+			CodeCheck:       check,
+		}, base.priv)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(filepath.Join(program, license.FileName), data, 0o600); e != nil {
+			t.Fatal(e)
+		}
+	}
+
+	baseConns := func() []license.Connection {
+		return []license.Connection{
+			{Slot: "image-1", Kind: "image", Name: "图片线路 1", BaseURL: relay.URL, Model: "test-image"},
+			{Slot: "image-2", Kind: "image", Name: "图片线路 2", BaseURL: relay.URL, Model: "test-image"},
+			{Slot: "llm-1", Kind: "llm", Name: "LLM 线路 1", BaseURL: relay.URL, Model: "m", Verified: true},
+		}
+	}
+	v1 := license.Connection{Slot: "video-1", Kind: "video", Name: "视频线路 1", BaseURL: relay.URL + "/v1", Model: "h3-enhanced-fast", Resolution: "768p"}
+	v2 := license.Connection{Slot: "video-2", Kind: "video", Name: "视频线路 2", BaseURL: relay.URL + "/v1", Model: "h3-turbo", Resolution: "480p"}
+
+	// 1. Trial: video-1 is visible (mainLine), video-2 is hidden; Resolution is preserved.
+	signWith(1, append(baseConns(), v1, v2))
+	if e := s.LoadLicense(program); e != nil {
+		t.Fatal(e)
+	}
+	if got := listed(t, s); !strings.Contains(got, "视频线路 1") || strings.Contains(got, "视频线路 2") {
+		t.Fatalf("trial connections: %s", got)
+	}
+	cs, _ := s.ListConnections()
+	var gotV1 Connection
+	for _, c := range cs {
+		if c.Managed == "video-1" {
+			gotV1 = c
+		}
+	}
+	if gotV1.ID == "" || gotV1.Resolution != "768p" || gotV1.Model != "h3-enhanced-fast" {
+		t.Fatalf("managed video-1 not populated with resolution: %+v", gotV1)
+	}
+
+	// 2. Activate: video-2 becomes visible.
+	if _, e := s.Activate(base.code); e != nil {
+		t.Fatal(e)
+	}
+	if got := listed(t, s); !strings.Contains(got, "视频线路 1") || !strings.Contains(got, "视频线路 2") {
+		t.Fatalf("active connections: %s", got)
+	}
+	// Record video-2 secret path before renewal.
+	var v2Secret string
+	s.mu.Lock()
+	all, _ := List[Connection](s.store, "connection")
+	for _, c := range all {
+		if c.Managed == "video-2" && c.Credential != "" {
+			v2Secret = filepath.Join(s.store.Root, "secrets", c.Credential+".bin")
+		}
+	}
+	s.mu.Unlock()
+	if v2Secret == "" {
+		t.Fatal("expected video-2 secret path")
+	}
+
+	// 3. Renew without video-2 (LinesRevision 2): video-2 and its secret file are removed.
+	signWith(2, append(baseConns(), v1))
+	if e := s.LoadLicense(program); e != nil {
+		t.Fatal(e)
+	}
+	if got := listed(t, s); !strings.Contains(got, "视频线路 1") || strings.Contains(got, "视频线路 2") {
+		t.Fatalf("after dropping video-2: %s", got)
+	}
+	if _, e := os.Stat(v2Secret); e == nil {
+		t.Fatalf("stale video-2 secret still exists: %s", v2Secret)
+	}
+
+	// 4. Renew without any video lines (LinesRevision 3): video-1 and its secret are removed.
+	var v1Secret string
+	s.mu.Lock()
+	all, _ = List[Connection](s.store, "connection")
+	for _, c := range all {
+		if c.Managed == "video-1" && c.Credential != "" {
+			v1Secret = filepath.Join(s.store.Root, "secrets", c.Credential+".bin")
+		}
+	}
+	s.mu.Unlock()
+	signWith(3, baseConns())
+	if e := s.LoadLicense(program); e != nil {
+		t.Fatal(e)
+	}
+	if got := listed(t, s); strings.Contains(got, "视频线路") {
+		t.Fatalf("after dropping all video lines: %s", got)
+	}
+	if _, e := os.Stat(v1Secret); e == nil {
+		t.Fatalf("stale video-1 secret still exists: %s", v1Secret)
+	}
+
+	// 5. Re-add video-1 (LinesRevision 4), then remove customer.dat -> releaseHostedLocked cleans up video-1.
+	signWith(4, append(baseConns(), v1))
+	if e := s.LoadLicense(program); e != nil {
+		t.Fatal(e)
+	}
+	s.mu.Lock()
+	all, _ = List[Connection](s.store, "connection")
+	v1Secret = ""
+	for _, c := range all {
+		if c.Managed == "video-1" && c.Credential != "" {
+			v1Secret = filepath.Join(s.store.Root, "secrets", c.Credential+".bin")
+		}
+	}
+	s.mu.Unlock()
+	if v1Secret == "" {
+		t.Fatal("expected video-1 secret after re-add")
+	}
+	_ = os.Remove(filepath.Join(program, license.FileName))
+	if e := s.LoadLicense(program); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := os.Stat(v1Secret); e == nil {
+		t.Fatalf("video-1 secret left after releaseHostedLocked: %s", v1Secret)
+	}
+}
