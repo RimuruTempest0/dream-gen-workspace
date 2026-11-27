@@ -605,8 +605,7 @@ async function openMore() {
 }
 
 test("LLM settings use separate model lookup and validated agent capabilities", async () => {
-  await expect(page.getByRole("heading", { name: "图片服务" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "AI 模型" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "语言模型" })).toBeVisible();
   await expect(page.getByText("内置运行时已就绪")).toBeVisible();
   await page.getByRole("button", { name: "添加 AI 模型" }).click();
   const modal = page.getByRole("dialog");
@@ -643,7 +642,9 @@ test("LLM settings use separate model lookup and validated agent capabilities", 
     timeout: 15000,
   });
   await expect(row.getByText("工具 · 通过", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "添加连接", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
+  await expect(page.getByRole("heading", { name: "图片模型" })).toBeVisible();
+  await page.getByRole("button", { name: "添加图片模型", exact: true }).click();
   const imageModal = page.getByRole("dialog");
   await imageModal
     .getByLabel("连接名称", { exact: true })

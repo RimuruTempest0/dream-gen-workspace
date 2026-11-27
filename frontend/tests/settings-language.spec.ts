@@ -221,6 +221,9 @@ for (const lang of ["en", "vi", "ja", "ko"] as const) {
     await expect(
       page.getByRole("heading", { name: tr(lang, "settings.title"), level: 1 }),
     ).toBeVisible();
+    await page
+      .getByRole("tab", { name: tr(lang, "settings.images.title") })
+      .click();
     await expect(
       // Anchored: translated skill descriptions also mention images and rules.
       page.locator(".connection-row").filter({ hasText: /^Image A/ }),
@@ -238,7 +241,10 @@ for (const lang of ["en", "vi", "ja", "ko"] as const) {
 
     // The image service dialog, with its form labels and hints.
     await page
-      .getByRole("button", { name: tr(lang, "settings.add"), exact: true })
+      .getByRole("button", {
+        name: tr(lang, "settings.images.add"),
+        exact: true,
+      })
       .click();
     const dialog = page.getByRole("dialog", {
       name: tr(lang, "settings.add.title"),

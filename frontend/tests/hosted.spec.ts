@@ -63,7 +63,7 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   const line = page
     .locator(".connection-row")
     .filter({ hasText: "图片线路 1" });
-  const add = page.getByRole("button", { name: "添加连接" });
+  const add = page.getByRole("button", { name: "添加图片模型" });
 
   // Open edition: the user configures their own service; a licence file can be imported.
   await go("SaveConnection", {
@@ -73,6 +73,7 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
     key: "my-own-key",
   });
   await openSettings();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await expect(panel.getByText("托管版授权")).toBeVisible();
   await expect(panel.getByText("未使用")).toBeVisible();
   await expect(
@@ -95,6 +96,7 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   );
   expect(status).toMatchObject({ mode: "trial", hosted: true });
   await openSettings();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await expect(panel).toContainText(hosted.softwareID);
   await expect(panel.getByText("试用中")).toBeVisible();
   await expect(page.locator(".license-badge")).toHaveText(/试用剩余 2 \/ 2 张/);
@@ -123,6 +125,7 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   // provider's lines gone, the user's own service back.
   await go("RemoveTestLicenceFile", hosted.program);
   await openSettings();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await expect(panel.getByText("未使用")).toBeVisible();
   await expect(own).toBeVisible();
   await expect(line).toHaveCount(0);

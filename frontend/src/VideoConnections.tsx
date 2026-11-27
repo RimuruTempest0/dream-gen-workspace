@@ -27,7 +27,7 @@ import { useLicense } from "./License";
 import { t } from "./i18n";
 import { resolutionsFor } from "./canvas/script";
 
-export function VideoConnections() {
+export function VideoConnections({ embedded = false }: { embedded?: boolean }) {
   const q = useData<Connection[]>(["connections"], "ListConnections");
   const license = useLicense();
   const customer = !!license.data && license.data.mode !== "developer";
@@ -137,8 +137,12 @@ export function VideoConnections() {
     else void done();
   }
   const videos = q.data?.filter((c) => c.kind === "video") || [];
+  const Container = embedded ? "div" : "section";
   return (
-    <section className="panel" aria-labelledby="video-services-title">
+    <Container
+      className={embedded ? "model-tab-pane" : "panel"}
+      aria-labelledby="video-services-title"
+    >
       <div className="panel-heading">
         <h2 id="video-services-title">
           <ApiOutlined aria-hidden="true" /> {t("settings.video.title")}
@@ -380,6 +384,6 @@ export function VideoConnections() {
           )}
         </UIForm>
       </Modal>
-    </section>
+    </Container>
   );
 }

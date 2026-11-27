@@ -123,8 +123,11 @@ test("客户版：试用 2 张、用完拦截、激活后切换到专属线路",
   await expect(panel).toContainText(customer.softwareID);
   await expect(panel.getByText("试用中")).toBeVisible();
   // Customers see lines, never addresses or keys, and cannot add or edit them.
-  await expect(page.getByRole("button", { name: "添加连接" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "添加 AI 模型" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("tab", { name: "图片模型" }).click();
+  await expect(page.getByRole("button", { name: "添加图片模型" })).toHaveCount(
     0,
   );
   await expect(

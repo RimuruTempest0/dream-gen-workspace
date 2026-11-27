@@ -183,6 +183,7 @@ test("托管版无视频线路：隐藏视频服务面板并提示联系提供�
   const hosted = await go<{ file: string }>("StartTestHosted", base, base, 5);
   await go("ImportCustomerFile", hosted.file);
   await openSettings();
+  await page.getByRole("tab", { name: "视频模型" }).click();
 
   const panel = page.locator("#license");
   await expect(panel.getByText("试用中")).toBeVisible();
@@ -212,6 +213,7 @@ test("托管版视频试用为 0：试用期拦截，激活后解锁视频线路
   await go("ImportCustomerFile", hosted.file);
   await go("SetQAVideoTimes", 20, 20, 50);
   await openSettings();
+  await page.getByRole("tab", { name: "视频模型" }).click();
 
   const panel = page.locator("#license");
   await expect(panel.getByText(/暂不含视频试用|激活后可用/)).toBeVisible();

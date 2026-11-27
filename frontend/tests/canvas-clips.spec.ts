@@ -176,8 +176,9 @@ test.afterAll(async () => {
 
 test("a video service is added on the connections page and tested without making a video", async () => {
   await page.goto("http://wails.localhost/#/settings");
+  await page.getByRole("tab", { name: "视频模型" }).click();
   await expect(
-    page.getByRole("heading", { name: "视频服务", exact: true }),
+    page.getByRole("heading", { name: "视频模型", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("还没有视频服务")).toBeVisible();
   await page.getByRole("button", { name: "添加视频服务" }).click();

@@ -159,6 +159,17 @@ html:not([lang="zh-CN"]) .mode-option-hint {
 .panel-heading .ant-space {
   font-size: 12px;
 }
+.model-connections-panel > .panel-heading {
+  margin-bottom: 12px;
+}
+.model-tab-pane {
+  padding-top: 6px;
+}
+.model-tab-subsection {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
 .workbench {
   display: grid;
   grid-template-columns: minmax(360px, 1.12fr) minmax(300px, 1fr);

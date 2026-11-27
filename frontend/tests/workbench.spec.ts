@@ -177,7 +177,8 @@ test("desktop connection CRUD, masked key, non-billable model test and prompt dr
     page.getByRole("heading", { name: "专业模式", level: 1 }),
   ).toBeVisible();
   await page.getByRole("link", { name: "系统", exact: true }).click();
-  await page.getByRole("button", { name: "添加连接", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
+  await page.getByRole("button", { name: "添加图片模型", exact: true }).click();
   const modal = page.getByRole("dialog");
   await modal.getByRole("button", { name: "测试连接 / 获取模型" }).click();
   await expect(
@@ -908,6 +909,7 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
   const generationsAtOpen = gatewayHits.gw524 + gatewayHits.gwok;
   await page.getByRole("link", { name: "模板", exact: true }).click();
   await page.getByRole("link", { name: "系统", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   const rowOf = (name: string) =>
     page.locator(".connection-row").filter({ hasText: name });
   await expect(
