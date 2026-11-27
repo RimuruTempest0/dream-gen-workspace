@@ -55,8 +55,39 @@ func (s *Service) videoLineLocked(c Canvas) CanvasVideoLine {
 	if c.Voice == voiceMale {
 		line.Voice = voiceMale
 	}
-	if s.hostedLocked() {
+	if s.hostedLocked() || s.lic.mode != "" {
 		line.Hosted = true
+		all, _ := List[Connection](s.store, "connection")
+		for _, raw := range all {
+			conn := normalizeConnection(raw)
+			if conn.Managed != "video-1" || conn.Kind != kindVideo {
+				continue
+			}
+			key, e := s.key(conn.Credential)
+			if e != nil || key == "" {
+				break
+			}
+			line.Ready = true
+			line.ConnectionID = conn.ID
+			line.ConnectionName = conn.Name
+			line.Model = conn.Model
+			line.Resolution = conn.Resolution
+			if c.VideoModel != "" {
+				line.Model = c.VideoModel
+			}
+			if c.VideoResolution != "" {
+				line.Resolution = c.VideoResolution
+			}
+			if line.Model == "" {
+				line.Model = defaultVideoModel
+			}
+			if line.Resolution == "" {
+				line.Resolution = defaultVideoResolution
+			}
+			line.Priced = false
+			line.PerSecond = 0
+			return line
+		}
 		return line
 	}
 	usable := func(id string) (Connection, bool) {
@@ -185,11 +216,11 @@ func (s *Service) clipJobsLocked(c Canvas, line CanvasVideoLine, cardIDs []strin
 }
 
 func (s *Service) clipBlockLocked(line CanvasVideoLine) error {
-	if line.Hosted {
-		return s.fail("canvas.clips.hosted")
-	}
 	if msg := s.licenseBlockMessageLocked(); msg != "" {
 		return errors.New(msg)
+	}
+	if line.Hosted && !line.Ready {
+		return s.fail("canvas.clips.hostedNoVideo")
 	}
 	if !line.Ready {
 		return s.fail("canvas.clips.noLine")
@@ -211,7 +242,7 @@ func (s *Service) PlanClips(canvasID string, cardIDs []string) (ClipPlan, error)
 	}
 	line := s.videoLineLocked(c)
 	plan := ClipPlan{Line: line, Items: []ClipPlanItem{}, Skipped: []ClipPlanItem{}, Resends: maxVideoResends, Priced: line.Priced}
-	if line.Hosted {
+	if line.Hosted && !line.Ready {
 		return plan, nil
 	}
 	jobs, skipped, e := s.clipJobsLocked(c, line, cardIDs)

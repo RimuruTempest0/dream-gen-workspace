@@ -1065,12 +1065,79 @@ func TestHostedEditionHasNoVideoLineYet(t *testing.T) {
 	if line.Ready || !line.Hosted {
 		t.Fatalf("%+v", line)
 	}
-	if _, e := s.GenerateClips(c.ID, []ClipRequest{{CardID: "h1", RequestID: "clip-req-1"}}, "x"); e == nil || !strings.Contains(e.Error(), "托管版") {
+	if _, e := s.GenerateClips(c.ID, []ClipRequest{{CardID: "h1", RequestID: "clip-req-1"}}, "x"); e == nil || !strings.Contains(e.Error(), "不含视频线路") {
 		t.Fatal(e)
 	}
 	plan, e := s.PlanClips(c.ID, []string{"h1"})
 	if e != nil || plan.Line.Ready || !plan.Line.Hosted || plan.Clips != 0 {
 		t.Fatalf("%+v %v", plan, e)
+	}
+}
+
+func TestHostedEditionWithVideoLine(t *testing.T) {
+	s := testService(t)
+	_, server := newVideoFake(t)
+	conn := saveVideoService(t, s, server.URL+"/v1")
+	// Mark conn as managed video-1 with a per-second price to verify hosted mode hides pricing.
+	s.mu.Lock()
+	var stored Connection
+	if e := s.store.Get("connection", conn.ID, &stored); e != nil {
+		s.mu.Unlock()
+		t.Fatal(e)
+	}
+	stored.Managed = "video-1"
+	stored.PerSecond = 0.25
+	if e := s.store.Put("connection", stored.ID, stored); e != nil {
+		s.mu.Unlock()
+		t.Fatal(e)
+	}
+	s.mu.Unlock()
+
+	c, reqIDs := clipCanvas(t, s, 1, conn)
+	c.VideoConnectionID = ""
+	c.VideoModel = ""
+	c.VideoResolution = ""
+	c, _ = s.SaveCanvas(c)
+
+	old := productLine
+	productLine = "creative"
+	s.lic.mode = "active"
+	t.Cleanup(func() { productLine = old })
+
+	// Default model/resolution from managed video-1; priced forced false.
+	line, e := s.ResolveCanvasVideoLine(c.ID)
+	if e != nil || !line.Hosted || !line.Ready || line.ConnectionID != conn.ID || line.Model != "h3-enhanced-fast" || line.Resolution != "768p" || line.Priced || line.PerSecond != 0 {
+		t.Fatalf("hosted video line: %+v %v", line, e)
+	}
+
+	// Model and resolution overrides apply even without VideoConnectionID.
+	c.VideoModel = "h3-turbo"
+	c.VideoResolution = "608p"
+	c, _ = s.SaveCanvas(c)
+	line, e = s.ResolveCanvasVideoLine(c.ID)
+	if e != nil || line.Model != "h3-turbo" || line.Resolution != "608p" || line.Priced || line.PerSecond != 0 {
+		t.Fatalf("hosted overrides: %+v %v", line, e)
+	}
+
+	// PlanClips builds full ClipPlan with Priced: false, EstimateYuan: 0, valid Token.
+	plan, e := s.PlanClips(c.ID, []string{"h1"})
+	if e != nil || !plan.Line.Hosted || !plan.Line.Ready || plan.Clips != 1 || plan.Priced || plan.EstimateYuan != 0 || plan.Token == "" {
+		t.Fatalf("hosted plan: %+v %v", plan, e)
+	}
+
+	// GenerateClips queues the clip when active.
+	res, e := s.GenerateClips(c.ID, []ClipRequest{{CardID: "h1", RequestID: reqIDs[0]}}, plan.Token)
+	if e != nil || len(res) != 1 || res[0].Error != "" {
+		t.Fatalf("hosted generate: %+v %v", res, e)
+	}
+
+	// License block (e.g. invalid) takes precedence over hostedNoVideo/noLine.
+	s.mu.Lock()
+	s.lic.mode = "invalid"
+	s.lic.message = invalidHostedFile
+	s.mu.Unlock()
+	if _, e := s.GenerateClips(c.ID, []ClipRequest{{CardID: "h1", RequestID: "clip-req-hosted-2"}}, plan.Token); e == nil || !strings.Contains(e.Error(), "customer.dat") {
+		t.Fatalf("expected license block error, got: %v", e)
 	}
 }
 

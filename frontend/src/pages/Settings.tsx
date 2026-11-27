@@ -299,7 +299,9 @@ export function Settings() {
       </section>
       <GatewayFailover />
       <LLMConnections />
-      {!customer && <VideoConnections />}
+      {(!customer || q.data?.some((c) => c.kind === "video")) && (
+        <VideoConnections />
+      )}
       <ShopRules />
       <AgentSettings />
       <section className="panel storage-panel">
