@@ -19,30 +19,35 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"imageworkbench/internal/i18n"
+	"regexp"
 	"strings"
 	"time"
 )
 
 const (
 	FileName = "customer.dat"
-	// Format is the newest customer.dat format: 3 adds an expiry date. Sign writes
-	// the oldest format that holds the profile, so a file without the new fields
-	// still opens in apps that only know format 2.
-	Format        = 3
+	// Format is the newest customer.dat format: 3 adds an expiry date; 4 adds
+	// video lines and trial video clips. Sign writes the oldest format that
+	// holds the profile, so a file without the new fields still opens in apps
+	// that only know format 2 or 3.
+	Format        = 4
 	MinFormat     = 2
 	codeIters     = 200_000
 	codeGroups    = 5
 	codeGroupSize = 5
 )
 
+var resolutionPattern = regexp.MustCompile(`^[0-9]{3,4}p$`)
+
 // Crockford base32: no I, L, O, U, so codes read and type unambiguously.
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
-// Connection is one upstream line. Slot names it for the app: "image-1" … "image-6"
-// and "llm-1", "llm-2"; image-1 and llm-1 are the lines used during the trial.
+// Connection is one upstream line. Slot names it for the app: "image-1" … "image-6",
+// "llm-1", "llm-2", and optional "video-1", "video-2"; image-1, llm-1, and video-1 are
+// the lines used during the trial.
 type Connection struct {
 	Slot            string `json:"slot"`
-	Kind            string `json:"kind"` // image or llm
+	Kind            string `json:"kind"` // image, llm, or video
 	Name            string `json:"name"`
 	BaseURL         string `json:"baseURL"`
 	Model           string `json:"model"`
@@ -57,8 +62,10 @@ type Connection struct {
 	Verified bool `json:"verified,omitempty"`
 	// Protocol (format 3) of an image line: "" or "openai-images", or "async-jobs".
 	Protocol string `json:"protocol,omitempty"`
-	Key      string `json:"key,omitempty"`    // never in a signed file
-	KeyObf   string `json:"keyObf,omitempty"` // obfuscated: the quota is the guard
+	// Resolution (format 4) of a video line, e.g. "480p", "608p", "768p".
+	Resolution string `json:"resolution,omitempty"`
+	Key        string `json:"key,omitempty"`    // never in a signed file
+	KeyObf     string `json:"keyObf,omitempty"` // obfuscated: the quota is the guard
 }
 
 // CodeCheck lets the app verify the activation code offline. The code has 125
@@ -85,10 +92,21 @@ type Profile struct {
 	// Skills (format 3) lists the built-in skills the package comes with; nil means
 	// all of them. The others start switched off (the customer may turn them on).
 	Skills []string `json:"skills,omitempty"`
+	// TrialVideoClips (format 4) is the trial allowance in whole video clips;
+	// 0 means no trial clips (blocked in trial, unlocked after activation).
+	TrialVideoClips int `json:"trialVideoClips,omitempty"`
 }
 
 // formatFor is the oldest format that can carry p.
 func formatFor(p Profile) int {
+	if p.TrialVideoClips > 0 {
+		return 4
+	}
+	for _, c := range p.Connections {
+		if c.Kind == "video" {
+			return 4
+		}
+	}
 	if p.ExpiresAt != "" || p.Skills != nil {
 		return 3
 	}
@@ -306,6 +324,9 @@ func Verify(data []byte, publicKeys []string) (Profile, error) {
 	if p.TrialImages <= 0 {
 		p.TrialImages = 20
 	}
+	if p.TrialVideoClips < 0 {
+		p.TrialVideoClips = 0
+	}
 	return p, nil
 }
 
@@ -314,8 +335,15 @@ func Verify(data []byte, publicKeys []string) (Profile, error) {
 func CheckLines(conns []Connection, backups []string) error {
 	seen := map[string]Connection{}
 	for _, c := range conns {
-		if c.Slot == "" || c.BaseURL == "" || c.Model == "" || (c.Key == "" && c.KeyObf == "") || (c.Kind != "image" && c.Kind != "llm") {
+		if c.Slot == "" || c.BaseURL == "" || c.Model == "" || (c.Key == "" && c.KeyObf == "") || (c.Kind != "image" && c.Kind != "llm" && c.Kind != "video") {
 			return i18n.Fail("license.lines.incomplete", "slot", c.Slot)
+		}
+		isVideoSlot := c.Slot == "video-1" || c.Slot == "video-2"
+		if (c.Kind == "video") != isVideoSlot {
+			return i18n.Fail("license.lines.videoSlot", "slot", c.Slot)
+		}
+		if c.Resolution != "" && !resolutionPattern.MatchString(c.Resolution) {
+			return i18n.Fail("license.lines.videoResolution", "slot", c.Slot, "resolution", c.Resolution)
 		}
 		if _, dup := seen[c.Slot]; dup {
 			return i18n.Fail("license.lines.duplicate", "slot", c.Slot)
@@ -324,6 +352,11 @@ func CheckLines(conns []Connection, backups []string) error {
 	}
 	if seen["image-1"].Kind != "image" || seen["llm-1"].Kind != "llm" {
 		return i18n.Fail("license.lines.required")
+	}
+	if _, hasV2 := seen["video-2"]; hasV2 {
+		if _, hasV1 := seen["video-1"]; !hasV1 {
+			return i18n.Fail("license.lines.videoPrimaryRequired")
+		}
 	}
 	for _, s := range backups {
 		if seen[s].Kind != "image" || s == "image-1" {
