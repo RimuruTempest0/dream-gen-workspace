@@ -74,6 +74,8 @@ import {
   type ShotImageSubmitted,
 } from "../api";
 import { ModelSelect, hostedLineName, useActions, useData } from "../ui";
+import { useLicense } from "../License";
+import { isVideoTrialBlocked } from "../licenseHelpers";
 import { useI18n, type MessageKey } from "../i18n";
 import {
   ZOOM_STEP,
@@ -556,6 +558,7 @@ function Editor({
   const nav = useNavigate();
   const { notification } = AntApp.useApp();
   const actions = useActions();
+  const license = useLicense().data;
 
   // The document: cards and links, with undo history. The viewport is separate.
   const hist = useRef<History>(
@@ -1622,6 +1625,8 @@ function Editor({
         return;
       }
       const send = plan.items.map((i) => i.cardID);
+      const trialMode = license?.mode === "trial";
+      const videoBlocked = isVideoTrialBlocked(license, plan.clips);
       actions.confirm(
         t("canvas.clips.confirmTitle", { count: plan.clips }),
         <>
@@ -1638,6 +1643,39 @@ function Editor({
               resolution: plan.line.resolution,
             })}
           </p>
+          {trialMode && (
+            <p>
+              {license.videoTrialLimit === 0 ? (
+                <>
+                  {t("canvas.clips.trialDisabled")}{" "}
+                  <Link
+                    to="/settings#license"
+                    onClick={() => Modal.destroyAll()}
+                  >
+                    {t("canvas.clips.trialActivateLink")}
+                  </Link>
+                </>
+              ) : plan.clips > license.videoTrialRemaining ? (
+                <>
+                  {t("canvas.clips.trialNotEnough", {
+                    clips: plan.clips,
+                    left: license.videoTrialRemaining,
+                  })}{" "}
+                  <Link
+                    to="/settings#license"
+                    onClick={() => Modal.destroyAll()}
+                  >
+                    {t("canvas.clips.trialActivateLink")}
+                  </Link>
+                </>
+              ) : (
+                t("canvas.clips.trialQuota", {
+                  clips: plan.clips,
+                  left: license.videoTrialRemaining,
+                })
+              )}
+            </p>
+          )}
           {!plan.line.hosted && (
             <p>
               {plan.priced
@@ -1662,9 +1700,11 @@ function Editor({
         () => submitClips(send, replaces, plan.token),
         false,
         t("canvas.clips.confirmOk"),
+        undefined,
+        videoBlocked,
       );
     },
-    [actions, initial.id, notification, submitClips, t],
+    [actions, initial.id, license, notification, submitClips, t],
   );
   /** Shots that are not waiting for a clip (the plan lists the ones without a picture and skips them). */
   const idleForClips = (cards: CanvasCard[], ids: string[]) =>

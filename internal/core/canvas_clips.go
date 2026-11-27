@@ -323,6 +323,9 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 	if planToken(line, c.Ratio, jobs) != token {
 		return nil, s.fail("canvas.clips.changed")
 	}
+	if e = s.ensureCanGenerateVideoLocked(len(jobs), line.ConnectionID); e != nil {
+		return nil, e
+	}
 	byShot := map[string]clipJob{}
 	for _, j := range jobs {
 		byShot[j.shot.ID] = j
@@ -348,7 +351,7 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 				ID: r.RequestID, RequestID: r.RequestID, CanvasID: c.ID, CardID: job.shot.ID,
 				ConnectionID: line.ConnectionID, Model: line.Model, Resolution: line.Resolution, Ratio: c.Ratio,
 				Seconds: job.seconds, Prompt: job.prompt, References: job.refs, Status: "queued",
-				CreatedAt: Now(), UpdatedAt: Now(),
+				CreatedAt: Now(), UpdatedAt: Now(), Trial: s.trialLocked(),
 			}
 			if line.Priced {
 				t.EstimateYuan = roundYuan(float64(job.seconds) * line.PerSecond)
