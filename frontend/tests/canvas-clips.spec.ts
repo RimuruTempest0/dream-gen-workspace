@@ -180,10 +180,10 @@ test("a video service is added on the connections page and tested without making
   await expect(
     page.getByRole("heading", { name: "视频模型", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("还没有视频服务")).toBeVisible();
-  await page.getByRole("button", { name: "添加视频服务" }).click();
+  await expect(page.getByText("还没有视频模型")).toBeVisible();
+  await page.getByRole("button", { name: "添加视频模型" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("名称").fill("QA 视频服务");
+  await dialog.getByLabel("连接名称").fill("QA 视频服务");
   // The address may end in /videos.
   await dialog.getByLabel("Base URL").fill(`${root}/vid/v1/videos`);
   await dialog.getByRole("textbox", { name: /API Key/ }).fill("qa-video-key");
@@ -192,7 +192,7 @@ test("a video service is added on the connections page and tested without making
   await expect(dialog).toContainText("只读模型列表，不生成视频，免费");
   expect(posts).toHaveLength(0);
   await dialog.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByText("视频服务已保存")).toBeVisible();
+  await expect(page.getByText("视频模型已保存")).toBeVisible();
   const row = page.locator(".connection-row", { hasText: "QA 视频服务" });
   await expect(row).toContainText("线路 h3-enhanced-fast · 清晰度 768p");
   await expect(row).toContainText("按内置价目估算");
@@ -280,7 +280,7 @@ test("before any clip the card says so, and a shot without a picture cannot star
   // No video service is in the canvas settings yet: the default is the first.
   await page.getByRole("button", { name: "生成设置" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("视频服务")).toBeVisible();
+  await expect(dialog.getByLabel("视频模型")).toBeVisible();
   await expect(dialog).toContainText("QA 视频服务");
   await expect(dialog.getByLabel("清晰度")).toBeVisible();
   await expect(dialog.getByLabel("旁白声音")).toBeVisible();
@@ -308,7 +308,7 @@ test("the confirmation names the clips, the seconds, the estimate and the resend
   await expect(dialog).toContainText("h3-enhanced-fast");
   await expect(dialog).toContainText("清晰度 768p");
   await expect(dialog).toContainText("估计 ¥0.32");
-  await expect(dialog).toContainText("以视频服务实际计费为准");
+  await expect(dialog).toContainText("以视频模型实际计费为准");
   await expect(dialog).toContainText("最多 2 次，可能重复扣费");
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(dialog).toBeHidden();

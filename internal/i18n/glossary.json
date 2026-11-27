@@ -23,6 +23,9 @@
     { "zh-CN": "授权文件", "en": "license file", "vi": "tệp giấy phép", "ja": "ライセンスファイル", "ko": "라이선스 파일", "note": "Signed customer.dat." },
     { "zh-CN": "一键更新", "en": "one-click update", "vi": "cập nhật một chạm", "ja": "ワンクリック更新", "ko": "원클릭 업데이트", "note": "Download, verify, replace and restart in one click." },
     { "zh-CN": "反馈包", "en": "feedback package", "vi": "gói phản hồi", "ja": "フィードバックパッケージ", "ko": "피드백 패키지", "note": "The ZIP a tester saves after checking an image set, sent to the provider by hand; not the diagnostic package." },
-    { "zh-CN": "更新说明", "en": "update notes", "vi": "ghi chú cập nhật", "ja": "更新内容", "ko": "업데이트 안내", "note": "What changed, shown during a one-click update." }
+    { "zh-CN": "更新说明", "en": "update notes", "vi": "ghi chú cập nhật", "ja": "更新内容", "ko": "업데이트 안내", "note": "What changed, shown during a one-click update." },
+    { "zh-CN": "语言模型", "en": "language model", "vi": "mô hình ngôn ngữ", "ja": "言語モデル", "ko": "언어 모델", "note": "Connection for script splitting, visual descriptions, prompt rewriting, and analysis." },
+    { "zh-CN": "图片模型", "en": "image model", "vi": "mô hình ảnh", "ja": "画像モデル", "ko": "이미지 모델", "note": "Connection for image generation and editing." },
+    { "zh-CN": "视频模型", "en": "video model", "vi": "mô hình video", "ja": "動画モデル", "ko": "동영상 모델", "note": "Connection for generating video clips." }
   ]
 }

@@ -105,7 +105,7 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   await expect(line).toBeVisible();
   await expect(own).toHaveCount(0);
   await expect(add).toHaveCount(0);
-  await expect(panel.getByText(/想改用自己的图片服务和 AI 模型/)).toBeVisible();
+  await expect(panel.getByText(/想改用自己的图片模型和语言模型/)).toBeVisible();
 
   await page.getByLabel("激活码", { exact: true }).fill(hosted.code);
   await page.getByRole("button", { name: "激活", exact: true }).click();

@@ -243,7 +243,7 @@ test("Enter on the card edits the text, and the screen reader hears what it is",
 test("splitting asks first, runs in the program, and lands as one undoable step", async () => {
   await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("用 AI 模型把这段文字稿拆成镜头");
+  await expect(dialog).toContainText("用语言模型把这段文字稿拆成镜头");
   await expect(dialog).toContainText("不生成图片");
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(dialog).toBeHidden();
@@ -582,7 +582,7 @@ test("deleting a script takes its shots with it, and undo brings them all back",
 test("生成设置 shows the line, changes the ratio, and is kept with the canvas", async () => {
   await page.getByRole("button", { name: "生成设置" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByLabel("图片服务")).toBeVisible();
+  await expect(dialog.getByLabel("图片模型")).toBeVisible();
   await expect(dialog).toContainText("QA 图片服务");
   await expect(dialog.getByLabel("画面比例")).toBeVisible();
   await expect(dialog).toContainText("画面比例改了，只影响之后出的图");

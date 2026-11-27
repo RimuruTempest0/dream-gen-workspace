@@ -75,7 +75,7 @@ func TestGatewayMonitorCountsEachSentImageOnItsGateway(t *testing.T) {
 	}
 	data, _ := os.ReadFile(path)
 	text := string(data)
-	if !strings.HasPrefix(text, "\xef\xbb\xbf时间,图片服务") || strings.Count(text, "\n") != 5 || !strings.Contains(text, "结果未知") || !strings.Contains(text, ",A,") {
+	if !strings.HasPrefix(text, "\xef\xbb\xbf时间,图片模型") || strings.Count(text, "\n") != 5 || !strings.Contains(text, "结果未知") || !strings.Contains(text, ",A,") {
 		t.Fatalf("csv: %s", text)
 	}
 	if strings.Contains(text, "test-key") {
