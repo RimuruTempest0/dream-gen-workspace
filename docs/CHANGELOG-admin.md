@@ -2,6 +2,15 @@
 
 管理工具（`ImageWorkbenchAdmin.exe`）从 1.0.0 起有自己的版本号，写在 `internal/admin/version.go`，显示在工具左下角。软件的版本号写在 `wails.json`，说明见 `docs/CHANGELOG.md`；交付包按软件版本命名。只改管理工具时升管理工具的版本，软件版本不变。
 
+## 1.13.0 · 托管版视频线路、顾客包随包 ffmpeg 与画布线护栏
+
+配合画布线 0.9.4（`docs/canvas/spec.md` 里程碑 5、`docs/adr/0008-hosted-video-lines-and-trial.md`）。
+
+- **视频上游与视频 Key 池**：“供应商与 Key 池”支持添加视频上游（名称、Base URL 自动去末尾 `/videos`、默认模型 `h3-enhanced-fast`、默认清晰度 `768p`、`PerKeyQuota`、控制台地址与剩余额度查询地址），提供免费“测试连接”（`GET /models`）；Key 池支持视频 Key（`video-1` 主用、`video-2` 备用），手动分配时任一可用视频 Key 可分到任一视频槽位。
+- **顾客视频试用与单独自动分配**：新建与编辑顾客支持“试用片段数”（默认 `2`，允许 `0`）。原来的“自动分配”只分配图片和 LLM 槽位，不消耗视频 Key 池；顾客详情页新增“自动分配视频线路”按钮，优先从不同上游填满 `video-1` / `video-2`。只配了 `video-1`、未配 `video-2` 时界面提醒建议配齐备用，不硬阻断。
+- **版本校验与随包 `ffmpeg/`**：给含视频线路的顾客组装交付包时，校验大众版程序版本 `≥ 0.9.4`。`programEntries` 加入 `ffmpeg`（收入 ADR 0007 的 5 个文件），使完整包和托管版交付包均随带 `ffmpeg/` 并通过 `packcheck`；一键更新包保持轻量不含 `ffmpeg/`。
+- **画布线构建护栏与上传锁**：在 `canvas` 分支上将大众版构建来源分支设为 `canvas`，同时在 `UploadCreative` 与“发布大众版”界面禁用公开上传并标明“画布线仅本机测试，未合并 main 前不可上传公开更新发布位”。
+
 ## 1.12.0 · 停掉电商版，只管大众版
 
 软件版本不变。电商版整条产品线停掉（`docs/adr/0005-retire-ecommerce-line.md`），管理工具只管大众版。

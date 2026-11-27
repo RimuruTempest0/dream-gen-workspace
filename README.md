@@ -14,6 +14,8 @@ Windows x64 便携桌面应用，采用 Wails v2、React、Go、SQLite。Base UR
 
 成片（0.9.3 起）：文字稿上点“拼成片”生成成片卡片，把各镜头挑中的片段按顺序连同旁白声音、按标点切分的字幕（同时可导出带 UTF-8 BOM 的 `.srt`）、可选的片头标题（支持中/英/越/日/韩多种文字）、淡入淡出或直接切换转场，以及可选的背景音乐（有旁白时自动压低）在本机由随包附带的 LGPL 版 ffmpeg（`ffmpeg/`）拼成完整 mp4；可播放、导出或取消，并会在启动和完成后自动清理过期无人引用的旧成片与音乐文件。设计见 `docs/canvas/spec.md` 里程碑 4 与 `docs/adr/0007-bundle-lgpl-ffmpeg.md`。
 
+托管版视频线路与按片段试用（0.9.4 + 管理工具 1.13.0 起）：授权文件按需升至格式 4，可携带 `video-1`（主用）与 `video-2`（备用）视频线路及按整数个片段计的试用额度（默认 2 个，可设 0，与图片试用独立，双写防篡改）；试用期只使用 `video-1`，激活后解锁 `video-2` 并在遇到明确未扣费故障时自动切线重试（502/504/520–524 与结果未知不跨线重发）；画布“生成设置”向托管版开放全部模型与清晰度并隐藏人民币估算；管理工具 1.13.0 新增视频上游、视频 Key 池、单独“自动分配视频线路”、顾客包随包 `ffmpeg/`（5 文件）及 `canvas` 分支防误传锁。设计见 `docs/canvas/spec.md` 里程碑 5 与 `docs/adr/0008-hosted-video-lines-and-trial.md`。
+
 1. 完整解压 `release/ImageWorkbench-portable-x64-0.9.0.zip`，保留 EXE 同级的 `runtime`、`agent` 目录和 `product-browser.exe`。
 2. 双击 `ImageWorkbench.exe`，打开“连接与设置”，分别添加生图连接与 LLM 连接。
 3. 填写 API 前缀地址（例如 `https://example.com/v1`）、API Key 和默认模型 ID。测试连接只查询模型，不提交付费生成。

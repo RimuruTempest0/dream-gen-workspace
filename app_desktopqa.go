@@ -97,6 +97,20 @@ func (a *App) StartTestCustomer(imageBase, llmBase string, trialImages int) (map
 // mass-market program in an empty program folder (the open edition), and returns
 // a signed licence file kept elsewhere, its activation code and the program folder.
 func (a *App) StartTestHosted(imageBase, llmBase string, trialImages int) (map[string]string, error) {
+	return a.startTestHosted(func(dir string) (string, string, error) {
+		return core.WriteTestHosted(dir, imageBase, llmBase, trialImages)
+	})
+}
+
+// StartTestHostedWithVideo is StartTestHosted with video-1/video-2 lines and a
+// per-clip video trial allowance.
+func (a *App) StartTestHostedWithVideo(imageBase, llmBase, videoBase string, trialImages, trialVideoClips int) (map[string]string, error) {
+	return a.startTestHosted(func(dir string) (string, string, error) {
+		return core.WriteTestHostedWithVideo(dir, imageBase, llmBase, videoBase, trialImages, trialVideoClips)
+	})
+}
+
+func (a *App) startTestHosted(write func(dir string) (string, string, error)) (map[string]string, error) {
 	if e := a.ResetDesktopQA(); e != nil {
 		return nil, e
 	}
@@ -105,7 +119,7 @@ func (a *App) StartTestHosted(imageBase, llmBase string, trialImages int) (map[s
 	if e := os.MkdirAll(program, 0o700); e != nil {
 		return nil, e
 	}
-	id, code, e := core.WriteTestHosted(filepath.Join(base, "licence"), imageBase, llmBase, trialImages)
+	id, code, e := write(filepath.Join(base, "licence"))
 	if e != nil {
 		return nil, e
 	}
