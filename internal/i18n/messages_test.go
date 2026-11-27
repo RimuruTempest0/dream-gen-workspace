@@ -39,6 +39,9 @@ func TestTextTablesComplete(t *testing.T) {
 	for _, p := range checkTables(files, Glossary()) {
 		t.Error(p)
 	}
+	for _, p := range checkAvoidedTerms(files, AvoidTerms()) {
+		t.Error(p)
+	}
 }
 
 // The checker itself must catch each kind of mistake.
@@ -74,6 +77,41 @@ func TestTextTableCheckerCatchesMistakes(t *testing.T) {
 	if p := checkTables(two, glossary); len(p) > 0 {
 		t.Error("two areas rejected:", p)
 	}
+	avoid := []AvoidTerm{{Term: "旧称", Use: "新称"}}
+	if p := checkAvoidedTerms(map[string][]byte{"a.json": []byte(table(`"a.x":"请用旧称"`, `"a.x":"Use old"`, vi, ja, ko))}, avoid); !slices.ContainsFunc(p, func(s string) bool { return strings.Contains(s, `avoided term "旧称"; use "新称"`) }) {
+		t.Errorf("avoided term not caught: %q", p)
+	}
+	if p := checkAvoidedTerms(map[string][]byte{"a.json": []byte(table(`"a.x":"请用新称"`, `"a.x":"Use new"`, vi, ja, ko))}, avoid); len(p) > 0 {
+		t.Error("clean term rejected:", p)
+	}
+}
+
+func checkAvoidedTerms(files map[string][]byte, avoid []AvoidTerm) []string {
+	var problems []string
+	if len(avoid) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		tables, _, e := decodeTables(files[name])
+		if e != nil {
+			continue
+		}
+		zh := tables[ZhCN]
+		for _, key := range sortedKeys(zh) {
+			text := zh[key]
+			for _, a := range avoid {
+				if a.Term != "" && strings.Contains(text, a.Term) {
+					problems = append(problems, fmt.Sprintf("%s zh-CN %q: avoided term %q; use %q: %s", name, key, a.Term, a.Use, text))
+				}
+			}
+		}
+	}
+	return problems
 }
 
 func checkTables(files map[string][]byte, glossary []Term) []string {

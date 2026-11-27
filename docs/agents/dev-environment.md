@@ -22,6 +22,9 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ## Shell, Formatting & Python
 
 - **PowerShell 5.1**: chain commands with `;` (not `&&`).
+- **Code search**: use `git grep` (`rg` is not installed on `PATH`).
+- **Worktrees**: run `scripts\check.ps1` inside worktrees (it automatically junctions `frontend\node_modules`); remove or kill subagent worktrees before deleting their branches.
+- **Verification discipline**: never dismiss a failing `scripts\check.ps1` test as "pre-existing" without reproducing it on the base branch or inspecting the failing assertion. When renaming `agent.stage.*` or error strings, check legacy matchers in `internal/core/llm_monitor.go` (`legacyWaitingStages`) and `frontend/src/ui.tsx`.
 - **Go formatting**: run `gofmt -w <changed-files>` only; avoid `go fmt ./...`, which rewrites line endings on unrelated files.
 - **Python**: run script files only (`python -I script.py`); passing code via stdin (`python -`) hangs in interactive mode.
 

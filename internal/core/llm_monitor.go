@@ -1,10 +1,10 @@
 package core
 
 import (
-	"slices"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -88,8 +88,18 @@ func (c *LLMCall) readBodyUsage(raw []byte) {
 // The current wording is recognised in every language (agent.stage.*); the
 // map holds wording saved by earlier versions.
 var legacyWaitingStages = map[string]bool{
-	"AI 模型流中断": true,
-	"等待 LLM 响应": true, "LLM 连接中断，自动重试": true, "LLM 流中断": true,
+	"AI 模型流中断":                                    true,
+	"等待 AI 模型响应":                                  true,
+	"AI 模型连接中断，自动重试":                              true,
+	"Waiting for the AI model":                    true,
+	"AI model connection dropped; retrying":       true,
+	"Đang chờ mô hình AI phản hồi":                true,
+	"Kết nối mô hình AI bị ngắt, đang tự thử lại": true,
+	"AI モデルの応答を待っています":                            true,
+	"AI モデルの接続が切れたため、自動で再試行します":                   true,
+	"AI 모델 응답 대기 중":                               true,
+	"AI 모델 연결이 끊겨 자동으로 다시 시도합니다":                  true,
+	"等待 LLM 响应":                                   true, "LLM 连接中断，自动重试": true, "LLM 流中断": true,
 }
 
 func waitingStage(text string) bool {
