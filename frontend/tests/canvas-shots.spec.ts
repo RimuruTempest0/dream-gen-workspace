@@ -470,6 +470,165 @@ test("a reference image goes into the drawing, and 'all shots' names the number"
   expect(imageRequests).toHaveLength(before);
 });
 
+test("Alt-dragging an image onto a script or shot links it and the image goes back; without Alt it only moves", async () => {
+  await go("ImportImage", "角色.png", fixture);
+  await page.getByRole("button", { name: "从作品添加" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "选择 角色.png" })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^添加 1 张/ })
+    .click();
+  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  const image = page.locator(".canvas-card:not(.is-doc)").last();
+  const imageID = (await image.getAttribute("data-card"))!;
+  const shot3 = shotCards().nth(2);
+  const shot3ID = (await shot3.getAttribute("data-card"))!;
+  const scriptID = (await scriptCard().getAttribute("data-card"))!;
+  const hint = page.locator(".canvas-link-hint");
+  const centre = async (card: typeof image) => {
+    const b = (await card.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const place = async () => {
+    const c = (await stored()).cards.find((c) => c.id === imageID)!;
+    return { x: c.x, y: c.y };
+  };
+  const linksBefore = (await stored()).links.length;
+  await saved();
+  const home = await place();
+  const homeBox = (await image.boundingBox())!;
+  // The Alt key itself does nothing else (no window menu).
+  await page.evaluate(() => {
+    const w = window as unknown as { altKeys: boolean[] };
+    w.altKeys = [];
+    for (const type of ["keydown", "keyup"])
+      window.addEventListener(type, (e) => {
+        if ((e as KeyboardEvent).key === "Alt")
+          w.altKeys.push(e.defaultPrevented);
+      });
+  });
+
+  // 1. Without Alt the image is only moved, and the shot says what Alt would do.
+  const from = await centre(image);
+  const onShot = await centre(shot3);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + onShot.x) / 2, (from.y + onShot.y) / 2, {
+    steps: 4,
+  });
+  await page.mouse.move(onShot.x, onShot.y, { steps: 4 });
+  await expect(hint).toHaveCount(1);
+  await expect(hint).toContainText("按住 Alt 松开：设为参考图");
+  await expect(hint).not.toHaveClass(/is-armed/);
+  await page.mouse.up();
+  await expect(hint).toHaveCount(0);
+  await saved();
+  const moved = await place();
+  expect(moved).not.toEqual(home);
+  expect((await stored()).links).toHaveLength(linksBefore);
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect.poll(place).toEqual(home);
+
+  // 2. With Alt held at the end: the link is made and the image is where it was.
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + onShot.x) / 2, (from.y + onShot.y) / 2, {
+    steps: 4,
+  });
+  await page.mouse.move(onShot.x, onShot.y, { steps: 4 });
+  await expect(hint).not.toHaveClass(/is-armed/);
+  await page.keyboard.down("Alt");
+  await expect(hint).toHaveClass(/is-armed/);
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(hint).toHaveCount(0);
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(2);
+  const box = (await image.boundingBox())!;
+  expect(box.x).toBeCloseTo(homeBox.x, 0);
+  expect(box.y).toBeCloseTo(homeBox.y, 0);
+  await saved();
+  let doc = await stored();
+  expect(doc.links).toHaveLength(linksBefore + 1);
+  expect(doc.links.at(-1)).toMatchObject({
+    from: imageID,
+    to: shot3ID,
+    role: "reference",
+  });
+  expect(await place()).toEqual(home);
+  // One undo step takes the link away; redo brings it.
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(1);
+  expect(await place()).toEqual(home);
+  await page.getByRole("button", { name: "重做" }).click();
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(2);
+
+  // 3. A script takes it as a character image, and says so while dragging.
+  const onScript = await centre(scriptCard());
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + onScript.x) / 2, (from.y + onScript.y) / 2, {
+    steps: 4,
+  });
+  await page.mouse.move(onScript.x, onScript.y, { steps: 4 });
+  await expect(hint).toContainText("按住 Alt 松开：设为角色图");
+  await page.keyboard.down("Alt");
+  await expect(hint).toHaveClass(/is-armed/);
+  await page.keyboard.up("Alt");
+  await expect(hint).not.toHaveClass(/is-armed/);
+  await page.keyboard.down("Alt");
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(1);
+  await saved();
+  doc = await stored();
+  expect(doc.links.at(-1)).toMatchObject({
+    from: imageID,
+    to: scriptID,
+    role: "character",
+  });
+  expect(await place()).toEqual(home);
+  // Every press and release of Alt was kept from the window menu.
+  expect(
+    (
+      await page.evaluate(
+        () => (window as never as { altKeys: boolean[] }).altKeys,
+      )
+    ).every(Boolean),
+  ).toBe(true);
+
+  // 4. Hovering a link shows a mark to cut it; clicking it cuts the link (the
+  // character link: the middle of the other one is under another card).
+  const mark = page.locator(
+    `.canvas-link-x[data-link="${doc.links.at(-1)!.id}"]`,
+  );
+  await expect(mark).toHaveCSS("opacity", "0");
+  const m = (await mark.boundingBox())!;
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+  await expect(mark).toHaveCSS("opacity", "1");
+  await page.mouse.click(m.x + m.width / 2, m.y + m.height / 2);
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(0);
+  await saved();
+  expect((await stored()).links).toHaveLength(linksBefore + 1);
+  // It was one step: undo brings the link back.
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(1);
+  // The button on the toolbar is still there for the two selected cards.
+  await image.click();
+  await shot3.locator(".doc-head").click({ modifiers: ["Shift"] });
+  await expect(page.getByRole("button", { name: "取消连线" })).toBeVisible();
+
+  // Leave the canvas as it was: the image and its links go.
+  await image.click();
+  await page.keyboard.press("Delete");
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(1);
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(1);
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(0);
+  await saved();
+});
+
 test("an image service that refuses shows why, and a retry replaces the failed request", async () => {
   imageFails = true;
   const third = shotCards().nth(2);

@@ -150,6 +150,10 @@ import {
   isScript,
   isShot,
   linkBetween,
+  linkByDrop,
+  linkMidpoint,
+  linkTarget,
+  unlink,
   mergeClipRequests,
   mergeRequestsCounted,
   newFilmCard,
@@ -476,6 +480,9 @@ function Shortcuts({ className }: { className?: string }) {
 // ---- gestures ------------------------------------------------------------------
 
 type Pt = { x: number; y: number };
+// The card an image being dragged would link to: its role, and whether Alt is
+// down (the target is lit up) or not yet (it only says how).
+type LinkHint = { id: string; role: string; armed: boolean };
 // Every gesture keeps where it started in canvas units (wx, wy) and the screen
 // point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
 // position, so a zoom in the middle of it can be applied again.
@@ -502,6 +509,8 @@ type Gesture =
       moved: boolean;
       dx: number;
       dy: number;
+      // Alt is down: letting go over a script or shot links the image.
+      alt: boolean;
       // A click without a drag: toggle this card off / keep only this card.
       toggleOff?: string;
       only?: string;
@@ -654,6 +663,8 @@ function Editor({
   const tiers = useRef(new Map<string, Tier>());
   const gesture = useRef<Gesture | null>(null);
   const space = useRef(false);
+  const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
+  const hintRef = useRef<LinkHint | null>(null);
   const live = useRef({
     doc,
     selected,
@@ -2242,6 +2253,8 @@ function Editor({
     });
   };
 
+  const cutLink = (id: string) => change(unlink(hist.current.present, id));
+
   // ---- zoom buttons and keys ----
   const zoomTo = useCallback(
     (k: number) => {
@@ -2446,6 +2459,31 @@ function Editor({
     startEdit,
   ]);
 
+  // Alt: an image let go over a script or shot with Alt held is linked to it.
+  // The key does nothing else: on Windows, pressing and letting go of Alt
+  // would move the focus to the window menu. The target lights up the moment
+  // Alt goes down, and goes back when it comes up.
+  useEffect(() => {
+    const onAlt = (e: KeyboardEvent) => {
+      if (e.key !== "Alt") return;
+      const target = e.target as Element | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']"))
+        return;
+      e.preventDefault();
+      const g = gesture.current;
+      if (g?.kind === "drag") {
+        g.alt = e.type === "keydown";
+        dropHintRef.current(g);
+      }
+    };
+    document.addEventListener("keydown", onAlt);
+    document.addEventListener("keyup", onAlt);
+    return () => {
+      document.removeEventListener("keydown", onAlt);
+      document.removeEventListener("keyup", onAlt);
+    };
+  }, []);
+
   // Arrow keys move the selected cards; a run of presses is one undo step.
   function nudge(ids: Set<string>, dx: number, dy: number, by: number) {
     const d = hist.current.present;
@@ -2571,6 +2609,7 @@ function Editor({
         moved: false,
         dx: 0,
         dy: 0,
+        alt: e.altKey,
         toggleOff,
         only,
       };
@@ -2596,6 +2635,30 @@ function Editor({
     el.setPointerCapture(e.pointerId);
     setGesturing(g.kind === "drag" ? "" : g.kind);
   }
+
+  // An image dragged alone over a script or shot says what letting go with Alt
+  // would make of it. Only a change of target or of Alt is a render: the drag
+  // itself stays out of React.
+  function showDropHint(g: Extract<Gesture, { kind: "drag" }>) {
+    let next: LinkHint | null = null;
+    const cards = hist.current.present.cards;
+    const dragged =
+      g.moved && g.ids.length === 1
+        ? cards.find((c) => c.id === g.ids[0])
+        : undefined;
+    if (dragged) {
+      const target = linkTarget(cards, dragged, world(g.last));
+      const spec = target && linkBetween(dragged, target);
+      if (target && spec)
+        next = { id: target.id, role: spec.role, armed: g.alt };
+    }
+    const was = hintRef.current;
+    if (was?.id === next?.id && was?.armed === next?.armed) return;
+    hintRef.current = next;
+    setLinkHint(next);
+  }
+  const dropHintRef = useRef(showDropHint);
+  dropHintRef.current = showDropHint;
 
   // Applies the pointer at p (stage pixels) to the gesture. Called for every
   // pointer move, and again after the wheel zoomed in the middle of it.
@@ -2623,6 +2686,7 @@ function Editor({
         if (el)
           el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
       }
+      showDropHint(g);
     } else if (g.kind === "resize") {
       if (!g.began && slow) return;
       g.began = true;
@@ -2662,6 +2726,7 @@ function Editor({
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const g = gesture.current;
+    if (g?.kind === "drag") g.alt = e.altKey;
     if (g) applyGesture(g, point(e));
   }
 
@@ -2673,6 +2738,10 @@ function Editor({
     if (!g) return;
     gesture.current = null;
     setGesturing("");
+    if (hintRef.current) {
+      hintRef.current = null;
+      setLinkHint(null);
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
     const d = hist.current.present;
@@ -2681,7 +2750,26 @@ function Editor({
       else if (g.clearOnClick && !cancelled && live.current.selected.size)
         select(new Set());
     } else if (g.kind === "drag") {
-      if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
+      const putBack = () => {
+        for (const id of g.ids) {
+          const o = g.origin.get(id)!;
+          const el = cardEls.current.get(id);
+          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
+        }
+      };
+      // Let go with Alt held over a script or shot: an image that is alone is
+      // linked to it (one step) and goes back to where it was.
+      const dragged =
+        g.ids.length === 1 ? d.cards.find((c) => c.id === g.ids[0]) : undefined;
+      const target =
+        g.moved && !cancelled && e.altKey && dragged
+          ? linkTarget(d.cards, dragged, world(point(e)))
+          : null;
+      if (target && dragged) {
+        putBack();
+        const next = linkByDrop(d, dragged, target);
+        if (next !== d) change(next);
+      } else if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
         change({
           ...d,
           cards: d.cards.map((c) => {
@@ -2690,11 +2778,7 @@ function Editor({
           }),
         });
       } else if (g.moved) {
-        for (const id of g.ids) {
-          const o = g.origin.get(id)!;
-          const el = cardEls.current.get(id);
-          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
-        }
+        putBack();
       } else if (!cancelled) {
         if (g.toggleOff) {
           const next = new Set(live.current.selected);
@@ -3163,19 +3247,62 @@ function Editor({
                 const a = cardAt.get(l.from);
                 const b = cardAt.get(l.to);
                 if (!a || !b) return null;
+                const at = {
+                  x1: a.x + a.w / 2,
+                  y1: a.y + a.h / 2,
+                  x2: b.x + b.w / 2,
+                  y2: b.y + b.h / 2,
+                };
+                const m = linkMidpoint(a, b);
+                const r = 11 / shown.k;
                 return (
-                  <line
-                    key={l.id}
-                    className={`is-${l.role}`}
-                    x1={a.x + a.w / 2}
-                    y1={a.y + a.h / 2}
-                    x2={b.x + b.w / 2}
-                    y2={b.y + b.h / 2}
-                  />
+                  <g key={l.id} className="canvas-link">
+                    <line className={`is-${l.role}`} {...at} />
+                    <line className="canvas-link-hit" {...at} />
+                    <g
+                      className="canvas-link-x"
+                      data-nodrag
+                      data-link={l.id}
+                      transform={`translate(${m.x} ${m.y})`}
+                      onClick={() => cutLink(l.id)}
+                    >
+                      <title>{t("canvas.link.remove")}</title>
+                      <circle r={r} />
+                      <path
+                        d={`M ${-r * 0.4} ${-r * 0.4} L ${r * 0.4} ${r * 0.4} M ${r * 0.4} ${-r * 0.4} L ${-r * 0.4} ${r * 0.4}`}
+                      />
+                    </g>
+                  </g>
                 );
               })}
             </svg>
             {visible}
+            {linkHint &&
+              (() => {
+                const c = cardAt.get(linkHint.id);
+                if (!c) return null;
+                return (
+                  <div
+                    className={
+                      "canvas-link-hint" + (linkHint.armed ? " is-armed" : "")
+                    }
+                    aria-hidden="true"
+                    style={{
+                      transform: `translate(${c.x}px, ${c.y}px)`,
+                      width: c.w,
+                      height: c.h,
+                    }}
+                  >
+                    <span>
+                      {t(
+                        linkHint.role === "character"
+                          ? "canvas.link.dropCharacter"
+                          : "canvas.link.dropReference",
+                      )}
+                    </span>
+                  </div>
+                );
+              })()}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           {!cards.length && (

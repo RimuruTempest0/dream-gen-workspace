@@ -836,6 +836,94 @@
 .canvas-links line.is-reference {
   stroke-dasharray: 7 5;
 }
+/* A wide invisible stroke to hover; the mark to cut the link shows with it. */
+.canvas-links line.canvas-link-hit {
+  stroke: transparent;
+  stroke-width: 18px;
+  stroke-dasharray: none;
+  pointer-events: stroke;
+}
+.canvas-link-x {
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: all;
+}
+.canvas-link-x circle {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-link-x path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-link:hover .canvas-link-x,
+.canvas-link-x:hover {
+  opacity: 1;
+}
+.canvas-link-x:hover circle {
+  stroke: var(--danger);
+}
+@media (hover: none) {
+  .canvas-link-x {
+    opacity: 1;
+  }
+}
+/* What an image being dragged over a script or shot says it would become. */
+.canvas-link-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 4px;
+  outline: calc(2px / var(--k)) dashed var(--primary);
+  outline-offset: calc(2px / var(--k));
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  pointer-events: none;
+}
+.canvas-link-hint.is-armed {
+  outline-style: solid;
+  outline-width: calc(3px / var(--k));
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.canvas-link-hint span {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-bottom: calc(10px / var(--k));
+  padding: calc(5px / var(--k)) calc(10px / var(--k));
+  border-radius: calc(12px / var(--k));
+  background: var(--primary);
+  color: var(--background);
+  font-size: calc(13px / var(--k));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+@media (forced-colors: active) {
+  .canvas-link-hint {
+    outline-color: Highlight;
+  }
+  .canvas-link-hint span {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .canvas-link-x circle {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .canvas-link-x path {
+    stroke: CanvasText;
+  }
+}
 .canvas-settings-note {
   margin: 4px 0 0;
   color: var(--muted);
