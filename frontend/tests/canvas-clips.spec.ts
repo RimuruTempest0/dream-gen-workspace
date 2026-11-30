@@ -152,6 +152,8 @@ test.beforeAll(async () => {
   page = browser.contexts().flatMap((c) => c.pages())[0];
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
+  // The 新手指引 has its own tests (canvas-onboarding.spec.ts); here it stays away.
+  await go("SetOnboardingQA", "auto-off", 0, []);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await go("SetQAVideoTimes", 300, 300, 1500);

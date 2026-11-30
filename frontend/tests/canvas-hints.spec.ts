@@ -177,7 +177,7 @@ test("the empty canvas shows a hand, a card shows its border and resize handles 
 });
 
 test("tip 1: the first card lands, the bubble is beside it, is read out, goes at the next key, and never comes again", async () => {
-  await reset("first");
+  await reset("auto-off");
   await freshCanvas("小提示一");
   await expect(tip()).toHaveCount(0);
   await page.getByRole("button", { name: "添加文字稿" }).click();
@@ -215,7 +215,7 @@ test("tip 1: the first card lands, the bubble is beside it, is read out, goes at
 });
 
 test("a bubble goes after 6 seconds without any operation", async () => {
-  await reset("first", ["box-select"]);
+  await reset("auto-off", ["box-select"]);
   await freshCanvas("六秒");
   await page.getByRole("button", { name: "添加文字稿" }).click();
   await expect(tip()).toBeVisible();
@@ -223,7 +223,7 @@ test("a bubble goes after 6 seconds without any operation", async () => {
 });
 
 test("tip 2: the first drag of the empty background with 3 or more cards", async () => {
-  await reset("first", ["first-card"]);
+  await reset("auto-off", ["first-card"]);
   await freshCanvas("小提示二");
   await addScripts(2);
   await dragBackground();
@@ -244,7 +244,7 @@ test("tip 2: the first drag of the empty background with 3 or more cards", async
 });
 
 test("the tips stay away while the switch is off, and each comes once more after it is switched on", async () => {
-  await reset("first");
+  await reset("auto-off");
   await go("SetOnboardingEnabled", false);
   expect((await onboarding()).pendingTips).toEqual([]);
   await freshCanvas("开关关");
@@ -258,6 +258,9 @@ test("the tips stay away while the switch is off, and each comes once more after
     "box-select",
   ]);
   await freshCanvas("开关开");
+  // Switched on, the 新手指引 shows on the empty canvas and holds the tips back
+  // until it is skipped.
+  await page.locator('[data-tour="skip"]').click();
   await page.getByRole("button", { name: "添加文字稿" }).click();
   await expect(tip()).toHaveText(text("zh-CN", "canvas.tip.firstCard"));
   await page.keyboard.press("a");
@@ -274,7 +277,7 @@ test("both tips read right in five languages and both appearances, and pass axe"
     await page.goto("http://wails.localhost/#/canvas");
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
-    await reset("first");
+    await reset("auto-off");
     await freshCanvas(`语言${lang}`);
     await page
       .getByRole("button", { name: text(lang, "canvas.addScript") })

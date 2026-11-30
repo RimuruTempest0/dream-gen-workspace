@@ -187,6 +187,8 @@ import {
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
+import { CanvasTourLayer, useCanvasTour } from "../canvas/CanvasTour";
+import { TOUR_BUBBLE, revealView } from "../canvas/tour";
 import { captureLastFrame } from "../canvas/frame";
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
@@ -653,9 +655,19 @@ function Editor({
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
   const toDismiss = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState("");
-  // 0.9.6: the one-time tips. Ticket 09 (the tour) sets `tipsSuppressed` while
-  // its overlay is on screen: no tip appears then and none stays.
-  const tipsSuppressed = false;
+  // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
+  // tour is on screen (no tip appears then and none stays).
+  const tourWalk = useCanvasTour(
+    initial.id,
+    doc.cards,
+    initial.cards.length === 0,
+  );
+  const tour = tourWalk.tour;
+  const tourRef = useRef(tour);
+  tourRef.current = tour;
+  const replayTour = tourWalk.replay;
+  const [helpOpen, setHelpOpen] = useState(false);
+  const tipsSuppressed = tour !== null;
   const tips = useCanvasTips(tipsSuppressed);
   // The card the pointer is over: it shows its border and resize handles.
   const [hoverId, setHoverId] = useState("");
@@ -2317,6 +2329,33 @@ function Editor({
     [moveView],
   );
 
+  // ---- 新手指引 ----
+  // "用示例文字试试": the sample text goes into the followed 文字稿 as one undo
+  // step (the field is not being edited by then: pressing the button left it).
+  const tourSample = useCallback(() => {
+    const id = tourRef.current?.scriptId;
+    if (!id) return;
+    editChange(id, "text", t("canvas.tour.sampleText"));
+    endEdit(id, "text", false);
+  }, [editChange, endEdit, t]);
+  // From step 2 on, the 文字稿 card the walk follows is brought into view whole,
+  // with room under it for the bubble (after the split the shots may land off
+  // to the right, and the card with its progress and main button must stay in
+  // sight).
+  const tourStep = tour?.step ?? 0;
+  const tourScript = tour?.scriptId ?? "";
+  useEffect(() => {
+    if (tourStep < 2 || !tourScript) return;
+    const card = hist.current.present.cards.find((c) => c.id === tourScript);
+    if (!card) return;
+    moveView(
+      revealView(view.current, live.current.size, card, {
+        pad: 24,
+        below: TOUR_BUBBLE.h + 12,
+      }),
+    );
+  }, [tourStep, tourScript, moveView]);
+
   // ---- keyboard ----
   /** Move the keyboard to a card, bringing it into view first when it is not. */
   const focusCard = useCallback(
@@ -3047,10 +3086,21 @@ function Editor({
       <Popover
         trigger="click"
         placement="topRight"
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
         content={
           <div className="canvas-help-pop">
             <Shortcuts className="canvas-hint-list" />
-            {/* 0.9.6 ticket 09 adds 重新开始新手指引 here, under the list. */}
+            <Button
+              size="small"
+              data-onboarding="replay"
+              onClick={() => {
+                setHelpOpen(false);
+                replayTour();
+              }}
+            >
+              {t("canvas.tour.replay")}
+            </Button>
           </div>
         }
       >
@@ -3062,7 +3112,7 @@ function Editor({
         />
       </Popover>
     ),
-    [lang],
+    [lang, helpOpen, replayTour],
   );
   return (
     <div className="canvas-editor" ref={root}>
@@ -3105,6 +3155,7 @@ function Editor({
             <Button
               icon={<FileAddOutlined aria-hidden="true" />}
               aria-label={t("canvas.addScript")}
+              data-onboarding="add-script"
               onClick={() => addScript()}
             >
               {label(t("canvas.addScript"))}
@@ -3327,6 +3378,15 @@ function Editor({
           view={shown}
           size={size}
           onDone={tips.dismiss}
+        />
+        <CanvasTourLayer
+          tour={tour}
+          llm={models.llm}
+          splitting={!!tour && splits.get(tour.scriptId)?.state === "running"}
+          onSkip={tourWalk.skip}
+          onFinish={tourWalk.finish}
+          onSample={tourSample}
+          announce={setAnnouncement}
         />
       </div>
       <SelectionAnnouncement

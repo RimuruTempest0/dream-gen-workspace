@@ -153,7 +153,7 @@ test.beforeAll(async () => {
   await go("SetAppearance", "dark");
   // The one-time tips have their own tests (canvas-hints.spec.ts); here both
   // count as already shown so a bubble never lands in the middle of a test.
-  await go("SetOnboardingQA", "on", 0, ["first-card", "box-select"]);
+  await go("SetOnboardingQA", "auto-off", 0, ["first-card", "box-select"]);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   page.on("console", (m) => {

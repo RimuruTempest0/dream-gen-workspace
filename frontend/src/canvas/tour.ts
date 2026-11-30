@@ -84,7 +84,7 @@ export const tourMemory = {
 };
 
 /** The bubble's size in pixels (the style sheet uses the same width). */
-export const TOUR_BUBBLE: Size = { w: 320, h: 150 };
+export const TOUR_BUBBLE: Size = { w: 320, h: 190 };
 const EDGE = 8;
 const GAP = 12;
 

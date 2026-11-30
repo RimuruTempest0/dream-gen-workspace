@@ -477,6 +477,78 @@
     animation: none;
   }
 }
+/* The 新手指引 tour (0.9.6): a ring around what the step points at and a bubble
+   with the sentence. The layer never takes the pointer; only the bubble does. */
+.canvas-tour-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-tour-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--primary);
+  border-radius: 14px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 22%, transparent);
+  pointer-events: none;
+}
+.canvas-tour {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  pointer-events: auto;
+}
+.canvas-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.canvas-tour-text {
+  margin: 0;
+}
+.canvas-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.canvas-tour-actions:empty {
+  display: none;
+}
+.canvas-tour-link {
+  color: var(--primary);
+  font-weight: 500;
+  text-decoration: underline;
+}
+.canvas-tour-link:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .canvas-tour-ring {
+    border-color: Highlight;
+    box-shadow: none;
+  }
+  .canvas-tour {
+    border-color: CanvasText;
+  }
+  .canvas-tour-link:focus-visible {
+    outline-color: Highlight;
+  }
+}
 .canvas-zoom .canvas-zoom-level {
   min-width: 58px;
   font-size: 13px;
