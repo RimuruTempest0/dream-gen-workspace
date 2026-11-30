@@ -3,7 +3,7 @@
 package core
 
 // SetTestOnboarding puts the 新手指引 state in a known place for desktop QA:
-// mode is first, on or off, starts the counted starts, seen the one-time tips
+// mode is first, auto-off, on or off (the manual off), starts the counted starts, seen the one-time tips
 // that have already appeared. ("first", 0, nil) is a fresh data directory.
 func (s *Service) SetTestOnboarding(mode string, starts int, seen []string) (OnboardingState, error) {
 	if !validOnboardingMode(mode) {
