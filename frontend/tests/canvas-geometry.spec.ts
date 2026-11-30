@@ -20,6 +20,7 @@ import {
   scaleCard,
   visibleRect,
   wheelFactor,
+  wheelIntent,
   zoomAround,
   type Rect,
   type View,
@@ -213,6 +214,54 @@ test("a Ctrl + wheel notch zooms like a plain notch; only small deltas are a pin
   expect(wheelFactor(-39, 0, true)).toBeGreaterThan(1);
   expect(sameView({ x: 1, y: 2, k: 3 }, { x: 1, y: 2, k: 3 })).toBe(true);
   expect(sameView({ x: 1, y: 2, k: 3 }, { x: 1, y: 2, k: 3.1 })).toBe(false);
+});
+
+const wheel = (deltaX: number, deltaY: number, deltaMode = 0, ctrl = false) =>
+  wheelIntent({ deltaX, deltaY, deltaMode, ctrl });
+
+test("a mouse wheel (lines, or a big pixel step) zooms around the cursor", () => {
+  // Line and page modes are a mouse notch.
+  expect(wheel(0, -3, 1)).toEqual({ kind: "zoom", factor: wheelFactor(-3, 1) });
+  expect(wheel(0, 1, 2)).toEqual({ kind: "zoom", factor: wheelFactor(1, 2) });
+  // A pixel notch is 100 or 120 and more; nothing a trackpad sends in one event.
+  expect(wheel(0, -100)).toEqual({ kind: "zoom", factor: wheelFactor(-100) });
+  expect(wheel(0, 120)).toEqual({ kind: "zoom", factor: wheelFactor(120) });
+  expect(wheel(0, -300)).toEqual({ kind: "zoom", factor: wheelFactor(-300) });
+});
+
+test("a trackpad slide (small pixel steps, either direction) pans", () => {
+  // The view follows the fingers: the canvas moves by the wheel delta.
+  expect(wheel(0, -8)).toEqual({ kind: "pan", dx: 0, dy: -8 });
+  expect(wheel(0, 39)).toEqual({ kind: "pan", dx: 0, dy: 39 });
+  expect(wheel(-12, -5)).toEqual({ kind: "pan", dx: -12, dy: -5 });
+  // A steady slide stays a pan however it is cut up: no mode to switch.
+  expect(wheel(0, 40).kind).toBe("zoom");
+});
+
+test("any sideways part pans, in lines or in pixels, even with a big step", () => {
+  expect(wheel(12, 0)).toEqual({ kind: "pan", dx: 12, dy: 0 });
+  // Shift + wheel arrives as a sideways wheel.
+  expect(wheel(100, 0)).toEqual({ kind: "pan", dx: 100, dy: 0 });
+  expect(wheel(-120, 80)).toEqual({ kind: "pan", dx: -120, dy: 80 });
+  // A tilt wheel in line mode: 16 pixels a line, as the zoom counts lines.
+  expect(wheel(2, 0, 1)).toEqual({ kind: "pan", dx: 32, dy: 0 });
+});
+
+test("Ctrl always zooms: a pinch, or a mouse notch with Ctrl held", () => {
+  expect(wheel(0, -4, 0, true)).toEqual({
+    kind: "zoom",
+    factor: wheelFactor(-4, 0, true),
+  });
+  expect(wheel(0, -100, 0, true)).toEqual({
+    kind: "zoom",
+    factor: wheelFactor(-100, 0, true),
+  });
+  // A pinch that drifts sideways is still a pinch.
+  expect(wheel(3, -4, 0, true).kind).toBe("zoom");
+});
+
+test("a wheel that moves nothing pans by nothing", () => {
+  expect(wheel(0, 0)).toEqual({ kind: "pan", dx: 0, dy: 0 });
 });
 
 test("a resize in whole numbers keeps the proportions as exactly as whole numbers allow", () => {

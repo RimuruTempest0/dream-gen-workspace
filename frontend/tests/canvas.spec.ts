@@ -1545,6 +1545,53 @@ test("Ctrl + wheel zooms a notch like the plain wheel, and a zoom that changes n
   await saved();
 });
 
+test("a trackpad slide pans the canvas both ways, a pinch still zooms, and the view is saved", async () => {
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+  const s = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  const v0 = await view();
+  // Small pixel steps, up and down, and sideways: the canvas follows the fingers.
+  await page.mouse.wheel(0, -30);
+  await expect.poll(async () => (await view()).y).toBeCloseTo(v0.y + 30, 1);
+  await page.mouse.wheel(0, 12);
+  await expect.poll(async () => (await view()).y).toBeCloseTo(v0.y + 18, 1);
+  await page.mouse.wheel(-25, 0);
+  await expect.poll(async () => (await view()).x).toBeCloseTo(v0.x + 25, 1);
+  await page.mouse.wheel(40, 10);
+  await expect.poll(async () => (await view()).x).toBeCloseTo(v0.x - 15, 1);
+  await expect.poll(async () => (await view()).y).toBeCloseTo(v0.y + 8, 1);
+  expect((await view()).k).toBe(v0.k);
+  await expect(page.locator(".canvas-zoom-level")).toHaveText("100%");
+  // The pan is a change of the view: it is saved with the canvas.
+  const expected = await view();
+  await saved();
+  await expect
+    .poll(async () => (await stored()).viewport)
+    .toEqual({ x: expected.x, y: expected.y, k: expected.k });
+  // A pinch (Ctrl + small steps) zooms, and does not move the canvas sideways.
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -4);
+  await page.keyboard.up("Control");
+  await expect.poll(async () => (await view()).k).toBeGreaterThan(1);
+  // A background drag goes on from where a slide put the view: no snap back.
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  const bg = await emptyPoint();
+  const base = await view();
+  await page.mouse.move(bg.x, bg.y);
+  await page.mouse.down();
+  await page.mouse.move(bg.x + 20, bg.y + 20, { steps: 4 });
+  await page.mouse.wheel(0, -30);
+  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y + 50, 1);
+  await page.mouse.move(bg.x + 30, bg.y + 25, { steps: 3 });
+  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y + 55, 1);
+  await expect.poll(async () => (await view()).x).toBeCloseTo(base.x + 30, 1);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+});
+
 test("panning does not make the canvas jump to the top of the list, and is not announced", async () => {
   // Two canvases; the older one is panned.
   const older = await go<{ id: string }>("CreateCanvas", "较早");

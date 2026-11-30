@@ -4,8 +4,9 @@
 // rendered at all), and dragging or resizing writes straight to the card
 // elements and commits one undo step when the gesture ends.
 //
-// Mouse: wheel zooms around the cursor; dragging the background, or anything
-// while Space is held, or the middle button, pans; Shift + drag on the
+// Mouse: wheel zooms around the cursor; a trackpad two-finger slide (small or
+// sideways wheel steps) pans and a pinch zooms (see wheelIntent); dragging the
+// background, or anything while Space is held, or the middle button, pans; Shift + drag on the
 // background selects a box; Shift + click adds to the selection.
 // Keyboard: Tab enters the cards (one stop, then the arrow keys move between
 // them); Enter or Space selects the focused card; arrow keys move the selected
@@ -92,7 +93,7 @@ import {
   sameView,
   scaleCard,
   visibleRect,
-  wheelFactor,
+  wheelIntent,
   zoomAround,
   type Corner,
   type Direction,
@@ -782,17 +783,34 @@ function Editor({
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const v = view.current;
-      moveView(
-        zoomAround(
-          v,
-          v.k * wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey),
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ),
-      );
-      // A gesture in progress follows the new zoom from its canvas-unit start.
+      const intent = wheelIntent({
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        ctrl: e.ctrlKey,
+      });
+      if (intent.kind === "pan") {
+        // A trackpad slide: the canvas follows the fingers.
+        moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
+      } else {
+        moveView(
+          zoomAround(
+            v,
+            v.k * intent.factor,
+            e.clientX - r.left,
+            e.clientY - r.top,
+          ),
+        );
+      }
+      // A gesture in progress follows the new view from its canvas-unit start.
+      // A background pan dragged while sliding has no start to keep any more
+      // (applying it would snap the slide back): it goes on from here.
       const g = gesture.current;
-      if (g) applyGesture(g, g.last);
+      if (g?.kind === "pan" && intent.kind === "pan") {
+        const k = view.current.k;
+        g.wx = (g.last.x - view.current.x) / k;
+        g.wy = (g.last.y - view.current.y) / k;
+      } else if (g) applyGesture(g, g.last);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
