@@ -123,6 +123,30 @@ func (a *App) SetAppearance(v string) error {
 	}
 	return nil
 }
+
+// OnboardingState tells whether the 新手指引 shows now (show) and which
+// one-time tips have not appeared yet (pendingTips); mode is first, on or off.
+func (a *App) OnboardingState() core.OnboardingState { return a.service.OnboardingState() }
+
+// RecordOnboardingStart counts one start of the guide (skipping counts too).
+func (a *App) RecordOnboardingStart() (core.OnboardingState, error) {
+	return a.service.RecordOnboardingStart()
+}
+
+// RecordOnboardingDone records one full walk to the end.
+func (a *App) RecordOnboardingDone() (core.OnboardingState, error) {
+	return a.service.RecordOnboardingDone()
+}
+
+// SetOnboardingEnabled is the 新手指引 switch in the settings.
+func (a *App) SetOnboardingEnabled(on bool) (core.OnboardingState, error) {
+	return a.service.SetOnboardingEnabled(on)
+}
+
+// MarkOnboardingTip records that a one-time tip ("first-card", "box-select") appeared.
+func (a *App) MarkOnboardingTip(id string) (core.OnboardingState, error) {
+	return a.service.MarkOnboardingTip(id)
+}
 func (a *App) OpenDataDirectory() error {
 	return a.service.LocalError(openDirectory(a.service.Root()))
 }
