@@ -883,6 +883,22 @@ export namespace core {
 	    }
 	}
 	
+	export class CanvasModels {
+	    llm: boolean;
+	    image: boolean;
+	    video: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasModels(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.llm = source["llm"];
+	        this.image = source["image"];
+	        this.video = source["video"];
+	    }
+	}
 	export class SplitShot {
 	    narration: string;
 	    visual: string;
@@ -2245,6 +2261,24 @@ export namespace core {
 	        this.taskID = source["taskID"];
 	        this.assetID = source["assetID"];
 	        this.direction = source["direction"];
+	    }
+	}
+	export class OnboardingState {
+	    mode: string;
+	    starts: number;
+	    show: boolean;
+	    pendingTips: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new OnboardingState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.starts = source["starts"];
+	        this.show = source["show"];
+	        this.pendingTips = source["pendingTips"];
 	    }
 	}
 	export class Output {

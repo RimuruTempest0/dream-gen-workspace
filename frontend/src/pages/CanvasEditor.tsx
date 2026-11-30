@@ -4,8 +4,9 @@
 // rendered at all), and dragging or resizing writes straight to the card
 // elements and commits one undo step when the gesture ends.
 //
-// Mouse: wheel zooms around the cursor; dragging the background, or anything
-// while Space is held, or the middle button, pans; Shift + drag on the
+// Mouse: wheel zooms around the cursor; a trackpad two-finger slide (small or
+// sideways wheel steps) pans and a pinch zooms (see wheelIntent); dragging the
+// background, or anything while Space is held, or the middle button, pans; Shift + drag on the
 // background selects a box; Shift + click adds to the selection.
 // Keyboard: Tab enters the cards (one stop, then the arrow keys move between
 // them); Enter or Space selects the focused card; arrow keys move the selected
@@ -61,6 +62,7 @@ import {
   type Canvas,
   type CanvasCard,
   type CanvasImageLine,
+  type CanvasModels,
   type CanvasSplit,
   type CanvasVideoLine,
   type ClipPlan,
@@ -92,7 +94,7 @@ import {
   sameView,
   scaleCard,
   visibleRect,
-  wheelFactor,
+  wheelIntent,
   zoomAround,
   type Corner,
   type Direction,
@@ -124,6 +126,7 @@ import {
 } from "../canvas/CanvasCardView";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
+import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
   FILM_SIZE,
@@ -167,6 +170,7 @@ import {
   safeExportFilename,
   recordRequests,
   removeCards,
+  SCRIPT_SIZE,
   scriptFootprint,
   shotsMaking,
   shotsHoldingClips,
@@ -211,6 +215,8 @@ const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"] as const;
 const KEY_SCALE = 1.1;
 /** The editor is narrower than this (pixels): icon-only buttons, hints in a popover. */
 const NARROW = 1000;
+/** What the page assumes about the models until it has been told. */
+const ALL_MODELS: CanvasModels = { llm: true, image: true, video: true };
 /** The screen reader hears a finished save this long after the last change. */
 const SAVED_QUIET_MS = 1500;
 /** And the number of selected cards this long after the selection settled. */
@@ -793,17 +799,34 @@ function Editor({
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const v = view.current;
-      moveView(
-        zoomAround(
-          v,
-          v.k * wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey),
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ),
-      );
-      // A gesture in progress follows the new zoom from its canvas-unit start.
+      const intent = wheelIntent({
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        ctrl: e.ctrlKey,
+      });
+      if (intent.kind === "pan") {
+        // A trackpad slide: the canvas follows the fingers.
+        moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
+      } else {
+        moveView(
+          zoomAround(
+            v,
+            v.k * intent.factor,
+            e.clientX - r.left,
+            e.clientY - r.top,
+          ),
+        );
+      }
+      // A gesture in progress follows the new view from its canvas-unit start.
+      // A background pan dragged while sliding has no start to keep any more
+      // (applying it would snap the slide back): it goes on from here.
       const g = gesture.current;
-      if (g) applyGesture(g, g.last);
+      if (g?.kind === "pan" && intent.kind === "pan") {
+        const k = view.current.k;
+        g.wx = (g.last.x - view.current.x) / k;
+        g.wy = (g.last.y - view.current.y) / k;
+      } else if (g) applyGesture(g, g.last);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -1027,37 +1050,45 @@ function Editor({
     [change],
   );
 
-  const addScript = useCallback(() => {
-    const d = hist.current.present;
-    if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
-      notification.warning({
-        message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-      });
-      return;
-    }
-    if (d.cards.length + 1 > MAX_CARDS) {
-      notification.warning({
-        message: t("canvas.cardsMax", { max: MAX_CARDS }),
-      });
-      return;
-    }
-    const v = view.current;
-    const area = live.current.size;
-    const foot = scriptFootprint(lineRef.current.ratio);
-    const mid = centerOf(v, area);
-    // Room for the script and the shots to its right: the script itself sits
-    // near the left edge of the view.
-    const wide = area.w / v.k;
-    const [spot] = placeCards(
-      [foot],
-      { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
-      d.cards,
-      foot.w * 2,
-    );
-    const card = newScriptCard(crypto.randomUUID(), spot);
-    change({ ...d, cards: [...d.cards, card] });
-    startEdit(card.id, "text");
-  }, [change, notification, startEdit]);
+  // `middle`: the card itself is in the middle of what the window shows (the
+  // entry of an empty canvas); otherwise it sits to the left with room for its
+  // shots on the right (the toolbar button).
+  const addScript = useCallback(
+    (middle = false) => {
+      const d = hist.current.present;
+      if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
+        notification.warning({
+          message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
+        });
+        return;
+      }
+      if (d.cards.length + 1 > MAX_CARDS) {
+        notification.warning({
+          message: t("canvas.cardsMax", { max: MAX_CARDS }),
+        });
+        return;
+      }
+      const v = view.current;
+      const area = live.current.size;
+      const foot = scriptFootprint(lineRef.current.ratio);
+      const mid = centerOf(v, area);
+      // Room for the script and the shots to its right: the script itself sits
+      // near the left edge of the view.
+      const wide = area.w / v.k;
+      const [spot] = middle
+        ? placeCards([SCRIPT_SIZE], mid, d.cards, SCRIPT_SIZE.w * 2)
+        : placeCards(
+            [foot],
+            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
+            d.cards,
+            foot.w * 2,
+          );
+      const card = newScriptCard(crypto.randomUUID(), spot);
+      change({ ...d, cards: [...d.cards, card] });
+      startEdit(card.id, "text");
+    },
+    [change, notification, startEdit],
+  );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
   // A result is put on the canvas once and forgotten by the program when what
@@ -2149,6 +2180,14 @@ function Editor({
 
   // ---- 出图设置 ----
   const connections = useData<Connection[]>(["connections"], "ListConnections");
+  // Which kinds of model can work (for the next step of a 文字稿 card). Until
+  // the answer is in, none is called missing. The key starts with "connections",
+  // so saving a model in Settings makes it ask again.
+  const modelsReady = useData<CanvasModels>(
+    ["connections", "canvas-models"],
+    "CanvasModelsReady",
+  );
+  const models = modelsReady.data ?? ALL_MODELS;
   const imageConnections = (connections.data ?? []).filter(
     (c) => c.kind === "image" && c.hasKey,
   );
@@ -2920,7 +2959,19 @@ function Editor({
     let film: FilmInfo | undefined;
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
+      const filmCard = filmCardOf(cards, c.id);
+      const next = scriptNextStep(cards, c, {
+        stale: stale.has(c.id),
+        splitting: splits.get(c.id)?.state === "running",
+        makingImages: waitingShots,
+        makingClips: clipWaitingShots,
+        filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
+        models,
+      });
+      // The same answer is the same object, so the card is not drawn again.
+      const old = infos.current.script.get(c.id)?.next;
       script = keep(infos.current.script, c.id, {
+        next: old && JSON.stringify(old) === JSON.stringify(next) ? old : next,
         no: scriptNo.get(c.id) ?? n,
         split: splits.get(c.id),
         shotCount: count,
@@ -3117,7 +3168,7 @@ function Editor({
             <Button
               icon={<FileAddOutlined aria-hidden="true" />}
               aria-label={t("canvas.addScript")}
-              onClick={addScript}
+              onClick={() => addScript()}
             >
               {label(t("canvas.addScript"))}
             </Button>
@@ -3306,9 +3357,58 @@ function Editor({
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           {!cards.length && (
-            <div className="canvas-blank">
-              <h2>{t("canvas.blank.title")}</h2>
-              <p>{t("canvas.blank.body")}</p>
+            <div
+              className="canvas-blank"
+              role="group"
+              aria-labelledby="canvas-blank-title"
+            >
+              <h2 id="canvas-blank-title">{t("canvas.blank.title")}</h2>
+              <div className="canvas-entries">
+                <button
+                  type="button"
+                  className="canvas-entry is-main"
+                  data-onboarding="entry-script"
+                  aria-labelledby="canvas-entry-script-title"
+                  aria-describedby="canvas-entry-script-desc"
+                  onClick={() => addScript(true)}
+                >
+                  <FileAddOutlined aria-hidden="true" />
+                  <strong id="canvas-entry-script-title">
+                    {t("canvas.entry.script.title")}
+                  </strong>
+                  <span id="canvas-entry-script-desc">
+                    {t("canvas.entry.script.desc")}
+                  </span>
+                </button>
+                <div className="canvas-entry-side">
+                  <button
+                    type="button"
+                    className="canvas-entry"
+                    data-onboarding="entry-images"
+                    aria-labelledby="canvas-entry-images-title"
+                    aria-describedby="canvas-entry-images-desc"
+                    onClick={() => setPicker(true)}
+                  >
+                    <PictureOutlined aria-hidden="true" />
+                    <strong id="canvas-entry-images-title">
+                      {t("canvas.entry.images.title")}
+                    </strong>
+                    <span id="canvas-entry-images-desc">
+                      {t("canvas.entry.images.desc")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="canvas-entry-import"
+                    data-onboarding="entry-import"
+                    disabled={actions.busy}
+                    onClick={importLocal}
+                  >
+                    <UploadOutlined aria-hidden="true" />
+                    {t("canvas.entry.import")}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>

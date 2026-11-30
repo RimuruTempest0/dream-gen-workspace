@@ -23,7 +23,7 @@ const corners: Corner[] = ["nw", "ne", "sw", "se"];
 /** What a 文字稿 card needs to know besides itself. */
 export type ScriptInfo = Pick<
   ScriptProps,
-  "split" | "shotCount" | "stale" | "canDraw" | "canClip" | "hasFilm"
+  "split" | "shotCount" | "stale" | "canDraw" | "canClip" | "hasFilm" | "next"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -156,6 +156,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           canDraw={script.canDraw}
           canClip={script.canClip}
           hasFilm={script.hasFilm}
+          next={script.next}
         />
       )}
       {card.kind === "shot" && shot && (
