@@ -8,6 +8,7 @@
     "tests/canvas-saver.spec.ts",
     "tests/canvas-script.spec.ts",
     "tests/canvas-tips.spec.ts",
+    "tests/canvas-tour.spec.ts",
     "tests/license-video-trial-pure.spec.ts"
   ]
 }
