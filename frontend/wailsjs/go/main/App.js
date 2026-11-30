@@ -378,8 +378,16 @@ export function ListTemplates() {
   return window['go']['main']['App']['ListTemplates']();
 }
 
+export function MarkOnboardingTip(arg1) {
+  return window['go']['main']['App']['MarkOnboardingTip'](arg1);
+}
+
 export function NudgeMoodImage(arg1) {
   return window['go']['main']['App']['NudgeMoodImage'](arg1);
+}
+
+export function OnboardingState() {
+  return window['go']['main']['App']['OnboardingState']();
 }
 
 export function OpenDataDirectory() {
@@ -408,6 +416,14 @@ export function QuitNow() {
 
 export function ReadAsset(arg1, arg2) {
   return window['go']['main']['App']['ReadAsset'](arg1, arg2);
+}
+
+export function RecordOnboardingDone() {
+  return window['go']['main']['App']['RecordOnboardingDone']();
+}
+
+export function RecordOnboardingStart() {
+  return window['go']['main']['App']['RecordOnboardingStart']();
 }
 
 export function RefineAgentImage(arg1) {
@@ -528,6 +544,10 @@ export function SetImageConcurrency(arg1) {
 
 export function SetInterfaceLanguage(arg1) {
   return window['go']['main']['App']['SetInterfaceLanguage'](arg1);
+}
+
+export function SetOnboardingEnabled(arg1) {
+  return window['go']['main']['App']['SetOnboardingEnabled'](arg1);
 }
 
 export function SetShopRuleEnabled(arg1, arg2) {
