@@ -435,7 +435,7 @@ test("a slot is full at four images, the character images counted with the refer
   expect(linkSlot(doc, cards[2])!.room).toBe(2);
   // The same picture twice is one place (the program drops the second).
   const twice: Doc = {
-    cards: [...cards, { ...image("i6"), assetID: "asset-i1" }],
+    cards: [...cards, { ...image("i6"), assetID: "asset-i1" } as CanvasCard],
     links: [...doc.links, linkOf("i6", "h1", "reference")],
   };
   expect(linkSlot(twice, cards[1])!.room).toBe(0);
