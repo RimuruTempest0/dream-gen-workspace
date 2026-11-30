@@ -43,11 +43,7 @@ async function seedCanvasWithShots(count = 1): Promise<{
   shotIDs: string[];
 }> {
   const c = await go<{ id: string }>("CreateCanvas", "托管视频QA");
-  const img = await go<{ id: string }>(
-    "ImportImage",
-    "shot.png",
-    `data:image/png;base64,${fixture}`,
-  );
+  const img = await go<{ id: string }>("ImportImage", "shot.png", fixture);
   const doc = await go<{
     revision: number;
     cards: Record<string, unknown>[];
@@ -65,10 +61,10 @@ async function seedCanvasWithShots(count = 1): Promise<{
       order: i,
       x: 100 + (i - 1) * 320,
       y: 360,
-      width: 280,
-      height: 260,
+      w: 280,
+      h: 260,
       narration: `清晨的海边第 ${i} 镜。`,
-      prompt: "海边日出",
+      visual: "海边日出",
       seconds: 4,
       candidates: [img.id],
       chosen: img.id,
@@ -83,10 +79,10 @@ async function seedCanvasWithShots(count = 1): Promise<{
         kind: "script",
         x: 100,
         y: 100,
-        width: 300,
-        height: 220,
+        w: 300,
+        h: 220,
         text: "清晨的海边。",
-        style: "清新写实",
+        look: "清新写实",
       },
       ...shotCards,
     ],
@@ -179,10 +175,22 @@ test.afterAll(async () => {
   await new Promise<void>((r) => server.close(() => r()));
 });
 
-test("托管版无视频线路：隐藏视频服务面板并提示联系提供方开通", async () => {
+test("托管版无视频线路：视频模型页显示未开通并提示联系提供方开通", async () => {
   const hosted = await go<{ file: string }>("StartTestHosted", base, base, 5);
   await go("ImportCustomerFile", hosted.file);
   await openSettings();
+
+  const videoTab = page.getByRole("tab", { name: "视频模型" });
+  await expect(videoTab).toBeVisible();
+  await videoTab.click();
+
+  const videoPane = page.getByRole("tabpanel", { name: "视频模型" });
+  await expect(videoPane.getByText("未开通")).toBeVisible();
+  await expect(videoPane.getByText(/联系提供方开通/)).toBeVisible();
+  await expect(videoPane.locator(".connection-row")).toHaveCount(0);
+  await expect(
+    videoPane.getByRole("button", { name: /添加|编辑/ }),
+  ).toHaveCount(0);
 
   const panel = page.locator("#license");
   await expect(panel.getByText("试用中")).toBeVisible();
@@ -212,6 +220,7 @@ test("托管版视频试用为 0：试用期拦截，激活后解锁视频线路
   await go("ImportCustomerFile", hosted.file);
   await go("SetQAVideoTimes", 20, 20, 50);
   await openSettings();
+  await page.getByRole("tab", { name: "视频模型" }).click();
 
   const panel = page.locator("#license");
   await expect(panel.getByText(/暂不含视频试用|激活后可用/)).toBeVisible();
@@ -302,7 +311,12 @@ test("托管版视频试用 2 片段：画布设置开放模型与清晰度、�
   }
   await go("SetInterfaceLanguage", "zh-CN");
   await go("SetAppearance", "light");
-  await page.waitForFunction(() => document.getAnimations().length === 0);
+  // The active progress bar loops for as long as the trial lasts: wait for transitions only.
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.effect?.getComputedTiming().endTime === Infinity),
+  );
   const lightScan = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();

@@ -97,6 +97,9 @@ type MusicFile struct {
 
 // HasFFmpeg reports whether ffmpeg is available on this computer.
 func (s *Service) HasFFmpeg() bool {
+	if filmTestNoFFmpeg {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return findFFmpeg(s.programDir) != ""

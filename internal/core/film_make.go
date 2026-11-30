@@ -16,6 +16,9 @@ import (
 // filmTestDelay is zero except in the desktop QA build (see video_qa.go).
 var filmTestDelay time.Duration
 
+// filmTestNoFFmpeg makes HasFFmpeg report false; only the desktop QA sets it.
+var filmTestNoFFmpeg bool
+
 // filmOutput is what a finished film is.
 type filmOutput struct {
 	Width, Height int

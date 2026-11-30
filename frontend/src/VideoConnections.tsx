@@ -26,8 +26,9 @@ import {
 import { useLicense } from "./License";
 import { t } from "./i18n";
 import { resolutionsFor } from "./canvas/script";
+import { resolveVideoTabMode } from "./modelConnections";
 
-export function VideoConnections() {
+export function VideoConnections({ embedded = false }: { embedded?: boolean }) {
   const q = useData<Connection[]>(["connections"], "ListConnections");
   const license = useLicense();
   const customer = !!license.data && license.data.mode !== "developer";
@@ -137,13 +138,18 @@ export function VideoConnections() {
     else void done();
   }
   const videos = q.data?.filter((c) => c.kind === "video") || [];
+  const mode = resolveVideoTabMode(customer, videos.length > 0);
+  const Container = embedded ? "div" : "section";
   return (
-    <section className="panel" aria-labelledby="video-services-title">
+    <Container
+      className={embedded ? "model-tab-pane" : "panel"}
+      aria-labelledby="video-services-title"
+    >
       <div className="panel-heading">
         <h2 id="video-services-title">
           <ApiOutlined aria-hidden="true" /> {t("settings.video.title")}
         </h2>
-        {!customer && (
+        {mode === "editable" && (
           <Button
             icon={<PlusOutlined aria-hidden="true" />}
             onClick={() => open(null)}
@@ -153,94 +159,103 @@ export function VideoConnections() {
         )}
       </div>
       <p className="hint">{t("settings.video.hint")}</p>
-      <DataState
-        query={q}
-        empty={!videos.length}
-        emptyText={t("settings.video.empty")}
-      >
-        <div className="connection-list">
-          {videos.map((c) => (
-            <div className="connection-row" key={c.id}>
-              <div className="connection-icon">
-                <ApiOutlined aria-hidden="true" />
-              </div>
-              <div className="connection-info">
-                <strong>
-                  {hostedLineName(c)}{" "}
-                  <Tag color={c.hasKey ? "success" : "warning"}>
-                    {c.hasKey
-                      ? t("settings.key.saved")
-                      : t("settings.key.needed")}
-                  </Tag>
-                </strong>
-                {c.managed ? (
-                  <p className="hint">{t("settings.managed.by")}</p>
-                ) : (
-                  <p className="mono">{c.baseURL}</p>
-                )}
-                <small>
-                  {t("settings.video.line", {
-                    model: c.model,
-                    resolution: c.resolution || "768p",
-                  })}
-                  {!c.managed && (
-                    <>
-                      {" · "}
-                      {c.perSecond
-                        ? t("settings.video.price", { price: c.perSecond })
-                        : t("settings.video.priceBuiltin")}
-                    </>
+      {mode === "unavailable" && !q.isPending && !q.error ? (
+        <Alert
+          type="info"
+          showIcon
+          message={t("settings.video.unavailableTitle")}
+          description={t("settings.video.unavailableBody")}
+        />
+      ) : (
+        <DataState
+          query={q}
+          empty={!videos.length}
+          emptyText={t("settings.video.empty")}
+        >
+          <div className="connection-list">
+            {videos.map((c) => (
+              <div className="connection-row" key={c.id}>
+                <div className="connection-icon">
+                  <ApiOutlined aria-hidden="true" />
+                </div>
+                <div className="connection-info">
+                  <strong>
+                    {hostedLineName(c)}{" "}
+                    <Tag color={c.hasKey ? "success" : "warning"}>
+                      {c.hasKey
+                        ? t("settings.key.saved")
+                        : t("settings.key.needed")}
+                    </Tag>
+                  </strong>
+                  {c.managed ? (
+                    <p className="hint">{t("settings.managed.by")}</p>
+                  ) : (
+                    <p className="mono">{c.baseURL}</p>
                   )}
-                </small>
-              </div>
-              {c.managed ? (
-                <Tag>{t("settings.managed.tag")}</Tag>
-              ) : (
-                <Space wrap>
-                  <Button onClick={() => open(c)}>
-                    {t("settings.editTest")}
-                  </Button>
-                  {c.hasKey && (
+                  <small>
+                    {t("settings.video.line", {
+                      model: c.model,
+                      resolution: c.resolution || "768p",
+                    })}
+                    {!c.managed && (
+                      <>
+                        {" · "}
+                        {c.perSecond
+                          ? t("settings.video.price", { price: c.perSecond })
+                          : t("settings.video.priceBuiltin")}
+                      </>
+                    )}
+                  </small>
+                </div>
+                {c.managed ? (
+                  <Tag>{t("settings.managed.tag")}</Tag>
+                ) : (
+                  <Space wrap>
+                    <Button onClick={() => open(c)}>
+                      {t("settings.editTest")}
+                    </Button>
+                    {c.hasKey && (
+                      <Button
+                        onClick={() =>
+                          actions.confirm(
+                            t("settings.clearKey.title"),
+                            t("settings.clearKey.body"),
+                            () =>
+                              call("SaveConnection", {
+                                ...c,
+                                key: "",
+                                clearKey: true,
+                              }),
+                          )
+                        }
+                      >
+                        {t("settings.clearKey")}
+                      </Button>
+                    )}
                     <Button
+                      danger
+                      aria-label={t("settings.delete.aria", {
+                        name: hostedLineName(c),
+                      })}
+                      icon={<DeleteOutlined aria-hidden="true" />}
                       onClick={() =>
                         actions.confirm(
-                          t("settings.clearKey.title"),
-                          t("settings.clearKey.body"),
-                          () =>
-                            call("SaveConnection", {
-                              ...c,
-                              key: "",
-                              clearKey: true,
-                            }),
+                          t("settings.delete.title", {
+                            name: hostedLineName(c),
+                          }),
+                          t("settings.delete.body"),
+                          () => call("DeleteConnection", c.id),
+                          true,
                         )
                       }
-                    >
-                      {t("settings.clearKey")}
-                    </Button>
-                  )}
-                  <Button
-                    danger
-                    aria-label={t("settings.delete.aria", {
-                      name: hostedLineName(c),
-                    })}
-                    icon={<DeleteOutlined aria-hidden="true" />}
-                    onClick={() =>
-                      actions.confirm(
-                        t("settings.delete.title", {
-                          name: hostedLineName(c),
-                        }),
-                        t("settings.delete.body"),
-                        () => call("DeleteConnection", c.id),
-                        true,
-                      )
-                    }
-                  />
-                </Space>
-              )}
-            </div>
-          ))}
-        </div>
-      </DataState>
+                    />
+                  </Space>
+                )}
+              </div>
+            ))}
+          </div>
+        </DataState>
+      )}
       <Modal
         title={
           editing ? t("settings.video.editTitle") : t("settings.video.add")
@@ -380,6 +395,6 @@ export function VideoConnections() {
           )}
         </UIForm>
       </Modal>
-    </section>
+    </Container>
   );
 }

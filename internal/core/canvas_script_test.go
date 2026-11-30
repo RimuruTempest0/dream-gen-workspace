@@ -849,7 +849,7 @@ func TestGenerateShotImagesChecksTheRequest(t *testing.T) {
 	s := testService(t)
 	c, _, _ := shotCanvas(t, s, "r-one")
 	// No image service at all.
-	if _, e := s.GenerateShotImages(c.ID, []ShotImageRequest{{CardID: "h1", RequestID: "r-one"}}); e == nil || !strings.Contains(e.Error(), "图片服务") {
+	if _, e := s.GenerateShotImages(c.ID, []ShotImageRequest{{CardID: "h1", RequestID: "r-one"}}); e == nil || !strings.Contains(e.Error(), "图片模型") {
 		t.Fatal("no hint about the image service:", e)
 	}
 	_, server := newImageFake(t)

@@ -177,7 +177,8 @@ test("desktop connection CRUD, masked key, non-billable model test and prompt dr
     page.getByRole("heading", { name: "专业模式", level: 1 }),
   ).toBeVisible();
   await page.getByRole("link", { name: "系统", exact: true }).click();
-  await page.getByRole("button", { name: "添加连接", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
+  await page.getByRole("button", { name: "添加图片模型", exact: true }).click();
   const modal = page.getByRole("dialog");
   await modal.getByRole("button", { name: "测试连接 / 获取模型" }).click();
   await expect(
@@ -203,7 +204,7 @@ test("desktop connection CRUD, masked key, non-billable model test and prompt dr
   await expect(modal).not.toBeVisible();
   await expect(page.getByText(baseURL, { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "专业模式", exact: true }).click();
-  await page.getByRole("combobox", { name: "图片服务" }).click();
+  await page.getByRole("combobox", { name: "图片模型" }).click();
   await page.getByText("QA 图片服务", { exact: true }).last().click();
   await page.getByLabel("提示词", { exact: true }).fill("桌面测试白底产品图");
   await expect
@@ -282,15 +283,15 @@ test("an image waiting on the relay can be cancelled after confirming", async ()
   // Only the image being worked on breathes; the unknown ones stay still.
   await expect(page.locator(".result-placeholder.is-working")).toHaveCount(1);
   await page.getByRole("link", { name: /生成记录/ }).click();
-  const row = page.getByRole("row").filter({ hasText: "等待图片服务" });
+  const row = page.getByRole("row").filter({ hasText: "等待图片模型" });
   await row.getByRole("button", { name: "取消生成" }).click();
   const dialog = page.getByRole("dialog", { name: "是否确认取消生成？" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("图片服务可能仍会生成并计费");
+  await expect(dialog).toContainText("图片模型可能仍会生成并计费");
   // Keeping it is the default choice.
   await dialog.getByRole("button", { name: "继续生成" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row.getByText("等待图片服务")).toBeVisible();
+  await expect(row.getByText("等待图片模型")).toBeVisible();
   await row.getByRole("button", { name: "取消生成" }).click();
   await page
     .getByRole("dialog")
@@ -617,6 +618,7 @@ test("保存位置：取消、拒绝非空目录、迁移数据与设置持久�
 
 test("connection test: saved key, complete JSON, auth failure and cancel", async () => {
   await page.getByRole("link", { name: "系统", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await page.getByRole("button", { name: "编辑 / 测试" }).click();
   const dialog = page.getByRole("dialog");
   const testButton = dialog.getByRole("button", {
@@ -908,6 +910,7 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
   const generationsAtOpen = gatewayHits.gw524 + gatewayHits.gwok;
   await page.getByRole("link", { name: "模板", exact: true }).click();
   await page.getByRole("link", { name: "系统", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   const rowOf = (name: string) =>
     page.locator(".connection-row").filter({ hasText: name });
   await expect(
@@ -920,7 +923,7 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
     .poll(async () => ((await go("GetGatewaySettings")) as any).primaryID)
     .toBe(a.id);
   await rowOf("QA 备用站")
-    .getByRole("switch", { name: "将 QA 备用站 设为备用图片服务" })
+    .getByRole("switch", { name: "将 QA 备用站 设为备用图片模型" })
     .click();
   await expect(rowOf("QA 备用站").getByText("备用 1")).toBeVisible();
 
@@ -1073,7 +1076,7 @@ test("图片服务监控：按图片服务统计、调用记录筛选与导出 C
     ).originalExportPicker;
   });
   const csv = fs.readFileSync(csvPath, "utf8");
-  expect(csv.startsWith("﻿时间,图片服务")).toBe(true);
+  expect(csv.startsWith("﻿时间,图片模型")).toBe(true);
   expect(csv).toContain("QA 超时站");
   expect(csv).not.toContain("QA 备用站"); // the result filter applies to the export
   expect(csv).not.toContain("qa-key-123");
@@ -1200,7 +1203,7 @@ test("概念台：精选组合、融入与撤销、对比提示词、键盘与�
   await expect(stage).toBeHidden();
   await expect(prompt).toHaveValue(/^白色陶瓷杯\n画面概念 巨物 × 浪漫主义：/);
   await expect(
-    page.getByText("未配置 AI 模型，已直接附加概念要点"),
+    page.getByText("未配置语言模型，已直接附加概念要点"),
   ).toBeVisible();
   await expect(page.locator(".concept-current")).toContainText(
     "巨物 × 浪漫主义",
@@ -1313,7 +1316,7 @@ test("心境引导：引导模式、四步挑选、留空生成、概念合并�
       .count())
   ) {
     await page
-      .getByRole("combobox", { name: "图片服务" })
+      .getByRole("combobox", { name: "图片模型" })
       .click({ force: true });
     await page
       .locator(".ant-select-item-option")

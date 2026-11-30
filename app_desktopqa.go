@@ -185,3 +185,7 @@ func (a *App) SetQAVideoTimes(firstMs, everyMs, resendMs int) {
 // progress) before ffmpeg runs, so the progress and the cancel button can be
 // looked at: the test clips are so short that a film is over in a moment.
 func (a *App) SetQAFilmDelay(ms int) { core.SetTestFilmDelay(time.Duration(ms) * time.Millisecond) }
+
+// SetQANoFFmpeg makes the program report that ffmpeg is missing (or found
+// again), so the film card's hint can be checked after a page reload.
+func (a *App) SetQANoFFmpeg(missing bool) { core.SetTestNoFFmpeg(missing) }

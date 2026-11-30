@@ -605,10 +605,9 @@ async function openMore() {
 }
 
 test("LLM settings use separate model lookup and validated agent capabilities", async () => {
-  await expect(page.getByRole("heading", { name: "图片服务" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "AI 模型" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "语言模型" })).toBeVisible();
   await expect(page.getByText("内置运行时已就绪")).toBeVisible();
-  await page.getByRole("button", { name: "添加 AI 模型" }).click();
+  await page.getByRole("button", { name: "添加语言模型" }).click();
   const modal = page.getByRole("dialog");
   await modal.getByLabel("连接名称", { exact: true }).fill("Agent QA LLM");
   await modal.getByLabel("Base URL", { exact: true }).fill(baseURL);
@@ -643,7 +642,9 @@ test("LLM settings use separate model lookup and validated agent capabilities", 
     timeout: 15000,
   });
   await expect(row.getByText("工具 · 通过", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "添加连接", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
+  await expect(page.getByRole("heading", { name: "图片模型" })).toBeVisible();
+  await page.getByRole("button", { name: "添加图片模型", exact: true }).click();
   const imageModal = page.getByRole("dialog");
   await imageModal
     .getByLabel("连接名称", { exact: true })
@@ -658,7 +659,7 @@ test("LLM settings use separate model lookup and validated agent capabilities", 
     .click();
   await expect(imageModal).not.toBeVisible();
   await page.getByRole("link", { name: "专业模式", exact: true }).click();
-  await page.getByLabel("图片服务", { exact: true }).first().click();
+  await page.getByLabel("图片模型", { exact: true }).first().click();
   await expect(
     page.getByText("Agent QA LLM", { exact: true }),
   ).not.toBeVisible();
@@ -702,13 +703,13 @@ test("native agent requests necessary materials and automatically generates twel
   await openMore();
   await page.getByText("更多设置", { exact: true }).click();
   await page
-    .getByLabel("AI 模型", { exact: true })
+    .getByLabel("语言模型", { exact: true })
     .locator("..")
     .locator("..")
     .click();
   await page.getByText("Agent QA LLM", { exact: true }).last().click();
   await page
-    .getByLabel("图片服务", { exact: true })
+    .getByLabel("图片模型", { exact: true })
     .locator("..")
     .locator("..")
     .click();
@@ -866,10 +867,10 @@ test("native agent requests necessary materials and automatically generates twel
   await expect(feed).toBeVisible();
   await expect(feed).toContainText("读取制作需求");
   await expect(feed).toContainText("查看参考图");
-  await expect(feed).toContainText(/AI 模型请求 #\d+ 完成/);
+  await expect(feed).toContainText(/语言模型请求 #\d+ 完成/);
   await expect(feed).not.toContainText("P004：真实客户机绣");
   await expect(page.locator(".run-activity-facts")).toContainText(
-    "次 AI 模型请求",
+    "次语言模型请求",
   );
   await page.screenshot({
     path: path.resolve("../docs/run-activity-0.6.24.png"),
@@ -902,7 +903,7 @@ test("native agent requests necessary materials and automatically generates twel
   // The LLM stream was cut once and retried: a note, not a failure warning.
   expect(cutStreamOnce).toBe(false);
   await expect(
-    page.getByText(/AI 模型连接中断一次，已自动重试并继续完成/),
+    page.getByText(/语言模型连接中断一次，已自动重试并继续完成/),
   ).toBeVisible();
   await expect(page.getByText(/制作未完成，资料已保留/)).toHaveCount(0);
   await expect(
@@ -1152,11 +1153,11 @@ test("rejected API key is explained and failed images regenerate in one action",
   const dialog = page.getByRole("dialog", { name: "优化这张图片" });
   await dialog.getByLabel("想怎么调整？").fill("背景更亮一些");
   await dialog.getByRole("button", { name: "开始优化", exact: true }).click();
-  await expect(page.getByText("图片服务拒绝了 API Key")).toBeVisible({
+  await expect(page.getByText("图片模型拒绝了 API Key")).toBeVisible({
     timeout: 20000,
   });
   await expect(
-    second.getByText("API Key 无效，图片服务拒绝了请求，未生成也不计费。"),
+    second.getByText("API Key 无效，图片模型拒绝了请求，未生成也不计费。"),
   ).toBeVisible();
   const bulk = page.getByRole("button", {
     name: "重新生成全部失败图片（1 张）",
@@ -1168,7 +1169,7 @@ test("rejected API key is explained and failed images regenerate in one action",
   const confirm = page.getByRole("dialog", { name: "重新生成 1 张图片？" });
   await expect(confirm.getByText("可能产生费用")).toBeVisible();
   await confirm.getByRole("button", { name: "重新生成", exact: true }).click();
-  await expect(page.getByText("图片服务拒绝了 API Key")).toHaveCount(0, {
+  await expect(page.getByText("图片模型拒绝了 API Key")).toHaveCount(0, {
     timeout: 20000,
   });
   await expect(bulk).toHaveCount(0);
@@ -1191,11 +1192,11 @@ test("a used-up relay quota reads 线路额度已用完, not a bad key", async (
   });
   await expect(
     fourth.getByText(
-      "线路额度已用完：图片服务拒绝了请求，未生成也不计费。额度恢复后重新生成即可。",
+      "线路额度已用完：图片模型拒绝了请求，未生成也不计费。额度恢复后重新生成即可。",
     ),
   ).toBeVisible();
   await expect(page.getByText(/账户余额不足/)).toHaveCount(0);
-  await expect(page.getByText("图片服务拒绝了 API Key")).toHaveCount(0);
+  await expect(page.getByText("图片模型拒绝了 API Key")).toHaveCount(0);
   await expect(page.getByText(/API Key 无效/)).toHaveCount(0);
   emptyImageAccount = false;
   const before = imageRequests;
@@ -1226,7 +1227,7 @@ test("one-click completion includes a 结果未知 image and names it in the con
   await dialog.getByRole("button", { name: "开始优化", exact: true }).click();
   await expect(
     fourth.getByText(
-      "自动重新生成的结果仍未知，不会再次自动重发。请先核对图片服务记录。",
+      "自动重新生成的结果仍未知，不会再次自动重发。请先核对图片模型记录。",
     ),
   ).toBeVisible({ timeout: 30000 });
   expect(cutImages).toBe(0);

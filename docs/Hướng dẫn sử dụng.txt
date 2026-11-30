@@ -16,6 +16,8 @@ Video hoàn chỉnh (từ 0.9.3): khi mọi cảnh quay của kịch bản đã 
 
 Tuyến video bản dịch vụ (từ 0.9.4): khi tệp giấy phép có tuyến video, bản dịch vụ hiển thị chúng ở chế độ chỉ đọc trong "Hệ thống → Kết nối" (ẩn địa chỉ và Key, hiển thị số dư còn lại nếu có địa chỉ tra cứu); trong thời gian dùng thử chỉ dùng tuyến video 1, sau khi kích hoạt sẽ mở khóa tuyến video 2 và tự động chuyển tuyến khi gặp lỗi chắc chắn chưa tính phí (lỗi cổng chờ quá hạn hoặc kết quả không xác định có thể đã tính phí sẽ không tự chuyển tuyến). Hạn mức dùng thử video tính theo số clip nguyên (độc lập với số ảnh dùng thử, có thể đặt bằng 0, hiển thị ở thanh bên và "Hệ thống → Giấy phép"); "Cài đặt tạo" trên canvas mở mọi mô hình và độ phân giải, hộp xác nhận ẩn ước tính tiền tệ. Khi tệp giấy phép không có tuyến video, "Hệ thống → Kết nối" ẩn dịch vụ video và khi tạo clip sẽ nhắc liên hệ nhà cung cấp để mở.
 
+Mô hình & kết nối (từ 0.9.5): các kết nối trong "Hệ thống → Kết nối" nay gộp thành một mục "Mô hình & kết nối" với ba thẻ "Mô hình ngôn ngữ | Mô hình ảnh | Mô hình video", mỗi loại được thêm, sửa và kiểm tra riêng. Tên gọi cũng được thống nhất: mô hình ngôn ngữ, mô hình ảnh và mô hình video. Chỉ đổi tên; các kết nối đã lưu, API Key và cách dùng giữ nguyên. Ở bản dịch vụ, khi giấy phép không có tuyến video, thẻ "Mô hình video" hiển thị "Chưa được kích hoạt"; nếu cần, hãy liên hệ nhà cung cấp. Các đoạn trước trong hướng dẫn này vẫn dùng tên cũ.
+
 Chỉ hỗ trợ Windows 11 x64.
 Giải nén toàn bộ tệp nén, nhấp đúp ImageWorkbench.exe.
 Hãy giữ thư mục runtime, agent và tệp product-browser.exe nằm cùng cấp với EXE; đó lần lượt là thành phần chạy giao diện, Claude Code tích hợp sẵn và trình duyệt trang sản phẩm.

@@ -8,6 +8,7 @@ import {
   Alert,
   Tag,
   Space,
+  Tabs,
 } from "antd";
 import {
   FolderOutlined,
@@ -38,6 +39,11 @@ import {
   ConnectionFields,
 } from "../AgentSettings";
 import { VideoConnections } from "../VideoConnections";
+import {
+  DEFAULT_MODEL_TAB,
+  MODEL_CONNECTION_TABS,
+  type ModelConnectionTab,
+} from "../modelConnections";
 import { t } from "../i18n";
 
 export function Settings() {
@@ -47,6 +53,8 @@ export function Settings() {
   const customer = !!license.data && license.data.mode !== "developer";
   const actions = useActions();
   const { notification } = AntApp.useApp();
+  const [activeTab, setActiveTab] =
+    useState<ModelConnectionTab>(DEFAULT_MODEL_TAB);
   const [moving, setMoving] = useState(false);
   async function chooseLocation() {
     const destination = await actions.run(() =>
@@ -178,130 +186,166 @@ export function Settings() {
       form.resetFields();
     }
   }
-  return (
-    <>
-      <Header
-        title={t("settings.title")}
-        sub={customer ? t("settings.sub.hosted") : t("settings.sub.open")}
-        action={
-          customer ? undefined : (
+  const imageTabPane = (
+    <div className="model-tab-pane">
+      <div className="panel-heading">
+        <h2>
+          <ApiOutlined aria-hidden="true" /> {t("settings.images.title")}
+        </h2>
+        <Space wrap>
+          <span className="muted">{t("settings.images.protocol")}</span>
+          {!customer && (
             <Button
               type="primary"
               icon={<PlusOutlined aria-hidden="true" />}
               onClick={() => open(null)}
             >
-              {t("settings.add")}
+              {t("settings.images.add")}
+            </Button>
+          )}
+        </Space>
+      </div>
+      <DataState
+        query={q}
+        empty={!q.data?.some((c) => c.kind === "image")}
+        emptyText={t("settings.images.empty")}
+        action={
+          customer ? undefined : (
+            <Button type="primary" onClick={() => open(null)}>
+              {t("settings.images.fill")}
             </Button>
           )
         }
+      >
+        <div className="connection-list">
+          {q.data
+            ?.filter((c) => c.kind === "image")
+            .map((c) => (
+              <div className="connection-row" key={c.id}>
+                <div className="connection-icon">
+                  <ApiOutlined aria-hidden="true" />
+                </div>
+                <div className="connection-info">
+                  <strong>
+                    {hostedLineName(c)}{" "}
+                    <Tag color={c.hasKey ? "success" : "warning"}>
+                      {c.hasKey
+                        ? t("settings.key.saved")
+                        : t("settings.key.needed")}
+                    </Tag>
+                  </strong>
+                  {c.managed ? (
+                    <p className="hint">{t("settings.managed.by")}</p>
+                  ) : (
+                    <p className="mono">{c.baseURL}</p>
+                  )}
+                  <small>
+                    {t("settings.defaultModel", {
+                      model: c.model || t("settings.defaultModel.unset"),
+                    })}
+                  </small>
+                  <GatewayRow
+                    connection={c}
+                    images={(q.data || []).filter((x) => x.kind === "image")}
+                  />
+                </div>
+                {c.managed ? (
+                  <Tag>{t("settings.managed.tag")}</Tag>
+                ) : (
+                  <Space wrap>
+                    <Button onClick={() => open(c)}>
+                      {t("settings.editTest")}
+                    </Button>
+                    {c.hasKey && (
+                      <Button
+                        onClick={() =>
+                          actions.confirm(
+                            t("settings.clearKey.title"),
+                            t("settings.clearKey.body"),
+                            () =>
+                              call("SaveConnection", {
+                                ...c,
+                                key: "",
+                                clearKey: true,
+                              }),
+                          )
+                        }
+                      >
+                        {t("settings.clearKey")}
+                      </Button>
+                    )}
+                    <Button
+                      danger
+                      aria-label={t("settings.delete.aria", {
+                        name: hostedLineName(c),
+                      })}
+                      icon={<DeleteOutlined aria-hidden="true" />}
+                      onClick={() =>
+                        actions.confirm(
+                          t("settings.delete.title", {
+                            name: hostedLineName(c),
+                          }),
+                          t("settings.delete.body"),
+                          () => call("DeleteConnection", c.id),
+                          true,
+                        )
+                      }
+                    />
+                  </Space>
+                )}
+              </div>
+            ))}
+        </div>
+      </DataState>
+      <GatewayFailover embedded />
+    </div>
+  );
+  const tabItems = MODEL_CONNECTION_TABS.map((tab) => {
+    if (tab === "llm") {
+      return {
+        key: tab,
+        label: t("agentSettings.llm.title"),
+        children: <LLMConnections embedded />,
+      };
+    }
+    if (tab === "image") {
+      return {
+        key: tab,
+        label: t("settings.images.title"),
+        children: imageTabPane,
+      };
+    }
+    return {
+      key: tab,
+      label: t("settings.video.title"),
+      children: <VideoConnections embedded />,
+    };
+  });
+  return (
+    <>
+      <Header
+        title={t("settings.title")}
+        sub={customer ? t("settings.sub.hosted") : t("settings.sub.open")}
       />
       <LanguagePanel />
       <AppearancePanel />
       <LicensePanel />
       <UpdatePanel />
-      <section className="panel">
+      <section
+        className="panel model-connections-panel"
+        aria-labelledby="model-connections-title"
+      >
         <div className="panel-heading">
-          <h2>
-            <ApiOutlined aria-hidden="true" /> {t("settings.images.title")}
+          <h2 id="model-connections-title">
+            <ApiOutlined aria-hidden="true" /> {t("settings.models.title")}
           </h2>
-          <span className="muted">{t("settings.images.protocol")}</span>
         </div>
-        <DataState
-          query={q}
-          empty={!q.data?.some((c) => c.kind === "image")}
-          emptyText={t("settings.images.empty")}
-          action={
-            <Button type="primary" onClick={() => open(null)}>
-              {t("settings.images.fill")}
-            </Button>
-          }
-        >
-          <div className="connection-list">
-            {q.data
-              ?.filter((c) => c.kind === "image")
-              .map((c) => (
-                <div className="connection-row" key={c.id}>
-                  <div className="connection-icon">
-                    <ApiOutlined aria-hidden="true" />
-                  </div>
-                  <div className="connection-info">
-                    <strong>
-                      {hostedLineName(c)}{" "}
-                      <Tag color={c.hasKey ? "success" : "warning"}>
-                        {c.hasKey
-                          ? t("settings.key.saved")
-                          : t("settings.key.needed")}
-                      </Tag>
-                    </strong>
-                    {c.managed ? (
-                      <p className="hint">{t("settings.managed.by")}</p>
-                    ) : (
-                      <p className="mono">{c.baseURL}</p>
-                    )}
-                    <small>
-                      {t("settings.defaultModel", {
-                        model: c.model || t("settings.defaultModel.unset"),
-                      })}
-                    </small>
-                    <GatewayRow
-                      connection={c}
-                      images={(q.data || []).filter((x) => x.kind === "image")}
-                    />
-                  </div>
-                  {c.managed ? (
-                    <Tag>{t("settings.managed.tag")}</Tag>
-                  ) : (
-                    <Space wrap>
-                      <Button onClick={() => open(c)}>
-                        {t("settings.editTest")}
-                      </Button>
-                      {c.hasKey && (
-                        <Button
-                          onClick={() =>
-                            actions.confirm(
-                              t("settings.clearKey.title"),
-                              t("settings.clearKey.body"),
-                              () =>
-                                call("SaveConnection", {
-                                  ...c,
-                                  key: "",
-                                  clearKey: true,
-                                }),
-                            )
-                          }
-                        >
-                          {t("settings.clearKey")}
-                        </Button>
-                      )}
-                      <Button
-                        danger
-                        aria-label={t("settings.delete.aria", {
-                          name: hostedLineName(c),
-                        })}
-                        icon={<DeleteOutlined aria-hidden="true" />}
-                        onClick={() =>
-                          actions.confirm(
-                            t("settings.delete.title", {
-                              name: hostedLineName(c),
-                            }),
-                            t("settings.delete.body"),
-                            () => call("DeleteConnection", c.id),
-                            true,
-                          )
-                        }
-                      />
-                    </Space>
-                  )}
-                </div>
-              ))}
-          </div>
-        </DataState>
+        <Tabs
+          activeKey={activeTab}
+          onChange={(k) => setActiveTab(k as ModelConnectionTab)}
+          items={tabItems}
+        />
       </section>
-      <GatewayFailover />
-      <LLMConnections />
-      {(!customer || q.data?.some((c) => c.kind === "video")) && (
-        <VideoConnections />
-      )}
       <ShopRules />
       <AgentSettings />
       <section className="panel storage-panel">
