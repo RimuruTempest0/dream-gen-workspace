@@ -8,12 +8,19 @@ import "slices"
 // local preference like the appearance, kept in the data directory. Every rule
 // is decided here; the frontend only asks "should it show now".
 //
-// The state is one of three modes:
+// The state is one of four modes:
 //   - first (首次使用): the guide shows and every start counts once, also one
-//     that is skipped; the third start, or one walk to the end, turns it off.
+//     that is skipped; the third start, or one walk to the end, turns it into
+//     auto-off.
+//   - auto-off (自动关): the guide turned itself off. Only the guide stops; each
+//     tip that has not appeared yet still appears once.
 //   - on (手动开): the customer switched it on in the settings; it shows every
 //     time, nothing is counted, and finishing does not turn it off.
-//   - off (关): neither the guide nor any tip shows.
+//   - off (手动关): the customer switched it off in the settings; neither the
+//     guide nor any tip shows. A row saved as plain "off" before auto-off had
+//     its own mode reads as this one.
+//
+// The switch in the settings shows "off" for both kinds of off.
 //
 // A data directory with nothing saved, new or from 0.9.5, is "first, 0 starts",
 // so nothing is written until the customer does something (a preference write
@@ -24,9 +31,11 @@ import "slices"
 const onboardingPrefKey = "onboarding"
 
 const (
-	OnboardingFirst = "first"
-	OnboardingOn    = "on"
-	OnboardingOff   = "off"
+	OnboardingFirst   = "first"
+	OnboardingAutoOff = "auto-off"
+	OnboardingOn      = "on"
+	// OnboardingOff is the manual off.
+	OnboardingOff = "off"
 )
 
 // The one-time tips. The first appears when the first card lands on the canvas,
@@ -53,24 +62,24 @@ type onboardingRecord struct {
 // OnboardingState is what the frontend asks for: whether to show the guide now
 // and which tips have not appeared yet.
 type OnboardingState struct {
-	// Mode is first, on or off.
+	// Mode is first, auto-off, on or off (the manual off).
 	Mode string `json:"mode"`
 	// Starts is how many guide starts were counted (first-use only).
 	Starts int `json:"starts"`
 	// Show says the guide belongs on an empty canvas now (first or on).
 	Show bool `json:"show"`
-	// PendingTips are the tips that may still appear; none while off.
+	// PendingTips are the tips that may still appear; none after the manual off.
 	PendingTips []string `json:"pendingTips"`
 }
 
 func validOnboardingMode(m string) bool {
-	return m == OnboardingFirst || m == OnboardingOn || m == OnboardingOff
+	return m == OnboardingFirst || m == OnboardingAutoOff || m == OnboardingOn || m == OnboardingOff
 }
 
 func validOnboardingTip(id string) bool { return slices.Contains(onboardingTips, id) }
 
 func (r onboardingRecord) state() OnboardingState {
-	st := OnboardingState{Mode: r.Mode, Starts: r.Starts, Show: r.Mode != OnboardingOff, PendingTips: []string{}}
+	st := OnboardingState{Mode: r.Mode, Starts: r.Starts, Show: r.Mode == OnboardingFirst || r.Mode == OnboardingOn, PendingTips: []string{}}
 	if r.Mode == OnboardingOff {
 		return st
 	}
@@ -121,13 +130,13 @@ func (s *Service) RecordOnboardingStart() (OnboardingState, error) {
 	}
 	r.Starts++
 	if r.Starts >= onboardingMaxStarts {
-		r.Mode = OnboardingOff
+		r.Mode = OnboardingAutoOff
 	}
 	return s.saveOnboarding(r)
 }
 
-// RecordOnboardingDone records one full walk to the end: first use turns off at
-// once. Manual on stays on, off stays off.
+// RecordOnboardingDone records one full walk to the end: first use turns off (by
+// itself) at once. Manual on stays on, off stays off.
 func (s *Service) RecordOnboardingDone() (OnboardingState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -135,13 +144,14 @@ func (s *Service) RecordOnboardingDone() (OnboardingState, error) {
 	if r.Mode != OnboardingFirst {
 		return r.state(), nil
 	}
-	r.Mode = OnboardingOff
+	r.Mode = OnboardingAutoOff
 	return s.saveOnboarding(r)
 }
 
 // SetOnboardingEnabled is the switch in the settings. On means manual on: the
 // guide shows every time and the tips are cleared so each appears once more
-// (asking for on while already on changes nothing). Off is manual off.
+// (asking for on while already on changes nothing). Off is manual off, which
+// also hides the tips, after an automatic off too.
 func (s *Service) SetOnboardingEnabled(on bool) (OnboardingState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
