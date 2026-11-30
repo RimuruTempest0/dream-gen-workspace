@@ -62,6 +62,10 @@ test.afterAll(async () => {
   if (page) {
     await go("SetAppearance", "system");
     await go("SetInterfaceLanguage", "zh-CN");
+    // The page keeps the language it was showing until it is loaded again: the
+    // next spec file starts on this page and expects Chinese.
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
   }
   await browser?.close();
 });
