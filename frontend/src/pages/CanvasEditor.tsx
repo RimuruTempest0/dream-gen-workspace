@@ -182,6 +182,7 @@ import {
   yuan,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
 import { captureLastFrame } from "../canvas/frame";
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
@@ -646,6 +647,12 @@ function Editor({
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
   const toDismiss = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState("");
+  // 0.9.6: the one-time tips. Ticket 09 (the tour) sets `tipsSuppressed` while
+  // its overlay is on screen: no tip appears then and none stays.
+  const tipsSuppressed = false;
+  const tips = useCanvasTips(tipsSuppressed);
+  // The card the pointer is over: it shows its border and resize handles.
+  const [hoverId, setHoverId] = useState("");
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -805,12 +812,19 @@ function Editor({
   }, []);
   const apply = useCallback(
     (h: History) => {
+      const before = hist.current.present.cards.length;
       hist.current = h;
+      const lead = h.present.cards[0];
+      tips.cardsChanged(
+        before,
+        h.present.cards.length,
+        lead ? { x: lead.x, y: lead.y, w: lead.w, h: lead.h } : null,
+      );
       setDoc(h.present);
       setSteps({ undo: h.past.length > 0, redo: h.future.length > 0 });
       saver.markDirty();
     },
-    [saver.markDirty],
+    [saver.markDirty, tips.cardsChanged],
   );
   const change = useCallback(
     (next: Doc) => {
@@ -2677,8 +2691,11 @@ function Editor({
       e.currentTarget.releasePointerCapture(e.pointerId);
     const d = hist.current.present;
     if (g.kind === "pan") {
-      if (g.moved) saver.markDirty();
-      else if (g.clearOnClick && !cancelled && live.current.selected.size)
+      if (g.moved) {
+        saver.markDirty();
+        // The first drag of the empty background, with a few cards about.
+        if (g.clearOnClick && !cancelled) tips.panned(d.cards.length);
+      } else if (g.clearOnClick && !cancelled && live.current.selected.size)
         select(new Set());
     } else if (g.kind === "drag") {
       if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
@@ -2911,7 +2928,7 @@ function Editor({
         card={c}
         n={n}
         selected={selected.has(c.id)}
-        handles={selected.has(c.id) && single}
+        handles={(selected.has(c.id) && single) || hoverId === c.id}
         tabbable={c.id === tabId}
         tier={nextTiers.get(c.id)!}
         register={register}
@@ -2969,28 +2986,32 @@ function Editor({
     ? t("canvas.removeCards", { count: selected.size })
     : t("canvas.remove");
   // Narrow: the buttons keep only their icons (the label is the tooltip and the
-  // accessible name), and the shortcuts fold into a "?" button.
+  // accessible name). The shortcuts are always behind the "?" button.
   const label = (text: string) => (narrow ? undefined : text);
   const tip = (text: string) => (narrow ? text : undefined);
   // The same element until the width class or the language changes, so the
   // memoised zoom controls are not drawn again for every frame of a pan.
   const help = useMemo(
-    () =>
-      narrow ? (
-        <Popover
-          trigger="click"
-          placement="topRight"
-          content={<Shortcuts className="canvas-hint-list" />}
-        >
-          <Button
-            type="text"
-            icon={<QuestionCircleOutlined aria-hidden="true" />}
-            aria-label={t("canvas.hint.label")}
-            className="canvas-help"
-          />
-        </Popover>
-      ) : null,
-    [narrow, lang],
+    () => (
+      <Popover
+        trigger="click"
+        placement="topRight"
+        content={
+          <div className="canvas-help-pop">
+            <Shortcuts className="canvas-hint-list" />
+            {/* 0.9.6 ticket 09 adds 重新开始新手指引 here, under the list. */}
+          </div>
+        }
+      >
+        <Button
+          type="text"
+          icon={<QuestionCircleOutlined aria-hidden="true" />}
+          aria-label={t("canvas.hint.label")}
+          className="canvas-help"
+        />
+      </Popover>
+    ),
+    [lang],
   );
   return (
     <div className="canvas-editor" ref={root}>
@@ -3139,6 +3160,14 @@ function Editor({
           onPointerMove={onPointerMove}
           onPointerUp={(e) => endGesture(e, false)}
           onPointerCancel={(e) => endGesture(e, true)}
+          onPointerOver={(e) => {
+            if (e.pointerType !== "mouse") return;
+            const id =
+              (e.target as HTMLElement).closest<HTMLElement>("[data-card]")
+                ?.dataset.card ?? "";
+            setHoverId(id);
+          }}
+          onPointerLeave={() => setHoverId("")}
           onMouseDown={(e) => {
             if (e.button === 1) e.preventDefault();
             // A click does not put the keyboard on a card (Space would then
@@ -3193,7 +3222,12 @@ function Editor({
           onFit={zoomFit}
           onReset={zoomReset}
         />
-        {!narrow && <Shortcuts className="canvas-hint" />}
+        <CanvasTipLayer
+          tip={tips.tip}
+          view={shown}
+          size={size}
+          onDone={tips.dismiss}
+        />
       </div>
       <SelectionAnnouncement
         count={selected.size}
