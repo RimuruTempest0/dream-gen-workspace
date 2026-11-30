@@ -722,6 +722,104 @@
 .doc-hint {
   color: var(--muted);
 }
+/* The slot for 角色图 / 参考图 (0.9.6): the linked pictures and "＋ 添加". */
+.doc-slot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 40px;
+}
+.doc-slot-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-slot-item {
+  position: relative;
+  display: flex;
+}
+.doc-slot-thumb {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+}
+/* The button that cuts a link sits on the corner of its picture. */
+.doc-slot-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 9px;
+  cursor: pointer;
+}
+.doc-slot-x:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.doc-slot-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.doc-slot-add:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.doc-slot-x:focus-visible,
+.doc-slot-add:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-slot-x:disabled,
+.doc-slot-add:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.doc-slot-note {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.canvas-picker-empty {
+  margin: 24px 0;
+  color: var(--muted);
+  text-align: center;
+}
+.canvas-pick > .canvas-image {
+  border-radius: 0;
+}
 .doc .doc-edit.ant-btn {
   width: 24px;
   height: 24px;

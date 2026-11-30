@@ -31,14 +31,14 @@ export const MAX_REFERENCES = 4;
 export const MAX_MISSED = MAX_REQUESTS * IMAGES_PER_REQUEST;
 
 /** The size a new card has (canvas units); the page scales the contents with the card. */
-export const SCRIPT_SIZE = { w: 380, h: 400 };
+export const SCRIPT_SIZE = { w: 380, h: 448 };
 export const SHOT_SIZE = { w: 340, h: 600 };
 /**
  * The part of a shot card that is not the pictures and not the lines of text
  * (the 旁白 and the 画面说明 show up to four lines each), the height of a line,
  * and the width of one picture.
  */
-const SHOT_BASE_H = 140;
+const SHOT_BASE_H = 188;
 const LINE_H = 19.5;
 const THUMB_W = 154;
 /** The most lines the two texts of a shot card show together, and the least a card is made for. */
@@ -498,6 +498,84 @@ export function linkBetween(a: CanvasCard, b: CanvasCard) {
   if (other.kind === "shot")
     return { from: image.id, to: other.id, role: "reference" };
   return null;
+}
+
+/** One picture in a slot of a card: the link, the image card and its asset. */
+export type LinkedImage = { linkID: string; cardID: string; assetID: string };
+export type LinkSlot = NonNullable<ReturnType<typeof linkSlot>>;
+
+/**
+ * The slot of a 文字稿 card (its 角色图) or a 镜头 card (its 参考图), 0.9.6:
+ * the images linked to the card and how many more fit. The cap is the one the
+ * program draws with (internal/core/canvas_images.go maxShotReferences): at most
+ * MAX_REFERENCES pictures go along with a shot, the 角色图 of its script first,
+ * then its own 参考图, the same picture counted once. So a script's slot holds
+ * MAX_REFERENCES, and a shot's room is what the 角色图 of its script leave
+ * (`shared` of them are counted). Null for the other cards.
+ */
+export function linkSlot(
+  doc: Doc,
+  card: CanvasCard,
+  byID = new Map(doc.cards.map((c) => [c.id, c])),
+) {
+  const role =
+    card.kind === "script"
+      ? ("character" as const)
+      : card.kind === "shot"
+        ? ("reference" as const)
+        : null;
+  if (!role) return null;
+  const imagesOf = (to: string, r: string): LinkedImage[] =>
+    doc.links.flatMap((l) => {
+      const from = byID.get(l.from);
+      return l.to === to && l.role === r && from?.kind === "image"
+        ? [{ linkID: l.id, cardID: from.id, assetID: from.assetID }]
+        : [];
+    });
+  const images = imagesOf(card.id, role);
+  const characters =
+    card.kind === "shot" ? imagesOf(card.scriptID, "character") : [];
+  const shared = new Set(characters.map((i) => i.assetID)).size;
+  const counted = new Set([...characters, ...images].map((i) => i.assetID));
+  return {
+    role,
+    images,
+    /** How many places the 角色图 of the script take (a shot only). */
+    shared,
+    /** The pictures that take a place (each counted once). */
+    counted,
+    room: Math.max(0, MAX_REFERENCES - counted.size),
+  };
+}
+
+/**
+ * The document with the image cards `sourceIDs` linked to the card `targetID`
+ * (as its 角色图 or 参考图), in that order. Links that exist are skipped, and
+ * only as many go in as the slot has room for (a picture that is counted
+ * already takes no place). The same object when nothing is added.
+ */
+export function addLinks(doc: Doc, targetID: string, sourceIDs: string[]): Doc {
+  const target = doc.cards.find((c) => c.id === targetID);
+  const slot = target && linkSlot(doc, target);
+  if (!slot) return doc;
+  const byID = new Map(doc.cards.map((c) => [c.id, c]));
+  const counted = new Set(slot.counted);
+  const have = new Set(slot.images.map((i) => i.cardID));
+  const added: CanvasLink[] = [];
+  for (const id of sourceIDs) {
+    const from = byID.get(id);
+    if (from?.kind !== "image" || have.has(id)) continue;
+    if (!counted.has(from.assetID) && counted.size >= MAX_REFERENCES) continue;
+    counted.add(from.assetID);
+    have.add(id);
+    added.push({
+      id: crypto.randomUUID(),
+      from: id,
+      to: targetID,
+      role: slot.role,
+    });
+  }
+  return added.length ? { ...doc, links: [...doc.links, ...added] } : doc;
 }
 
 // ---- image requests on a shot -----------------------------------------------------------------------

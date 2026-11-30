@@ -19,6 +19,9 @@ import {
   fingerprint,
   forgetRequests,
   linkBetween,
+  linkSlot,
+  addLinks,
+  MAX_REFERENCES,
   mergeRequests,
   mergeRequestsCounted,
   ownStates,
@@ -379,6 +382,97 @@ test("an image goes with a script as a character image and with a shot as a refe
   });
   expect(linkBetween(image("i1"), image("i2"))).toBeNull();
   expect(linkBetween(script("x"), shot(1))).toBeNull();
+});
+
+const linkOf = (from: string, to: string, role: string) => ({
+  id: `l-${from}-${to}`,
+  from,
+  to,
+  role,
+});
+
+test("a script's slot shows its character images, a shot's slot its reference images", () => {
+  const doc: Doc = {
+    cards: [script("x"), shot(1), image("i1"), image("i2")],
+    links: [linkOf("i1", "s1", "character"), linkOf("i2", "h1", "reference")],
+  };
+  const s = linkSlot(doc, doc.cards[0])!;
+  expect(s.role).toBe("character");
+  expect(s.images).toEqual([
+    { linkID: "l-i1-s1", cardID: "i1", assetID: "asset-i1" },
+  ]);
+  expect(s.room).toBe(MAX_REFERENCES - 1);
+  const h = linkSlot(doc, doc.cards[1])!;
+  expect(h.role).toBe("reference");
+  expect(h.images.map((x) => x.cardID)).toEqual(["i2"]);
+  // The character image of the script takes one of the shot's four places.
+  expect(h.room).toBe(MAX_REFERENCES - 2);
+  expect(h.shared).toBe(1);
+  // Other cards have no slot.
+  expect(linkSlot(doc, doc.cards[2])).toBeNull();
+});
+
+test("a slot is full at four images, the character images counted with the reference images of a shot", () => {
+  const cards = [
+    script("x"),
+    shot(1),
+    shot(2),
+    ...["i1", "i2", "i3", "i4", "i5"].map(image),
+  ];
+  const doc: Doc = {
+    cards,
+    links: [
+      linkOf("i1", "s1", "character"),
+      linkOf("i2", "s1", "character"),
+      linkOf("i3", "h1", "reference"),
+      linkOf("i4", "h1", "reference"),
+    ],
+  };
+  expect(linkSlot(doc, cards[0])!.room).toBe(2);
+  // 2 character images + 2 reference images: no place left on the first shot;
+  // the second shot still has the 2 the characters leave.
+  expect(linkSlot(doc, cards[1])!.room).toBe(0);
+  expect(linkSlot(doc, cards[2])!.room).toBe(2);
+  // The same picture twice is one place (the program drops the second).
+  const twice: Doc = {
+    cards: [...cards, { ...image("i6"), assetID: "asset-i1" }],
+    links: [...doc.links, linkOf("i6", "h1", "reference")],
+  };
+  expect(linkSlot(twice, cards[1])!.room).toBe(0);
+  expect(linkSlot(twice, cards[2])!.room).toBe(2);
+});
+
+test("linking pictures to a slot is one new document, skips what is linked and stops at the places left", () => {
+  const cards = [
+    script("x"),
+    shot(1),
+    ...["i1", "i2", "i3", "i4", "i5"].map(image),
+  ];
+  const doc: Doc = { cards, links: [linkOf("i1", "h1", "reference")] };
+  // The same card again adds nothing (and the document is the same object).
+  expect(addLinks(doc, "h1", ["i1"])).toBe(doc);
+  const more = addLinks(doc, "h1", ["i1", "i2", "i3"]);
+  expect(more.cards).toBe(doc.cards);
+  expect(more.links.map((l) => [l.from, l.to, l.role])).toEqual([
+    ["i1", "h1", "reference"],
+    ["i2", "h1", "reference"],
+    ["i3", "h1", "reference"],
+  ]);
+  // Four places: one is taken, so only three of the next four go in.
+  const full = addLinks(doc, "h1", ["i2", "i3", "i4", "i5"]);
+  expect(full.links.filter((l) => l.to === "h1")).toHaveLength(MAX_REFERENCES);
+  expect(full.links.some((l) => l.from === "i5")).toBe(false);
+  // A script takes character images.
+  const chars = addLinks(doc, "s1", ["i2"]);
+  expect(chars.links.at(-1)).toMatchObject({
+    from: "i2",
+    to: "s1",
+    role: "character",
+  });
+  expect(chars.links.at(-1)!.id).toBeTruthy();
+  // A card that is not an image, or a target without a slot, adds nothing.
+  expect(addLinks(doc, "h1", ["s1"])).toBe(doc);
+  expect(addLinks(doc, "i2", ["i3"])).toBe(doc);
 });
 
 test("a shot card is tall enough for two pictures of the canvas's proportion", () => {

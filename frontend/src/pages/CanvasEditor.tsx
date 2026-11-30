@@ -138,6 +138,7 @@ import {
   UnsentTracker,
   addFilm,
   addLastFrame,
+  addLinks,
   applySplit,
   candidateCount,
   chosenFilmOf,
@@ -153,6 +154,7 @@ import {
   isScript,
   isShot,
   linkBetween,
+  linkSlot,
   mergeClipRequests,
   mergeRequestsCounted,
   newFilmCard,
@@ -186,7 +188,11 @@ import {
   yuan,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
+import type { SlotInfo } from "../canvas/LinkSlot";
 import { captureLastFrame } from "../canvas/frame";
+
+const NO_ASSETS = new Set<string>();
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -583,6 +589,8 @@ function Editor({
     "" | "pan" | "drag" | "resize" | "box"
   >("");
   const [picker, setPicker] = useState(false);
+  // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
+  const [linkTarget, setLinkTarget] = useState<string | null>(null);
   // The card the keyboard is on (the one stop of the cards in the Tab order).
   const [focusId, setFocusId] = useState("");
   // Leaving with unsaved changes: the question.
@@ -690,7 +698,14 @@ function Editor({
   const saverRef = useRef(saver);
   saverRef.current = saver;
   const conflict = saver.state === "conflict";
-  live.current = { doc, selected, size, picker, conflict, asking };
+  live.current = {
+    doc,
+    selected,
+    size,
+    picker: picker || linkTarget !== null,
+    conflict,
+    asking,
+  };
   const narrow = size.w > 0 && size.w <= NARROW;
 
   // ---- leaving the page ----
@@ -932,6 +947,31 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
+  /** New image cards for works, placed around the middle of the view. */
+  const imageCardsFor = useCallback(
+    (assets: Asset[], existing: CanvasCard[]): CanvasCard[] => {
+      const v = view.current;
+      const area = live.current.size;
+      const long = newCardLongSide(v.k);
+      const sizes = assets.map((a) => cardSize(a.width, a.height, long));
+      const spots = placeCards(
+        sizes,
+        centerOf(v, area),
+        existing,
+        Math.max(long * 2, (area.w / v.k) * 0.8),
+      );
+      return assets.map((a, i) => ({
+        id: crypto.randomUUID(),
+        kind: "image",
+        x: spots[i].x,
+        y: spots[i].y,
+        w: sizes[i].w,
+        h: sizes[i].h,
+        assetID: a.id,
+      }));
+    },
+    [],
+  );
   const addAssets = useCallback(
     (assets: Asset[]) => {
       if (!assets.length) return;
@@ -942,29 +982,71 @@ function Editor({
         });
         return;
       }
-      const v = view.current;
-      const area = live.current.size;
-      const long = newCardLongSide(v.k);
-      const sizes = assets.map((a) => cardSize(a.width, a.height, long));
-      const spots = placeCards(
-        sizes,
-        centerOf(v, area),
-        d.cards,
-        Math.max(long * 2, (area.w / v.k) * 0.8),
-      );
-      const added: CanvasCard[] = assets.map((a, i) => ({
-        id: crypto.randomUUID(),
-        kind: "image",
-        x: spots[i].x,
-        y: spots[i].y,
-        w: sizes[i].w,
-        h: sizes[i].h,
-        assetID: a.id,
-      }));
+      const added = imageCardsFor(assets, d.cards);
       change({ ...d, cards: [...d.cards, ...added] });
       select(new Set(added.map((c) => c.id)));
     },
-    [change, select, notification, t],
+    [change, select, notification, t, imageCardsFor],
+  );
+  // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
+  const pickLink = useCallback((id: string) => setLinkTarget(id), []);
+  const unlink = useCallback(
+    (linkID: string) => {
+      const d = hist.current.present;
+      if (!d.links.some((l) => l.id === linkID)) return;
+      change({ ...d, links: d.links.filter((l) => l.id !== linkID) });
+      setAnnouncement(t("canvas.slot.removed"));
+    },
+    [change, t],
+  );
+  /**
+   * Link the ticked pictures to the card whose slot was opened. A picture from
+   * the works goes on the canvas as an image card first (or the card it already
+   * has is used), and the cards and the links are one change: one undo step.
+   */
+  const confirmLink = useCallback(
+    (picks: LinkPick[]) => {
+      const target = linkTarget;
+      if (!target || !picks.length) return;
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === target);
+      const slot = card && linkSlot(d, card);
+      if (!card || !slot) return;
+      const have = new Map<string, string>();
+      for (const c of d.cards)
+        if (c.kind === "image") have.set(c.assetID, c.id);
+      const fresh = picks.flatMap((p) =>
+        !p.cardID && !have.has(p.assetID) && p.asset ? [p.asset] : [],
+      );
+      if (d.cards.length + fresh.length > MAX_CARDS) {
+        notification.warning({
+          message: t("canvas.cardsMax", { max: MAX_CARDS }),
+        });
+        return;
+      }
+      const added = imageCardsFor(fresh, d.cards);
+      const made = new Map(fresh.map((a, i) => [a.id, added[i].id]));
+      const ids = picks.flatMap((p) => {
+        const id = p.cardID ?? have.get(p.assetID) ?? made.get(p.assetID);
+        return id ? [id] : [];
+      });
+      const next = addLinks(
+        { ...d, cards: [...d.cards, ...added] },
+        target,
+        ids,
+      );
+      if (next.links === d.links) return;
+      change(next);
+      setAnnouncement(
+        t(
+          slot.role === "character"
+            ? "canvas.slot.addedCharacter"
+            : "canvas.slot.addedReference",
+          { count: next.links.length - d.links.length },
+        ),
+      );
+    },
+    [linkTarget, change, notification, t, imageCardsFor],
   );
   const importLocal = async () => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -2137,6 +2219,8 @@ function Editor({
     filmExport: (filmID, kind) => void filmExport(filmID, kind),
     filmReveal,
     filmDismiss,
+    pickLink,
+    unlink,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -2163,6 +2247,8 @@ function Editor({
       filmExport: (...a) => handlers.current.filmExport(...a),
       filmReveal: (...a) => handlers.current.filmReveal(...a),
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
+      pickLink: (...a) => handlers.current.pickLink(...a),
+      unlink: (...a) => handlers.current.unlink(...a),
     }),
     [],
   );
@@ -2849,7 +2935,35 @@ function Editor({
     for (const c of cards) if (isScript(c)) m.set(c.id, m.size + 1);
     return m;
   }, [cards]);
+  // The 角色图 and 参考图 slots of every 文字稿 and 镜头 card (one pass over the
+  // document, only when its cards or links change).
+  const slots = useMemo(() => {
+    const byID = new Map(doc.cards.map((c) => [c.id, c]));
+    const m = new Map<string, NonNullable<ReturnType<typeof linkSlot>>>();
+    for (const c of doc.cards) {
+      const slot =
+        c.kind === "script" || c.kind === "shot"
+          ? linkSlot(doc, c, byID)
+          : null;
+      if (slot) m.set(c.id, slot);
+    }
+    return m;
+  }, [doc]);
+  const slotInfo = (id: string): SlotInfo => {
+    const s = slots.get(id);
+    const next: SlotInfo = {
+      images: s?.images ?? [],
+      room: s?.room ?? 0,
+      shared: s?.shared ?? 0,
+    };
+    // The same content is the same object, so the card is not drawn again.
+    const old = infos.current.slot.get(id);
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    infos.current.slot.set(id, next);
+    return next;
+  };
   const infos = useRef({
+    slot: new Map<string, SlotInfo>(),
     script: new Map<string, ScriptInfo>(),
     shot: new Map<string, ShotInfo>(),
     film: new Map<string, FilmInfo>(),
@@ -2889,6 +3003,7 @@ function Editor({
       script = keep(infos.current.script, c.id, {
         next: old && JSON.stringify(old) === JSON.stringify(next) ? old : next,
         no: scriptNo.get(c.id) ?? n,
+        slot: slotInfo(c.id),
         split: splits.get(c.id),
         shotCount: count,
         hasFilm: filmScripts.has(c.id),
@@ -2930,6 +3045,7 @@ function Editor({
         ),
         hasNext: !!nextShotOf(cards, c),
         framing: framing.has(c.id),
+        slot: slotInfo(c.id),
       });
     } else if (isFilm(c)) {
       // The same numbers give the same object, so the card is not drawn again.
@@ -2979,6 +3095,11 @@ function Editor({
       new Set(cards.flatMap((c) => (c.kind === "image" ? [c.assetID] : []))),
     [cards],
   );
+  // The slot whose picker is open; the last one stays while the picker closes.
+  const openSlot = linkTarget ? slots.get(linkTarget) : undefined;
+  const lastSlot = useRef<typeof openSlot>(undefined);
+  if (openSlot) lastSlot.current = openSlot;
+  const shownSlot = openSlot ?? lastSlot.current;
   const cardAt = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const step = gridStep(shown.k);
   const stageStyle: CSSProperties = {
@@ -3494,6 +3615,18 @@ function Editor({
         onClose={() => setPicker(false)}
         onAdd={addAssets}
         onCanvas={onCanvas}
+      />
+      <LinkPicker
+        open={!!openSlot}
+        role={shownSlot?.role ?? "reference"}
+        room={shownSlot?.room ?? 0}
+        counted={shownSlot?.counted ?? NO_ASSETS}
+        cards={cards.flatMap((c) =>
+          c.kind === "image" ? [{ cardID: c.id, assetID: c.assetID }] : [],
+        )}
+        onCanvas={onCanvas}
+        onClose={() => setLinkTarget(null)}
+        onConfirm={confirmLink}
       />
       <Modal
         open={conflict}

@@ -10,6 +10,7 @@ import type { Corner, Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
 import { FilmDoc, type FilmStats } from "./FilmCard";
+import type { SlotInfo } from "./LinkSlot";
 import {
   ScriptDoc,
   ShotDoc,
@@ -23,7 +24,14 @@ const corners: Corner[] = ["nw", "ne", "sw", "se"];
 /** What a 文字稿 card needs to know besides itself. */
 export type ScriptInfo = Pick<
   ScriptProps,
-  "split" | "shotCount" | "stale" | "canDraw" | "canClip" | "hasFilm" | "next"
+  | "split"
+  | "shotCount"
+  | "stale"
+  | "canDraw"
+  | "canClip"
+  | "hasFilm"
+  | "next"
+  | "slot"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -44,6 +52,7 @@ export type ShotInfo = {
   hasNext: boolean;
   /** A last frame of this shot is being cut out. */
   framing: boolean;
+  slot: SlotInfo;
 };
 
 /** And a 成片 card. */
@@ -157,6 +166,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           canClip={script.canClip}
           hasFilm={script.hasFilm}
           next={script.next}
+          slot={script.slot}
         />
       )}
       {card.kind === "shot" && shot && (
@@ -173,6 +183,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           clipStates={shot.clipStates}
           hasNext={shot.hasNext}
           framing={shot.framing}
+          slot={shot.slot}
         />
       )}
       {card.kind === "film" && film && (

@@ -40,6 +40,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
+import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import type { Tier } from "./geometry";
 import {
   IMAGES_PER_REQUEST,
@@ -63,6 +64,9 @@ export type CardOps = {
   drawScript: (id: string) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
+  // 角色图 and 参考图 slots (0.9.6)
+  pickLink: (id: string) => void;
+  unlink: (linkID: string) => void;
   // 片段 (0.9.2)
   makeClip: (id: string, replaces?: string) => void;
   makeClips: (scriptID: string) => void;
@@ -363,6 +367,8 @@ export type ScriptProps = {
   hasFilm: boolean;
   /** The progress and the main button (see nextStep.ts). */
   next: NextStep;
+  /** Its 角色图 slot. */
+  slot: SlotInfo;
   ops: CardOps;
 };
 
@@ -377,6 +383,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   canClip,
   hasFilm,
   next,
+  slot,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
@@ -422,6 +429,14 @@ export const ScriptDoc = memo(function ScriptDoc({
         active={active}
         ops={ops}
         lines={4}
+      />
+      <LinkSlot
+        id={card.id}
+        role="character"
+        slot={slot}
+        tab={tab}
+        onAdd={ops.pickLink}
+        onRemove={ops.unlink}
       />
       <ScriptNext
         id={card.id}
@@ -678,6 +693,8 @@ export type ShotProps = {
   hasNext: boolean;
   /** A last frame of this shot is being cut out now. */
   framing: boolean;
+  /** Its 参考图 slot. */
+  slot: SlotInfo;
   ops: CardOps;
 };
 
@@ -698,6 +715,7 @@ export const ShotDoc = memo(function ShotDoc({
   clipStates,
   hasNext,
   framing,
+  slot,
   ops,
 }: ShotProps) {
   const { t } = useI18n();
@@ -797,6 +815,15 @@ export const ShotDoc = memo(function ShotDoc({
         ops={ops}
         lines={4}
         locked={splitting}
+      />
+      <LinkSlot
+        id={card.id}
+        role="reference"
+        slot={slot}
+        tab={tab}
+        locked={splitting}
+        onAdd={ops.pickLink}
+        onRemove={ops.unlink}
       />
       <section className="doc-field doc-field-images">
         <div className="doc-label">
