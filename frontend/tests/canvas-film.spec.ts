@@ -93,6 +93,14 @@ async function showFilmCard() {
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(filmCard()).toBeVisible();
 }
+/** The canvas as it was opened (the script at the top left): going to the 成片 card moves the view. */
+async function backToScript() {
+  const now = await stored();
+  await go("SaveCanvas", { ...now, viewport: { x: 28, y: 24, k: 1 } });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(scriptCard()).toBeVisible();
+}
 const group = (name: string) => filmCard().getByRole("group", { name });
 const makeButton = (name = "拼成片") =>
   filmCard().getByRole("button", { name, exact: true });
@@ -262,6 +270,7 @@ test("the script's button makes a 成片 card at the end of the shot row; it say
   expect(film.x).toBe(1216);
   expect(film.y).toBe(0);
   // The button of the script goes to the card now (it makes no second one).
+  await backToScript();
   await scriptCard().getByRole("button", { name: "更多" }).click();
   await expect(page.getByRole("menuitem", { name: "查看成片" })).toBeVisible();
   await page.getByRole("menuitem", { name: "查看成片" }).click();
@@ -269,15 +278,18 @@ test("the script's button makes a 成片 card at the end of the shot row; it say
   expect((await stored()).cards.filter((c) => c.kind === "film")).toHaveLength(
     1,
   );
+  await backToScript();
 });
 
 test("a 成片 card that was deleted is put again by 查看成片 (拼成片), at the same place", async () => {
   const before = await storedFilm();
+  await showFilmCard();
   await filmCard().locator(".doc-head").click();
   await page.getByRole("button", { name: /删除所选/ }).click();
   await expect(filmCard()).toHaveCount(0);
   await saved();
   // No card: the script's button is 拼成片 again and puts one.
+  await backToScript();
   await fromMore("拼成片");
   await expect(filmCard()).toHaveCount(1);
   await saved();
@@ -286,6 +298,7 @@ test("a 成片 card that was deleted is put again by 查看成片 (拼成片), a
   expect((await stored()).cards.filter((c) => c.kind === "film")).toHaveLength(
     1,
   );
+  await backToScript();
 });
 
 test("the clips come from the video service; then the card counts them and the length", async () => {

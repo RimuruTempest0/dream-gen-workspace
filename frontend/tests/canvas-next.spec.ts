@@ -56,6 +56,20 @@ async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
+/** Going to the 成片 card moves the view: back to the script, as it was. */
+async function backToScript() {
+  const now = await go<{
+    cards: { kind: string; x: number; y: number }[];
+  }>("GetCanvas", canvasID);
+  const at = now.cards.find((c) => c.kind === "script")!;
+  await go("SaveCanvas", {
+    ...now,
+    viewport: { x: 28 - at.x, y: 24 - at.y, k: 1 },
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(scriptCard()).toBeVisible();
+}
 const tabSelected = (name: string) =>
   expect(page.getByRole("tab", { name, selected: true })).toBeVisible();
 
@@ -309,18 +323,22 @@ test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted 
   await main().click();
   await expect(filmCards()).toHaveCount(1);
   await expect(filmCards()).toHaveClass(/is-selected/);
+  await saved();
+  await backToScript();
   await expect(main()).toHaveText("去拼成片");
-  // Deleted, the card is put again by the same button (更多 says 查看成片 while it is there).
-  await scriptCard().getByRole("button", { name: "更多" }).click();
-  await expect(page.getByRole("menuitem", { name: "查看成片" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  // Deleted, the card is put again by the same button.
+  // The button took the view to the card; the card is selected: delete it.
+  await main().click();
+  await expect(filmCards()).toHaveClass(/is-selected/);
   await filmCards().locator(".doc-head").click();
   await page.keyboard.press("Delete");
   await expect(filmCards()).toHaveCount(0);
   await saved();
+  await backToScript();
   await main().click();
   await expect(filmCards()).toHaveCount(1);
   await saved();
+  await backToScript();
 });
 
 test("a text changed after the split takes the progress back to 镜头", async () => {
