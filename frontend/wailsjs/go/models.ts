@@ -883,6 +883,22 @@ export namespace core {
 	    }
 	}
 	
+	export class CanvasModels {
+	    llm: boolean;
+	    image: boolean;
+	    video: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasModels(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.llm = source["llm"];
+	        this.image = source["image"];
+	        this.video = source["video"];
+	    }
+	}
 	export class SplitShot {
 	    narration: string;
 	    visual: string;

@@ -380,6 +380,9 @@ func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
 	return a.service.ListSplits(canvasID)
 }
 func (a *App) DismissSplit(id string) error { return a.service.DismissSplit(id) }
+
+func (a *App) CanvasModelsReady() core.CanvasModels { return a.service.CanvasModelsReady() }
+
 func (a *App) ResolveCanvasImageLine(canvasID string) (core.CanvasImageLine, error) {
 	return a.service.ResolveCanvasImageLine(canvasID)
 }

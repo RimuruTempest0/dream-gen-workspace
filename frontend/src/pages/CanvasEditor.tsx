@@ -62,6 +62,7 @@ import {
   type Canvas,
   type CanvasCard,
   type CanvasImageLine,
+  type CanvasModels,
   type CanvasSplit,
   type CanvasVideoLine,
   type ClipPlan,
@@ -125,6 +126,7 @@ import {
 } from "../canvas/CanvasCardView";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
+import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
   FILM_SIZE,
@@ -210,6 +212,8 @@ const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"] as const;
 const KEY_SCALE = 1.1;
 /** The editor is narrower than this (pixels): icon-only buttons, hints in a popover. */
 const NARROW = 1000;
+/** What the page assumes about the models until it has been told. */
+const ALL_MODELS: CanvasModels = { llm: true, image: true, video: true };
 /** The screen reader hears a finished save this long after the last change. */
 const SAVED_QUIET_MS = 1500;
 /** And the number of selected cards this long after the selection settled. */
@@ -2179,6 +2183,14 @@ function Editor({
 
   // ---- 出图设置 ----
   const connections = useData<Connection[]>(["connections"], "ListConnections");
+  // Which kinds of model can work (for the next step of a 文字稿 card). Until
+  // the answer is in, none is called missing. The key starts with "connections",
+  // so saving a model in Settings makes it ask again.
+  const modelsReady = useData<CanvasModels>(
+    ["connections", "canvas-models"],
+    "CanvasModelsReady",
+  );
+  const models = modelsReady.data ?? ALL_MODELS;
   const imageConnections = (connections.data ?? []).filter(
     (c) => c.kind === "image" && c.hasKey,
   );
@@ -2880,7 +2892,19 @@ function Editor({
     let film: FilmInfo | undefined;
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
+      const filmCard = filmCardOf(cards, c.id);
+      const next = scriptNextStep(cards, c, {
+        stale: stale.has(c.id),
+        splitting: splits.get(c.id)?.state === "running",
+        makingImages: waitingShots,
+        makingClips: clipWaitingShots,
+        filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
+        models,
+      });
+      // The same answer is the same object, so the card is not drawn again.
+      const old = infos.current.script.get(c.id)?.next;
       script = keep(infos.current.script, c.id, {
+        next: old && JSON.stringify(old) === JSON.stringify(next) ? old : next,
         no: scriptNo.get(c.id) ?? n,
         split: splits.get(c.id),
         shotCount: count,
