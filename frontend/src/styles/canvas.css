@@ -322,10 +322,101 @@
 .canvas-blank h2 {
   font: 400 22px/1.4 var(--serif);
 }
-.canvas-blank p {
-  max-width: 440px;
+/* The two entries of an empty canvas: the group does not take the pointer (the
+   canvas under it still pans), the buttons in it do. */
+.canvas-entries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+.canvas-entry-side {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.canvas-entry {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 240px;
+  min-height: 150px;
+  padding: 20px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    border-color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+.canvas-entry .anticon {
+  color: var(--primary);
+  font-size: 26px;
+}
+.canvas-entry strong {
+  font: 500 16px/1.5 var(--serif);
+}
+.canvas-entry span:not(.anticon) {
   color: var(--muted);
-  line-height: 1.8;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.canvas-entry.is-main {
+  border: 2px solid var(--primary);
+}
+.canvas-entry:hover {
+  border-color: var(--primary);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.canvas-entry-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-entry-import:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration: underline;
+}
+.canvas-entry-import:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.canvas-entry:focus-visible,
+.canvas-entry-import:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-entry {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-entry {
+    border-color: CanvasText;
+  }
+  .canvas-entry:focus-visible,
+  .canvas-entry-import:focus-visible {
+    outline-color: Highlight;
+  }
 }
 .canvas-zoom,
 .canvas-hint {

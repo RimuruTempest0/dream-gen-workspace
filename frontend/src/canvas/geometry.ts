@@ -58,6 +58,42 @@ export function wheelFactor(deltaY: number, deltaMode = 0, ctrl = false) {
   return Math.exp(-Math.max(-300, Math.min(300, px)) * speed);
 }
 
+/** A plain pixel wheel event below this is a slide on a trackpad, not a notch. */
+export const SLIDE_MAX_DELTA = 40;
+
+export type WheelIntent =
+  | { kind: "zoom"; factor: number }
+  | { kind: "pan"; dx: number; dy: number };
+
+/**
+ * What a wheel event means (0.9.6). Stateless, so there is no mode to switch:
+ * - Ctrl held (a trackpad pinch, or a mouse notch with Ctrl): zoom.
+ * - Any sideways part, or a small pixel step (a trackpad two-finger slide):
+ *   pan, in both directions, by the wheel delta in pixels.
+ * - Otherwise (a mouse notch: line or page mode, or a big pixel step): zoom
+ *   around the cursor.
+ */
+export function wheelIntent(e: {
+  deltaX: number;
+  deltaY: number;
+  deltaMode: number;
+  ctrl: boolean;
+}): WheelIntent {
+  const zoom = (): WheelIntent => ({
+    kind: "zoom",
+    factor: wheelFactor(e.deltaY, e.deltaMode, e.ctrl),
+  });
+  if (e.ctrl) return zoom();
+  if (
+    e.deltaX !== 0 ||
+    (e.deltaMode === 0 && Math.abs(e.deltaY) < SLIDE_MAX_DELTA)
+  ) {
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    return { kind: "pan", dx: e.deltaX * unit, dy: e.deltaY * unit };
+  }
+  return zoom();
+}
+
 export function sameView(a: View, b: View) {
   return a.x === b.x && a.y === b.y && a.k === b.k;
 }

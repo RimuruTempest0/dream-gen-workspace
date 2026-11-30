@@ -2263,6 +2263,24 @@ export namespace core {
 	        this.direction = source["direction"];
 	    }
 	}
+	export class OnboardingState {
+	    mode: string;
+	    starts: number;
+	    show: boolean;
+	    pendingTips: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new OnboardingState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.starts = source["starts"];
+	        this.show = source["show"];
+	        this.pendingTips = source["pendingTips"];
+	    }
+	}
 	export class Output {
 	    url?: string;
 	    b64_json?: string;
