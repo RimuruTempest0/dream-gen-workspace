@@ -145,7 +145,13 @@ test("客户版：试用 2 张、用完拦截、激活后切换到专属线路",
   expect(
     ((await go("GetGatewaySettings")) as { backupIDs: string[] }).backupIDs,
   ).toEqual([]);
-  await expect(page.getByText("由软件授权管理").first()).toBeVisible();
+  // The tabs keep the panes they have shown in the page (hidden): ask the open one.
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "图片模型" })
+      .getByText("由软件授权管理")
+      .first(),
+  ).toBeVisible();
   await expect(page.getByText(base)).toHaveCount(0);
 
   const lines =
@@ -188,7 +194,8 @@ test("客户版：试用 2 张、用完拦截、激活后切换到专属线路",
   await page.getByRole("button", { name: "激活", exact: true }).click();
   await expect(panel.getByText("已激活", { exact: true })).toBeVisible();
   await expect(badge).toHaveText(/已激活/);
-  // Activated: the same lines, now with the backup.
+  // Activated: the same lines, now with the backup (the page opened on the first tab).
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await expect(
     page.locator(".connection-row").filter({ hasText: "图片线路 2" }),
   ).toBeVisible();

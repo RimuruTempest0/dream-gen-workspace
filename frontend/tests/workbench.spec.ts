@@ -618,6 +618,7 @@ test("保存位置：取消、拒绝非空目录、迁移数据与设置持久�
 
 test("connection test: saved key, complete JSON, auth failure and cancel", async () => {
   await page.getByRole("link", { name: "系统", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await page.getByRole("button", { name: "编辑 / 测试" }).click();
   const dialog = page.getByRole("dialog");
   const testButton = dialog.getByRole("button", {
