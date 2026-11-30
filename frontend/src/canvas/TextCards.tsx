@@ -455,6 +455,45 @@ export const ScriptDoc = memo(function ScriptDoc({
   );
 });
 
+/**
+ * The progress of a script's way (文字稿 → 镜头 → 出图 → 片段 → 成片), what is
+ * done ticked. The 文字稿 card and the 成片 card show the same one.
+ */
+export function NextSteps({ next }: { next: NextStep }) {
+  const { t } = useI18n();
+  return (
+    <ol
+      className="doc-steps"
+      aria-label={t("canvas.next.progress")}
+      data-next-progress
+      data-nodrag
+    >
+      {next.steps.map((s) => (
+        <li
+          key={s.key}
+          className={
+            "doc-step" +
+            (s.done ? " is-done" : "") +
+            (s.key === next.current ? " is-current" : "")
+          }
+          data-step={s.key}
+          data-done={s.done ? "true" : "false"}
+          aria-current={s.key === next.current ? "step" : undefined}
+        >
+          {s.done && <CheckOutlined aria-hidden="true" />}
+          {t(`canvas.next.step.${s.key}`)}
+          {s.done && (
+            <span className="sr-only">
+              {", "}
+              {t("canvas.next.stepDone")}
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 type ScriptNextProps = {
   id: string;
   hasText: boolean;
@@ -514,7 +553,13 @@ function ScriptNext({
     split: t(stale ? "canvas.script.resplit" : "canvas.script.split"),
     draw: t("canvas.script.drawAll"),
     clips: t("canvas.script.makeClips"),
-    film: t(hasFilm ? "canvas.script.openFilm" : "canvas.script.goFilm"),
+    // The 成片 card is there from the split on: the button takes to it (去拼成片)
+    // until the film is made, then it is for looking at it (查看成片).
+    film: t(
+      next.steps.find((s) => s.key === "film")?.done
+        ? "canvas.script.openFilm"
+        : "canvas.script.goFilm",
+    ),
   };
   const run: Record<string, () => void> = {
     write: () => ops.startEdit(id, "text"),
@@ -559,35 +604,7 @@ function ScriptNext({
   ].filter((m) => m.key !== action);
   return (
     <footer className="doc-foot doc-next">
-      <ol
-        className="doc-steps"
-        aria-label={t("canvas.next.progress")}
-        data-next-progress
-        data-nodrag
-      >
-        {next.steps.map((s) => (
-          <li
-            key={s.key}
-            className={
-              "doc-step" +
-              (s.done ? " is-done" : "") +
-              (s.key === next.current ? " is-current" : "")
-            }
-            data-step={s.key}
-            data-done={s.done ? "true" : "false"}
-            aria-current={s.key === next.current ? "step" : undefined}
-          >
-            {s.done && <CheckOutlined aria-hidden="true" />}
-            {t(`canvas.next.step.${s.key}`)}
-            {s.done && (
-              <span className="sr-only">
-                {", "}
-                {t("canvas.next.stepDone")}
-              </span>
-            )}
-          </li>
-        ))}
-      </ol>
+      <NextSteps next={next} />
       <div className="doc-status" data-nodrag>
         {left && <span>{left}</span>}
       </div>
