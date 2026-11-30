@@ -8,8 +8,10 @@ import { useI18n } from "../i18n";
 import type { CanvasCard, ClipState, FilmState, ShotImageState } from "../api";
 import type { Corner, Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
+import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
 import { FilmDoc, type FilmStats } from "./FilmCard";
+import type { SlotInfo } from "./LinkSlot";
 import {
   ScriptDoc,
   ShotDoc,
@@ -23,7 +25,14 @@ const corners: Corner[] = ["nw", "ne", "sw", "se"];
 /** What a 文字稿 card needs to know besides itself. */
 export type ScriptInfo = Pick<
   ScriptProps,
-  "split" | "shotCount" | "stale" | "canDraw" | "canClip" | "hasFilm" | "next"
+  | "split"
+  | "shotCount"
+  | "stale"
+  | "canDraw"
+  | "canClip"
+  | "hasFilm"
+  | "next"
+  | "slot"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -44,6 +53,7 @@ export type ShotInfo = {
   hasNext: boolean;
   /** A last frame of this shot is being cut out. */
   framing: boolean;
+  slot: SlotInfo;
 };
 
 /** And a 成片 card. */
@@ -51,6 +61,8 @@ export type FilmInfo = {
   /** The script's own place among the scripts of the canvas (from 1), for the accessible name. */
   scriptNo: number;
   stats: FilmStats;
+  /** The progress of the script's way and its main button (see nextStep.ts). */
+  next?: NextStep;
   /** Only the states of this card's own films. */
   states: Map<string, FilmState>;
   /** The script of this card is being split again. */
@@ -157,6 +169,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           canClip={script.canClip}
           hasFilm={script.hasFilm}
           next={script.next}
+          slot={script.slot}
         />
       )}
       {card.kind === "shot" && shot && (
@@ -173,6 +186,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           clipStates={shot.clipStates}
           hasNext={shot.hasNext}
           framing={shot.framing}
+          slot={shot.slot}
         />
       )}
       {card.kind === "film" && film && (
@@ -181,6 +195,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           editing={editing}
           active={tabbable || selected}
           stats={film.stats}
+          next={film.next}
           states={film.states}
           splitting={film.splitting}
           hasFFmpeg={film.hasFFmpeg}

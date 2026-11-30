@@ -40,6 +40,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
+import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import type { Tier } from "./geometry";
 import {
   IMAGES_PER_REQUEST,
@@ -63,6 +64,9 @@ export type CardOps = {
   drawScript: (id: string) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
+  // 角色图 and 参考图 slots (0.9.6)
+  pickLink: (id: string) => void;
+  unlink: (linkID: string) => void;
   // 片段 (0.9.2)
   makeClip: (id: string, replaces?: string) => void;
   makeClips: (scriptID: string) => void;
@@ -363,6 +367,8 @@ export type ScriptProps = {
   hasFilm: boolean;
   /** The progress and the main button (see nextStep.ts). */
   next: NextStep;
+  /** Its 角色图 slot. */
+  slot: SlotInfo;
   ops: CardOps;
 };
 
@@ -377,6 +383,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   canClip,
   hasFilm,
   next,
+  slot,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
@@ -423,6 +430,14 @@ export const ScriptDoc = memo(function ScriptDoc({
         ops={ops}
         lines={4}
       />
+      <LinkSlot
+        id={card.id}
+        role="character"
+        slot={slot}
+        tab={tab}
+        onAdd={ops.pickLink}
+        onRemove={ops.unlink}
+      />
       <ScriptNext
         id={card.id}
         hasText={!!text.trim()}
@@ -439,6 +454,45 @@ export const ScriptDoc = memo(function ScriptDoc({
     </div>
   );
 });
+
+/**
+ * The progress of a script's way (文字稿 → 镜头 → 出图 → 片段 → 成片), what is
+ * done ticked. The 文字稿 card and the 成片 card show the same one.
+ */
+export function NextSteps({ next }: { next: NextStep }) {
+  const { t } = useI18n();
+  return (
+    <ol
+      className="doc-steps"
+      aria-label={t("canvas.next.progress")}
+      data-next-progress
+      data-nodrag
+    >
+      {next.steps.map((s) => (
+        <li
+          key={s.key}
+          className={
+            "doc-step" +
+            (s.done ? " is-done" : "") +
+            (s.key === next.current ? " is-current" : "")
+          }
+          data-step={s.key}
+          data-done={s.done ? "true" : "false"}
+          aria-current={s.key === next.current ? "step" : undefined}
+        >
+          {s.done && <CheckOutlined aria-hidden="true" />}
+          {t(`canvas.next.step.${s.key}`)}
+          {s.done && (
+            <span className="sr-only">
+              {", "}
+              {t("canvas.next.stepDone")}
+            </span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 type ScriptNextProps = {
   id: string;
@@ -499,7 +553,13 @@ function ScriptNext({
     split: t(stale ? "canvas.script.resplit" : "canvas.script.split"),
     draw: t("canvas.script.drawAll"),
     clips: t("canvas.script.makeClips"),
-    film: t(hasFilm ? "canvas.script.openFilm" : "canvas.script.goFilm"),
+    // The 成片 card is there from the split on: the button takes to it (去拼成片)
+    // until the film is made, then it is for looking at it (查看成片).
+    film: t(
+      next.steps.find((s) => s.key === "film")?.done
+        ? "canvas.script.openFilm"
+        : "canvas.script.goFilm",
+    ),
   };
   const run: Record<string, () => void> = {
     write: () => ops.startEdit(id, "text"),
@@ -544,35 +604,7 @@ function ScriptNext({
   ].filter((m) => m.key !== action);
   return (
     <footer className="doc-foot doc-next">
-      <ol
-        className="doc-steps"
-        aria-label={t("canvas.next.progress")}
-        data-next-progress
-        data-nodrag
-      >
-        {next.steps.map((s) => (
-          <li
-            key={s.key}
-            className={
-              "doc-step" +
-              (s.done ? " is-done" : "") +
-              (s.key === next.current ? " is-current" : "")
-            }
-            data-step={s.key}
-            data-done={s.done ? "true" : "false"}
-            aria-current={s.key === next.current ? "step" : undefined}
-          >
-            {s.done && <CheckOutlined aria-hidden="true" />}
-            {t(`canvas.next.step.${s.key}`)}
-            {s.done && (
-              <span className="sr-only">
-                {", "}
-                {t("canvas.next.stepDone")}
-              </span>
-            )}
-          </li>
-        ))}
-      </ol>
+      <NextSteps next={next} />
       <div className="doc-status" data-nodrag>
         {left && <span>{left}</span>}
       </div>
@@ -678,6 +710,8 @@ export type ShotProps = {
   hasNext: boolean;
   /** A last frame of this shot is being cut out now. */
   framing: boolean;
+  /** Its 参考图 slot. */
+  slot: SlotInfo;
   ops: CardOps;
 };
 
@@ -698,6 +732,7 @@ export const ShotDoc = memo(function ShotDoc({
   clipStates,
   hasNext,
   framing,
+  slot,
   ops,
 }: ShotProps) {
   const { t } = useI18n();
@@ -797,6 +832,15 @@ export const ShotDoc = memo(function ShotDoc({
         ops={ops}
         lines={4}
         locked={splitting}
+      />
+      <LinkSlot
+        id={card.id}
+        role="reference"
+        slot={slot}
+        tab={tab}
+        locked={splitting}
+        onAdd={ops.pickLink}
+        onRemove={ops.unlink}
       />
       <section className="doc-field doc-field-images">
         <div className="doc-label">

@@ -61,6 +61,7 @@ import {
   type Asset,
   type Canvas,
   type CanvasCard,
+  type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
   type CanvasSplit,
@@ -129,7 +130,6 @@ import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
-  FILM_SIZE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
@@ -138,6 +138,7 @@ import {
   UnsentTracker,
   addFilm,
   addLastFrame,
+  addLinks,
   applySplit,
   candidateCount,
   chosenFilmOf,
@@ -145,7 +146,6 @@ import {
   dropFilm,
   filmCardOf,
   filmShotStats,
-  filmSpot,
   filmsMakingIn,
   forgetClipRequests,
   forgetRequests,
@@ -153,9 +153,13 @@ import {
   isScript,
   isShot,
   linkBetween,
+  linkSlot,
+  linkByDrop,
+  linkMidpoint,
+  linkTarget,
+  unlink,
   mergeClipRequests,
   mergeRequestsCounted,
-  newFilmCard,
   newScriptCard,
   nextShotOf,
   ownStates,
@@ -183,13 +187,18 @@ import {
   updateStates,
   VOICES,
   withDependents,
+  withFilmCard,
   yuan,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
+import type { SlotInfo } from "../canvas/LinkSlot";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
 import { CanvasTourLayer, useCanvasTour } from "../canvas/CanvasTour";
 import { TOUR_BUBBLE, revealView } from "../canvas/tour";
 import { captureLastFrame } from "../canvas/frame";
+
+const NO_ASSETS = new Set<string>();
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -485,6 +494,9 @@ function Shortcuts({ className }: { className?: string }) {
 // ---- gestures ------------------------------------------------------------------
 
 type Pt = { x: number; y: number };
+// The card an image being dragged would link to: its role, and whether Alt is
+// down (the target is lit up) or not yet (it only says how).
+type LinkHint = { id: string; role: string; armed: boolean };
 // Every gesture keeps where it started in canvas units (wx, wy) and the screen
 // point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
 // position, so a zoom in the middle of it can be applied again.
@@ -511,6 +523,8 @@ type Gesture =
       moved: boolean;
       dx: number;
       dy: number;
+      // Alt is down: letting go over a script or shot links the image.
+      alt: boolean;
       // A click without a drag: toggle this card off / keep only this card.
       toggleOff?: string;
       only?: string;
@@ -586,6 +600,8 @@ function Editor({
     "" | "pan" | "drag" | "resize" | "box"
   >("");
   const [picker, setPicker] = useState(false);
+  // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
+  const [slotTarget, setSlotTarget] = useState<string | null>(null);
   // The card the keyboard is on (the one stop of the cards in the Tab order).
   const [focusId, setFocusId] = useState("");
   // Leaving with unsaved changes: the question.
@@ -679,6 +695,8 @@ function Editor({
   const tiers = useRef(new Map<string, Tier>());
   const gesture = useRef<Gesture | null>(null);
   const space = useRef(false);
+  const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
+  const hintRef = useRef<LinkHint | null>(null);
   const live = useRef({
     doc,
     selected,
@@ -709,7 +727,14 @@ function Editor({
   const saverRef = useRef(saver);
   saverRef.current = saver;
   const conflict = saver.state === "conflict";
-  live.current = { doc, selected, size, picker, conflict, asking };
+  live.current = {
+    doc,
+    selected,
+    size,
+    picker: picker || slotTarget !== null,
+    conflict,
+    asking,
+  };
   const narrow = size.w > 0 && size.w <= NARROW;
 
   // ---- leaving the page ----
@@ -958,6 +983,31 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
+  /** New image cards for works, placed around the middle of the view. */
+  const imageCardsFor = useCallback(
+    (assets: Asset[], existing: CanvasCard[]): CanvasCard[] => {
+      const v = view.current;
+      const area = live.current.size;
+      const long = newCardLongSide(v.k);
+      const sizes = assets.map((a) => cardSize(a.width, a.height, long));
+      const spots = placeCards(
+        sizes,
+        centerOf(v, area),
+        existing,
+        Math.max(long * 2, (area.w / v.k) * 0.8),
+      );
+      return assets.map((a, i) => ({
+        id: crypto.randomUUID(),
+        kind: "image",
+        x: spots[i].x,
+        y: spots[i].y,
+        w: sizes[i].w,
+        h: sizes[i].h,
+        assetID: a.id,
+      }));
+    },
+    [],
+  );
   const addAssets = useCallback(
     (assets: Asset[]) => {
       if (!assets.length) return;
@@ -968,29 +1018,71 @@ function Editor({
         });
         return;
       }
-      const v = view.current;
-      const area = live.current.size;
-      const long = newCardLongSide(v.k);
-      const sizes = assets.map((a) => cardSize(a.width, a.height, long));
-      const spots = placeCards(
-        sizes,
-        centerOf(v, area),
-        d.cards,
-        Math.max(long * 2, (area.w / v.k) * 0.8),
-      );
-      const added: CanvasCard[] = assets.map((a, i) => ({
-        id: crypto.randomUUID(),
-        kind: "image",
-        x: spots[i].x,
-        y: spots[i].y,
-        w: sizes[i].w,
-        h: sizes[i].h,
-        assetID: a.id,
-      }));
+      const added = imageCardsFor(assets, d.cards);
       change({ ...d, cards: [...d.cards, ...added] });
       select(new Set(added.map((c) => c.id)));
     },
-    [change, select, notification, t],
+    [change, select, notification, t, imageCardsFor],
+  );
+  // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
+  const pickLink = useCallback((id: string) => setSlotTarget(id), []);
+  const unlinkSlot = useCallback(
+    (linkID: string) => {
+      const d = hist.current.present;
+      if (!d.links.some((l) => l.id === linkID)) return;
+      change({ ...d, links: d.links.filter((l) => l.id !== linkID) });
+      setAnnouncement(t("canvas.slot.removed"));
+    },
+    [change, t],
+  );
+  /**
+   * Link the ticked pictures to the card whose slot was opened. A picture from
+   * the works goes on the canvas as an image card first (or the card it already
+   * has is used), and the cards and the links are one change: one undo step.
+   */
+  const confirmLink = useCallback(
+    (picks: LinkPick[]) => {
+      const target = slotTarget;
+      if (!target || !picks.length) return;
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === target);
+      const slot = card && linkSlot(d, card);
+      if (!card || !slot) return;
+      const have = new Map<string, string>();
+      for (const c of d.cards)
+        if (c.kind === "image") have.set(c.assetID, c.id);
+      const fresh = picks.flatMap((p) =>
+        !p.cardID && !have.has(p.assetID) && p.asset ? [p.asset] : [],
+      );
+      if (d.cards.length + fresh.length > MAX_CARDS) {
+        notification.warning({
+          message: t("canvas.cardsMax", { max: MAX_CARDS }),
+        });
+        return;
+      }
+      const added = imageCardsFor(fresh, d.cards);
+      const made = new Map(fresh.map((a, i) => [a.id, added[i].id]));
+      const ids = picks.flatMap((p) => {
+        const id = p.cardID ?? have.get(p.assetID) ?? made.get(p.assetID);
+        return id ? [id] : [];
+      });
+      const next = addLinks(
+        { ...d, cards: [...d.cards, ...added] },
+        target,
+        ids,
+      );
+      if (next.links === d.links) return;
+      change(next);
+      setAnnouncement(
+        t(
+          slot.role === "character"
+            ? "canvas.slot.addedCharacter"
+            : "canvas.slot.addedReference",
+          { count: next.links.length - d.links.length },
+        ),
+      );
+    },
+    [slotTarget, change, notification, t, imageCardsFor],
   );
   const importLocal = async () => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -1170,13 +1262,16 @@ function Editor({
         continue;
       }
       // Only this script's cards change: whatever else was done meanwhile stays.
-      const next = applySplit(
+      // The 成片 card goes with it (the same step) when the script has none:
+      // the end of the way is there from the start.
+      const split = applySplit(
         present,
         job,
         () => crypto.randomUUID(),
         lineRef.current.ratio,
       );
-      if (!next) continue;
+      if (!split) continue;
+      const next = withFilmCard(split, job.cardID, () => crypto.randomUUID());
       // What is typed next is a step of its own, not part of the split's.
       editSession.current = "";
       change(next);
@@ -1959,14 +2054,10 @@ function Editor({
         });
         return;
       }
-      const [spot] = placeCards(
-        [FILM_SIZE],
-        filmSpot(d.cards, script),
-        d.cards,
-        FILM_SIZE.w * 2,
-      );
-      const card = newFilmCard(crypto.randomUUID(), scriptID, spot);
-      change({ ...d, cards: [...d.cards, card] });
+      const next = withFilmCard(d, scriptID, () => crypto.randomUUID());
+      const card = filmCardOf(next.cards, scriptID);
+      if (!card) return;
+      change(next);
       select(new Set([card.id]));
       focusCard(card.id);
     },
@@ -2163,6 +2254,8 @@ function Editor({
     filmExport: (filmID, kind) => void filmExport(filmID, kind),
     filmReveal,
     filmDismiss,
+    pickLink,
+    unlink: unlinkSlot,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -2189,6 +2282,8 @@ function Editor({
       filmExport: (...a) => handlers.current.filmExport(...a),
       filmReveal: (...a) => handlers.current.filmReveal(...a),
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
+      pickLink: (...a) => handlers.current.pickLink(...a),
+      unlink: (...a) => handlers.current.unlink(...a),
     }),
     [],
   );
@@ -2306,6 +2401,8 @@ function Editor({
         : [...d.links, { id: crypto.randomUUID(), ...linkSpec }],
     });
   };
+
+  const cutLink = (id: string) => change(unlink(hist.current.present, id));
 
   // ---- zoom buttons and keys ----
   const zoomTo = useCallback(
@@ -2538,6 +2635,31 @@ function Editor({
     startEdit,
   ]);
 
+  // Alt: an image let go over a script or shot with Alt held is linked to it.
+  // The key does nothing else: on Windows, pressing and letting go of Alt
+  // would move the focus to the window menu. The target lights up the moment
+  // Alt goes down, and goes back when it comes up.
+  useEffect(() => {
+    const onAlt = (e: KeyboardEvent) => {
+      if (e.key !== "Alt") return;
+      const target = e.target as Element | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']"))
+        return;
+      e.preventDefault();
+      const g = gesture.current;
+      if (g?.kind === "drag") {
+        g.alt = e.type === "keydown";
+        dropHintRef.current(g);
+      }
+    };
+    document.addEventListener("keydown", onAlt);
+    document.addEventListener("keyup", onAlt);
+    return () => {
+      document.removeEventListener("keydown", onAlt);
+      document.removeEventListener("keyup", onAlt);
+    };
+  }, []);
+
   // Arrow keys move the selected cards; a run of presses is one undo step.
   function nudge(ids: Set<string>, dx: number, dy: number, by: number) {
     const d = hist.current.present;
@@ -2663,6 +2785,7 @@ function Editor({
         moved: false,
         dx: 0,
         dy: 0,
+        alt: e.altKey,
         toggleOff,
         only,
       };
@@ -2688,6 +2811,30 @@ function Editor({
     el.setPointerCapture(e.pointerId);
     setGesturing(g.kind === "drag" ? "" : g.kind);
   }
+
+  // An image dragged alone over a script or shot says what letting go with Alt
+  // would make of it. Only a change of target or of Alt is a render: the drag
+  // itself stays out of React.
+  function showDropHint(g: Extract<Gesture, { kind: "drag" }>) {
+    let next: LinkHint | null = null;
+    const cards = hist.current.present.cards;
+    const dragged =
+      g.moved && g.ids.length === 1
+        ? cards.find((c) => c.id === g.ids[0])
+        : undefined;
+    if (dragged) {
+      const target = linkTarget(cards, dragged, world(g.last));
+      const spec = target && linkBetween(dragged, target);
+      if (target && spec)
+        next = { id: target.id, role: spec.role, armed: g.alt };
+    }
+    const was = hintRef.current;
+    if (was?.id === next?.id && was?.armed === next?.armed) return;
+    hintRef.current = next;
+    setLinkHint(next);
+  }
+  const dropHintRef = useRef(showDropHint);
+  dropHintRef.current = showDropHint;
 
   // Applies the pointer at p (stage pixels) to the gesture. Called for every
   // pointer move, and again after the wheel zoomed in the middle of it.
@@ -2715,6 +2862,7 @@ function Editor({
         if (el)
           el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
       }
+      showDropHint(g);
     } else if (g.kind === "resize") {
       if (!g.began && slow) return;
       g.began = true;
@@ -2754,6 +2902,7 @@ function Editor({
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const g = gesture.current;
+    if (g?.kind === "drag") g.alt = e.altKey;
     if (g) applyGesture(g, point(e));
   }
 
@@ -2765,6 +2914,10 @@ function Editor({
     if (!g) return;
     gesture.current = null;
     setGesturing("");
+    if (hintRef.current) {
+      hintRef.current = null;
+      setLinkHint(null);
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
     const d = hist.current.present;
@@ -2776,7 +2929,26 @@ function Editor({
       } else if (g.clearOnClick && !cancelled && live.current.selected.size)
         select(new Set());
     } else if (g.kind === "drag") {
-      if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
+      const putBack = () => {
+        for (const id of g.ids) {
+          const o = g.origin.get(id)!;
+          const el = cardEls.current.get(id);
+          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
+        }
+      };
+      // Let go with Alt held over a script or shot: an image that is alone is
+      // linked to it (one step) and goes back to where it was.
+      const dragged =
+        g.ids.length === 1 ? d.cards.find((c) => c.id === g.ids[0]) : undefined;
+      const target =
+        g.moved && !cancelled && e.altKey && dragged
+          ? linkTarget(d.cards, dragged, world(point(e)))
+          : null;
+      if (target && dragged) {
+        putBack();
+        const next = linkByDrop(d, dragged, target);
+        if (next !== d) change(next);
+      } else if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
         change({
           ...d,
           cards: d.cards.map((c) => {
@@ -2785,11 +2957,7 @@ function Editor({
           }),
         });
       } else if (g.moved) {
-        for (const id of g.ids) {
-          const o = g.origin.get(id)!;
-          const el = cardEls.current.get(id);
-          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
-        }
+        putBack();
       } else if (!cancelled) {
         if (g.toggleOff) {
           const next = new Set(live.current.selected);
@@ -2905,12 +3073,58 @@ function Editor({
     for (const c of cards) if (isScript(c)) m.set(c.id, m.size + 1);
     return m;
   }, [cards]);
+  // The 角色图 and 参考图 slots of every 文字稿 and 镜头 card (one pass over the
+  // document, only when its cards or links change).
+  const slots = useMemo(() => {
+    const byID = new Map(doc.cards.map((c) => [c.id, c]));
+    const m = new Map<string, NonNullable<ReturnType<typeof linkSlot>>>();
+    for (const c of doc.cards) {
+      const slot =
+        c.kind === "script" || c.kind === "shot"
+          ? linkSlot(doc, c, byID)
+          : null;
+      if (slot) m.set(c.id, slot);
+    }
+    return m;
+  }, [doc]);
+  const slotInfo = (id: string): SlotInfo => {
+    const s = slots.get(id);
+    const next: SlotInfo = {
+      images: s?.images ?? [],
+      room: s?.room ?? 0,
+      shared: s?.shared ?? 0,
+    };
+    // The same content is the same object, so the card is not drawn again.
+    const old = infos.current.slot.get(id);
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    infos.current.slot.set(id, next);
+    return next;
+  };
   const infos = useRef({
+    slot: new Map<string, SlotInfo>(),
     script: new Map<string, ScriptInfo>(),
     shot: new Map<string, ShotInfo>(),
     film: new Map<string, FilmInfo>(),
     stats: new Map<string, FilmStats>(),
+    next: new Map<string, NextStep>(),
   });
+  // The next step of a script: what its 文字稿 card and its 成片 card both show.
+  // The same answer is the same object, so the cards are not drawn again.
+  const nextOf = (script: CanvasScriptCard): NextStep => {
+    const filmCard = filmCardOf(cards, script.id);
+    const next = scriptNextStep(cards, script, {
+      stale: stale.has(script.id),
+      splitting: splits.get(script.id)?.state === "running",
+      makingImages: waitingShots,
+      makingClips: clipWaitingShots,
+      filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
+      models,
+    });
+    const old = infos.current.next.get(script.id);
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    infos.current.next.set(script.id, next);
+    return next;
+  };
   const keep = <T extends object>(
     cache: Map<string, T>,
     id: string,
@@ -2931,20 +3145,10 @@ function Editor({
     let film: FilmInfo | undefined;
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
-      const filmCard = filmCardOf(cards, c.id);
-      const next = scriptNextStep(cards, c, {
-        stale: stale.has(c.id),
-        splitting: splits.get(c.id)?.state === "running",
-        makingImages: waitingShots,
-        makingClips: clipWaitingShots,
-        filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
-        models,
-      });
-      // The same answer is the same object, so the card is not drawn again.
-      const old = infos.current.script.get(c.id)?.next;
       script = keep(infos.current.script, c.id, {
-        next: old && JSON.stringify(old) === JSON.stringify(next) ? old : next,
+        next: nextOf(c),
         no: scriptNo.get(c.id) ?? n,
+        slot: slotInfo(c.id),
         split: splits.get(c.id),
         shotCount: count,
         hasFilm: filmScripts.has(c.id),
@@ -2986,6 +3190,7 @@ function Editor({
         ),
         hasNext: !!nextShotOf(cards, c),
         framing: framing.has(c.id),
+        slot: slotInfo(c.id),
       });
     } else if (isFilm(c)) {
       // The same numbers give the same object, so the card is not drawn again.
@@ -3000,9 +3205,11 @@ function Editor({
           ? old
           : raw;
       infos.current.stats.set(c.id, stats);
+      const owner = cards.find((x) => x.id === c.scriptID);
       film = keep(infos.current.film, c.id, {
         scriptNo: scriptNo.get(c.scriptID) ?? 0,
         stats,
+        next: owner && isScript(owner) ? nextOf(owner) : undefined,
         states: ownStates(
           infos.current.film.get(c.id)?.states,
           c.films,
@@ -3035,6 +3242,11 @@ function Editor({
       new Set(cards.flatMap((c) => (c.kind === "image" ? [c.assetID] : []))),
     [cards],
   );
+  // The slot whose picker is open; the last one stays while the picker closes.
+  const openSlot = slotTarget ? slots.get(slotTarget) : undefined;
+  const lastSlot = useRef<typeof openSlot>(undefined);
+  if (openSlot) lastSlot.current = openSlot;
+  const shownSlot = openSlot ?? lastSlot.current;
   const cardAt = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const step = gridStep(shown.k);
   const stageStyle: CSSProperties = {
@@ -3294,19 +3506,62 @@ function Editor({
                 const a = cardAt.get(l.from);
                 const b = cardAt.get(l.to);
                 if (!a || !b) return null;
+                const at = {
+                  x1: a.x + a.w / 2,
+                  y1: a.y + a.h / 2,
+                  x2: b.x + b.w / 2,
+                  y2: b.y + b.h / 2,
+                };
+                const m = linkMidpoint(a, b);
+                const r = 11 / shown.k;
                 return (
-                  <line
-                    key={l.id}
-                    className={`is-${l.role}`}
-                    x1={a.x + a.w / 2}
-                    y1={a.y + a.h / 2}
-                    x2={b.x + b.w / 2}
-                    y2={b.y + b.h / 2}
-                  />
+                  <g key={l.id} className="canvas-link">
+                    <line className={`is-${l.role}`} {...at} />
+                    <line className="canvas-link-hit" {...at} />
+                    <g
+                      className="canvas-link-x"
+                      data-nodrag
+                      data-link={l.id}
+                      transform={`translate(${m.x} ${m.y})`}
+                      onClick={() => cutLink(l.id)}
+                    >
+                      <title>{t("canvas.link.remove")}</title>
+                      <circle r={r} />
+                      <path
+                        d={`M ${-r * 0.4} ${-r * 0.4} L ${r * 0.4} ${r * 0.4} M ${r * 0.4} ${-r * 0.4} L ${-r * 0.4} ${r * 0.4}`}
+                      />
+                    </g>
+                  </g>
                 );
               })}
             </svg>
             {visible}
+            {linkHint &&
+              (() => {
+                const c = cardAt.get(linkHint.id);
+                if (!c) return null;
+                return (
+                  <div
+                    className={
+                      "canvas-link-hint" + (linkHint.armed ? " is-armed" : "")
+                    }
+                    aria-hidden="true"
+                    style={{
+                      transform: `translate(${c.x}px, ${c.y}px)`,
+                      width: c.w,
+                      height: c.h,
+                    }}
+                  >
+                    <span>
+                      {t(
+                        linkHint.role === "character"
+                          ? "canvas.link.dropCharacter"
+                          : "canvas.link.dropReference",
+                      )}
+                    </span>
+                  </div>
+                );
+              })()}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           {!cards.length && (
@@ -3588,6 +3843,18 @@ function Editor({
         onClose={() => setPicker(false)}
         onAdd={addAssets}
         onCanvas={onCanvas}
+      />
+      <LinkPicker
+        open={!!openSlot}
+        role={shownSlot?.role ?? "reference"}
+        room={shownSlot?.room ?? 0}
+        counted={shownSlot?.counted ?? NO_ASSETS}
+        cards={cards.flatMap((c) =>
+          c.kind === "image" ? [{ cardID: c.id, assetID: c.assetID }] : [],
+        )}
+        onCanvas={onCanvas}
+        onClose={() => setSlotTarget(null)}
+        onConfirm={confirmLink}
       />
       <Modal
         open={conflict}

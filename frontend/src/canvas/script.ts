@@ -12,7 +12,7 @@ import type {
   FilmState,
   ShotImageState,
 } from "../api";
-import type { Rect } from "./geometry";
+import { placeCards, type Rect } from "./geometry";
 
 export const SCRIPT_MAX = 3000;
 export const LOOK_MAX = 1000;
@@ -31,14 +31,14 @@ export const MAX_REFERENCES = 4;
 export const MAX_MISSED = MAX_REQUESTS * IMAGES_PER_REQUEST;
 
 /** The size a new card has (canvas units); the page scales the contents with the card. */
-export const SCRIPT_SIZE = { w: 380, h: 400 };
+export const SCRIPT_SIZE = { w: 380, h: 448 };
 export const SHOT_SIZE = { w: 340, h: 600 };
 /**
  * The part of a shot card that is not the pictures and not the lines of text
  * (the 旁白 and the 画面说明 show up to four lines each), the height of a line,
  * and the width of one picture.
  */
-const SHOT_BASE_H = 140;
+const SHOT_BASE_H = 188;
 const LINE_H = 19.5;
 const THUMB_W = 154;
 /** The most lines the two texts of a shot card show together, and the least a card is made for. */
@@ -500,6 +500,153 @@ export function linkBetween(a: CanvasCard, b: CanvasCard) {
   return null;
 }
 
+/** One picture in a slot of a card: the link, the image card and its asset. */
+export type LinkedImage = { linkID: string; cardID: string; assetID: string };
+export type LinkSlot = NonNullable<ReturnType<typeof linkSlot>>;
+
+/**
+ * The slot of a 文字稿 card (its 角色图) or a 镜头 card (its 参考图), 0.9.6:
+ * the images linked to the card and how many more fit. The cap is the one the
+ * program draws with (internal/core/canvas_images.go maxShotReferences): at most
+ * MAX_REFERENCES pictures go along with a shot, the 角色图 of its script first,
+ * then its own 参考图, the same picture counted once. So a script's slot holds
+ * MAX_REFERENCES, and a shot's room is what the 角色图 of its script leave
+ * (`shared` of them are counted). Null for the other cards.
+ */
+export function linkSlot(
+  doc: Doc,
+  card: CanvasCard,
+  byID = new Map(doc.cards.map((c) => [c.id, c])),
+) {
+  const role =
+    card.kind === "script"
+      ? ("character" as const)
+      : card.kind === "shot"
+        ? ("reference" as const)
+        : null;
+  if (!role) return null;
+  const imagesOf = (to: string, r: string): LinkedImage[] =>
+    doc.links.flatMap((l) => {
+      const from = byID.get(l.from);
+      return l.to === to && l.role === r && from?.kind === "image"
+        ? [{ linkID: l.id, cardID: from.id, assetID: from.assetID }]
+        : [];
+    });
+  const images = imagesOf(card.id, role);
+  const characters =
+    card.kind === "shot" ? imagesOf(card.scriptID, "character") : [];
+  const shared = new Set(characters.map((i) => i.assetID)).size;
+  const counted = new Set([...characters, ...images].map((i) => i.assetID));
+  return {
+    role,
+    images,
+    /** How many places the 角色图 of the script take (a shot only). */
+    shared,
+    /** The pictures that take a place (each counted once). */
+    counted,
+    room: Math.max(0, MAX_REFERENCES - counted.size),
+  };
+}
+
+/**
+ * The document with the image cards `sourceIDs` linked to the card `targetID`
+ * (as its 角色图 or 参考图), in that order. Links that exist are skipped, and
+ * only as many go in as the slot has room for (a picture that is counted
+ * already takes no place). The same object when nothing is added.
+ */
+export function addLinks(doc: Doc, targetID: string, sourceIDs: string[]): Doc {
+  const target = doc.cards.find((c) => c.id === targetID);
+  const slot = target && linkSlot(doc, target);
+  if (!slot) return doc;
+  const byID = new Map(doc.cards.map((c) => [c.id, c]));
+  const counted = new Set(slot.counted);
+  const have = new Set(slot.images.map((i) => i.cardID));
+  const added: CanvasLink[] = [];
+  for (const id of sourceIDs) {
+    const from = byID.get(id);
+    if (from?.kind !== "image" || have.has(id)) continue;
+    if (!counted.has(from.assetID) && counted.size >= MAX_REFERENCES) continue;
+    counted.add(from.assetID);
+    have.add(id);
+    added.push({
+      id: crypto.randomUUID(),
+      from: id,
+      to: targetID,
+      role: slot.role,
+    });
+  }
+  return added.length ? { ...doc, links: [...doc.links, ...added] } : doc;
+}
+
+/**
+ * The card an image dragged to the world point p would link to: the topmost
+ * card under p that takes it (a script, as a character image, or a shot, as a
+ * reference image). Another image lying there does not block the card below it.
+ */
+export function linkTarget(
+  cards: CanvasCard[],
+  dragged: CanvasCard,
+  p: { x: number; y: number },
+): CanvasCard | null {
+  if (dragged.kind !== "image") return null;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i];
+    if (c.id === dragged.id) continue;
+    if (p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
+    if (linkBetween(dragged, c)) return c;
+  }
+  return null;
+}
+
+/**
+ * The document with the link an Alt-drop makes: the image to the card it was
+ * dropped on. The cards are untouched (the image stays where it was), so this
+ * is one history step. The same document comes back when the two do not go
+ * together or are linked that way already.
+ */
+export function linkByDrop(
+  doc: Doc,
+  image: CanvasCard,
+  target: CanvasCard,
+  newID: () => string = () => crypto.randomUUID(),
+): Doc {
+  const spec = linkBetween(image, target);
+  if (!spec) return doc;
+  const there = doc.links.some(
+    (l) => l.from === spec.from && l.to === spec.to && l.role === spec.role,
+  );
+  if (there) return doc;
+  return { ...doc, links: [...doc.links, { id: newID(), ...spec }] };
+}
+
+/** The document without one link (the same document when there is none such). */
+export function unlink(doc: Doc, linkID: string): Doc {
+  if (!doc.links.some((l) => l.id === linkID)) return doc;
+  return { ...doc, links: doc.links.filter((l) => l.id !== linkID) };
+}
+
+/**
+ * Where the mark to cut a link goes: the middle of the part of the line that
+ * shows between the two cards (the line runs centre to centre, under the
+ * cards). The middle of the two centres when the cards touch.
+ */
+export function linkMidpoint(a: Rect, b: Rect): { x: number; y: number } {
+  const ax = a.x + a.w / 2;
+  const ay = a.y + a.h / 2;
+  const dx = b.x + b.w / 2 - ax;
+  const dy = b.y + b.h / 2 - ay;
+  // The share of the line a rectangle's half size takes up along it.
+  const share = (r: Rect) =>
+    Math.min(
+      dx ? r.w / 2 / Math.abs(dx) : Infinity,
+      dy ? r.h / 2 / Math.abs(dy) : Infinity,
+    );
+  const out = share(a);
+  const into = 1 - share(b);
+  const t = out < into ? (out + into) / 2 : 0.5;
+  return { x: ax + dx * t, y: ay + dy * t };
+}
+
 // ---- image requests on a shot -----------------------------------------------------------------------
 
 /**
@@ -849,15 +996,49 @@ export function newFilmCard(
 }
 
 /**
- * Where a new 成片 card of a script is wanted: below the script and its shots,
- * the left edges level. Returns the middle of the card.
+ * Where a new 成片 card of a script is wanted (0.9.6): at the end of the row
+ * of shots, its top level with them, so the end of the way is seen at once.
+ * With more than a row of shots it is the end of the first row. Returns the
+ * middle of the card.
  */
 export function filmSpot(cards: CanvasCard[], script: CanvasScriptCard) {
-  const mine = [script, ...shotsOf(cards, script.id)];
-  const bottom = Math.max(...mine.map((c) => c.y + c.h));
+  const shots = shotsOf(cards, script.id);
+  let left = script.x + script.w;
+  let top = script.y;
+  if (shots.length) {
+    top = Math.min(...shots.map((s) => s.y));
+    const band = Math.min(...shots.map((s) => s.h)) / 2;
+    const row = shots.filter((s) => s.y - top < band);
+    left = Math.max(...row.map((s) => s.x + s.w));
+  }
   return {
-    x: script.x + FILM_SIZE.w / 2,
-    y: bottom + FILM_GAP + FILM_SIZE.h / 2,
+    x: left + FILM_GAP + FILM_SIZE.w / 2,
+    y: top + FILM_SIZE.h / 2,
+  };
+}
+
+/**
+ * The document with a 成片 card for the script, when it has none: at filmSpot
+ * (moved off any card in the way). The card is what a split adds after its
+ * shots, and what the script's button adds when the card was deleted. A script
+ * that is not there, one that has a card already, or a canvas without room
+ * (the shots matter more) gives the same document back.
+ */
+export function withFilmCard(doc: Doc, scriptID: string, newID: () => string) {
+  const script = doc.cards.find((c) => c.id === scriptID && isScript(c)) as
+    | CanvasScriptCard
+    | undefined;
+  if (!script || filmCardOf(doc.cards, scriptID)) return doc;
+  if (doc.cards.length + 1 > MAX_CARDS) return doc;
+  const [spot] = placeCards(
+    [FILM_SIZE],
+    filmSpot(doc.cards, script),
+    doc.cards,
+    FILM_SIZE.w * 2,
+  );
+  return {
+    ...doc,
+    cards: [...doc.cards, newFilmCard(newID(), scriptID, spot)],
   };
 }
 

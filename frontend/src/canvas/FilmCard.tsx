@@ -16,7 +16,14 @@ import {
 } from "@ant-design/icons";
 import { useI18n, type MessageKey } from "../i18n";
 import type { CanvasFilmCard, FilmState } from "../api";
-import { Player, TextField, type CardOps, type Field } from "./TextCards";
+import {
+  NextSteps,
+  Player,
+  TextField,
+  type CardOps,
+  type Field,
+} from "./TextCards";
+import type { NextStep } from "./nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
   FILM_TITLE_MAX,
@@ -41,6 +48,8 @@ export type FilmProps = {
   active: boolean;
   /** What the script's shots have to give: how many clips, which are missing. */
   stats: FilmStats;
+  /** The progress of the script's way and its main button (see nextStep.ts). */
+  next?: NextStep;
   /** The state of the films written on the card, by film id. */
   states: Map<string, FilmState>;
   /** The script of this card is being split again: its shots are about to be replaced. */
@@ -152,6 +161,7 @@ export const FilmDoc = memo(function FilmDoc({
   editing,
   active,
   stats,
+  next,
   states,
   splitting,
   hasFFmpeg,
@@ -180,6 +190,10 @@ export const FilmDoc = memo(function FilmDoc({
   const pct = Math.round((making?.progress ?? 0) * 100);
   const canMake =
     hasFFmpeg && !makingID && !splitting && stats.total > 0 && !lacking;
+  // Making the film is the main button when the clips are all there (the step
+  // the script's own main button is for); before that it only waits.
+  const main = next?.main;
+  const isMain = !next || (main?.kind === "action" && main.action === "film");
   const number = (id: string) => films.indexOf(id) + 1;
   return (
     <div className="doc doc-film">
@@ -483,12 +497,14 @@ export const FilmDoc = memo(function FilmDoc({
           );
         })}
       </section>
-      <footer className="doc-foot">
+      <footer className="doc-foot doc-next">
+        {next && <NextSteps next={next} />}
         <div className="doc-status" />
         <div className="doc-actions">
           <Button
             size="small"
-            type="primary"
+            type={isMain ? "primary" : "default"}
+            data-next-main={isMain && next ? "film" : undefined}
             icon={<PlaySquareOutlined aria-hidden="true" />}
             disabled={!canMake}
             tabIndex={tab}
