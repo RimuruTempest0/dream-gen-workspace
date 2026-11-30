@@ -42,6 +42,11 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 const scriptCard = () => page.locator(".canvas-card.is-script");
 const shotCards = () => page.locator(".canvas-card.is-shot");
 const filmCard = () => page.locator(".canvas-card.is-film");
+/** An action of the 文字稿 card that is under 更多 (not the main button). */
+async function fromMore(name: string) {
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -236,7 +241,8 @@ test("a canvas with a script and two shots that have pictures but no clips", asy
 });
 
 test("the script's button makes a 成片 card below the shots; it says which shots have no clip and does not start", async () => {
-  await scriptCard().getByRole("button", { name: "拼成片" }).click();
+  // No clips yet: making them is the main button, the 成片 is under 更多.
+  await fromMore("拼成片");
   await expect(filmCard()).toHaveCount(1);
   await expect(filmCard()).toHaveAccessibleName(/成片卡片，文字稿 1/);
   await expect(filmCard()).toContainText("0/2 个镜头有片段");
@@ -249,10 +255,9 @@ test("the script's button makes a 成片 card below the shots; it says which sho
   expect(film.x).toBe(0);
   expect(film.y).toBeGreaterThanOrEqual(520);
   // The button of the script goes to the card now (it makes no second one).
-  await expect(
-    scriptCard().getByRole("button", { name: "查看成片" }),
-  ).toBeVisible();
-  await scriptCard().getByRole("button", { name: "查看成片" }).click();
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await expect(page.getByRole("menuitem", { name: "查看成片" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "查看成片" }).click();
   await expect(filmCard()).toHaveCount(1);
   expect((await stored()).cards.filter((c) => c.kind === "film")).toHaveLength(
     1,

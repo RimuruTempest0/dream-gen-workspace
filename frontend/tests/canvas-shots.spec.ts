@@ -53,6 +53,11 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const scriptCard = () => page.locator(".canvas-card.is-script");
 const shotCards = () => page.locator(".canvas-card.is-shot");
+/** An action of the 文字稿 card that is under 更多 (not the main button). */
+async function fromMore(name: string) {
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -366,14 +371,16 @@ test("drawing asks how many images, shows the wait, and offers the candidates", 
     "二十多岁的女孩，白色毛衣，长发；暖色胶片感，清晨柔光\n画面：清晨的海边，风很，镜头缓缓推进\n画面里不要出现字幕、标题或任何文字。",
   );
   expect(imageRequests[0].size).toBe("1024x1792");
-  // The first is the chosen one until another is picked.
+  // None is chosen until one is picked, and the card asks for a pick.
   const thumbs = first.locator(".doc-thumb[aria-pressed]");
-  await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "false");
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("[data-pick-hint]")).toHaveText("点一张选用");
   await expect(first.getByRole("button", { name: "再出 2 张" })).toBeEnabled();
   await thumbs.nth(1).click();
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true");
   await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("[data-pick-hint]")).toHaveCount(0);
   await expect(thumbs.nth(1)).toHaveAccessibleName(/候选图 2.*已挑中/);
   // The chosen one is marked in words too, and the other one steps back.
   await expect(thumbs.nth(1).locator(".doc-chosen")).toContainText("已挑中");
@@ -402,7 +409,8 @@ test("a picked candidate is one undo step, and images that arrive stay when undo
   const first = shotCards().first();
   const thumbs = first.locator(".doc-thumb[aria-pressed]");
   await page.getByRole("button", { name: "撤销" }).click();
-  await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("[data-pick-hint]")).toBeVisible();
   await expect(thumbs).toHaveCount(2);
   await page.getByRole("button", { name: "重做" }).click();
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true");
@@ -549,8 +557,10 @@ test("leaving the page does not lose the images or a split that were still being
   await expect(shotCards()).toHaveCount(4, { timeout: 15000 });
   await expect(shotCards().last()).toContainText("海面很静。");
   await expect(shotCards().first()).not.toContainText("文字稿已改");
+  // The text matches the shots again: splitting is no longer the main button.
+  await expect(scriptCard().locator('[data-next-main="split"]')).toHaveCount(0);
   await expect(
-    scriptCard().getByRole("button", { name: "拆成镜头" }),
+    scriptCard().getByRole("button", { name: "更多" }),
   ).toBeVisible();
   await saved();
   // And it is not applied a second time on the next visit.
@@ -800,7 +810,7 @@ test("a split waits for images being made, and while it runs its shots cannot be
   await expect(first).toContainText("生成中");
   // Splitting now would replace the shots the images are for: refused, with the reason.
   const before = llmRequests.length;
-  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await fromMore("重新拆镜头");
   await expect(page.getByText("有 1 个镜头还在出图")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(llmRequests).toHaveLength(before);
@@ -810,7 +820,7 @@ test("a split waits for images being made, and while it runs its shots cannot be
   imageDelay = 0;
   // A split that runs: the shots it will replace say so and cannot be used.
   llmDelay = 3500;
-  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await fromMore("重新拆镜头");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "拆成镜头" })
@@ -828,9 +838,13 @@ test("a split waits for images being made, and while it runs its shots cannot be
   await expect(
     first.locator(".doc-thumb[aria-pressed]").first(),
   ).toBeDisabled();
+  // The main button is the split that runs; the rest under 更多 cannot be used.
+  await expect(scriptCard().locator('[data-next-main="busy"]')).toBeVisible();
+  await scriptCard().getByRole("button", { name: "更多" }).click();
   await expect(
-    scriptCard().getByRole("button", { name: "为全部镜头出图" }),
-  ).toBeDisabled();
+    page.getByRole("menuitem", { name: "为全部镜头再出一轮图" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
   llmDelay = 0;
   // The new shots take their place and are free to use.
   await expect(shotCards().first()).not.toContainText("正在重新拆镜头", {

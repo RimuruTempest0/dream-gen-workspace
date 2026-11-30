@@ -66,6 +66,10 @@ export function CanvasImageStates(arg1) {
   return window['go']['main']['App']['CanvasImageStates'](arg1);
 }
 
+export function CanvasModelsReady() {
+  return window['go']['main']['App']['CanvasModelsReady']();
+}
+
 export function ChangeDataDirectory(arg1) {
   return window['go']['main']['App']['ChangeDataDirectory'](arg1);
 }

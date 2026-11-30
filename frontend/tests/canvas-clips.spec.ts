@@ -54,6 +54,11 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 }
 const scriptCard = () => page.locator(".canvas-card.is-script");
 const shotCards = () => page.locator(".canvas-card.is-shot");
+/** An action of the 文字稿 card that is under 更多 (not the main button). */
+async function fromMore(name: string) {
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -317,9 +322,8 @@ test("the confirmation names the clips, the seconds, the estimate and the resend
 });
 
 test("for all shots: the shot without a picture is listed and skipped", async () => {
-  await scriptCard()
-    .getByRole("button", { name: "为全部镜头生成片段" })
-    .click();
+  // Shot 3 has no picture, so drawing is the next step and this is under 更多.
+  await fromMore("为全部镜头生成片段");
   const dialog = confirmDialog();
   await expect(dialog).toContainText("生成 2 个片段？");
   await expect(dialog).toContainText("共 10 秒");
@@ -345,7 +349,7 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   ).toBeVisible();
   await expect(shotCards()).toHaveCount(3);
   await page.keyboard.press("Escape");
-  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await fromMore("重新拆镜头");
   await expect(page.getByText("请等片段出完再重新拆镜头")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => posts.length).toBe(1);

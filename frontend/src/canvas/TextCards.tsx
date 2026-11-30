@@ -15,15 +15,16 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { Button, Tag, Tooltip } from "antd";
+import { Link } from "react-router-dom";
+import { Button, Dropdown, Tag, Tooltip } from "antd";
 import {
   CheckOutlined,
   EditOutlined,
+  EllipsisOutlined,
   FileTextOutlined,
   LoadingOutlined,
   PictureOutlined,
   PlayCircleOutlined,
-  PlaySquareOutlined,
   VideoCameraOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -48,6 +49,8 @@ import {
   chosenClipOf,
   chosenOf,
 } from "./script";
+import { needsPick, type NextStep } from "./nextStep";
+import { modelTabPath } from "../modelConnections";
 
 export type Field = "text" | "look" | "visual" | "title";
 
@@ -358,6 +361,8 @@ export type ScriptProps = {
   canClip: boolean;
   /** The script already has a 成片 card (its button then goes to it). */
   hasFilm: boolean;
+  /** The progress and the main button (see nextStep.ts). */
+  next: NextStep;
   ops: CardOps;
 };
 
@@ -371,6 +376,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   canDraw,
   canClip,
   hasFilm,
+  next,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
@@ -417,61 +423,242 @@ export const ScriptDoc = memo(function ScriptDoc({
         ops={ops}
         lines={4}
       />
-      <footer className="doc-foot">
-        <div className="doc-status" data-nodrag>
-          {running ? (
-            <span className="doc-busy">
-              <LoadingOutlined aria-hidden="true" />
-              {fill(t("canvas.script.splitting"), {
-                time: <Elapsed since={split!.startedAt} />,
-              })}
-            </span>
-          ) : shotCount > 0 ? (
-            <span>{t("canvas.script.shots", { count: shotCount })}</span>
-          ) : null}
-        </div>
-        <div className="doc-actions">
-          <Button
-            size="small"
-            type={shotCount === 0 || stale ? "primary" : "default"}
-            disabled={running || !text.trim()}
-            tabIndex={tab}
-            onClick={() => ops.split(card.id)}
-          >
-            {t(stale ? "canvas.script.resplit" : "canvas.script.split")}
-          </Button>
-          <Button
-            size="small"
-            icon={<PictureOutlined aria-hidden="true" />}
-            disabled={shotCount === 0 || !canDraw || running}
-            tabIndex={tab}
-            onClick={() => ops.drawScript(card.id)}
-          >
-            {t("canvas.script.drawAll")}
-          </Button>
-          <Button
-            size="small"
-            icon={<VideoCameraOutlined aria-hidden="true" />}
-            disabled={shotCount === 0 || !canClip || running}
-            tabIndex={tab}
-            onClick={() => ops.makeClips(card.id)}
-          >
-            {t("canvas.script.makeClips")}
-          </Button>
-          <Button
-            size="small"
-            icon={<PlaySquareOutlined aria-hidden="true" />}
-            disabled={shotCount === 0 || running}
-            tabIndex={tab}
-            onClick={() => ops.makeFilm(card.id)}
-          >
-            {t(hasFilm ? "canvas.script.openFilm" : "canvas.script.makeFilm")}
-          </Button>
-        </div>
-      </footer>
+      <ScriptNext
+        id={card.id}
+        hasText={!!text.trim()}
+        split={split}
+        shotCount={shotCount}
+        stale={stale}
+        canDraw={canDraw}
+        canClip={canClip}
+        hasFilm={hasFilm}
+        next={next}
+        tab={tab}
+        ops={ops}
+      />
     </div>
   );
 });
+
+type ScriptNextProps = {
+  id: string;
+  hasText: boolean;
+  split?: CanvasSplit;
+  shotCount: number;
+  stale: boolean;
+  canDraw: boolean;
+  canClip: boolean;
+  hasFilm: boolean;
+  next: NextStep;
+  tab: number;
+  ops: CardOps;
+};
+
+/**
+ * The foot of a 文字稿 card (0.9.6): the progress (文字稿 → 镜头 → 出图 → 片段 →
+ * 成片, what is done ticked), one main button for the next step (or why there is
+ * none and where to go), and the other actions under 更多. It shows only what
+ * nextStepOf says. The data-next-* attributes are for tests and for the 新手指引.
+ */
+function ScriptNext({
+  id,
+  hasText,
+  split,
+  shotCount,
+  stale,
+  canDraw,
+  canClip,
+  hasFilm,
+  next,
+  tab,
+  ops,
+}: ScriptNextProps) {
+  const { t } = useI18n();
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const running = split?.state === "running";
+  const main = next.main;
+  const shots = (list: number[]) => list.join(t("canvas.next.sep"));
+  const action = main.kind === "action" ? main.action : null;
+  // The words under the main button's row: how many shots, or which are left.
+  const left =
+    main.kind === "action" &&
+    (main.action === "draw" || main.action === "clips") &&
+    main.missing.length > 0 &&
+    main.missing.length < shotCount
+      ? t(
+          main.action === "draw"
+            ? "canvas.next.missingImages"
+            : "canvas.next.missingClips",
+          { shots: shots(main.missing) },
+        )
+      : shotCount > 0
+        ? t("canvas.script.shots", { count: shotCount })
+        : "";
+  const label: Record<string, string> = {
+    write: t("canvas.script.write"),
+    split: t(stale ? "canvas.script.resplit" : "canvas.script.split"),
+    draw: t("canvas.script.drawAll"),
+    clips: t("canvas.script.makeClips"),
+    film: t(hasFilm ? "canvas.script.openFilm" : "canvas.script.goFilm"),
+  };
+  const run: Record<string, () => void> = {
+    write: () => ops.startEdit(id, "text"),
+    split: () => ops.split(id),
+    draw: () => ops.drawScript(id),
+    clips: () => ops.makeClips(id),
+    film: () => ops.makeFilm(id),
+  };
+  const off: Record<string, boolean> = {
+    write: false,
+    split: running || !hasText,
+    draw: !canDraw,
+    clips: !canClip,
+    film: running,
+  };
+  // The other actions, without the one the main button is.
+  const more = [
+    {
+      key: "split",
+      label: t("canvas.script.resplit"),
+      disabled: running || !hasText,
+      run: () => ops.split(id),
+    },
+    {
+      key: "draw",
+      label: t("canvas.script.drawMore"),
+      disabled: !canDraw || running,
+      run: () => ops.drawScript(id),
+    },
+    {
+      key: "clips",
+      label: t("canvas.script.makeClips"),
+      disabled: !canClip || running,
+      run: () => ops.makeClips(id),
+    },
+    {
+      key: "film",
+      label: t(hasFilm ? "canvas.script.openFilm" : "canvas.script.makeFilm"),
+      disabled: running,
+      run: () => ops.makeFilm(id),
+    },
+  ].filter((m) => m.key !== action);
+  return (
+    <footer className="doc-foot doc-next">
+      <ol
+        className="doc-steps"
+        aria-label={t("canvas.next.progress")}
+        data-next-progress
+        data-nodrag
+      >
+        {next.steps.map((s) => (
+          <li
+            key={s.key}
+            className={
+              "doc-step" +
+              (s.done ? " is-done" : "") +
+              (s.key === next.current ? " is-current" : "")
+            }
+            data-step={s.key}
+            data-done={s.done ? "true" : "false"}
+            aria-current={s.key === next.current ? "step" : undefined}
+          >
+            {s.done && <CheckOutlined aria-hidden="true" />}
+            {t(`canvas.next.step.${s.key}`)}
+            {s.done && (
+              <span className="sr-only">
+                {", "}
+                {t("canvas.next.stepDone")}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      <div className="doc-status" data-nodrag>
+        {left && <span>{left}</span>}
+      </div>
+      <div className="doc-actions" data-nodrag>
+        {main.kind === "action" && action && (
+          <Button
+            size="small"
+            type="primary"
+            disabled={off[action]}
+            tabIndex={tab}
+            data-next-main={action}
+            onClick={run[action]}
+          >
+            {label[action]}
+          </Button>
+        )}
+        {main.kind === "blocked" && main.reason === "model" && (
+          <Link
+            className="doc-main-link"
+            to={modelTabPath(main.model)}
+            tabIndex={tab}
+            data-next-main="model"
+            data-next-model={main.model}
+          >
+            {t(`canvas.next.model.${main.model}`)}
+          </Link>
+        )}
+        {main.kind === "blocked" && main.reason === "pick" && (
+          <span className="doc-main-note" data-next-main="pick">
+            {t("canvas.next.pick", { shots: shots(main.shots) })}
+          </span>
+        )}
+        {main.kind === "busy" && (
+          <span className="doc-main-note doc-busy" data-next-main="busy">
+            <LoadingOutlined aria-hidden="true" />
+            {main.what === "split" && running
+              ? fill(t("canvas.script.splitting"), {
+                  time: <Elapsed since={split!.startedAt} />,
+                })
+              : main.what === "clips"
+                ? t("canvas.next.busyClips")
+                : main.what === "images"
+                  ? t("canvas.next.busyImages")
+                  : fill(t("canvas.script.splitting"), { time: "" })}
+          </span>
+        )}
+        {shotCount > 0 && more.length > 0 && (
+          <Dropdown
+            trigger={["click"]}
+            placement="topRight"
+            menu={{
+              items: more.map((m) => ({
+                key: m.key,
+                label: m.label,
+                disabled: m.disabled,
+              })),
+              onClick: ({ key }) => {
+                // The keyboard stays on 更多 (a dialog the action opens gives
+                // it back there when it closes).
+                moreButton.current?.focus({ preventScroll: true });
+                more.find((m) => m.key === key)?.run();
+              },
+            }}
+            // The menu lives outside the card: a press in it is not a press
+            // on the canvas (no pan, no selection).
+            popupRender={(menu) => (
+              <div data-nodrag onPointerDown={(e) => e.stopPropagation()}>
+                {menu}
+              </div>
+            )}
+          >
+            <Button
+              ref={moreButton}
+              size="small"
+              icon={<EllipsisOutlined aria-hidden="true" />}
+              tabIndex={tab}
+              data-next-more
+            >
+              {t("canvas.script.more")}
+            </Button>
+          </Dropdown>
+        )}
+      </div>
+    </footer>
+  );
+}
 
 export type ShotProps = {
   card: CanvasShotCard;
@@ -537,7 +724,10 @@ export const ShotDoc = memo(function ShotDoc({
     if (clipsWaiting) setView("clips");
   }, [clipsWaiting]);
   const candidates = card.candidates ?? [];
-  const chosen = chosenOf(card);
+  // Several pictures and none picked yet: nothing is marked as chosen, and the
+  // card asks for a pick (the first picture is only what is used if none is).
+  const pick = needsPick(card);
+  const chosen = pick ? "" : chosenOf(card);
   const requests = (card.requests ?? []).map((id) => ({
     id,
     state: states.get(id),
@@ -643,6 +833,11 @@ export const ShotDoc = memo(function ShotDoc({
               {clips.length > 0 ? ` (${clips.length})` : ""}
             </button>
           </div>
+          {pick && view === "images" && (
+            <span className="doc-pick" data-pick-hint>
+              {t("canvas.shot.pickHint")}
+            </span>
+          )}
         </div>
         {view === "clips" && (
           <div
@@ -810,7 +1005,7 @@ export const ShotDoc = memo(function ShotDoc({
             "doc-thumbs" +
             (candidates.length > 2 ? " is-many" : "") +
             (candidates.length === 0 ? " is-none" : "") +
-            (candidates.length > 1 ? " has-chosen" : "")
+            (candidates.length > 1 && !pick ? " has-chosen" : "")
           }
           style={{ ["--ratio" as string]: ratioCss(ratio) }}
           data-nodrag

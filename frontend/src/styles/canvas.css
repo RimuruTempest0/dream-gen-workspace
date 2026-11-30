@@ -703,6 +703,96 @@
   gap: 6px;
   margin-left: auto;
 }
+/* The foot of a 文字稿 card (0.9.6): the progress on a line of its own, then how
+   many shots and the main button with 更多. */
+.doc-next {
+  /* A wrapping row would shrink to one line; the progress needs its own. */
+  flex-shrink: 0;
+}
+.doc-steps {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-bottom: 1px;
+  border-bottom: 2px solid transparent;
+}
+.doc-step:not(:last-child)::after {
+  margin-left: 3px;
+  /* The arrow is only a mark between the steps. */
+  content: "→" / "";
+}
+.doc-step.is-done {
+  color: var(--text);
+}
+.doc-step.is-current {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+  font-weight: 600;
+}
+.doc-main-link {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--background);
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-main-link:hover {
+  opacity: 0.88;
+}
+.doc-main-link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-main-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-main-note[data-next-main="pick"] {
+  background: var(--warningBg);
+  color: var(--warning);
+}
+.doc-field-images .doc-label {
+  flex-wrap: wrap;
+}
+.doc-pick {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .doc-main-link {
+    border: 1px solid LinkText;
+    color: LinkText;
+  }
+  .doc-step.is-current {
+    border-bottom-color: Highlight;
+  }
+}
 .doc-thumbs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

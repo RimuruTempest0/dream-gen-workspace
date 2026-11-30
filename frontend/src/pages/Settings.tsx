@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import {
   App as AntApp,
   Button,
@@ -40,8 +41,8 @@ import {
 } from "../AgentSettings";
 import { VideoConnections } from "../VideoConnections";
 import {
-  DEFAULT_MODEL_TAB,
   MODEL_CONNECTION_TABS,
+  modelTabFromSearch,
   type ModelConnectionTab,
 } from "../modelConnections";
 import { t } from "../i18n";
@@ -53,8 +54,18 @@ export function Settings() {
   const customer = !!license.data && license.data.mode !== "developer";
   const actions = useActions();
   const { notification } = AntApp.useApp();
-  const [activeTab, setActiveTab] =
-    useState<ModelConnectionTab>(DEFAULT_MODEL_TAB);
+  // A link from elsewhere (the canvas's "先添加一个视频模型 →") opens a tab.
+  const { search } = useLocation();
+  const [activeTab, setActiveTab] = useState<ModelConnectionTab>(() =>
+    modelTabFromSearch(search),
+  );
+  useEffect(() => {
+    if (!new URLSearchParams(search).has("tab")) return;
+    setActiveTab(modelTabFromSearch(search));
+    document
+      .getElementById("model-connections-title")
+      ?.scrollIntoView({ block: "start" });
+  }, [search]);
   const [moving, setMoving] = useState(false);
   async function chooseLocation() {
     const destination = await actions.run(() =>

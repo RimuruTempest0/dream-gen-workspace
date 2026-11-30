@@ -1086,3 +1086,39 @@ func TestResolveCanvasImageLine(t *testing.T) {
 		t.Fatal("an unknown canvas")
 	}
 }
+
+func TestCanvasModelsReadyTellsWhichKindsOfModelCanWork(t *testing.T) {
+	s := testService(t)
+	if m := s.CanvasModelsReady(); m.LLM || m.Image || m.Video {
+		t.Fatal("no model yet:", m)
+	}
+	llm := saveLLM(t, s, "http://127.0.0.1:1/v1")
+	if m := s.CanvasModelsReady(); !m.LLM || m.Image || m.Video {
+		t.Fatal("only a language model:", m)
+	}
+	saveConnection(t, s, "http://127.0.0.1:2/v1")
+	if m := s.CanvasModelsReady(); !m.LLM || !m.Image || m.Video {
+		t.Fatal("language and image model:", m)
+	}
+	saveVideoService(t, s, "http://127.0.0.1:3/v1")
+	if m := s.CanvasModelsReady(); !m.LLM || !m.Image || !m.Video {
+		t.Fatal("all three:", m)
+	}
+	// The same rule as the split: a trial uses only the main line, so a language
+	// model of the customer's own does not count.
+	s.mu.Lock()
+	s.lic.mode = "trial"
+	s.mu.Unlock()
+	if m := s.CanvasModelsReady(); m.LLM {
+		t.Fatal("a trial split would be refused:", m)
+	}
+	s.mu.Lock()
+	s.lic.mode = ""
+	s.mu.Unlock()
+	if e := s.DeleteConnection(llm.ID); e != nil {
+		t.Fatal(e)
+	}
+	if m := s.CanvasModelsReady(); m.LLM || !m.Image || !m.Video {
+		t.Fatal("the language model is gone:", m)
+	}
+}

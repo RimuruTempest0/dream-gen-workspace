@@ -34,6 +34,8 @@ export function CanvasFlushed():Promise<void>;
 
 export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotImageState>>;
 
+export function CanvasModelsReady():Promise<core.CanvasModels>;
+
 export function ChangeDataDirectory(arg1:string):Promise<core.Summary>;
 
 export function CheckForUpdate():Promise<core.UpdateStatus>;
