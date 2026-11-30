@@ -4,8 +4,11 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -49,8 +52,8 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 					_, _ = w.Write([]byte(`{"id":"m","type":"message","role":"assistant","model":"mock-agent","content":[{"type":"tool_use","id":"t1","name":"capability_echo","input":{"nonce":` + mustJSON(nonce) + `}}],"stop_reason":"tool_use","usage":{"input_tokens":1,"output_tokens":1}}`))
 					return
 				}
-				if _, ok := body.Messages[0].Content.([]any); ok {
-					_, _ = w.Write([]byte(`{"id":"m","type":"message","role":"assistant","model":"mock-agent","content":[{"type":"text","text":"RED"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
+				if parts, ok := body.Messages[0].Content.([]any); ok {
+					_, _ = w.Write([]byte(`{"id":"m","type":"message","role":"assistant","model":"mock-agent","content":[{"type":"text","text":` + mustJSON(fakeVisionAnswer(parts)) + `}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`))
 					return
 				}
 			}
@@ -160,6 +163,32 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 	if !hasFFmpeg {
 		t.Fatal("customer zip missing ffmpeg/ffmpeg.exe")
 	}
+}
+
+// fakeVisionAnswer plays a language model that really looks at the image: the
+// capability probe sends a solid RED or BLUE square (picked at random per run)
+// and expects that exact word back, so the fake must read the pixel instead of
+// always answering one colour.
+func fakeVisionAnswer(parts []any) string {
+	for _, p := range parts {
+		part, _ := p.(map[string]any)
+		source, _ := part["source"].(map[string]any)
+		data, _ := source["data"].(string)
+		raw, err := base64.StdEncoding.DecodeString(data)
+		if err != nil {
+			continue
+		}
+		img, err := png.Decode(bytes.NewReader(raw))
+		if err != nil {
+			continue
+		}
+		red, _, blue, _ := img.At(0, 0).RGBA()
+		if red > blue {
+			return "RED"
+		}
+		return "BLUE"
+	}
+	return "UNKNOWN"
 }
 
 func mustJSON(s string) string {
