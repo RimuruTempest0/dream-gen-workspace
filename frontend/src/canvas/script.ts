@@ -578,6 +578,75 @@ export function addLinks(doc: Doc, targetID: string, sourceIDs: string[]): Doc {
   return added.length ? { ...doc, links: [...doc.links, ...added] } : doc;
 }
 
+/**
+ * The card an image dragged to the world point p would link to: the topmost
+ * card under p that takes it (a script, as a character image, or a shot, as a
+ * reference image). Another image lying there does not block the card below it.
+ */
+export function linkTarget(
+  cards: CanvasCard[],
+  dragged: CanvasCard,
+  p: { x: number; y: number },
+): CanvasCard | null {
+  if (dragged.kind !== "image") return null;
+  for (let i = cards.length - 1; i >= 0; i--) {
+    const c = cards[i];
+    if (c.id === dragged.id) continue;
+    if (p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
+    if (linkBetween(dragged, c)) return c;
+  }
+  return null;
+}
+
+/**
+ * The document with the link an Alt-drop makes: the image to the card it was
+ * dropped on. The cards are untouched (the image stays where it was), so this
+ * is one history step. The same document comes back when the two do not go
+ * together or are linked that way already.
+ */
+export function linkByDrop(
+  doc: Doc,
+  image: CanvasCard,
+  target: CanvasCard,
+  newID: () => string = () => crypto.randomUUID(),
+): Doc {
+  const spec = linkBetween(image, target);
+  if (!spec) return doc;
+  const there = doc.links.some(
+    (l) => l.from === spec.from && l.to === spec.to && l.role === spec.role,
+  );
+  if (there) return doc;
+  return { ...doc, links: [...doc.links, { id: newID(), ...spec }] };
+}
+
+/** The document without one link (the same document when there is none such). */
+export function unlink(doc: Doc, linkID: string): Doc {
+  if (!doc.links.some((l) => l.id === linkID)) return doc;
+  return { ...doc, links: doc.links.filter((l) => l.id !== linkID) };
+}
+
+/**
+ * Where the mark to cut a link goes: the middle of the part of the line that
+ * shows between the two cards (the line runs centre to centre, under the
+ * cards). The middle of the two centres when the cards touch.
+ */
+export function linkMidpoint(a: Rect, b: Rect): { x: number; y: number } {
+  const ax = a.x + a.w / 2;
+  const ay = a.y + a.h / 2;
+  const dx = b.x + b.w / 2 - ax;
+  const dy = b.y + b.h / 2 - ay;
+  // The share of the line a rectangle's half size takes up along it.
+  const share = (r: Rect) =>
+    Math.min(
+      dx ? r.w / 2 / Math.abs(dx) : Infinity,
+      dy ? r.h / 2 / Math.abs(dy) : Infinity,
+    );
+  const out = share(a);
+  const into = 1 - share(b);
+  const t = out < into ? (out + into) / 2 : 0.5;
+  return { x: ax + dx * t, y: ay + dy * t };
+}
+
 // ---- image requests on a shot -----------------------------------------------------------------------
 
 /**

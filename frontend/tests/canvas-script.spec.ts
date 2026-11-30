@@ -22,6 +22,9 @@ import {
   linkSlot,
   addLinks,
   MAX_REFERENCES,
+  linkByDrop,
+  linkMidpoint,
+  linkTarget,
   mergeRequests,
   mergeRequestsCounted,
   ownStates,
@@ -38,6 +41,7 @@ import {
   splitStatus,
   staleScripts,
   textLines,
+  unlink,
   updateStates,
   type Doc,
   type MergeGuard,
@@ -473,6 +477,77 @@ test("linking pictures to a slot is one new document, skips what is linked and s
   // A card that is not an image, or a target without a slot, adds nothing.
   expect(addLinks(doc, "h1", ["s1"])).toBe(doc);
   expect(addLinks(doc, "i2", ["i3"])).toBe(doc);
+});
+
+test("dropping an image on a card with Alt held finds the card that takes it", () => {
+  const s = script("x", { x: 0, y: 0, w: 380, h: 560 });
+  const h1 = shot(1, { x: 500, y: 0, w: 340, h: 600 });
+  const i1 = image("i1");
+  const i2 = { ...image("i2"), x: 480, y: 20 };
+  const cards = [s, h1, i2, i1];
+  expect(linkTarget(cards, i1, { x: 100, y: 100 })?.id).toBe("s1");
+  expect(linkTarget(cards, i1, { x: 600, y: 300 })?.id).toBe("h1");
+  // An image lying on the shot does not take another image: the shot below does.
+  expect(linkTarget(cards, i1, { x: 500, y: 40 })?.id).toBe("h1");
+  // Empty canvas, the card's own place, and cards that do not go together.
+  expect(linkTarget(cards, i1, { x: 2000, y: 2000 })).toBeNull();
+  expect(linkTarget(cards, i1, { x: 50, y: 750 })).toBeNull();
+  expect(linkTarget(cards, s, { x: 600, y: 300 })).toBeNull();
+});
+
+test("a link made by dropping leaves the image where it was and is one undo step", () => {
+  const i1 = image("i1");
+  const doc: Doc = { cards: [script("x"), shot(1), i1], links: [] };
+  const target = doc.cards[1];
+  const linked = linkByDrop(doc, i1, target, () => "link-1");
+  expect(linked.links).toEqual([
+    { id: "link-1", from: "i1", to: "h1", role: "reference" },
+  ]);
+  // The cards are the very same ones: nothing moved.
+  expect(linked.cards).toBe(doc.cards);
+  expect(linked.cards[2]).toMatchObject({ x: 0, y: 700 });
+  // A script takes it as a character image.
+  expect(linkByDrop(doc, i1, doc.cards[0], () => "l2").links[0].role).toBe(
+    "character",
+  );
+  // One undo step takes the link away and leaves the cards as they were.
+  const h = commit(startHistory(doc), linked);
+  expect(h.past.length).toBe(1);
+  expect(undo(h).present).toBe(doc);
+  // The same link twice is no new link, and no history step.
+  expect(linkByDrop(linked, i1, target, () => "link-2")).toBe(linked);
+  // Cards that do not go together make no link.
+  expect(linkByDrop(doc, doc.cards[0], doc.cards[1], () => "x")).toBe(doc);
+});
+
+test("unlink takes one link away and nothing else", () => {
+  const doc: Doc = {
+    cards: [script("x"), shot(1), image("i1")],
+    links: [
+      { id: "a", from: "i1", to: "h1", role: "reference" },
+      { id: "b", from: "i1", to: "s1", role: "character" },
+    ],
+  };
+  const next = unlink(doc, "a");
+  expect(next.links.map((l) => l.id)).toEqual(["b"]);
+  expect(next.cards).toBe(doc.cards);
+  expect(unlink(doc, "nope")).toBe(doc);
+});
+
+test("the mark to cut a link sits in the middle of what shows between the two cards", () => {
+  const a = { x: 0, y: 0, w: 100, h: 100 };
+  // Level: from a's edge (100) to b's edge (400).
+  const level = linkMidpoint(a, { x: 400, y: 0, w: 300, h: 100 });
+  expect(level.x).toBeCloseTo(250);
+  expect(level.y).toBeCloseTo(50);
+  // Slanting: centres (50,50) and (350,250), the line leaves a at 1/6 and enters b at 5/6.
+  const m = linkMidpoint(a, { x: 300, y: 200, w: 100, h: 100 });
+  expect(m.x).toBeCloseTo(200);
+  expect(m.y).toBeCloseTo(150);
+  // Cards that touch or overlap: nothing shows between them, the middle of the centres.
+  const near = linkMidpoint(a, { x: 50, y: 0, w: 100, h: 100 });
+  expect(near.x).toBeCloseTo(75);
+  expect(near.y).toBeCloseTo(50);
 });
 
 test("a shot card is tall enough for two pictures of the canvas's proportion", () => {
