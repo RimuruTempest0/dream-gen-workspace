@@ -190,7 +190,11 @@ export function ListTasks(arg1:string,arg2:number,arg3:number):Promise<core.Page
 
 export function ListTemplates():Promise<Array<core.Template>>;
 
+export function MarkOnboardingTip(arg1:string):Promise<core.OnboardingState>;
+
 export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
+
+export function OnboardingState():Promise<core.OnboardingState>;
 
 export function OpenDataDirectory():Promise<void>;
 
@@ -205,6 +209,10 @@ export function PreviewFeedbackPackage(arg1:string):Promise<core.FeedbackPackage
 export function QuitNow():Promise<void>;
 
 export function ReadAsset(arg1:string,arg2:boolean):Promise<string>;
+
+export function RecordOnboardingDone():Promise<core.OnboardingState>;
+
+export function RecordOnboardingStart():Promise<core.OnboardingState>;
 
 export function RefineAgentImage(arg1:core.RefineInput):Promise<string>;
 
@@ -265,6 +273,8 @@ export function SetGuideMode(arg1:boolean):Promise<void>;
 export function SetImageConcurrency(arg1:number):Promise<void>;
 
 export function SetInterfaceLanguage(arg1:string):Promise<void>;
+
+export function SetOnboardingEnabled(arg1:boolean):Promise<core.OnboardingState>;
 
 export function SetShopRuleEnabled(arg1:string,arg2:boolean):Promise<void>;
 

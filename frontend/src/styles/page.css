@@ -411,3 +411,25 @@ html:not([lang="zh-CN"]) .mode-option-hint {
   z-index: 3;
   background: var(--surface);
 }
+/* 使用偏好 (0.9.6): language, appearance and 新手指引 as items of one panel. */
+.preferences-panel > .panel-heading {
+  margin-bottom: 4px;
+}
+.prefs-item {
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+}
+.prefs-item:last-child {
+  padding-bottom: 0;
+}
+.prefs-item > .panel-heading {
+  min-height: 0;
+  margin-bottom: 14px;
+}
+.prefs-item h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.prefs-item .hint {
+  margin-bottom: 0;
+}
