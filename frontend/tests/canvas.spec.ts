@@ -198,13 +198,215 @@ test("creating a canvas asks for a name and opens it empty", async () => {
   await expect(
     page.getByRole("heading", { name: "春季上新", level: 1 }),
   ).toBeVisible();
-  await expect(page.getByText("这块画布还是空的")).toBeVisible();
+  // No explanation to read: two entries to press (0.9.6), the toolbar stays.
+  await expect(entries()).toBeVisible();
+  await expect(cards()).toHaveCount(0);
   await expect(page.locator(".canvas-status")).toHaveText("已保存");
   // The editor takes the whole area beside the rail; the rail still marks 画布.
   await expect(
     page.getByRole("link", { name: "画布", exact: true }),
   ).toHaveClass(/active/);
   await shot("editor-empty-dark.png");
+});
+
+// The two entries of an empty canvas (0.9.6). The group is named by its heading;
+// each entry has its own name and a stable data-onboarding mark for the tour.
+const entries = () => page.getByRole("group", { name: "这块画布还是空的" });
+const entryScript = () =>
+  entries().getByRole("button", { name: "从一段文字稿开始做视频" });
+const entryImages = () =>
+  entries().getByRole("button", { name: "先放几张图片" });
+const entryImport = () =>
+  entries().getByRole("button", { name: "或导入本机图片" });
+
+test("an empty canvas offers two entries, reachable by keyboard and read by name; the toolbar stays", async () => {
+  await expect(entryScript()).toBeVisible();
+  await expect(entryImages()).toBeVisible();
+  await expect(entryImport()).toBeVisible();
+  await expect(entryScript()).toHaveAttribute(
+    "data-onboarding",
+    "entry-script",
+  );
+  await expect(entryImages()).toHaveAttribute(
+    "data-onboarding",
+    "entry-images",
+  );
+  await expect(entryImport()).toHaveAttribute(
+    "data-onboarding",
+    "entry-import",
+  );
+  // Each entry says what it does in a line of its own.
+  await expect(entryScript()).toHaveAccessibleDescription(/.{4,}/);
+  await expect(entryImages()).toHaveAccessibleDescription(/.{4,}/);
+  // The toolbar still has its buttons.
+  for (const name of ["从作品添加", "导入本机图片", "添加文字稿"])
+    await expect(
+      page.locator(".canvas-bar").getByRole("button", { name }),
+    ).toBeVisible();
+  // The keyboard reaches them in reading order.
+  await page.locator(".canvas-stage").focus();
+  await page.keyboard.press("Tab");
+  await expect(entryScript()).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(entryImages()).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(entryImport()).toBeFocused();
+  // A press on an entry is a press, not the start of a pan or a box.
+  const before = await view();
+  const b = (await entryImages().boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await expect
+    .poll(() => entryImages().evaluate((el) => getComputedStyle(el).cursor))
+    .toBe("pointer");
+  expect(await view()).toEqual(before);
+});
+
+test("the main entry puts a script in the middle, opens it for typing, and is one undo step", async () => {
+  await entryScript().focus();
+  await page.keyboard.press("Enter");
+  const script = page.locator(".canvas-card.is-script");
+  await expect(script).toHaveCount(1);
+  await expect(cards()).toHaveCount(1);
+  // The caret is in the text box, and the entries are gone.
+  await expect(script.locator("textarea")).toBeFocused();
+  await expect(entries()).toHaveCount(0);
+  // In the middle of what the window shows.
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  const at = await centerOf(script);
+  expect(Math.abs(at.x - (stage.x + stage.width / 2))).toBeLessThan(40);
+  expect(Math.abs(at.y - (stage.y + stage.height / 2))).toBeLessThan(40);
+  // Typing goes into the card, not the shortcuts.
+  await page.keyboard.type("海边的一天");
+  await expect(script.locator("textarea")).toHaveValue("海边的一天");
+  await page.keyboard.press("Escape");
+  await saved();
+  // Typing was one step and putting the card was one: two undos back to empty,
+  // and the entries are back.
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(script).toHaveCount(1);
+  await expect(entries()).toHaveCount(0);
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(cards()).toHaveCount(0);
+  await expect(entries()).toBeVisible();
+  await saved();
+  expect((await stored()).cards).toHaveLength(0);
+});
+
+test("the second entry opens the picker; the import beside it adds what the system dialog returns", async () => {
+  await entryImages().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("从作品添加图片")).toBeVisible();
+  // Closing it without a pick changes nothing: the entries stay.
+  await expect
+    .poll(() =>
+      page.evaluate(() => !!document.activeElement?.closest(".ant-modal-wrap")),
+    )
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(cards()).toHaveCount(0);
+  await expect(entries()).toBeVisible();
+  // Picking one from the works makes it a card and the entries go.
+  await entryImages().click();
+  await dialog.getByRole("button", { name: `选择 ${assets[5].name}` }).click();
+  await dialog.getByRole("button", { name: "添加 1 张" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(cards()).toHaveCount(1);
+  await expect(entries()).toHaveCount(0);
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(cards()).toHaveCount(0);
+  await expect(entries()).toBeVisible();
+  // The import beside it: the file dialog is the system's, so its answer is made.
+  await page.evaluate(() => {
+    const app = window.go!.main!.App!;
+    (window as unknown as { __entryReal: unknown }).__entryReal =
+      app.ImportFiles;
+  });
+  await page.evaluate(
+    async (a) => {
+      window.go!.main!.App!.ImportFiles = async () => [a];
+    },
+    {
+      id: assets[5].id,
+      name: assets[5].name,
+      width: assets[5].w,
+      height: assets[5].h,
+    },
+  );
+  await entryImport().click();
+  await expect(cards()).toHaveCount(1);
+  await expect(entries()).toHaveCount(0);
+  await page.evaluate(() => {
+    window.go!.main!.App!.ImportFiles = (
+      window as unknown as { __entryReal: () => Promise<unknown> }
+    ).__entryReal as never;
+  });
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(cards()).toHaveCount(0);
+  await expect(entries()).toBeVisible();
+  await saved();
+});
+
+test("the entries read in every language and both appearances, and pass the accessibility check", async () => {
+  const text: Record<string, [string, string, string]> = {
+    en: [
+      "Start a video from a script",
+      "Start with a few images",
+      "or import images from this computer",
+    ],
+    vi: [
+      "Bắt đầu làm video từ một kịch bản",
+      "Trước tiên đặt vài ảnh",
+      "hoặc nhập ảnh từ máy",
+    ],
+    ja: [
+      "原稿から動画づくりを始める",
+      "まず画像を何枚か置く",
+      "または、このパソコンの画像を読み込む",
+    ],
+    ko: [
+      "대본으로 영상 만들기 시작",
+      "먼저 이미지 몇 장 놓기",
+      "또는 이 컴퓨터의 이미지 가져오기",
+    ],
+  };
+  const marker = /\bcanvas\.[a-z]+(\.[a-zA-Z]+)?\b/;
+  for (const [lang, [a, b, c]] of Object.entries(text)) {
+    await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(page.locator(".canvas-stage")).toBeVisible();
+    await expect(page.getByRole("button", { name: a })).toBeVisible();
+    await expect(page.getByRole("button", { name: b })).toBeVisible();
+    await expect(page.getByRole("button", { name: c })).toBeVisible();
+    expect(await page.locator(".canvas-stage").innerText()).not.toMatch(marker);
+    // Japanese shares Han characters with Chinese: there, the Chinese words.
+    expect(await page.locator(".canvas-stage").innerText()).not.toMatch(
+      lang === "ja" ? /文字稿|从|导入|图片|开始/ : /[一-鿿]/,
+    );
+    if (lang === "en") await shot("editor-empty-en-dark.png");
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  for (const mode of ["dark", "light"] as const) {
+    await go("SetAppearance", mode);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(entryScript()).toBeVisible();
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(results.violations).toEqual([]);
+    // The entry is a button on the page's own colours: text and fill differ.
+    const look = await entryScript().evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, bg: s.backgroundColor };
+    });
+    expect(look.color).not.toBe(look.bg);
+    await shot(`editor-empty-${mode}.png`);
+  }
+  await go("SetAppearance", "dark");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
 });
 
 test("adding from the works puts the images near the centre without overlap", async () => {
