@@ -8,7 +8,8 @@ import { AppearancePanel } from "./ThemeMark";
 /**
  * 新手指引 switch. On = 手动开 (the guide shows every time an empty canvas
  * opens, the one-time tips come once more); off = 手动关 (neither shows).
- * First use shows as on until it runs out.
+ * First use shows as on until it runs out; both the automatic and the manual
+ * off show as off (it reads `show`, not `mode`).
  */
 function OnboardingSwitch() {
   const { state, setEnabled } = useOnboarding();

@@ -144,9 +144,29 @@ test("QA can put the 新手指引 state in a known place", async () => {
   });
   // The third start turns it off by itself; the settings page follows.
   const after = await go<State>("RecordOnboardingStart");
-  expect(after).toMatchObject({ mode: "off", show: false, pendingTips: [] });
+  // Only the guide stops: the tip that has not appeared yet still comes.
+  expect(after).toMatchObject({
+    mode: "auto-off",
+    show: false,
+    pendingTips: ["first-card"],
+  });
   await open();
   await expect(onboardingSwitch()).not.toBeChecked();
+  // The switch also reads off after the manual off, which hides the tips too.
+  await go("SetOnboardingQA", "off", 0, []);
+  await open();
+  await expect(onboardingSwitch()).not.toBeChecked();
+  // Switched on from an automatic off: manual on, the tips are cleared.
+  await go("SetOnboardingQA", "auto-off", 3, ["first-card"]);
+  await open();
+  await expect(onboardingSwitch()).not.toBeChecked();
+  await onboardingSwitch().click();
+  await expect(onboardingSwitch()).toBeChecked();
+  expect(await state()).toMatchObject({
+    mode: "on",
+    show: true,
+    pendingTips: ["first-card", "box-select"],
+  });
   await go("SetOnboardingQA", "first", 0, []);
   await open();
   await expect(onboardingSwitch()).toBeChecked();

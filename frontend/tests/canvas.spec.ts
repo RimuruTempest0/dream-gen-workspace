@@ -151,6 +151,9 @@ test.beforeAll(async () => {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await go("SetAppearance", "dark");
+  // The one-time tips have their own tests (canvas-hints.spec.ts); here both
+  // count as already shown so a bubble never lands in the middle of a test.
+  await go("SetOnboardingQA", "on", 0, ["first-card", "box-select"]);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   page.on("console", (m) => {
@@ -712,9 +715,11 @@ test("a corner resizes the card and keeps its proportions", async () => {
   const undone = await place(card);
   expect(undone.w).toBeCloseTo(before.w, 0);
   expect(undone.h).toBeCloseTo(before.h, 0);
-  // Several selected: no handles.
+  // Several selected: no handles (the pointer is off the cards).
   await page.keyboard.press("Control+a");
   await expect(page.locator(".canvas-card.is-selected")).toHaveCount(4);
+  const away = await emptyPoint();
+  await page.mouse.move(away.x, away.y);
   await expect(page.locator("[data-handle]")).toHaveCount(0);
 });
 
@@ -1158,10 +1163,7 @@ async function emptyPoint() {
         const x = r.left + r.width * fx;
         const y = r.top + r.height * fy;
         const el = document.elementFromPoint(x, y);
-        if (
-          el &&
-          !el.closest("[data-card], button, .canvas-zoom, .canvas-hint")
-        )
+        if (el && !el.closest("[data-card], button, .canvas-zoom"))
           return { x, y };
       }
     return null;
@@ -1411,7 +1413,9 @@ test("switching the language inside the editor changes every text without a relo
     "Image card 1, selected",
   );
   await expect(cards().nth(1)).toHaveAttribute("aria-label", "Image card 2");
-  await expect(page.locator(".canvas-hint")).toContainText("Wheel: zoom");
+  await page.getByRole("button", { name: "Shortcuts" }).click();
+  await expect(page.locator(".ant-popover")).toContainText("Wheel: zoom");
+  await page.keyboard.press("Escape");
   await expect(
     page.getByRole("button", { name: /Reset|back to 100%/ }),
   ).toBeVisible();
@@ -1887,12 +1891,26 @@ test("the loading text shows while the canvas is being opened", async () => {
   await page.waitForFunction(() => !!window.go?.main?.App);
 });
 
-test("in a narrow window the toolbar is one row and the shortcuts are behind a ? button", async () => {
+test("the shortcuts are behind the ? button at every width, and in a narrow window the toolbar is one row", async () => {
   await keyboardCanvas("窄窗口");
   const cdp = await browser.contexts()[0].newCDPSession(page);
   try {
-    // Wide: the shortcuts are listed, the buttons have words.
-    await expect(page.locator(".canvas-hint")).toBeVisible();
+    // Wide: no list stays on the canvas, the ? is at the bottom right, the
+    // buttons have words.
+    await expect(page.locator(".canvas-hint")).toHaveCount(0);
+    const wideHelp = page.getByRole("button", { name: "操作提示" });
+    await expect(wideHelp).toBeVisible();
+    const zoomBox = (await page.locator(".canvas-zoom").boundingBox())!;
+    const stageBox = (await page.locator(".canvas-stage").boundingBox())!;
+    expect(zoomBox.x + zoomBox.width).toBeGreaterThan(
+      stageBox.x + stageBox.width - 40,
+    );
+    expect(zoomBox.y + zoomBox.height).toBeGreaterThan(
+      stageBox.y + stageBox.height - 40,
+    );
+    await wideHelp.click();
+    await expect(page.locator(".ant-popover")).toContainText("滚轮缩放");
+    await page.keyboard.press("Escape");
     await expect(
       page.getByRole("button", { name: "从作品添加" }),
     ).toContainText("从作品添加");
@@ -1902,7 +1920,6 @@ test("in a narrow window the toolbar is one row and the shortcuts are behind a ?
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await expect(page.locator(".canvas-hint")).toBeHidden();
     const help = page.getByRole("button", { name: "操作提示" });
     await expect(help).toBeVisible();
     // Icon only, still named, and the name is the tooltip.
@@ -1948,7 +1965,7 @@ test("in a narrow window the toolbar is one row and the shortcuts are behind a ?
     await cdp.send("Emulation.clearDeviceMetricsOverride");
     await cdp.detach();
   }
-  await expect(page.locator(".canvas-hint")).toBeVisible();
+  await expect(page.getByRole("button", { name: "操作提示" })).toBeVisible();
 });
 
 test("undo and redo look different, and a disabled delete reads as disabled in both appearances", async () => {
