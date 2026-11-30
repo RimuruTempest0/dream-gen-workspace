@@ -213,7 +213,7 @@ test("splitting is the main button; with shots and no 图片模型 it points to 
     "重新拆镜头",
     "为全部镜头再出一轮图",
     "为全部镜头生成片段",
-    "拼成片",
+    "查看成片",
   ]);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
@@ -286,7 +286,9 @@ test("with every shot picked and no 视频模型 the button points to that tab",
   await expect(main()).toHaveText("为全部镜头生成片段");
 });
 
-test("clips, then 去拼成片 puts the 成片 card and the button becomes 查看成片", async () => {
+test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted one is put again", async () => {
+  // The 成片 card has been there since the split.
+  await expect(filmCards()).toHaveCount(1);
   await main().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("生成 3 个片段？");
@@ -297,13 +299,28 @@ test("clips, then 去拼成片 puts the 成片 card and the button becomes 查�
   await expect(main()).toHaveText("去拼成片");
   expect(await doneSteps()).toEqual(["script", "shots", "images", "clips"]);
   await expect(step("film")).toHaveAttribute("aria-current", "step");
-  await main().click();
-  await expect(filmCards()).toHaveCount(1);
-  await expect(main()).toHaveText("查看成片");
+  // The card shows the same way and makes 拼成片 its main button.
+  await expect(filmCards().locator('[data-next-main="film"]')).toHaveText(
+    "拼成片",
+  );
+  await expect(filmCards()).toContainText("3/3 个镜头有片段");
   await saved();
-  // The card is only taken to; a second press does not make another.
+  // The button only takes to the card: it selects it and makes no second one.
   await main().click();
   await expect(filmCards()).toHaveCount(1);
+  await expect(filmCards()).toHaveClass(/is-selected/);
+  await expect(main()).toHaveText("去拼成片");
+  // Deleted, the card is put again by the same button (更多 says 查看成片 while it is there).
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await expect(page.getByRole("menuitem", { name: "查看成片" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await filmCards().locator(".doc-head").click();
+  await page.keyboard.press("Delete");
+  await expect(filmCards()).toHaveCount(0);
+  await saved();
+  await main().click();
+  await expect(filmCards()).toHaveCount(1);
+  await saved();
 });
 
 test("a text changed after the split takes the progress back to 镜头", async () => {
@@ -369,22 +386,22 @@ test("both appearances and the five languages, with the accessibility check", as
     en: {
       progress: "Progress",
       steps: ["Script", "Shots", "Images", "Clips", "Final video"],
-      main: "Go to the final video",
+      main: "Go make the final video",
     },
     vi: {
       progress: "Tiến độ",
       steps: ["Kịch bản", "Cảnh quay", "Ảnh", "Clip", "Video hoàn chỉnh"],
-      main: "Xem video hoàn chỉnh",
+      main: "Đi ghép video hoàn chỉnh",
     },
     ja: {
       progress: "進み具合",
       steps: ["原稿", "ショット", "画像", "クリップ", "完成動画"],
-      main: "完成動画を見る",
+      main: "完成動画を作りに行く",
     },
     ko: {
       progress: "진행 상황",
       steps: ["대본", "샷", "이미지", "클립", "완성 영상"],
-      main: "완성 영상 보기",
+      main: "완성 영상 만들러 가기",
     },
   };
   const han = /[一-鿿]/;

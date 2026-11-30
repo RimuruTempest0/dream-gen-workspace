@@ -12,7 +12,7 @@ import type {
   FilmState,
   ShotImageState,
 } from "../api";
-import type { Rect } from "./geometry";
+import { placeCards, type Rect } from "./geometry";
 
 export const SCRIPT_MAX = 3000;
 export const LOOK_MAX = 1000;
@@ -849,15 +849,49 @@ export function newFilmCard(
 }
 
 /**
- * Where a new 成片 card of a script is wanted: below the script and its shots,
- * the left edges level. Returns the middle of the card.
+ * Where a new 成片 card of a script is wanted (0.9.6): at the end of the row
+ * of shots, its top level with them, so the end of the way is seen at once.
+ * With more than a row of shots it is the end of the first row. Returns the
+ * middle of the card.
  */
 export function filmSpot(cards: CanvasCard[], script: CanvasScriptCard) {
-  const mine = [script, ...shotsOf(cards, script.id)];
-  const bottom = Math.max(...mine.map((c) => c.y + c.h));
+  const shots = shotsOf(cards, script.id);
+  let left = script.x + script.w;
+  let top = script.y;
+  if (shots.length) {
+    top = Math.min(...shots.map((s) => s.y));
+    const band = Math.min(...shots.map((s) => s.h)) / 2;
+    const row = shots.filter((s) => s.y - top < band);
+    left = Math.max(...row.map((s) => s.x + s.w));
+  }
   return {
-    x: script.x + FILM_SIZE.w / 2,
-    y: bottom + FILM_GAP + FILM_SIZE.h / 2,
+    x: left + FILM_GAP + FILM_SIZE.w / 2,
+    y: top + FILM_SIZE.h / 2,
+  };
+}
+
+/**
+ * The document with a 成片 card for the script, when it has none: at filmSpot
+ * (moved off any card in the way). The card is what a split adds after its
+ * shots, and what the script's button adds when the card was deleted. A script
+ * that is not there, one that has a card already, or a canvas without room
+ * (the shots matter more) gives the same document back.
+ */
+export function withFilmCard(doc: Doc, scriptID: string, newID: () => string) {
+  const script = doc.cards.find((c) => c.id === scriptID && isScript(c)) as
+    | CanvasScriptCard
+    | undefined;
+  if (!script || filmCardOf(doc.cards, scriptID)) return doc;
+  if (doc.cards.length + 1 > MAX_CARDS) return doc;
+  const [spot] = placeCards(
+    [FILM_SIZE],
+    filmSpot(doc.cards, script),
+    doc.cards,
+    FILM_SIZE.w * 2,
+  );
+  return {
+    ...doc,
+    cards: [...doc.cards, newFilmCard(newID(), scriptID, spot)],
   };
 }
 

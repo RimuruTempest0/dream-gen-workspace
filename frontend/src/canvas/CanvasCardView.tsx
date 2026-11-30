@@ -8,6 +8,7 @@ import { useI18n } from "../i18n";
 import type { CanvasCard, ClipState, FilmState, ShotImageState } from "../api";
 import type { Corner, Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
+import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
 import { FilmDoc, type FilmStats } from "./FilmCard";
 import {
@@ -51,6 +52,8 @@ export type FilmInfo = {
   /** The script's own place among the scripts of the canvas (from 1), for the accessible name. */
   scriptNo: number;
   stats: FilmStats;
+  /** The progress of the script's way and its main button (see nextStep.ts). */
+  next?: NextStep;
   /** Only the states of this card's own films. */
   states: Map<string, FilmState>;
   /** The script of this card is being split again. */
@@ -181,6 +184,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           editing={editing}
           active={tabbable || selected}
           stats={film.stats}
+          next={film.next}
           states={film.states}
           splitting={film.splitting}
           hasFFmpeg={film.hasFFmpeg}

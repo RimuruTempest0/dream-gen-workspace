@@ -61,6 +61,7 @@ import {
   type Asset,
   type Canvas,
   type CanvasCard,
+  type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
   type CanvasSplit,
@@ -129,7 +130,6 @@ import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
-  FILM_SIZE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
@@ -145,7 +145,6 @@ import {
   dropFilm,
   filmCardOf,
   filmShotStats,
-  filmSpot,
   filmsMakingIn,
   forgetClipRequests,
   forgetRequests,
@@ -155,7 +154,6 @@ import {
   linkBetween,
   mergeClipRequests,
   mergeRequestsCounted,
-  newFilmCard,
   newScriptCard,
   nextShotOf,
   ownStates,
@@ -183,6 +181,7 @@ import {
   updateStates,
   VOICES,
   withDependents,
+  withFilmCard,
   yuan,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
@@ -1144,13 +1143,16 @@ function Editor({
         continue;
       }
       // Only this script's cards change: whatever else was done meanwhile stays.
-      const next = applySplit(
+      // The 成片 card goes with it (the same step) when the script has none:
+      // the end of the way is there from the start.
+      const split = applySplit(
         present,
         job,
         () => crypto.randomUUID(),
         lineRef.current.ratio,
       );
-      if (!next) continue;
+      if (!split) continue;
+      const next = withFilmCard(split, job.cardID, () => crypto.randomUUID());
       // What is typed next is a step of its own, not part of the split's.
       editSession.current = "";
       change(next);
@@ -1933,14 +1935,10 @@ function Editor({
         });
         return;
       }
-      const [spot] = placeCards(
-        [FILM_SIZE],
-        filmSpot(d.cards, script),
-        d.cards,
-        FILM_SIZE.w * 2,
-      );
-      const card = newFilmCard(crypto.randomUUID(), scriptID, spot);
-      change({ ...d, cards: [...d.cards, card] });
+      const next = withFilmCard(d, scriptID, () => crypto.randomUUID());
+      const card = filmCardOf(next.cards, scriptID);
+      if (!card) return;
+      change(next);
       select(new Set([card.id]));
       focusCard(card.id);
     },
@@ -2854,7 +2852,25 @@ function Editor({
     shot: new Map<string, ShotInfo>(),
     film: new Map<string, FilmInfo>(),
     stats: new Map<string, FilmStats>(),
+    next: new Map<string, NextStep>(),
   });
+  // The next step of a script: what its 文字稿 card and its 成片 card both show.
+  // The same answer is the same object, so the cards are not drawn again.
+  const nextOf = (script: CanvasScriptCard): NextStep => {
+    const filmCard = filmCardOf(cards, script.id);
+    const next = scriptNextStep(cards, script, {
+      stale: stale.has(script.id),
+      splitting: splits.get(script.id)?.state === "running",
+      makingImages: waitingShots,
+      makingClips: clipWaitingShots,
+      filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
+      models,
+    });
+    const old = infos.current.next.get(script.id);
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    infos.current.next.set(script.id, next);
+    return next;
+  };
   const keep = <T extends object>(
     cache: Map<string, T>,
     id: string,
@@ -2875,19 +2891,8 @@ function Editor({
     let film: FilmInfo | undefined;
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
-      const filmCard = filmCardOf(cards, c.id);
-      const next = scriptNextStep(cards, c, {
-        stale: stale.has(c.id),
-        splitting: splits.get(c.id)?.state === "running",
-        makingImages: waitingShots,
-        makingClips: clipWaitingShots,
-        filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
-        models,
-      });
-      // The same answer is the same object, so the card is not drawn again.
-      const old = infos.current.script.get(c.id)?.next;
       script = keep(infos.current.script, c.id, {
-        next: old && JSON.stringify(old) === JSON.stringify(next) ? old : next,
+        next: nextOf(c),
         no: scriptNo.get(c.id) ?? n,
         split: splits.get(c.id),
         shotCount: count,
@@ -2944,9 +2949,11 @@ function Editor({
           ? old
           : raw;
       infos.current.stats.set(c.id, stats);
+      const owner = cards.find((x) => x.id === c.scriptID);
       film = keep(infos.current.film, c.id, {
         scriptNo: scriptNo.get(c.scriptID) ?? 0,
         stats,
+        next: owner && isScript(owner) ? nextOf(owner) : undefined,
         states: ownStates(
           infos.current.film.get(c.id)?.states,
           c.films,

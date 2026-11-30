@@ -35,6 +35,8 @@ let imageDelay = 0;
 let imageFails = false;
 /** The next this many images are refused (the others of the same request are drawn). */
 let failNext = 0;
+/** The 成片 card the first split put on the canvas. */
+let filmID = "";
 
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
@@ -285,16 +287,35 @@ test("splitting asks first, runs in the program, and lands as one undoable step"
     "aria-label",
     /^文字稿 1 · 镜头 1 卡片/,
   );
+  // The 成片 card is there from the split on, at the end of the shot row, and
+  // says what is still missing.
+  const film = page.locator(".canvas-card.is-film");
+  await expect(film).toHaveCount(1);
+  await expect(film).toContainText("0/3 个镜头有片段");
+  await expect(film.locator("[data-step]")).toHaveCount(5);
+  await expect(
+    film.locator('[data-step="shots"][data-done="true"]'),
+  ).toHaveCount(1);
   await saved();
-  // One step back takes the whole split away, and forward brings it again.
+  const split = await stored();
+  type Box = { id: string; x: number; y: number; w: number };
+  const shotBoxes = split.cards.filter((c) => c.kind === "shot") as Box[];
+  const filmBox = split.cards.find((c) => c.kind === "film") as Box;
+  expect(filmBox.x).toBe(Math.max(...shotBoxes.map((c) => c.x + c.w)) + 56);
+  expect(filmBox.y).toBe(shotBoxes[0].y);
+  filmID = filmBox.id;
+  // One step back takes the whole split away (the 成片 card too), and forward brings it again.
   await page.getByRole("button", { name: "撤销" }).click();
   await expect(shotCards()).toHaveCount(0);
+  await expect(film).toHaveCount(0);
   await expect(scriptCard()).not.toContainText("二十多岁的女孩");
   await page.getByRole("button", { name: "重做" }).click();
   await expect(shotCards()).toHaveCount(3);
+  await expect(film).toHaveCount(1);
   await saved();
   const doc = await stored();
   expect(doc.cards.filter((c) => c.kind === "shot")).toHaveLength(3);
+  expect(doc.cards.filter((c) => c.kind === "film")).toHaveLength(1);
   expect(
     (doc.cards.find((c) => c.kind === "script") as { splitAt: string }).splitAt,
   ).toMatch(/^\d+:[0-9a-f]{8}$/);
@@ -556,6 +577,10 @@ test("leaving the page does not lose the images or a split that were still being
   // The result was waiting; it is put on the canvas, replacing the old shots.
   await expect(shotCards()).toHaveCount(4, { timeout: 15000 });
   await expect(shotCards().last()).toContainText("海面很静。");
+  // The 成片 card it had stays (the same one), and no second one comes.
+  expect(
+    (await stored()).cards.filter((c) => c.kind === "film").map((c) => c.id),
+  ).toEqual([filmID]);
   await expect(shotCards().first()).not.toContainText("文字稿已改");
   // The text matches the shots again: splitting is no longer the main button.
   await expect(scriptCard().locator('[data-next-main="split"]')).toHaveCount(0);
