@@ -4,8 +4,9 @@
 // rendered at all), and dragging or resizing writes straight to the card
 // elements and commits one undo step when the gesture ends.
 //
-// Mouse: wheel zooms around the cursor; dragging the background, or anything
-// while Space is held, or the middle button, pans; Shift + drag on the
+// Mouse: wheel zooms around the cursor; a trackpad two-finger slide (small or
+// sideways wheel steps) pans and a pinch zooms (see wheelIntent); dragging the
+// background, or anything while Space is held, or the middle button, pans; Shift + drag on the
 // background selects a box; Shift + click adds to the selection.
 // Keyboard: Tab enters the cards (one stop, then the arrow keys move between
 // them); Enter or Space selects the focused card; arrow keys move the selected
@@ -92,7 +93,7 @@ import {
   sameView,
   scaleCard,
   visibleRect,
-  wheelFactor,
+  wheelIntent,
   zoomAround,
   type Corner,
   type Direction,
@@ -163,6 +164,7 @@ import {
   safeExportFilename,
   recordRequests,
   removeCards,
+  SCRIPT_SIZE,
   scriptFootprint,
   shotsMaking,
   shotsHoldingClips,
@@ -789,17 +791,34 @@ function Editor({
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const v = view.current;
-      moveView(
-        zoomAround(
-          v,
-          v.k * wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey),
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ),
-      );
-      // A gesture in progress follows the new zoom from its canvas-unit start.
+      const intent = wheelIntent({
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        ctrl: e.ctrlKey,
+      });
+      if (intent.kind === "pan") {
+        // A trackpad slide: the canvas follows the fingers.
+        moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
+      } else {
+        moveView(
+          zoomAround(
+            v,
+            v.k * intent.factor,
+            e.clientX - r.left,
+            e.clientY - r.top,
+          ),
+        );
+      }
+      // A gesture in progress follows the new view from its canvas-unit start.
+      // A background pan dragged while sliding has no start to keep any more
+      // (applying it would snap the slide back): it goes on from here.
       const g = gesture.current;
-      if (g) applyGesture(g, g.last);
+      if (g?.kind === "pan" && intent.kind === "pan") {
+        const k = view.current.k;
+        g.wx = (g.last.x - view.current.x) / k;
+        g.wy = (g.last.y - view.current.y) / k;
+      } else if (g) applyGesture(g, g.last);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -1030,37 +1049,45 @@ function Editor({
     [change],
   );
 
-  const addScript = useCallback(() => {
-    const d = hist.current.present;
-    if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
-      notification.warning({
-        message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-      });
-      return;
-    }
-    if (d.cards.length + 1 > MAX_CARDS) {
-      notification.warning({
-        message: t("canvas.cardsMax", { max: MAX_CARDS }),
-      });
-      return;
-    }
-    const v = view.current;
-    const area = live.current.size;
-    const foot = scriptFootprint(lineRef.current.ratio);
-    const mid = centerOf(v, area);
-    // Room for the script and the shots to its right: the script itself sits
-    // near the left edge of the view.
-    const wide = area.w / v.k;
-    const [spot] = placeCards(
-      [foot],
-      { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
-      d.cards,
-      foot.w * 2,
-    );
-    const card = newScriptCard(crypto.randomUUID(), spot);
-    change({ ...d, cards: [...d.cards, card] });
-    startEdit(card.id, "text");
-  }, [change, notification, startEdit]);
+  // `middle`: the card itself is in the middle of what the window shows (the
+  // entry of an empty canvas); otherwise it sits to the left with room for its
+  // shots on the right (the toolbar button).
+  const addScript = useCallback(
+    (middle = false) => {
+      const d = hist.current.present;
+      if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
+        notification.warning({
+          message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
+        });
+        return;
+      }
+      if (d.cards.length + 1 > MAX_CARDS) {
+        notification.warning({
+          message: t("canvas.cardsMax", { max: MAX_CARDS }),
+        });
+        return;
+      }
+      const v = view.current;
+      const area = live.current.size;
+      const foot = scriptFootprint(lineRef.current.ratio);
+      const mid = centerOf(v, area);
+      // Room for the script and the shots to its right: the script itself sits
+      // near the left edge of the view.
+      const wide = area.w / v.k;
+      const [spot] = middle
+        ? placeCards([SCRIPT_SIZE], mid, d.cards, SCRIPT_SIZE.w * 2)
+        : placeCards(
+            [foot],
+            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
+            d.cards,
+            foot.w * 2,
+          );
+      const card = newScriptCard(crypto.randomUUID(), spot);
+      change({ ...d, cards: [...d.cards, card] });
+      startEdit(card.id, "text");
+    },
+    [change, notification, startEdit],
+  );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
   // A result is put on the canvas once and forgotten by the program when what
@@ -3054,7 +3081,7 @@ function Editor({
             <Button
               icon={<FileAddOutlined aria-hidden="true" />}
               aria-label={t("canvas.addScript")}
-              onClick={addScript}
+              onClick={() => addScript()}
             >
               {label(t("canvas.addScript"))}
             </Button>
@@ -3208,9 +3235,58 @@ function Editor({
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           {!cards.length && (
-            <div className="canvas-blank">
-              <h2>{t("canvas.blank.title")}</h2>
-              <p>{t("canvas.blank.body")}</p>
+            <div
+              className="canvas-blank"
+              role="group"
+              aria-labelledby="canvas-blank-title"
+            >
+              <h2 id="canvas-blank-title">{t("canvas.blank.title")}</h2>
+              <div className="canvas-entries">
+                <button
+                  type="button"
+                  className="canvas-entry is-main"
+                  data-onboarding="entry-script"
+                  aria-labelledby="canvas-entry-script-title"
+                  aria-describedby="canvas-entry-script-desc"
+                  onClick={() => addScript(true)}
+                >
+                  <FileAddOutlined aria-hidden="true" />
+                  <strong id="canvas-entry-script-title">
+                    {t("canvas.entry.script.title")}
+                  </strong>
+                  <span id="canvas-entry-script-desc">
+                    {t("canvas.entry.script.desc")}
+                  </span>
+                </button>
+                <div className="canvas-entry-side">
+                  <button
+                    type="button"
+                    className="canvas-entry"
+                    data-onboarding="entry-images"
+                    aria-labelledby="canvas-entry-images-title"
+                    aria-describedby="canvas-entry-images-desc"
+                    onClick={() => setPicker(true)}
+                  >
+                    <PictureOutlined aria-hidden="true" />
+                    <strong id="canvas-entry-images-title">
+                      {t("canvas.entry.images.title")}
+                    </strong>
+                    <span id="canvas-entry-images-desc">
+                      {t("canvas.entry.images.desc")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="canvas-entry-import"
+                    data-onboarding="entry-import"
+                    disabled={actions.busy}
+                    onClick={importLocal}
+                  >
+                    <UploadOutlined aria-hidden="true" />
+                    {t("canvas.entry.import")}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>
