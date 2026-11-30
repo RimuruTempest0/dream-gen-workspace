@@ -35,6 +35,8 @@ let imageDelay = 0;
 let imageFails = false;
 /** The next this many images are refused (the others of the same request are drawn). */
 let failNext = 0;
+/** The 成片 card the first split put on the canvas. */
+let filmID = "";
 
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
@@ -53,6 +55,11 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const scriptCard = () => page.locator(".canvas-card.is-script");
 const shotCards = () => page.locator(".canvas-card.is-shot");
+/** An action of the 文字稿 card that is under 更多 (not the main button). */
+async function fromMore(name: string) {
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -146,6 +153,8 @@ test.beforeAll(async () => {
   page = browser.contexts().flatMap((c) => c.pages())[0];
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
+  // The 新手指引 has its own tests (canvas-onboarding.spec.ts); here it stays away.
+  await go("SetOnboardingQA", "auto-off", 0, []);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await go("SetAppearance", "dark");
@@ -158,14 +167,14 @@ test.beforeAll(async () => {
   });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await go("SaveConnection", {
-    name: "QA 图片服务",
+    name: "QA 图片模型",
     baseURL: `${root}/img/v1`,
     model: "qa-image",
     key: "qa-img-key",
   });
   await go("SaveConnection", {
     kind: "llm",
-    name: "QA AI 模型",
+    name: "QA 语言模型",
     baseURL: `${root}/llm/v1`,
     model: "qa-llm",
     key: "qa-llm-key",
@@ -280,16 +289,35 @@ test("splitting asks first, runs in the program, and lands as one undoable step"
     "aria-label",
     /^文字稿 1 · 镜头 1 卡片/,
   );
+  // The 成片 card is there from the split on, at the end of the shot row, and
+  // says what is still missing.
+  const film = page.locator(".canvas-card.is-film");
+  await expect(film).toHaveCount(1);
+  await expect(film).toContainText("0/3 个镜头有片段");
+  await expect(film.locator("[data-step]")).toHaveCount(5);
+  await expect(
+    film.locator('[data-step="shots"][data-done="true"]'),
+  ).toHaveCount(1);
   await saved();
-  // One step back takes the whole split away, and forward brings it again.
+  const split = await stored();
+  type Box = { id: string; x: number; y: number; w: number };
+  const shotBoxes = split.cards.filter((c) => c.kind === "shot") as Box[];
+  const filmBox = split.cards.find((c) => c.kind === "film") as Box;
+  expect(filmBox.x).toBe(Math.max(...shotBoxes.map((c) => c.x + c.w)) + 56);
+  expect(filmBox.y).toBe(shotBoxes[0].y);
+  filmID = filmBox.id;
+  // One step back takes the whole split away (the 成片 card too), and forward brings it again.
   await page.getByRole("button", { name: "撤销" }).click();
   await expect(shotCards()).toHaveCount(0);
+  await expect(film).toHaveCount(0);
   await expect(scriptCard()).not.toContainText("二十多岁的女孩");
   await page.getByRole("button", { name: "重做" }).click();
   await expect(shotCards()).toHaveCount(3);
+  await expect(film).toHaveCount(1);
   await saved();
   const doc = await stored();
   expect(doc.cards.filter((c) => c.kind === "shot")).toHaveLength(3);
+  expect(doc.cards.filter((c) => c.kind === "film")).toHaveLength(1);
   expect(
     (doc.cards.find((c) => c.kind === "script") as { splitAt: string }).splitAt,
   ).toMatch(/^\d+:[0-9a-f]{8}$/);
@@ -340,7 +368,7 @@ test("drawing asks how many images, shows the wait, and offers the candidates", 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("生成 2 张图片？");
   await expect(dialog).toContainText("1 个镜头 × 2 张");
-  await expect(dialog).toContainText("QA 图片服务");
+  await expect(dialog).toContainText("QA 图片模型");
   await dialog.getByRole("button", { name: "取消" }).click();
   expect(imageRequests).toHaveLength(0);
   await first.getByRole("button", { name: "出图", exact: true }).click();
@@ -366,14 +394,16 @@ test("drawing asks how many images, shows the wait, and offers the candidates", 
     "二十多岁的女孩，白色毛衣，长发；暖色胶片感，清晨柔光\n画面：清晨的海边，风很，镜头缓缓推进\n画面里不要出现字幕、标题或任何文字。",
   );
   expect(imageRequests[0].size).toBe("1024x1792");
-  // The first is the chosen one until another is picked.
+  // None is chosen until one is picked, and the card asks for a pick.
   const thumbs = first.locator(".doc-thumb[aria-pressed]");
-  await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "false");
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("[data-pick-hint]")).toHaveText("点一张选用");
   await expect(first.getByRole("button", { name: "再出 2 张" })).toBeEnabled();
   await thumbs.nth(1).click();
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true");
   await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("[data-pick-hint]")).toHaveCount(0);
   await expect(thumbs.nth(1)).toHaveAccessibleName(/候选图 2.*已挑中/);
   // The chosen one is marked in words too, and the other one steps back.
   await expect(thumbs.nth(1).locator(".doc-chosen")).toContainText("已挑中");
@@ -402,7 +432,8 @@ test("a picked candidate is one undo step, and images that arrive stay when undo
   const first = shotCards().first();
   const thumbs = first.locator(".doc-thumb[aria-pressed]");
   await page.getByRole("button", { name: "撤销" }).click();
-  await expect(thumbs.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(first.locator("[data-pick-hint]")).toBeVisible();
   await expect(thumbs).toHaveCount(2);
   await page.getByRole("button", { name: "重做" }).click();
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true");
@@ -468,6 +499,165 @@ test("a reference image goes into the drawing, and 'all shots' names the number"
   await expect(dialog).toContainText("3 个镜头 × 2 张");
   await dialog.getByRole("button", { name: "取消" }).click();
   expect(imageRequests).toHaveLength(before);
+});
+
+test("Alt-dragging an image onto a script or shot links it and the image goes back; without Alt it only moves", async () => {
+  await go("ImportImage", "角色.png", fixture);
+  await page.getByRole("button", { name: "从作品添加" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "选择 角色.png" })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^添加 1 张/ })
+    .click();
+  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  const image = page.locator(".canvas-card:not(.is-doc)").last();
+  const imageID = (await image.getAttribute("data-card"))!;
+  const shot3 = shotCards().nth(2);
+  const shot3ID = (await shot3.getAttribute("data-card"))!;
+  const scriptID = (await scriptCard().getAttribute("data-card"))!;
+  const hint = page.locator(".canvas-link-hint");
+  const centre = async (card: typeof image) => {
+    const b = (await card.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const place = async () => {
+    const c = (await stored()).cards.find((c) => c.id === imageID)!;
+    return { x: c.x, y: c.y };
+  };
+  const linksBefore = (await stored()).links.length;
+  await saved();
+  const home = await place();
+  const homeBox = (await image.boundingBox())!;
+  // The Alt key itself does nothing else (no window menu).
+  await page.evaluate(() => {
+    const w = window as unknown as { altKeys: boolean[] };
+    w.altKeys = [];
+    for (const type of ["keydown", "keyup"])
+      window.addEventListener(type, (e) => {
+        if ((e as KeyboardEvent).key === "Alt")
+          w.altKeys.push(e.defaultPrevented);
+      });
+  });
+
+  // 1. Without Alt the image is only moved, and the shot says what Alt would do.
+  const from = await centre(image);
+  const onShot = await centre(shot3);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + onShot.x) / 2, (from.y + onShot.y) / 2, {
+    steps: 4,
+  });
+  await page.mouse.move(onShot.x, onShot.y, { steps: 4 });
+  await expect(hint).toHaveCount(1);
+  await expect(hint).toContainText("按住 Alt 松开：设为参考图");
+  await expect(hint).not.toHaveClass(/is-armed/);
+  await page.mouse.up();
+  await expect(hint).toHaveCount(0);
+  await saved();
+  const moved = await place();
+  expect(moved).not.toEqual(home);
+  expect((await stored()).links).toHaveLength(linksBefore);
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect.poll(place).toEqual(home);
+
+  // 2. With Alt held at the end: the link is made and the image is where it was.
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + onShot.x) / 2, (from.y + onShot.y) / 2, {
+    steps: 4,
+  });
+  await page.mouse.move(onShot.x, onShot.y, { steps: 4 });
+  await expect(hint).not.toHaveClass(/is-armed/);
+  await page.keyboard.down("Alt");
+  await expect(hint).toHaveClass(/is-armed/);
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(hint).toHaveCount(0);
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(2);
+  const box = (await image.boundingBox())!;
+  expect(box.x).toBeCloseTo(homeBox.x, 0);
+  expect(box.y).toBeCloseTo(homeBox.y, 0);
+  await saved();
+  let doc = await stored();
+  expect(doc.links).toHaveLength(linksBefore + 1);
+  expect(doc.links.at(-1)).toMatchObject({
+    from: imageID,
+    to: shot3ID,
+    role: "reference",
+  });
+  expect(await place()).toEqual(home);
+  // One undo step takes the link away; redo brings it.
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(1);
+  expect(await place()).toEqual(home);
+  await page.getByRole("button", { name: "重做" }).click();
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(2);
+
+  // 3. A script takes it as a character image, and says so while dragging.
+  const onScript = await centre(scriptCard());
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + onScript.x) / 2, (from.y + onScript.y) / 2, {
+    steps: 4,
+  });
+  await page.mouse.move(onScript.x, onScript.y, { steps: 4 });
+  await expect(hint).toContainText("按住 Alt 松开：设为角色图");
+  await page.keyboard.down("Alt");
+  await expect(hint).toHaveClass(/is-armed/);
+  await page.keyboard.up("Alt");
+  await expect(hint).not.toHaveClass(/is-armed/);
+  await page.keyboard.down("Alt");
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(1);
+  await saved();
+  doc = await stored();
+  expect(doc.links.at(-1)).toMatchObject({
+    from: imageID,
+    to: scriptID,
+    role: "character",
+  });
+  expect(await place()).toEqual(home);
+  // Every press and release of Alt was kept from the window menu.
+  expect(
+    (
+      await page.evaluate(
+        () => (window as never as { altKeys: boolean[] }).altKeys,
+      )
+    ).every(Boolean),
+  ).toBe(true);
+
+  // 4. Hovering a link shows a mark to cut it; clicking it cuts the link (the
+  // character link: the middle of the other one is under another card).
+  const mark = page.locator(
+    `.canvas-link-x[data-link="${doc.links.at(-1)!.id}"]`,
+  );
+  await expect(mark).toHaveCSS("opacity", "0");
+  const m = (await mark.boundingBox())!;
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+  await expect(mark).toHaveCSS("opacity", "1");
+  await page.mouse.click(m.x + m.width / 2, m.y + m.height / 2);
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(0);
+  await saved();
+  expect((await stored()).links).toHaveLength(linksBefore + 1);
+  // It was one step: undo brings the link back.
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(1);
+  // The button on the toolbar is still there for the two selected cards.
+  await image.click();
+  await shot3.locator(".doc-head").click({ modifiers: ["Shift"] });
+  await expect(page.getByRole("button", { name: "取消连线" })).toBeVisible();
+
+  // Leave the canvas as it was: the image and its links go.
+  await image.click();
+  await page.keyboard.press("Delete");
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(1);
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(1);
+  await expect(page.locator(".canvas-links line.is-character")).toHaveCount(0);
+  await saved();
 });
 
 test("an image service that refuses shows why, and a retry replaces the failed request", async () => {
@@ -548,9 +738,15 @@ test("leaving the page does not lose the images or a split that were still being
   // The result was waiting; it is put on the canvas, replacing the old shots.
   await expect(shotCards()).toHaveCount(4, { timeout: 15000 });
   await expect(shotCards().last()).toContainText("海面很静。");
+  // The 成片 card it had stays (the same one), and no second one comes.
+  expect(
+    (await stored()).cards.filter((c) => c.kind === "film").map((c) => c.id),
+  ).toEqual([filmID]);
   await expect(shotCards().first()).not.toContainText("文字稿已改");
+  // The text matches the shots again: splitting is no longer the main button.
+  await expect(scriptCard().locator('[data-next-main="split"]')).toHaveCount(0);
   await expect(
-    scriptCard().getByRole("button", { name: "拆成镜头" }),
+    scriptCard().getByRole("button", { name: "更多" }),
   ).toBeVisible();
   await saved();
   // And it is not applied a second time on the next visit.
@@ -583,7 +779,7 @@ test("生成设置 shows the line, changes the ratio, and is kept with the canva
   await page.getByRole("button", { name: "生成设置" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("图片模型")).toBeVisible();
-  await expect(dialog).toContainText("QA 图片服务");
+  await expect(dialog).toContainText("QA 图片模型");
   await expect(dialog.getByLabel("画面比例")).toBeVisible();
   await expect(dialog).toContainText("画面比例改了，只影响之后出的图");
   await dialog.getByText("竖屏 9:16").click();
@@ -800,7 +996,7 @@ test("a split waits for images being made, and while it runs its shots cannot be
   await expect(first).toContainText("生成中");
   // Splitting now would replace the shots the images are for: refused, with the reason.
   const before = llmRequests.length;
-  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await fromMore("重新拆镜头");
   await expect(page.getByText("有 1 个镜头还在出图")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(llmRequests).toHaveLength(before);
@@ -810,7 +1006,7 @@ test("a split waits for images being made, and while it runs its shots cannot be
   imageDelay = 0;
   // A split that runs: the shots it will replace say so and cannot be used.
   llmDelay = 3500;
-  await scriptCard().getByRole("button", { name: "拆成镜头" }).click();
+  await fromMore("重新拆镜头");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "拆成镜头" })
@@ -828,9 +1024,13 @@ test("a split waits for images being made, and while it runs its shots cannot be
   await expect(
     first.locator(".doc-thumb[aria-pressed]").first(),
   ).toBeDisabled();
+  // The main button is the split that runs; the rest under 更多 cannot be used.
+  await expect(scriptCard().locator('[data-next-main="busy"]')).toBeVisible();
+  await scriptCard().getByRole("button", { name: "更多" }).click();
   await expect(
-    scriptCard().getByRole("button", { name: "为全部镜头出图" }),
-  ).toBeDisabled();
+    page.getByRole("menuitem", { name: "为全部镜头再出一轮图" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
   llmDelay = 0;
   // The new shots take their place and are free to use.
   await expect(shotCards().first()).not.toContainText("正在重新拆镜头", {

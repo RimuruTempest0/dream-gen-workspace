@@ -26,7 +26,8 @@
     { "zh-CN": "更新说明", "en": "update notes", "vi": "ghi chú cập nhật", "ja": "更新内容", "ko": "업데이트 안내", "note": "What changed, shown during a one-click update." },
     { "zh-CN": "语言模型", "en": "language model", "vi": "mô hình ngôn ngữ", "ja": "言語モデル", "ko": "언어 모델", "note": "Connection for script splitting, visual descriptions, prompt rewriting, and analysis." },
     { "zh-CN": "图片模型", "en": "image model", "vi": "mô hình ảnh", "ja": "画像モデル", "ko": "이미지 모델", "note": "Connection for image generation and editing." },
-    { "zh-CN": "视频模型", "en": "video model", "vi": "mô hình video", "ja": "動画モデル", "ko": "동영상 모델", "note": "Connection for generating video clips." }
+    { "zh-CN": "视频模型", "en": "video model", "vi": "mô hình video", "ja": "動画モデル", "ko": "동영상 모델", "note": "Connection for generating video clips." },
+    { "zh-CN": "新手指引", "en": "Getting started", "vi": "Làm quen", "ja": "はじめかた", "ko": "시작하기", "note": "The walk-through on an empty canvas and its switch in the settings (onboarding). Never 'guide': that word is the mood guide (心境引导 / 引导模式)." }
   ],
   "avoid": [
     { "term": "AI 模型", "use": "语言模型" },

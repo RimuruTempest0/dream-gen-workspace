@@ -10,18 +10,8 @@ import { t } from "../i18n";
 
 const PAGE = 24;
 
-export function AssetPicker({
-  open,
-  onClose,
-  onAdd,
-  onCanvas,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onAdd: (assets: Asset[]) => void;
-  /** Asset ids that already have a card (shown as a note, still pickable). */
-  onCanvas: Set<string>;
-}) {
+/** The paged list of works the pickers share (the same ListAssets as 作品与素材). */
+export function useWorks(open: boolean) {
   const pages = useInfiniteQuery({
     queryKey: ["assets", "canvas-picker"],
     initialPageParam: 0,
@@ -35,11 +25,102 @@ export function AssetPicker({
   });
   const items = pages.data?.pages.flatMap((p) => p.items) ?? [];
   const total = pages.data?.pages[0]?.total ?? 0;
+  return { pages, items, total };
+}
+
+/**
+ * The grid of works to tick. `onCanvas` marks the ones that have a card;
+ * `blocked` are the ones that cannot be ticked (with the note that says why).
+ */
+export function WorksGrid({
+  works,
+  picked,
+  toggle,
+  onCanvas,
+  blocked,
+  blockedNote,
+  full = false,
+}: {
+  works: ReturnType<typeof useWorks>;
+  picked: string[];
+  toggle: (asset: Asset) => void;
+  onCanvas: Set<string>;
+  blocked?: Set<string>;
+  blockedNote?: string;
+  /** Nothing more can be ticked (the ticked ones can still be unticked). */
+  full?: boolean;
+}) {
+  const { pages, items, total } = works;
+  return (
+    <DataState
+      query={pages}
+      empty={!items.length}
+      emptyText={t("assets.empty")}
+    >
+      <div className="canvas-picker-grid">
+        {items.map((a) => {
+          const on = picked.includes(a.id);
+          const blockedNow = !!blocked?.has(a.id);
+          return (
+            <button
+              key={a.id}
+              type="button"
+              className={on ? "canvas-pick is-picked" : "canvas-pick"}
+              aria-pressed={on}
+              aria-label={t("assets.select", { name: assetLabel(a) })}
+              disabled={blockedNow || (full && !on)}
+              onClick={() => toggle(a)}
+            >
+              <AssetImage id={a.id} />
+              <span className="canvas-pick-box" aria-hidden="true">
+                {on && <CheckOutlined />}
+              </span>
+              {blockedNow && blockedNote ? (
+                <small className="canvas-pick-note">{blockedNote}</small>
+              ) : (
+                onCanvas.has(a.id) && (
+                  <small className="canvas-pick-note">
+                    {t("canvas.pick.onCanvas")}
+                  </small>
+                )
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {items.length < total && (
+        <div className="load-more">
+          <Button
+            onClick={() => pages.fetchNextPage()}
+            loading={pages.isFetchingNextPage}
+          >
+            {t("assets.loadMore")}
+          </Button>
+        </div>
+      )}
+    </DataState>
+  );
+}
+
+export function AssetPicker({
+  open,
+  onClose,
+  onAdd,
+  onCanvas,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdd: (assets: Asset[]) => void;
+  /** Asset ids that already have a card (shown as a note, still pickable). */
+  onCanvas: Set<string>;
+}) {
+  const works = useWorks(open);
+  const { items } = works;
   // Kept in the order they were ticked, so the cards land in that order.
   const [picked, setPicked] = useState<string[]>([]);
-  const toggle = (id: string) =>
+  const toggle = (a: Asset) =>
     setPicked((now) =>
-      now.includes(id) ? now.filter((x) => x !== id) : [...now, id],
+      now.includes(a.id) ? now.filter((x) => x !== a.id) : [...now, a.id],
     );
   const close = () => {
     setPicked([]);
@@ -70,47 +151,12 @@ export function AssetPicker({
         </div>
       }
     >
-      <DataState
-        query={pages}
-        empty={!items.length}
-        emptyText={t("assets.empty")}
-      >
-        <div className="canvas-picker-grid">
-          {items.map((a) => {
-            const on = picked.includes(a.id);
-            return (
-              <button
-                key={a.id}
-                type="button"
-                className={on ? "canvas-pick is-picked" : "canvas-pick"}
-                aria-pressed={on}
-                aria-label={t("assets.select", { name: assetLabel(a) })}
-                onClick={() => toggle(a.id)}
-              >
-                <AssetImage id={a.id} />
-                <span className="canvas-pick-box" aria-hidden="true">
-                  {on && <CheckOutlined />}
-                </span>
-                {onCanvas.has(a.id) && (
-                  <small className="canvas-pick-note">
-                    {t("canvas.pick.onCanvas")}
-                  </small>
-                )}
-              </button>
-            );
-          })}
-        </div>
-        {items.length < total && (
-          <div className="load-more">
-            <Button
-              onClick={() => pages.fetchNextPage()}
-              loading={pages.isFetchingNextPage}
-            >
-              {t("assets.loadMore")}
-            </Button>
-          </div>
-        )}
-      </DataState>
+      <WorksGrid
+        works={works}
+        picked={picked}
+        toggle={toggle}
+        onCanvas={onCanvas}
+      />
     </Modal>
   );
 }

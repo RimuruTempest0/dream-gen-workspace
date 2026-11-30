@@ -41,8 +41,15 @@ export function zoomAround(
   };
 }
 
-/** Ctrl + wheel deltas (pixels) below this are a trackpad pinch. */
-export const PINCH_MAX_DELTA = 40;
+/**
+ * A pixel wheel step below this comes from a trackpad (a pinch with Ctrl, a
+ * two-finger slide without), not from a mouse wheel notch (about 100 pixels).
+ */
+export const TRACKPAD_MAX_DELTA = 40;
+
+/** A wheel delta in pixels (line and page steps are converted). */
+const wheelPixels = (delta: number, deltaMode: number) =>
+  deltaMode === 1 ? delta * 16 : deltaMode === 2 ? delta * 400 : delta;
 
 /**
  * Wheel movement (deltaY, in pixels or lines) as a zoom factor. A pinch on a
@@ -51,11 +58,45 @@ export const PINCH_MAX_DELTA = 40;
  * lines) and zooms like the plain wheel: one notch is one step either way.
  */
 export function wheelFactor(deltaY: number, deltaMode = 0, ctrl = false) {
-  const px =
-    deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * 400 : deltaY;
-  const pinch = ctrl && deltaMode === 0 && Math.abs(px) < PINCH_MAX_DELTA;
+  const px = wheelPixels(deltaY, deltaMode);
+  const pinch = ctrl && deltaMode === 0 && Math.abs(px) < TRACKPAD_MAX_DELTA;
   const speed = pinch ? 0.01 : 0.0015;
   return Math.exp(-Math.max(-300, Math.min(300, px)) * speed);
+}
+
+export type WheelIntent =
+  | { kind: "zoom"; factor: number }
+  | { kind: "pan"; dx: number; dy: number };
+
+/**
+ * What a wheel event means (0.9.6). Stateless, so there is no mode to switch:
+ * - Ctrl held (a trackpad pinch, or a mouse notch with Ctrl): zoom.
+ * - Any sideways part, or a small pixel step (a trackpad two-finger slide):
+ *   pan, in both directions, by the wheel delta in pixels.
+ * - Otherwise (a mouse notch: line or page mode, or a big pixel step): zoom
+ *   around the cursor.
+ */
+export function wheelIntent(e: {
+  deltaX: number;
+  deltaY: number;
+  deltaMode: number;
+  ctrl: boolean;
+}): WheelIntent {
+  const zoom = (): WheelIntent => ({
+    kind: "zoom",
+    factor: wheelFactor(e.deltaY, e.deltaMode, e.ctrl),
+  });
+  if (e.ctrl) return zoom();
+  if (
+    e.deltaX !== 0 ||
+    (e.deltaMode === 0 && Math.abs(e.deltaY) < TRACKPAD_MAX_DELTA)
+  )
+    return {
+      kind: "pan",
+      dx: wheelPixels(e.deltaX, e.deltaMode),
+      dy: wheelPixels(e.deltaY, e.deltaMode),
+    };
+  return zoom();
 }
 
 export function sameView(a: View, b: View) {

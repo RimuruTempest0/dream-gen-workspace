@@ -225,6 +225,13 @@
   outline: calc(2px / var(--k)) solid var(--primary);
   outline-offset: calc(2px / var(--k));
 }
+/* The pointer over a card: a clearer border (the resize handles come with it). */
+@media (hover: hover) {
+  .canvas-stage:not(.is-panning) .canvas-card:hover:not(.is-selected) {
+    box-shadow: 0 0 0 calc(2px / var(--k))
+      color-mix(in srgb, var(--primary) 65%, var(--border));
+  }
+}
 .canvas-image {
   position: absolute;
   inset: 0;
@@ -322,13 +329,103 @@
 .canvas-blank h2 {
   font: 400 22px/1.4 var(--serif);
 }
-.canvas-blank p {
-  max-width: 440px;
-  color: var(--muted);
-  line-height: 1.8;
+/* The two entries of an empty canvas: the group does not take the pointer (the
+   canvas under it still pans), the buttons in it do. */
+.canvas-entries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 8px;
 }
-.canvas-zoom,
-.canvas-hint {
+.canvas-entry-side {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.canvas-entry {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 240px;
+  min-height: 150px;
+  padding: 20px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    border-color var(--motion-base) var(--ease-out),
+    box-shadow var(--motion-base) var(--ease-out);
+}
+.canvas-entry .anticon {
+  color: var(--primary);
+  font-size: 26px;
+}
+.canvas-entry strong {
+  font: 500 16px/1.5 var(--serif);
+}
+.canvas-entry span:not(.anticon) {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.canvas-entry.is-main {
+  border: 2px solid var(--primary);
+}
+.canvas-entry:hover {
+  border-color: var(--primary);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+.canvas-entry-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-entry-import:hover:not(:disabled) {
+  color: var(--text);
+  text-decoration: underline;
+}
+.canvas-entry-import:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.canvas-entry:focus-visible,
+.canvas-entry-import:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-entry {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-entry {
+    border-color: CanvasText;
+  }
+  .canvas-entry:focus-visible,
+  .canvas-entry-import:focus-visible {
+    outline-color: Highlight;
+  }
+}
+.canvas-zoom {
   position: absolute;
   bottom: 16px;
   border: 1px solid var(--border);
@@ -347,22 +444,115 @@
   min-width: 34px;
   padding-inline: 8px;
 }
+/* One-time tips (0.9.6): a small bubble that never takes the pointer. */
+.canvas-tip-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-tip {
+  position: absolute;
+  box-sizing: border-box;
+  width: 240px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: canvas-tip-in 0.18s ease-out;
+}
+@keyframes canvas-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-tip {
+    animation: none;
+  }
+}
+/* The 新手指引 tour (0.9.6): a ring around what the step points at and a bubble
+   with the sentence. The layer never takes the pointer; only the bubble does. */
+.canvas-tour-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-tour-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--primary);
+  border-radius: 14px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 22%, transparent);
+  pointer-events: none;
+}
+.canvas-tour {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  pointer-events: auto;
+}
+.canvas-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.canvas-tour-text {
+  margin: 0;
+}
+.canvas-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.canvas-tour-actions:empty {
+  display: none;
+}
+.canvas-tour-link {
+  color: var(--primary);
+  font-weight: 500;
+  text-decoration: underline;
+}
+.canvas-tour-link:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .canvas-tour-ring {
+    border-color: Highlight;
+    box-shadow: none;
+  }
+  .canvas-tour {
+    border-color: CanvasText;
+  }
+  .canvas-tour-link:focus-visible {
+    outline-color: Highlight;
+  }
+}
 .canvas-zoom .canvas-zoom-level {
   min-width: 58px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-.canvas-hint {
-  left: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  max-width: calc(100% - 340px);
-  margin: 0;
-  padding: 7px 12px;
-  color: var(--muted);
-  font-size: 12px;
-  list-style: none;
 }
 
 /* ---- picking images from the works ---- */
@@ -440,8 +630,11 @@
   }
   .canvas-card,
   .canvas-zoom,
-  .canvas-hint {
+  .canvas-tip {
     border-color: CanvasText;
+  }
+  .canvas-card:hover:not(.is-selected) {
+    outline: 2px solid Highlight;
   }
   .canvas-pick.is-picked {
     outline-color: Highlight;
@@ -491,6 +684,12 @@
   background: transparent;
   color: color-mix(in srgb, var(--text) 38%, transparent);
   cursor: not-allowed;
+}
+/* The "?" popover: the whole shortcut table, never wider than the window. */
+.canvas-help-pop {
+  display: grid;
+  gap: 10px;
+  max-width: min(380px, calc(100vw - 48px));
 }
 .canvas-hint-list {
   display: grid;
@@ -631,6 +830,104 @@
 .doc-hint {
   color: var(--muted);
 }
+/* The slot for 角色图 / 参考图 (0.9.6): the linked pictures and "＋ 添加". */
+.doc-slot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 40px;
+}
+.doc-slot-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-slot-item {
+  position: relative;
+  display: flex;
+}
+.doc-slot-thumb {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+}
+/* The button that cuts a link sits on the corner of its picture. */
+.doc-slot-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 9px;
+  cursor: pointer;
+}
+.doc-slot-x:hover:not(:disabled) {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.doc-slot-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.doc-slot-add:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.doc-slot-x:focus-visible,
+.doc-slot-add:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-slot-x:disabled,
+.doc-slot-add:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.doc-slot-note {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.canvas-picker-empty {
+  margin: 24px 0;
+  color: var(--muted);
+  text-align: center;
+}
+.canvas-pick > .canvas-image {
+  border-radius: 0;
+}
 .doc .doc-edit.ant-btn {
   width: 24px;
   height: 24px;
@@ -702,6 +999,96 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-left: auto;
+}
+/* The foot of a 文字稿 card (0.9.6): the progress on a line of its own, then how
+   many shots and the main button with 更多. */
+.doc-next {
+  /* A wrapping row would shrink to one line; the progress needs its own. */
+  flex-shrink: 0;
+}
+.doc-steps {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-bottom: 1px;
+  border-bottom: 2px solid transparent;
+}
+.doc-step:not(:last-child)::after {
+  margin-left: 3px;
+  /* The arrow is only a mark between the steps. */
+  content: "→" / "";
+}
+.doc-step.is-done {
+  color: var(--text);
+}
+.doc-step.is-current {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+  font-weight: 600;
+}
+.doc-main-link {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--background);
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-main-link:hover {
+  opacity: 0.88;
+}
+.doc-main-link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-main-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-main-note[data-next-main="pick"] {
+  background: var(--warningBg);
+  color: var(--warning);
+}
+.doc-field-images .doc-label {
+  flex-wrap: wrap;
+}
+.doc-pick {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .doc-main-link {
+    border: 1px solid LinkText;
+    color: LinkText;
+  }
+  .doc-step.is-current {
+    border-bottom-color: Highlight;
+  }
 }
 .doc-thumbs {
   display: grid;
@@ -835,6 +1222,94 @@
 }
 .canvas-links line.is-reference {
   stroke-dasharray: 7 5;
+}
+/* A wide invisible stroke to hover; the mark to cut the link shows with it. */
+.canvas-links line.canvas-link-hit {
+  stroke: transparent;
+  stroke-width: 18px;
+  stroke-dasharray: none;
+  pointer-events: stroke;
+}
+.canvas-link-x {
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: all;
+}
+.canvas-link-x circle {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-link-x path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-link:hover .canvas-link-x,
+.canvas-link-x:hover {
+  opacity: 1;
+}
+.canvas-link-x:hover circle {
+  stroke: var(--danger);
+}
+@media (hover: none) {
+  .canvas-link-x {
+    opacity: 1;
+  }
+}
+/* What an image being dragged over a script or shot says it would become. */
+.canvas-link-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 4px;
+  outline: calc(2px / var(--k)) dashed var(--primary);
+  outline-offset: calc(2px / var(--k));
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  pointer-events: none;
+}
+.canvas-link-hint.is-armed {
+  outline-style: solid;
+  outline-width: calc(3px / var(--k));
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.canvas-link-hint span {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-bottom: calc(10px / var(--k));
+  padding: calc(5px / var(--k)) calc(10px / var(--k));
+  border-radius: calc(12px / var(--k));
+  background: var(--primary);
+  color: var(--background);
+  font-size: calc(13px / var(--k));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+@media (forced-colors: active) {
+  .canvas-link-hint {
+    outline-color: Highlight;
+  }
+  .canvas-link-hint span {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .canvas-link-x circle {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .canvas-link-x path {
+    stroke: CanvasText;
+  }
 }
 .canvas-settings-note {
   margin: 4px 0 0;

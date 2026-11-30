@@ -42,6 +42,11 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 const scriptCard = () => page.locator(".canvas-card.is-script");
 const shotCards = () => page.locator(".canvas-card.is-shot");
 const filmCard = () => page.locator(".canvas-card.is-film");
+/** An action of the 文字稿 card that is under 更多 (not the main button). */
+async function fromMore(name: string) {
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await page.getByRole("menuitem", { name }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -87,6 +92,14 @@ async function showFilmCard() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(filmCard()).toBeVisible();
+}
+/** The canvas as it was opened (the script at the top left): going to the 成片 card moves the view. */
+async function backToScript() {
+  const now = await stored();
+  await go("SaveCanvas", { ...now, viewport: { x: 28, y: 24, k: 1 } });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(scriptCard()).toBeVisible();
 }
 const group = (name: string) => filmCard().getByRole("group", { name });
 const makeButton = (name = "拼成片") =>
@@ -156,6 +169,8 @@ test.beforeAll(async () => {
   page = browser.contexts().flatMap((c) => c.pages())[0];
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
+  // The 新手指引 has its own tests (canvas-onboarding.spec.ts); here it stays away.
+  await go("SetOnboardingQA", "auto-off", 0, []);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await go("SetQAVideoTimes", 300, 300, 1500);
@@ -171,7 +186,7 @@ test.beforeAll(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await go("SaveConnection", {
     kind: "video",
-    name: "QA 视频服务",
+    name: "QA 视频模型",
     baseURL: `${root}/vid/v1`,
     model: "h3-enhanced-fast",
     key: "qa-video-key",
@@ -230,33 +245,64 @@ test("a canvas with a script and two shots that have pictures but no clips", asy
     links: [],
     viewport: { x: 28, y: 24, k: 1 },
   });
+  const before = await stored();
   await openEditor();
   await expect(shotCards()).toHaveCount(2);
+  // An old canvas is opened as it is: no 成片 card is added, nothing is saved.
   await expect(filmCard()).toHaveCount(0);
+  await page.waitForTimeout(1200);
+  await saved();
+  const after = await stored();
+  expect(after.revision).toBe(before.revision);
+  expect(after.cards.some((c) => c.kind === "film")).toBe(false);
 });
 
-test("the script's button makes a 成片 card below the shots; it says which shots have no clip and does not start", async () => {
-  await scriptCard().getByRole("button", { name: "拼成片" }).click();
+test("the script's button makes a 成片 card at the end of the shot row; it says which shots have no clip and does not start", async () => {
+  // No clips yet: making them is the main button, the 成片 is under 更多.
+  await fromMore("查看成片");
   await expect(filmCard()).toHaveCount(1);
   await expect(filmCard()).toHaveAccessibleName(/成片卡片，文字稿 1/);
   await expect(filmCard()).toContainText("0/2 个镜头有片段");
   await expect(filmCard()).toContainText("还没有片段的镜头：1, 2");
   await expect(makeButton()).toBeDisabled();
   await expect(filmCard()).toContainText("还没有成片");
-  // Below the script and its shots, level with the script.
+  // After the last shot (460 + 360 + 340 wide), 56 further, level with the shots.
   await saved();
   const film = await storedFilm();
-  expect(film.x).toBe(0);
-  expect(film.y).toBeGreaterThanOrEqual(520);
+  expect(film.x).toBe(1216);
+  expect(film.y).toBe(0);
   // The button of the script goes to the card now (it makes no second one).
-  await expect(
-    scriptCard().getByRole("button", { name: "查看成片" }),
-  ).toBeVisible();
-  await scriptCard().getByRole("button", { name: "查看成片" }).click();
+  await backToScript();
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await expect(page.getByRole("menuitem", { name: "查看成片" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "查看成片" }).click();
   await expect(filmCard()).toHaveCount(1);
   expect((await stored()).cards.filter((c) => c.kind === "film")).toHaveLength(
     1,
   );
+  await backToScript();
+});
+
+test("a 成片 card that was deleted is put again by 查看成片 in 更多, at the same place", async () => {
+  const before = await storedFilm();
+  await showFilmCard();
+  await filmCard().locator(".doc-head").click();
+  await page.getByRole("button", { name: /删除所选/ }).click();
+  await expect(filmCard()).toHaveCount(0);
+  await saved();
+  // No card: 更多 still reads 查看成片 (never 拼成片) and puts one again.
+  await backToScript();
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await expect(page.getByRole("menuitem", { name: "拼成片" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "查看成片" }).click();
+  await expect(filmCard()).toHaveCount(1);
+  await saved();
+  const again = await storedFilm();
+  expect([again.x, again.y]).toEqual([before.x, before.y]);
+  expect((await stored()).cards.filter((c) => c.kind === "film")).toHaveLength(
+    1,
+  );
+  await backToScript();
 });
 
 test("the clips come from the video service; then the card counts them and the length", async () => {
@@ -274,6 +320,14 @@ test("the clips come from the video service; then the card counts them and the l
   await expect(filmCard()).toContainText("约 0:10");
   await expect(filmCard()).not.toContainText("还没有片段的镜头");
   await expect(makeButton()).toBeEnabled();
+  // The card shows the way, and with the clips all there making the film is its main button.
+  await expect(
+    filmCard().locator('[data-step="clips"][data-done="true"]'),
+  ).toHaveCount(1);
+  await expect(
+    filmCard().locator('[data-step="film"][data-done="false"]'),
+  ).toHaveCount(1);
+  await expect(filmCard().locator('[data-next-main="film"]')).toHaveCount(1);
 });
 
 test("the settings are kept on the card, one undo step each, and typing in the title does not touch the canvas", async () => {

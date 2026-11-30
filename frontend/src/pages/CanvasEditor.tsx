@@ -4,8 +4,9 @@
 // rendered at all), and dragging or resizing writes straight to the card
 // elements and commits one undo step when the gesture ends.
 //
-// Mouse: wheel zooms around the cursor; dragging the background, or anything
-// while Space is held, or the middle button, pans; Shift + drag on the
+// Mouse: wheel zooms around the cursor; a trackpad two-finger slide (small or
+// sideways wheel steps) pans and a pinch zooms (see wheelIntent); dragging the
+// background, or anything while Space is held, or the middle button, pans; Shift + drag on the
 // background selects a box; Shift + click adds to the selection.
 // Keyboard: Tab enters the cards (one stop, then the arrow keys move between
 // them); Enter or Space selects the focused card; arrow keys move the selected
@@ -60,7 +61,9 @@ import {
   type Asset,
   type Canvas,
   type CanvasCard,
+  type CanvasScriptCard,
   type CanvasImageLine,
+  type CanvasModels,
   type CanvasSplit,
   type CanvasVideoLine,
   type ClipPlan,
@@ -92,7 +95,7 @@ import {
   sameView,
   scaleCard,
   visibleRect,
-  wheelFactor,
+  wheelIntent,
   zoomAround,
   type Corner,
   type Direction,
@@ -124,9 +127,9 @@ import {
 } from "../canvas/CanvasCardView";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
+import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
-  FILM_SIZE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
@@ -135,6 +138,7 @@ import {
   UnsentTracker,
   addFilm,
   addLastFrame,
+  addLinks,
   applySplit,
   candidateCount,
   chosenFilmOf,
@@ -142,7 +146,6 @@ import {
   dropFilm,
   filmCardOf,
   filmShotStats,
-  filmSpot,
   filmsMakingIn,
   forgetClipRequests,
   forgetRequests,
@@ -150,9 +153,13 @@ import {
   isScript,
   isShot,
   linkBetween,
+  linkSlot,
+  linkByDrop,
+  linkMidpoint,
+  linkTarget,
+  unlink,
   mergeClipRequests,
   mergeRequestsCounted,
-  newFilmCard,
   newScriptCard,
   nextShotOf,
   ownStates,
@@ -163,6 +170,7 @@ import {
   safeExportFilename,
   recordRequests,
   removeCards,
+  SCRIPT_SIZE,
   scriptFootprint,
   shotsMaking,
   shotsHoldingClips,
@@ -179,10 +187,19 @@ import {
   updateStates,
   VOICES,
   withDependents,
+  withFilmCard,
   yuan,
+  type LinkRole,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
+import type { SlotInfo } from "../canvas/LinkSlot";
+import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
+import { CanvasTourLayer, useCanvasTour } from "../canvas/CanvasTour";
+import { TOUR_BUBBLE, revealView } from "../canvas/tour";
 import { captureLastFrame } from "../canvas/frame";
+
+const NO_ASSETS = new Set<string>();
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -207,6 +224,8 @@ const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"] as const;
 const KEY_SCALE = 1.1;
 /** The editor is narrower than this (pixels): icon-only buttons, hints in a popover. */
 const NARROW = 1000;
+/** What the page assumes about the models until it has been told. */
+const ALL_MODELS: CanvasModels = { llm: true, image: true, video: true };
 /** The screen reader hears a finished save this long after the last change. */
 const SAVED_QUIET_MS = 1500;
 /** And the number of selected cards this long after the selection settled. */
@@ -476,6 +495,9 @@ function Shortcuts({ className }: { className?: string }) {
 // ---- gestures ------------------------------------------------------------------
 
 type Pt = { x: number; y: number };
+// The card an image being dragged would link to: its role, and whether Alt is
+// down (the target is lit up) or not yet (it only says how).
+type LinkHint = { id: string; role: LinkRole; armed: boolean };
 // Every gesture keeps where it started in canvas units (wx, wy) and the screen
 // point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
 // position, so a zoom in the middle of it can be applied again.
@@ -502,6 +524,8 @@ type Gesture =
       moved: boolean;
       dx: number;
       dy: number;
+      // Alt is down: letting go over a script or shot links the image.
+      alt: boolean;
       // A click without a drag: toggle this card off / keep only this card.
       toggleOff?: string;
       only?: string;
@@ -577,6 +601,8 @@ function Editor({
     "" | "pan" | "drag" | "resize" | "box"
   >("");
   const [picker, setPicker] = useState(false);
+  // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
+  const [slotTarget, setSlotTarget] = useState<string | null>(null);
   // The card the keyboard is on (the one stop of the cards in the Tab order).
   const [focusId, setFocusId] = useState("");
   // Leaving with unsaved changes: the question.
@@ -646,6 +672,23 @@ function Editor({
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
   const toDismiss = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState("");
+  // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
+  // tour is on screen (no tip appears then and none stays).
+  const tourWalk = useCanvasTour(
+    initial.id,
+    doc.cards,
+    initial.cards.length === 0,
+    editing,
+  );
+  const tour = tourWalk.tour;
+  const tourRef = useRef(tour);
+  tourRef.current = tour;
+  const replayTour = tourWalk.replay;
+  const [helpOpen, setHelpOpen] = useState(false);
+  const tipsSuppressed = tour !== null;
+  const tips = useCanvasTips(tipsSuppressed);
+  // The card the pointer is over: it shows its border and resize handles.
+  const [hoverId, setHoverId] = useState("");
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -654,6 +697,8 @@ function Editor({
   const tiers = useRef(new Map<string, Tier>());
   const gesture = useRef<Gesture | null>(null);
   const space = useRef(false);
+  const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
+  const hintRef = useRef<LinkHint | null>(null);
   const live = useRef({
     doc,
     selected,
@@ -684,7 +729,14 @@ function Editor({
   const saverRef = useRef(saver);
   saverRef.current = saver;
   const conflict = saver.state === "conflict";
-  live.current = { doc, selected, size, picker, conflict, asking };
+  live.current = {
+    doc,
+    selected,
+    size,
+    picker: picker || slotTarget !== null,
+    conflict,
+    asking,
+  };
   const narrow = size.w > 0 && size.w <= NARROW;
 
   // ---- leaving the page ----
@@ -782,17 +834,34 @@ function Editor({
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const v = view.current;
-      moveView(
-        zoomAround(
-          v,
-          v.k * wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey),
-          e.clientX - r.left,
-          e.clientY - r.top,
-        ),
-      );
-      // A gesture in progress follows the new zoom from its canvas-unit start.
+      const intent = wheelIntent({
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        ctrl: e.ctrlKey,
+      });
+      if (intent.kind === "pan") {
+        // A trackpad slide: the canvas follows the fingers.
+        moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
+      } else {
+        moveView(
+          zoomAround(
+            v,
+            v.k * intent.factor,
+            e.clientX - r.left,
+            e.clientY - r.top,
+          ),
+        );
+      }
+      // A gesture in progress follows the new view from its canvas-unit start.
+      // A background pan dragged while sliding has no start to keep any more
+      // (applying it would snap the slide back): it goes on from here.
       const g = gesture.current;
-      if (g) applyGesture(g, g.last);
+      if (g?.kind === "pan" && intent.kind === "pan") {
+        const k = view.current.k;
+        g.wx = (g.last.x - view.current.x) / k;
+        g.wy = (g.last.y - view.current.y) / k;
+      } else if (g) applyGesture(g, g.last);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -804,13 +873,23 @@ function Editor({
     setSelected(next);
   }, []);
   const apply = useCallback(
-    (h: History) => {
+    // `byHistory`: a step undone or redone, not a card the customer adds (that
+    // is the moment of the first-card tip).
+    (h: History, byHistory = false) => {
+      const before = hist.current.present.cards.length;
       hist.current = h;
+      const lead = h.present.cards[0];
+      if (!byHistory)
+        tips.cardsChanged(
+          before,
+          h.present.cards.length,
+          lead ? { x: lead.x, y: lead.y, w: lead.w, h: lead.h } : null,
+        );
       setDoc(h.present);
       setSteps({ undo: h.past.length > 0, redo: h.future.length > 0 });
       saver.markDirty();
     },
-    [saver.markDirty],
+    [saver.markDirty, tips.cardsChanged],
   );
   const change = useCallback(
     (next: Doc) => {
@@ -860,13 +939,13 @@ function Editor({
   const doUndo = useCallback(() => {
     const h = undo(hist.current);
     if (h === hist.current || refusesClips(h)) return;
-    apply(h);
+    apply(h, true);
     dropMissing(h);
   }, [apply]);
   const doRedo = useCallback(() => {
     const h = redo(hist.current);
     if (h === hist.current || refusesClips(h)) return;
-    apply(h);
+    apply(h, true);
     dropMissing(h);
   }, [apply]);
   const removeSelected = useCallback(() => {
@@ -909,16 +988,9 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
-  const addAssets = useCallback(
-    (assets: Asset[]) => {
-      if (!assets.length) return;
-      const d = hist.current.present;
-      if (d.cards.length + assets.length > MAX_CARDS) {
-        notification.warning({
-          message: t("canvas.cardsMax", { max: MAX_CARDS }),
-        });
-        return;
-      }
+  /** New image cards for works, placed around the middle of the view. */
+  const imageCardsFor = useCallback(
+    (assets: Asset[], existing: CanvasCard[]): CanvasCard[] => {
       const v = view.current;
       const area = live.current.size;
       const long = newCardLongSide(v.k);
@@ -926,10 +998,10 @@ function Editor({
       const spots = placeCards(
         sizes,
         centerOf(v, area),
-        d.cards,
+        existing,
         Math.max(long * 2, (area.w / v.k) * 0.8),
       );
-      const added: CanvasCard[] = assets.map((a, i) => ({
+      return assets.map((a, i) => ({
         id: crypto.randomUUID(),
         kind: "image",
         x: spots[i].x,
@@ -938,10 +1010,84 @@ function Editor({
         h: sizes[i].h,
         assetID: a.id,
       }));
+    },
+    [],
+  );
+  /** The canvas is full: no more cards (the one message every way of adding a card gives). */
+  const warnCardsMax = useCallback(
+    () =>
+      notification.warning({
+        message: t("canvas.cardsMax", { max: MAX_CARDS }),
+      }),
+    [notification, t],
+  );
+  const addAssets = useCallback(
+    (assets: Asset[]) => {
+      if (!assets.length) return;
+      const d = hist.current.present;
+      if (d.cards.length + assets.length > MAX_CARDS) return warnCardsMax();
+      const added = imageCardsFor(assets, d.cards);
       change({ ...d, cards: [...d.cards, ...added] });
       select(new Set(added.map((c) => c.id)));
     },
-    [change, select, notification, t],
+    [change, select, warnCardsMax, imageCardsFor],
+  );
+  // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
+  const pickLink = useCallback((id: string) => setSlotTarget(id), []);
+  const unlinkSlot = useCallback(
+    (linkID: string) => {
+      const d = hist.current.present;
+      const next = unlink(d, linkID);
+      if (next === d) return;
+      change(next);
+      setAnnouncement(t("canvas.slot.removed"));
+    },
+    [change, t],
+  );
+  /**
+   * Link the ticked pictures to the card whose slot was opened. A picture from
+   * the works goes on the canvas as an image card first (or the card it already
+   * has is used), and the cards and the links are one change: one undo step.
+   */
+  const confirmLink = useCallback(
+    (picks: LinkPick[]) => {
+      const target = slotTarget;
+      if (!target || !picks.length) return;
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === target);
+      const slot = card && linkSlot(d, card);
+      if (!card || !slot) return;
+      const have = new Map<string, string>();
+      for (const c of d.cards)
+        if (c.kind === "image") have.set(c.assetID, c.id);
+      const fresh = picks.flatMap((p) =>
+        !p.cardID && !have.has(p.assetID) && p.asset ? [p.asset] : [],
+      );
+      if (d.cards.length + fresh.length > MAX_CARDS) return warnCardsMax();
+      const added = imageCardsFor(fresh, d.cards);
+      const made = new Map(fresh.map((a, i) => [a.id, added[i].id]));
+      const ids = picks.flatMap((p) => {
+        const id = p.cardID ?? have.get(p.assetID) ?? made.get(p.assetID);
+        return id ? [id] : [];
+      });
+      const next = addLinks(
+        { ...d, cards: [...d.cards, ...added] },
+        target,
+        ids,
+        () => crypto.randomUUID(),
+      );
+      if (next.links === d.links) return;
+      change(next);
+      setAnnouncement(
+        t(
+          slot.role === "character"
+            ? "canvas.slot.addedCharacter"
+            : "canvas.slot.addedReference",
+          { count: next.links.length - d.links.length },
+        ),
+      );
+    },
+    [slotTarget, change, warnCardsMax, t, imageCardsFor],
   );
   const importLocal = async () => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -1016,37 +1162,40 @@ function Editor({
     [change],
   );
 
-  const addScript = useCallback(() => {
-    const d = hist.current.present;
-    if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
-      notification.warning({
-        message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-      });
-      return;
-    }
-    if (d.cards.length + 1 > MAX_CARDS) {
-      notification.warning({
-        message: t("canvas.cardsMax", { max: MAX_CARDS }),
-      });
-      return;
-    }
-    const v = view.current;
-    const area = live.current.size;
-    const foot = scriptFootprint(lineRef.current.ratio);
-    const mid = centerOf(v, area);
-    // Room for the script and the shots to its right: the script itself sits
-    // near the left edge of the view.
-    const wide = area.w / v.k;
-    const [spot] = placeCards(
-      [foot],
-      { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
-      d.cards,
-      foot.w * 2,
-    );
-    const card = newScriptCard(crypto.randomUUID(), spot);
-    change({ ...d, cards: [...d.cards, card] });
-    startEdit(card.id, "text");
-  }, [change, notification, startEdit]);
+  // `middle`: the card itself is in the middle of what the window shows (the
+  // entry of an empty canvas); otherwise it sits to the left with room for its
+  // shots on the right (the toolbar button).
+  const addScript = useCallback(
+    (middle = false) => {
+      const d = hist.current.present;
+      if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
+        notification.warning({
+          message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
+        });
+        return;
+      }
+      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
+      const v = view.current;
+      const area = live.current.size;
+      const foot = scriptFootprint(lineRef.current.ratio);
+      const mid = centerOf(v, area);
+      // Room for the script and the shots to its right: the script itself sits
+      // near the left edge of the view.
+      const wide = area.w / v.k;
+      const [spot] = middle
+        ? placeCards([SCRIPT_SIZE], mid, d.cards, SCRIPT_SIZE.w * 2)
+        : placeCards(
+            [foot],
+            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
+            d.cards,
+            foot.w * 2,
+          );
+      const card = newScriptCard(crypto.randomUUID(), spot);
+      change({ ...d, cards: [...d.cards, card] });
+      startEdit(card.id, "text");
+    },
+    [change, notification, startEdit, warnCardsMax],
+  );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
   // A result is put on the canvas once and forgotten by the program when what
@@ -1113,13 +1262,16 @@ function Editor({
         continue;
       }
       // Only this script's cards change: whatever else was done meanwhile stays.
-      const next = applySplit(
+      // The 成片 card goes with it (the same step) when the script has none:
+      // the end of the way is there from the start.
+      const split = applySplit(
         present,
         job,
         () => crypto.randomUUID(),
         lineRef.current.ratio,
       );
-      if (!next) continue;
+      if (!split) continue;
+      const next = withFilmCard(split, job.cardID, () => crypto.randomUUID());
       // What is typed next is a step of its own, not part of the split's.
       editSession.current = "";
       change(next);
@@ -1799,12 +1951,7 @@ function Editor({
           },
           crypto.randomUUID(),
         );
-        if (!res) {
-          notification.warning({
-            message: t("canvas.cardsMax", { max: MAX_CARDS }),
-          });
-          return;
-        }
+        if (!res) return warnCardsMax();
         change(res.doc);
         select(new Set([cardID]));
         setAnnouncement(t("canvas.clip.lastFrameDone", { n: res.to.order }));
@@ -1821,7 +1968,7 @@ function Editor({
         });
       }
     },
-    [change, framing, initial.id, notification, select, t],
+    [change, framing, initial.id, notification, select, t, warnCardsMax],
   );
 
   // ---- 成片: the card, the look-up, asking for a film, exporting ----
@@ -1896,24 +2043,15 @@ function Editor({
         focusCard(existing.id);
         return;
       }
-      if (d.cards.length + 1 > MAX_CARDS) {
-        notification.warning({
-          message: t("canvas.cardsMax", { max: MAX_CARDS }),
-        });
-        return;
-      }
-      const [spot] = placeCards(
-        [FILM_SIZE],
-        filmSpot(d.cards, script),
-        d.cards,
-        FILM_SIZE.w * 2,
-      );
-      const card = newFilmCard(crypto.randomUUID(), scriptID, spot);
-      change({ ...d, cards: [...d.cards, card] });
+      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
+      const next = withFilmCard(d, scriptID, () => crypto.randomUUID());
+      const card = filmCardOf(next.cards, scriptID);
+      if (!card) return;
+      change(next);
       select(new Set([card.id]));
       focusCard(card.id);
     },
-    [change, notification, select, t],
+    [change, select, warnCardsMax],
   );
   /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
   const filmSet = useCallback(
@@ -2106,6 +2244,8 @@ function Editor({
     filmExport: (filmID, kind) => void filmExport(filmID, kind),
     filmReveal,
     filmDismiss,
+    pickLink,
+    unlink: unlinkSlot,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -2132,12 +2272,22 @@ function Editor({
       filmExport: (...a) => handlers.current.filmExport(...a),
       filmReveal: (...a) => handlers.current.filmReveal(...a),
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
+      pickLink: (...a) => handlers.current.pickLink(...a),
+      unlink: (...a) => handlers.current.unlink(...a),
     }),
     [],
   );
 
   // ---- 出图设置 ----
   const connections = useData<Connection[]>(["connections"], "ListConnections");
+  // Which kinds of model can work (for the next step of a 文字稿 card). Until
+  // the answer is in, none is called missing. The key starts with "connections",
+  // so saving a model in Settings makes it ask again.
+  const modelsReady = useData<CanvasModels>(
+    ["connections", "canvas-models"],
+    "CanvasModelsReady",
+  );
+  const models = modelsReady.data ?? ALL_MODELS;
   const imageConnections = (connections.data ?? []).filter(
     (c) => c.kind === "image" && c.hasKey,
   );
@@ -2242,6 +2392,8 @@ function Editor({
     });
   };
 
+  const cutLink = (id: string) => change(unlink(hist.current.present, id));
+
   // ---- zoom buttons and keys ----
   const zoomTo = useCallback(
     (k: number) => {
@@ -2263,6 +2415,33 @@ function Editor({
     () => moveView(fitView(hist.current.present.cards, live.current.size)),
     [moveView],
   );
+
+  // ---- 新手指引 ----
+  // "用示例文字试试": the sample text goes into the followed 文字稿 as one undo
+  // step (the field is not being edited by then: pressing the button left it).
+  const tourSample = useCallback(() => {
+    const id = tourRef.current?.scriptId;
+    if (!id) return;
+    editChange(id, "text", t("canvas.tour.sampleText"));
+    endEdit(id, "text", false);
+  }, [editChange, endEdit, t]);
+  // From step 2 on, the 文字稿 card the walk follows is brought into view whole,
+  // with room under it for the bubble (after the split the shots may land off
+  // to the right, and the card with its progress and main button must stay in
+  // sight).
+  const tourStep = tour?.step ?? 0;
+  const tourScript = tour?.scriptId ?? "";
+  useEffect(() => {
+    if (tourStep < 2 || !tourScript) return;
+    const card = hist.current.present.cards.find((c) => c.id === tourScript);
+    if (!card) return;
+    moveView(
+      revealView(view.current, live.current.size, card, {
+        pad: 24,
+        below: TOUR_BUBBLE.h + 12,
+      }),
+    );
+  }, [tourStep, tourScript, moveView]);
 
   // ---- keyboard ----
   /** Move the keyboard to a card, bringing it into view first when it is not. */
@@ -2446,6 +2625,31 @@ function Editor({
     startEdit,
   ]);
 
+  // Alt: an image let go over a script or shot with Alt held is linked to it.
+  // The key does nothing else: on Windows, pressing and letting go of Alt
+  // would move the focus to the window menu. The target lights up the moment
+  // Alt goes down, and goes back when it comes up.
+  useEffect(() => {
+    const onAlt = (e: KeyboardEvent) => {
+      if (e.key !== "Alt") return;
+      const target = e.target as Element | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']"))
+        return;
+      e.preventDefault();
+      const g = gesture.current;
+      if (g?.kind === "drag") {
+        g.alt = e.type === "keydown";
+        dropHintRef.current(g);
+      }
+    };
+    document.addEventListener("keydown", onAlt);
+    document.addEventListener("keyup", onAlt);
+    return () => {
+      document.removeEventListener("keydown", onAlt);
+      document.removeEventListener("keyup", onAlt);
+    };
+  }, []);
+
   // Arrow keys move the selected cards; a run of presses is one undo step.
   function nudge(ids: Set<string>, dx: number, dy: number, by: number) {
     const d = hist.current.present;
@@ -2571,6 +2775,7 @@ function Editor({
         moved: false,
         dx: 0,
         dy: 0,
+        alt: e.altKey,
         toggleOff,
         only,
       };
@@ -2596,6 +2801,30 @@ function Editor({
     el.setPointerCapture(e.pointerId);
     setGesturing(g.kind === "drag" ? "" : g.kind);
   }
+
+  // An image dragged alone over a script or shot says what letting go with Alt
+  // would make of it. Only a change of target or of Alt is a render: the drag
+  // itself stays out of React.
+  function showDropHint(g: Extract<Gesture, { kind: "drag" }>) {
+    let next: LinkHint | null = null;
+    const cards = hist.current.present.cards;
+    const dragged =
+      g.moved && g.ids.length === 1
+        ? cards.find((c) => c.id === g.ids[0])
+        : undefined;
+    if (dragged) {
+      const target = linkTarget(cards, dragged, world(g.last));
+      const spec = target && linkBetween(dragged, target);
+      if (target && spec)
+        next = { id: target.id, role: spec.role, armed: g.alt };
+    }
+    const was = hintRef.current;
+    if (was?.id === next?.id && was?.armed === next?.armed) return;
+    hintRef.current = next;
+    setLinkHint(next);
+  }
+  const dropHintRef = useRef(showDropHint);
+  dropHintRef.current = showDropHint;
 
   // Applies the pointer at p (stage pixels) to the gesture. Called for every
   // pointer move, and again after the wheel zoomed in the middle of it.
@@ -2623,6 +2852,7 @@ function Editor({
         if (el)
           el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
       }
+      showDropHint(g);
     } else if (g.kind === "resize") {
       if (!g.began && slow) return;
       g.began = true;
@@ -2662,6 +2892,7 @@ function Editor({
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const g = gesture.current;
+    if (g?.kind === "drag") g.alt = e.altKey;
     if (g) applyGesture(g, point(e));
   }
 
@@ -2673,15 +2904,41 @@ function Editor({
     if (!g) return;
     gesture.current = null;
     setGesturing("");
+    if (hintRef.current) {
+      hintRef.current = null;
+      setLinkHint(null);
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
     const d = hist.current.present;
     if (g.kind === "pan") {
-      if (g.moved) saver.markDirty();
-      else if (g.clearOnClick && !cancelled && live.current.selected.size)
+      if (g.moved) {
+        saver.markDirty();
+        // The first drag of the empty background, with a few cards about.
+        if (g.clearOnClick && !cancelled) tips.panned(d.cards.length);
+      } else if (g.clearOnClick && !cancelled && live.current.selected.size)
         select(new Set());
     } else if (g.kind === "drag") {
-      if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
+      const putBack = () => {
+        for (const id of g.ids) {
+          const o = g.origin.get(id)!;
+          const el = cardEls.current.get(id);
+          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
+        }
+      };
+      // Let go with Alt held over a script or shot: an image that is alone is
+      // linked to it (one step) and goes back to where it was.
+      const dragged =
+        g.ids.length === 1 ? d.cards.find((c) => c.id === g.ids[0]) : undefined;
+      const target =
+        g.moved && !cancelled && e.altKey && dragged
+          ? linkTarget(d.cards, dragged, world(point(e)))
+          : null;
+      if (target && dragged) {
+        putBack();
+        const next = linkByDrop(d, dragged, target);
+        if (next !== d) change(next);
+      } else if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
         change({
           ...d,
           cards: d.cards.map((c) => {
@@ -2690,11 +2947,7 @@ function Editor({
           }),
         });
       } else if (g.moved) {
-        for (const id of g.ids) {
-          const o = g.origin.get(id)!;
-          const el = cardEls.current.get(id);
-          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
-        }
+        putBack();
       } else if (!cancelled) {
         if (g.toggleOff) {
           const next = new Set(live.current.selected);
@@ -2810,12 +3063,58 @@ function Editor({
     for (const c of cards) if (isScript(c)) m.set(c.id, m.size + 1);
     return m;
   }, [cards]);
+  // The 角色图 and 参考图 slots of every 文字稿 and 镜头 card (one pass over the
+  // document, only when its cards or links change).
+  const slots = useMemo(() => {
+    const byID = new Map(doc.cards.map((c) => [c.id, c]));
+    const bySlot = new Map<string, NonNullable<ReturnType<typeof linkSlot>>>();
+    for (const c of doc.cards) {
+      const slot =
+        c.kind === "script" || c.kind === "shot"
+          ? linkSlot(doc, c, byID)
+          : null;
+      if (slot) bySlot.set(c.id, slot);
+    }
+    return bySlot;
+  }, [doc]);
+  const slotInfo = (id: string): SlotInfo => {
+    const s = slots.get(id);
+    const next: SlotInfo = {
+      images: s?.images ?? [],
+      room: s?.room ?? 0,
+      shared: s?.shared ?? 0,
+    };
+    // The same content is the same object, so the card is not drawn again.
+    const old = infos.current.slot.get(id);
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    infos.current.slot.set(id, next);
+    return next;
+  };
   const infos = useRef({
+    slot: new Map<string, SlotInfo>(),
     script: new Map<string, ScriptInfo>(),
     shot: new Map<string, ShotInfo>(),
     film: new Map<string, FilmInfo>(),
     stats: new Map<string, FilmStats>(),
+    next: new Map<string, NextStep>(),
   });
+  // The next step of a script: what its 文字稿 card and its 成片 card both show.
+  // The same answer is the same object, so the cards are not drawn again.
+  const nextOf = (script: CanvasScriptCard): NextStep => {
+    const filmCard = filmCardOf(cards, script.id);
+    const next = scriptNextStep(cards, script, {
+      stale: stale.has(script.id),
+      splitting: splits.get(script.id)?.state === "running",
+      makingImages: waitingShots,
+      makingClips: clipWaitingShots,
+      filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
+      models,
+    });
+    const old = infos.current.next.get(script.id);
+    if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
+    infos.current.next.set(script.id, next);
+    return next;
+  };
   const keep = <T extends object>(
     cache: Map<string, T>,
     id: string,
@@ -2837,11 +3136,11 @@ function Editor({
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
       script = keep(infos.current.script, c.id, {
+        next: nextOf(c),
         no: scriptNo.get(c.id) ?? n,
+        slot: slotInfo(c.id),
         split: splits.get(c.id),
         shotCount: count,
-        hasFilm: filmScripts.has(c.id),
-        stale: stale.has(c.id),
         canDraw:
           count > 0 &&
           !splits.has(c.id) &&
@@ -2879,6 +3178,7 @@ function Editor({
         ),
         hasNext: !!nextShotOf(cards, c),
         framing: framing.has(c.id),
+        slot: slotInfo(c.id),
       });
     } else if (isFilm(c)) {
       // The same numbers give the same object, so the card is not drawn again.
@@ -2893,9 +3193,11 @@ function Editor({
           ? old
           : raw;
       infos.current.stats.set(c.id, stats);
+      const owner = cards.find((x) => x.id === c.scriptID);
       film = keep(infos.current.film, c.id, {
         scriptNo: scriptNo.get(c.scriptID) ?? 0,
         stats,
+        next: owner && isScript(owner) ? nextOf(owner) : undefined,
         states: ownStates(
           infos.current.film.get(c.id)?.states,
           c.films,
@@ -2911,7 +3213,7 @@ function Editor({
         card={c}
         n={n}
         selected={selected.has(c.id)}
-        handles={selected.has(c.id) && single}
+        handles={(selected.has(c.id) && single) || hoverId === c.id}
         tabbable={c.id === tabId}
         tier={nextTiers.get(c.id)!}
         register={register}
@@ -2928,6 +3230,11 @@ function Editor({
       new Set(cards.flatMap((c) => (c.kind === "image" ? [c.assetID] : []))),
     [cards],
   );
+  // The slot whose picker is open; the last one stays while the picker closes.
+  const openSlot = slotTarget ? slots.get(slotTarget) : undefined;
+  const lastSlot = useRef<typeof openSlot>(undefined);
+  if (openSlot) lastSlot.current = openSlot;
+  const shownSlot = openSlot ?? lastSlot.current;
   const cardAt = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const step = gridStep(shown.k);
   const stageStyle: CSSProperties = {
@@ -2969,28 +3276,43 @@ function Editor({
     ? t("canvas.removeCards", { count: selected.size })
     : t("canvas.remove");
   // Narrow: the buttons keep only their icons (the label is the tooltip and the
-  // accessible name), and the shortcuts fold into a "?" button.
+  // accessible name). The shortcuts are always behind the "?" button.
   const label = (text: string) => (narrow ? undefined : text);
   const tip = (text: string) => (narrow ? text : undefined);
   // The same element until the width class or the language changes, so the
   // memoised zoom controls are not drawn again for every frame of a pan.
   const help = useMemo(
-    () =>
-      narrow ? (
-        <Popover
-          trigger="click"
-          placement="topRight"
-          content={<Shortcuts className="canvas-hint-list" />}
-        >
-          <Button
-            type="text"
-            icon={<QuestionCircleOutlined aria-hidden="true" />}
-            aria-label={t("canvas.hint.label")}
-            className="canvas-help"
-          />
-        </Popover>
-      ) : null,
-    [narrow, lang],
+    () => (
+      <Popover
+        trigger="click"
+        placement="topRight"
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        content={
+          <div className="canvas-help-pop">
+            <Shortcuts className="canvas-hint-list" />
+            <Button
+              size="small"
+              data-onboarding="replay"
+              onClick={() => {
+                setHelpOpen(false);
+                replayTour();
+              }}
+            >
+              {t("canvas.tour.replay")}
+            </Button>
+          </div>
+        }
+      >
+        <Button
+          type="text"
+          icon={<QuestionCircleOutlined aria-hidden="true" />}
+          aria-label={t("canvas.hint.label")}
+          className="canvas-help"
+        />
+      </Popover>
+    ),
+    [lang, helpOpen, replayTour],
   );
   return (
     <div className="canvas-editor" ref={root}>
@@ -3033,7 +3355,8 @@ function Editor({
             <Button
               icon={<FileAddOutlined aria-hidden="true" />}
               aria-label={t("canvas.addScript")}
-              onClick={addScript}
+              data-onboarding="add-script"
+              onClick={() => addScript()}
             >
               {label(t("canvas.addScript"))}
             </Button>
@@ -3139,6 +3462,14 @@ function Editor({
           onPointerMove={onPointerMove}
           onPointerUp={(e) => endGesture(e, false)}
           onPointerCancel={(e) => endGesture(e, true)}
+          onPointerOver={(e) => {
+            if (e.pointerType !== "mouse") return;
+            const id =
+              (e.target as HTMLElement).closest<HTMLElement>("[data-card]")
+                ?.dataset.card ?? "";
+            setHoverId(id);
+          }}
+          onPointerLeave={() => setHoverId("")}
           onMouseDown={(e) => {
             if (e.button === 1) e.preventDefault();
             // A click does not put the keyboard on a card (Space would then
@@ -3163,25 +3494,117 @@ function Editor({
                 const a = cardAt.get(l.from);
                 const b = cardAt.get(l.to);
                 if (!a || !b) return null;
+                const at = {
+                  x1: a.x + a.w / 2,
+                  y1: a.y + a.h / 2,
+                  x2: b.x + b.w / 2,
+                  y2: b.y + b.h / 2,
+                };
+                const mid = linkMidpoint(a, b);
+                const r = 11 / shown.k;
                 return (
-                  <line
-                    key={l.id}
-                    className={`is-${l.role}`}
-                    x1={a.x + a.w / 2}
-                    y1={a.y + a.h / 2}
-                    x2={b.x + b.w / 2}
-                    y2={b.y + b.h / 2}
-                  />
+                  <g key={l.id} className="canvas-link">
+                    <line className={`is-${l.role}`} {...at} />
+                    <line className="canvas-link-hit" {...at} />
+                    <g
+                      className="canvas-link-x"
+                      data-nodrag
+                      data-link={l.id}
+                      transform={`translate(${mid.x} ${mid.y})`}
+                      onClick={() => cutLink(l.id)}
+                    >
+                      <title>{t("canvas.link.remove")}</title>
+                      <circle r={r} />
+                      <path
+                        d={`M ${-r * 0.4} ${-r * 0.4} L ${r * 0.4} ${r * 0.4} M ${r * 0.4} ${-r * 0.4} L ${-r * 0.4} ${r * 0.4}`}
+                      />
+                    </g>
+                  </g>
                 );
               })}
             </svg>
             {visible}
+            {linkHint &&
+              (() => {
+                const c = cardAt.get(linkHint.id);
+                if (!c) return null;
+                return (
+                  <div
+                    className={
+                      "canvas-link-hint" + (linkHint.armed ? " is-armed" : "")
+                    }
+                    aria-hidden="true"
+                    style={{
+                      transform: `translate(${c.x}px, ${c.y}px)`,
+                      width: c.w,
+                      height: c.h,
+                    }}
+                  >
+                    <span>
+                      {t(
+                        linkHint.role === "character"
+                          ? "canvas.link.dropCharacter"
+                          : "canvas.link.dropReference",
+                      )}
+                    </span>
+                  </div>
+                );
+              })()}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           {!cards.length && (
-            <div className="canvas-blank">
-              <h2>{t("canvas.blank.title")}</h2>
-              <p>{t("canvas.blank.body")}</p>
+            <div
+              className="canvas-blank"
+              role="group"
+              aria-labelledby="canvas-blank-title"
+            >
+              <h2 id="canvas-blank-title">{t("canvas.blank.title")}</h2>
+              <div className="canvas-entries">
+                <button
+                  type="button"
+                  className="canvas-entry is-main"
+                  data-onboarding="entry-script"
+                  aria-labelledby="canvas-entry-script-title"
+                  aria-describedby="canvas-entry-script-desc"
+                  onClick={() => addScript(true)}
+                >
+                  <FileAddOutlined aria-hidden="true" />
+                  <strong id="canvas-entry-script-title">
+                    {t("canvas.entry.script.title")}
+                  </strong>
+                  <span id="canvas-entry-script-desc">
+                    {t("canvas.entry.script.desc")}
+                  </span>
+                </button>
+                <div className="canvas-entry-side">
+                  <button
+                    type="button"
+                    className="canvas-entry"
+                    data-onboarding="entry-images"
+                    aria-labelledby="canvas-entry-images-title"
+                    aria-describedby="canvas-entry-images-desc"
+                    onClick={() => setPicker(true)}
+                  >
+                    <PictureOutlined aria-hidden="true" />
+                    <strong id="canvas-entry-images-title">
+                      {t("canvas.entry.images.title")}
+                    </strong>
+                    <span id="canvas-entry-images-desc">
+                      {t("canvas.entry.images.desc")}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="canvas-entry-import"
+                    data-onboarding="entry-import"
+                    disabled={actions.busy}
+                    onClick={importLocal}
+                  >
+                    <UploadOutlined aria-hidden="true" />
+                    {t("canvas.entry.import")}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -3193,7 +3616,21 @@ function Editor({
           onFit={zoomFit}
           onReset={zoomReset}
         />
-        {!narrow && <Shortcuts className="canvas-hint" />}
+        <CanvasTipLayer
+          tip={tips.tip}
+          view={shown}
+          size={size}
+          onDone={tips.dismiss}
+        />
+        <CanvasTourLayer
+          tour={tour}
+          llm={models.llm}
+          splitting={!!tour && splits.get(tour.scriptId)?.state === "running"}
+          onSkip={tourWalk.skip}
+          onFinish={tourWalk.finish}
+          onSample={tourSample}
+          announce={setAnnouncement}
+        />
       </div>
       <SelectionAnnouncement
         count={selected.size}
@@ -3394,6 +3831,18 @@ function Editor({
         onClose={() => setPicker(false)}
         onAdd={addAssets}
         onCanvas={onCanvas}
+      />
+      <LinkPicker
+        open={!!openSlot}
+        role={shownSlot?.role ?? "reference"}
+        room={shownSlot?.room ?? 0}
+        counted={shownSlot?.counted ?? NO_ASSETS}
+        cards={cards.flatMap((c) =>
+          c.kind === "image" ? [{ cardID: c.id, assetID: c.assetID }] : [],
+        )}
+        onCanvas={onCanvas}
+        onClose={() => setSlotTarget(null)}
+        onConfirm={confirmLink}
       />
       <Modal
         open={conflict}

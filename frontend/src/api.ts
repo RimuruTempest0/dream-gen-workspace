@@ -275,6 +275,8 @@ export type CanvasImageLine = {
   size: string;
   fromSettings: boolean;
 };
+/** Which kinds of model the canvas can work with now (语言模型, 图片模型, 视频模型). */
+export type CanvasModels = { llm: boolean; image: boolean; video: boolean };
 export type ShotImagePlan = {
   line: CanvasImageLine;
   shots: number;

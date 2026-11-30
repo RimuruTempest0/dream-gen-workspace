@@ -485,6 +485,27 @@ type CanvasSplit struct {
 	Error   string      `json:"error,omitempty"`
 }
 
+// CanvasModels tells which kinds of model a canvas can work with now: the page
+// shows "先添加一个…模型" for the kind that is missing. LLM follows the rule of
+// StartSplit (a usable 语言模型; in a trial only the main line), Image and Video
+// the lines a canvas would draw and make clips with.
+type CanvasModels struct {
+	LLM   bool `json:"llm"`
+	Image bool `json:"image"`
+	Video bool `json:"video"`
+}
+
+func (s *Service) CanvasModelsReady() CanvasModels {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _, llm := s.usableLLMLocked(Task{})
+	return CanvasModels{
+		LLM:   llm,
+		Image: s.imageLineLocked(Canvas{}).Ready,
+		Video: s.videoLineLocked(Canvas{}).Ready,
+	}
+}
+
 // StartSplit starts cutting the script text of card cardID on a canvas into
 // shots, and returns at once. It is the first of the three confirmed steps: it
 // costs a little AI 模型 money and draws no images. The text is what the page
@@ -509,10 +530,7 @@ func (s *Service) StartSplit(canvasID, cardID, text string) (CanvasSplit, error)
 	if msg := s.licenseBlockMessageLocked(); msg != "" {
 		return CanvasSplit{}, errors.New(msg)
 	}
-	c, key, ok := s.rewordLLMLocked(Task{})
-	if ok && s.trialLocked() && !mainLine(c) {
-		ok = false
-	}
+	c, key, ok := s.usableLLMLocked(Task{})
 	if !ok {
 		return CanvasSplit{}, s.fail("canvas.split.noLLM")
 	}

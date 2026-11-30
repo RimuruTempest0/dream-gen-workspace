@@ -8,12 +8,15 @@ import type {
   CanvasFilmCard,
   CanvasScriptCard,
   CanvasShotCard,
+  CanvasSplit,
   FilmState,
 } from "../src/api";
 import {
   FILM_SIZE,
+  MAX_CARDS,
   MAX_FILMS,
   addFilm,
+  applySplit,
   chosenFilmOf,
   clock,
   dropFilm,
@@ -27,10 +30,19 @@ import {
   pendingFilms,
   removeCards,
   safeExportFilename,
+  shotsOf,
   stillMakingFilm,
   withDependents,
+  withFilmCard,
+  type Doc,
 } from "../src/canvas/script";
-import { commit, mapAll, startHistory, undo } from "../src/canvas/history";
+import {
+  commit,
+  mapAll,
+  redo,
+  startHistory,
+  undo,
+} from "../src/canvas/history";
 
 const script: CanvasScriptCard = {
   id: "s1",
@@ -80,12 +92,142 @@ const state = (id: string, s: FilmState["state"]): FilmState => ({
 });
 const states = (...list: FilmState[]) => new Map(list.map((s) => [s.id, s]));
 
-test("a 成片 card goes below its script and shots, level with the script", () => {
-  const cards: CanvasCard[] = [script, shot(1), shot(2, { h: 700 })];
+test("a 成片 card goes at the end of the shot row, its top level with the shots", () => {
+  // Three shots of one row: the card is after the last one (340 wide, 24 gap
+  // between shots, 56 gap before the card).
+  const cards: CanvasCard[] = [script, shot(1), shot(2), shot(3)];
   const at = filmSpot(cards, script);
-  // The bottom is the lowest of the cards (the second shot), plus the gap.
-  expect(at.x).toBe(script.x + FILM_SIZE.w / 2);
-  expect(at.y - FILM_SIZE.h / 2).toBe(50 + 700 + 56);
+  const last = cards[3];
+  expect(at.x - FILM_SIZE.w / 2).toBe(last.x + last.w + 56);
+  expect(at.y - FILM_SIZE.h / 2).toBe(script.y);
+  // More than a row of shots (rows of four): the end of the first row.
+  const six = [script, ...[1, 2, 3, 4, 5, 6].map((i) => shot(i))].map((c, i) =>
+    c.kind === "shot" && c.order > 4
+      ? { ...c, x: 560 + (c.order - 5) * 360, y: 50 + 624 }
+      : c,
+  );
+  const spot6 = filmSpot(six, script);
+  expect(spot6.x - FILM_SIZE.w / 2).toBe(560 + 3 * 360 + 340 + 56);
+  expect(spot6.y - FILM_SIZE.h / 2).toBe(50);
+  // No shots yet: to the right of the script.
+  const alone = filmSpot([script], script);
+  expect(alone.x - FILM_SIZE.w / 2).toBe(script.x + script.w + 56);
+});
+
+const splitJob = (count: number): CanvasSplit => ({
+  id: "job-1",
+  canvasID: "c1",
+  cardID: "s1",
+  state: "done",
+  startedAt: "2026-11-30T10:00:00Z",
+  splitAt: "x",
+  shots: Array.from({ length: count }, (_, i) => ({
+    narration: `旁白${i + 1}`,
+    visual: "画面",
+    seconds: 3,
+  })),
+});
+let counter = 0;
+const newID = () => `n${++counter}`;
+/** What the editor does with a finished split: the shots, then the 成片 card. */
+const split = (doc: Doc, count = 3): Doc =>
+  withFilmCard(applySplit(doc, splitJob(count), newID)!, "s1", newID);
+
+test("a split puts a 成片 card after its shots, once, in the same undo step", () => {
+  const doc: Doc = { cards: [{ ...script, h: 560 }], links: [] };
+  const after = split(doc);
+  const films = after.cards.filter((c) => c.kind === "film");
+  expect(films).toHaveLength(1);
+  const f = films[0] as CanvasFilmCard;
+  expect(f.scriptID).toBe("s1");
+  expect([f.w, f.h]).toEqual([FILM_SIZE.w, FILM_SIZE.h]);
+  const shots = shotsOf(after.cards, "s1");
+  const row = Math.max(...shots.map((s) => s.x + s.w));
+  expect(f.x).toBe(row + 56);
+  expect(f.y).toBe(script.y);
+  // Nothing sits on it.
+  for (const c of after.cards)
+    if (c !== f)
+      expect(
+        c.x < f.x + f.w &&
+          f.x < c.x + c.w &&
+          c.y < f.y + f.h &&
+          f.y < c.y + c.h,
+      ).toBe(false);
+  // One undo takes shots and film together; redo puts both back.
+  const h = commit(startHistory(doc), after);
+  expect(undo(h).present.cards).toHaveLength(1);
+  expect(redo(undo(h)).present.cards).toHaveLength(1 + 3 + 1);
+});
+
+test("splitting again keeps the 成片 card it has and adds none", () => {
+  const doc: Doc = { cards: [script], links: [] };
+  const first = split(doc);
+  const kept = first.cards.find((c) => c.kind === "film")!;
+  const second = split(
+    {
+      ...first,
+      cards: first.cards.map((c) =>
+        c.id === "s1" ? { ...c, splitJob: "old" } : c,
+      ),
+    },
+    2,
+  );
+  const films = second.cards.filter((c) => c.kind === "film");
+  expect(films).toHaveLength(1);
+  // The very same card, where it was (and what is on it is still there).
+  expect(films[0]).toEqual(kept);
+  expect(shotsOf(second.cards, "s1")).toHaveLength(2);
+  // A film with films on it comes through a new split untouched.
+  const made = first.cards.map((c) =>
+    c.kind === "film" ? { ...c, films: ["a"], chosenFilm: "a" } : c,
+  );
+  const third = split({
+    ...first,
+    cards: made.map((c) => (c.id === "s1" ? { ...c, splitJob: "old" } : c)),
+  });
+  expect((filmCardOf(third.cards, "s1") as CanvasFilmCard).films).toEqual([
+    "a",
+  ]);
+});
+
+test("the 成片 card of another script does not count, and a full canvas gets no card", () => {
+  const other: CanvasFilmCard = { ...film(), id: "fo", scriptID: "s2" };
+  const withOther = split({ cards: [script, other], links: [] });
+  expect(withOther.cards.filter((c) => c.kind === "film")).toHaveLength(2);
+  expect(filmCardOf(withOther.cards, "s1")).toBeDefined();
+  // The split fits but the card does not: the shots matter more.
+  const crowd: CanvasCard[] = Array.from({ length: MAX_CARDS - 4 }, (_, i) => ({
+    id: `i${i}`,
+    kind: "image",
+    x: 100000 + i * 10,
+    y: 100000,
+    w: 5,
+    h: 5,
+    assetID: `a${i}`,
+  }));
+  const full = split({ cards: [script, ...crowd], links: [] });
+  expect(shotsOf(full.cards, "s1")).toHaveLength(3);
+  expect(filmCardOf(full.cards, "s1")).toBeUndefined();
+  expect(full.cards).toHaveLength(MAX_CARDS);
+});
+
+test("a canvas that has no 成片 card is left as it is until a split or the button", () => {
+  const doc: Doc = { cards: [script, shot(1), shot(2)], links: [] };
+  // withFilmCard is only what a split adds; the document itself is not touched.
+  expect(doc.cards.some((c) => c.kind === "film")).toBe(false);
+  expect(withFilmCard(doc, "s2", newID)).toBe(doc);
+});
+
+test("a 成片 card from the button goes to the same spot", () => {
+  const doc: Doc = { cards: [script, shot(1), shot(2)], links: [] };
+  const added = withFilmCard(doc, "s1", newID);
+  const f = filmCardOf(added.cards, "s1")!;
+  expect(f.x).toBe(shot(2).x + 340 + 56);
+  expect(withFilmCard(added, "s1", newID)).toBe(added);
+});
+
+test("a new 成片 card is as big as FILM_SIZE and a script has one", () => {
   const card = newFilmCard("f9", "s1", { x: 1, y: 2 });
   expect(card).toEqual({
     id: "f9",
