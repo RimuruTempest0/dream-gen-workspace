@@ -214,6 +214,52 @@ test("tip 1: the first card lands, the bubble is beside it, is read out, goes at
   await expect(tip()).toHaveCount(0);
 });
 
+test("tip 1 comes for a card the customer adds, not for one that undo brings back", async () => {
+  await reset("auto-off");
+  const made = await go<Record<string, unknown> & { id: string }>(
+    "CreateCanvas",
+    "撤销不算",
+  );
+  await go("SaveCanvas", {
+    ...made,
+    cards: [
+      {
+        id: "s1",
+        kind: "script",
+        x: 0,
+        y: 0,
+        w: 380,
+        h: 448,
+        text: "海边的清晨。",
+      },
+    ],
+    links: [],
+  });
+  await page.goto("http://wails.localhost/#/canvas");
+  await expect(page.locator(".canvas-stage")).toHaveCount(0);
+  await page.goto(`http://wails.localhost/#/canvas/${made.id}`);
+  await expect(cards()).toHaveCount(1);
+  // Delete the only card, then undo and redo: the card is not the customer's new one.
+  await page.locator(".canvas-stage").focus();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect(cards()).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(cards()).toHaveCount(1);
+  await page.keyboard.press("Control+Shift+z");
+  await expect(cards()).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await expect(cards()).toHaveCount(1);
+  await expect(tip()).toHaveCount(0);
+  expect((await onboarding()).pendingTips).toContain("first-card");
+  // A card the customer adds on an empty canvas is.
+  await page.keyboard.press("Control+Shift+z");
+  await expect(cards()).toHaveCount(0);
+  await page.getByRole("button", { name: "添加文字稿" }).click();
+  await expect(tip()).toBeVisible();
+  expect((await onboarding()).pendingTips).not.toContain("first-card");
+});
+
 test("a bubble goes after 6 seconds without any operation", async () => {
   await reset("auto-off", ["box-select"]);
   await freshCanvas("六秒");

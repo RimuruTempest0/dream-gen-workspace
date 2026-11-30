@@ -201,7 +201,7 @@ test("a text and no 语言模型: the main button's place says so and opens that
   await expect(page.getByRole("heading", { name: "语言模型" })).toBeVisible();
   await go("SaveConnection", {
     kind: "llm",
-    name: "QA AI 模型",
+    name: "QA 语言模型",
     baseURL: `${root}/llm/v1`,
     model: "qa-llm",
     key: "qa-llm-key",
@@ -237,7 +237,7 @@ test("splitting is the main button; with shots and no 图片模型 it points to 
   await expect(page).toHaveURL(/#\/settings\?tab=image$/);
   await tabSelected("图片模型");
   await go("SaveConnection", {
-    name: "QA 图片服务",
+    name: "QA 图片模型",
     baseURL: `${root}/img/v1`,
     model: "qa-image",
     key: "qa-img-key",
@@ -291,7 +291,7 @@ test("with every shot picked and no 视频模型 the button points to that tab",
   await tabSelected("视频模型");
   await go("SaveConnection", {
     kind: "video",
-    name: "QA 视频服务",
+    name: "QA 视频模型",
     baseURL: `${root}/vid/v1`,
     model: "h3-enhanced-fast",
     key: "qa-video-key",

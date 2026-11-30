@@ -53,8 +53,8 @@ export function PreferencesPanel() {
           <SlidersOutlined aria-hidden="true" /> {t("settings.prefs.title")}
         </h2>
       </div>
-      <LanguagePanel embedded />
-      <AppearancePanel embedded />
+      <LanguagePanel />
+      <AppearancePanel />
       <OnboardingSwitch />
     </section>
   );

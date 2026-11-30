@@ -2,11 +2,12 @@
 // of the four steps the canvas is at (decided by what the customer did, never by a
 // "next" button), where the bubble goes and what is brought into view.
 import { test, expect } from "@playwright/test";
+import { bubbleSpot } from "../src/canvas/bubble";
 import {
   TOUR_STEPS,
-  bubbleSpot,
   revealView,
   tourOnOpen,
+  tourRemember,
   tourProgress,
   type TourCard,
 } from "../src/canvas/tour";
@@ -48,6 +49,60 @@ test("a new 文字稿 card moves to step 2, and text on it to step 3", () => {
     reached4: false,
   });
   expect(typed).toEqual({ step: 3, scriptId: "s1" });
+});
+
+test("text that is still being typed does not move the walk on from step 2", () => {
+  const cards = [script("s1", "海边")];
+  const at = (extra: { typingId?: string; reached3?: boolean }) =>
+    tourProgress({
+      cards,
+      baseIds: [],
+      scriptId: "s1",
+      reached4: false,
+      ...extra,
+    }).step;
+  // The customer is typing in this card's text: still step 2.
+  expect(at({ typingId: "s1" })).toBe(2);
+  // They stopped (1.5 s), left the box or used the sample: step 3.
+  expect(at({ typingId: "" })).toBe(3);
+  expect(at({})).toBe(3);
+  // Typing in another card's text is not this walk's step.
+  expect(at({ typingId: "other" })).toBe(3);
+  // Once step 3 was shown, typing a correction does not take it back.
+  expect(at({ typingId: "s1", reached3: true })).toBe(3);
+  // Typed text that is only blanks is still step 2, of course.
+  expect(
+    tourProgress({
+      cards: [script("s1", "  ")],
+      baseIds: [],
+      scriptId: "s1",
+      reached4: false,
+      reached3: true,
+    }).step,
+  ).toBe(2);
+});
+
+test("the walk remembers the card it follows and the steps it reached, and forgets them when the card goes", () => {
+  const walk = {
+    replay: false,
+    baseIds: [],
+    scriptId: "",
+    reached3: false,
+    reached4: false,
+  };
+  const at2 = tourRemember(walk, { step: 2, scriptId: "s1" });
+  expect(at2).toEqual({ ...walk, scriptId: "s1" });
+  // Nothing new: the same object (so no render is asked for).
+  expect(tourRemember(at2, { step: 2, scriptId: "s1" })).toBe(at2);
+  const at3 = tourRemember(at2, { step: 3, scriptId: "s1" });
+  expect(at3.reached3).toBe(true);
+  // Emptied again: step 3 is not reached any more.
+  expect(tourRemember(at3, { step: 2, scriptId: "s1" }).reached3).toBe(false);
+  const at4 = tourRemember(at3, { step: 4, scriptId: "s1" });
+  expect(at4).toMatchObject({ reached3: true, reached4: true });
+  // Step 4 stays when the shots go, until the card itself is gone.
+  expect(tourRemember(at4, { step: 4, scriptId: "s1" })).toBe(at4);
+  expect(tourRemember(at4, { step: 1, scriptId: "" })).toEqual(walk);
 });
 
 test("blanks do not count as text", () => {

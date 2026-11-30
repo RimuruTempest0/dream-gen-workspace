@@ -50,7 +50,7 @@ import {
   chosenClipOf,
   chosenOf,
 } from "./script";
-import { needsPick, type NextStep } from "./nextStep";
+import { needsPick, type MainAction, type NextStep } from "./nextStep";
 import { modelTabPath } from "../modelConnections";
 
 export type Field = "text" | "look" | "visual" | "title";
@@ -358,13 +358,10 @@ export type ScriptProps = {
   active: boolean;
   split?: CanvasSplit;
   shotCount: number;
-  stale: boolean;
   /** Some shot of this script can still be drawn (none is waiting for images, no split is running). */
   canDraw: boolean;
   /** Some shot of this script has a picture and none is waiting for a clip. */
   canClip: boolean;
-  /** The script already has a 成片 card (its button then goes to it). */
-  hasFilm: boolean;
   /** The progress and the main button (see nextStep.ts). */
   next: NextStep;
   /** Its 角色图 slot. */
@@ -378,17 +375,14 @@ export const ScriptDoc = memo(function ScriptDoc({
   active,
   split,
   shotCount,
-  stale,
   canDraw,
   canClip,
-  hasFilm,
   next,
   slot,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
   const text = card.text ?? "";
-  const running = split?.state === "running";
   const tab = active ? 0 : -1;
   return (
     <div className="doc doc-script">
@@ -440,13 +434,10 @@ export const ScriptDoc = memo(function ScriptDoc({
       />
       <ScriptNext
         id={card.id}
-        hasText={!!text.trim()}
         split={split}
         shotCount={shotCount}
-        stale={stale}
         canDraw={canDraw}
         canClip={canClip}
-        hasFilm={hasFilm}
         next={next}
         tab={tab}
         ops={ops}
@@ -496,17 +487,17 @@ export function NextSteps({ next }: { next: NextStep }) {
 
 type ScriptNextProps = {
   id: string;
-  hasText: boolean;
   split?: CanvasSplit;
   shotCount: number;
-  stale: boolean;
   canDraw: boolean;
   canClip: boolean;
-  hasFilm: boolean;
   next: NextStep;
   tab: number;
   ops: CardOps;
 };
+
+/** The actions under 更多, in this order (the one the main button is is left out). */
+const MORE_ACTIONS: MainAction[] = ["split", "draw", "clips", "film"];
 
 /**
  * The foot of a 文字稿 card (0.9.6): the progress (文字稿 → 镜头 → 出图 → 片段 →
@@ -516,21 +507,20 @@ type ScriptNextProps = {
  */
 function ScriptNext({
   id,
-  hasText,
   split,
   shotCount,
-  stale,
   canDraw,
   canClip,
-  hasFilm,
   next,
   tab,
   ops,
 }: ScriptNextProps) {
   const { t } = useI18n();
   const moreButton = useRef<HTMLButtonElement>(null);
-  const running = split?.state === "running";
   const main = next.main;
+  // A split of this script is running (the same fact nextStepOf is told).
+  const running = main.kind === "busy" && main.what === "split";
+  const hasText = !!next.steps.find((s) => s.key === "script")?.done;
   const shots = (list: number[]) => list.join(t("canvas.next.sep"));
   const action = main.kind === "action" ? main.action : null;
   // The words under the main button's row: how many shots, or which are left.
@@ -548,60 +538,59 @@ function ScriptNext({
       : shotCount > 0
         ? t("canvas.script.shots", { count: shotCount })
         : "";
-  const label: Record<string, string> = {
-    write: t("canvas.script.write"),
-    split: t(stale ? "canvas.script.resplit" : "canvas.script.split"),
-    draw: t("canvas.script.drawAll"),
-    clips: t("canvas.script.makeClips"),
-    // The 成片 card is there from the split on: the button takes to it (去拼成片)
-    // until the film is made, then it is for looking at it (查看成片).
-    film: t(
-      next.steps.find((s) => s.key === "film")?.done
-        ? "canvas.script.openFilm"
-        : "canvas.script.goFilm",
-    ),
-  };
-  const run: Record<string, () => void> = {
-    write: () => ops.startEdit(id, "text"),
-    split: () => ops.split(id),
-    draw: () => ops.drawScript(id),
-    clips: () => ops.makeClips(id),
-    film: () => ops.makeFilm(id),
-  };
-  const off: Record<string, boolean> = {
-    write: false,
-    split: running || !hasText,
-    draw: !canDraw,
-    clips: !canClip,
-    film: running,
+  // One row per action: the words on the main button and under 更多, what it
+  // does and whether it can be done now. 更多 is built from the same rows.
+  const rows: Record<
+    MainAction,
+    { label: string; moreLabel: string; run: () => void; disabled: boolean }
+  > = {
+    write: {
+      label: t("canvas.script.write"),
+      moreLabel: t("canvas.script.write"),
+      run: () => ops.startEdit(id, "text"),
+      disabled: false,
+    },
+    split: {
+      // A text with shots already is a text that was changed: they are cut again.
+      label: t(shotCount > 0 ? "canvas.script.resplit" : "canvas.script.split"),
+      moreLabel: t("canvas.script.resplit"),
+      run: () => ops.split(id),
+      disabled: running || !hasText,
+    },
+    draw: {
+      label: t("canvas.script.drawAll"),
+      moreLabel: t("canvas.script.drawMore"),
+      run: () => ops.drawScript(id),
+      disabled: !canDraw || running,
+    },
+    clips: {
+      label: t("canvas.script.makeClips"),
+      moreLabel: t("canvas.script.makeClips"),
+      run: () => ops.makeClips(id),
+      disabled: !canClip || running,
+    },
+    film: {
+      // The 成片 card is there from the split on: the button takes to it (去拼成片)
+      // until the film is made, then it is for looking at it (查看成片). Under
+      // 更多 it is always 查看成片: it goes to the card, and puts one again when
+      // it was deleted.
+      label: t(
+        next.steps.find((s) => s.key === "film")?.done
+          ? "canvas.script.openFilm"
+          : "canvas.script.goFilm",
+      ),
+      moreLabel: t("canvas.script.openFilm"),
+      run: () => ops.makeFilm(id),
+      disabled: running,
+    },
   };
   // The other actions, without the one the main button is.
-  const more = [
-    {
-      key: "split",
-      label: t("canvas.script.resplit"),
-      disabled: running || !hasText,
-      run: () => ops.split(id),
-    },
-    {
-      key: "draw",
-      label: t("canvas.script.drawMore"),
-      disabled: !canDraw || running,
-      run: () => ops.drawScript(id),
-    },
-    {
-      key: "clips",
-      label: t("canvas.script.makeClips"),
-      disabled: !canClip || running,
-      run: () => ops.makeClips(id),
-    },
-    {
-      key: "film",
-      label: t(hasFilm ? "canvas.script.openFilm" : "canvas.script.makeFilm"),
-      disabled: running,
-      run: () => ops.makeFilm(id),
-    },
-  ].filter((m) => m.key !== action);
+  const more = MORE_ACTIONS.filter((key) => key !== action).map((key) => ({
+    key,
+    label: rows[key].moreLabel,
+    disabled: rows[key].disabled,
+    run: rows[key].run,
+  }));
   return (
     <footer className="doc-foot doc-next">
       <NextSteps next={next} />
@@ -613,12 +602,12 @@ function ScriptNext({
           <Button
             size="small"
             type="primary"
-            disabled={off[action]}
+            disabled={rows[action].disabled}
             tabIndex={tab}
             data-next-main={action}
-            onClick={run[action]}
+            onClick={rows[action].run}
           >
-            {label[action]}
+            {rows[action].label}
           </Button>
         )}
         {main.kind === "blocked" && main.reason === "model" && (
@@ -640,9 +629,9 @@ function ScriptNext({
         {main.kind === "busy" && (
           <span className="doc-main-note doc-busy" data-next-main="busy">
             <LoadingOutlined aria-hidden="true" />
-            {main.what === "split" && running
+            {main.what === "split" && split?.state === "running"
               ? fill(t("canvas.script.splitting"), {
-                  time: <Elapsed since={split!.startedAt} />,
+                  time: <Elapsed since={split.startedAt} />,
                 })
               : main.what === "clips"
                 ? t("canvas.next.busyClips")
@@ -656,16 +645,16 @@ function ScriptNext({
             trigger={["click"]}
             placement="topRight"
             menu={{
-              items: more.map((m) => ({
-                key: m.key,
-                label: m.label,
-                disabled: m.disabled,
+              items: more.map((item) => ({
+                key: item.key,
+                label: item.label,
+                disabled: item.disabled,
               })),
               onClick: ({ key }) => {
                 // The keyboard stays on 更多 (a dialog the action opens gives
                 // it back there when it closes).
                 moreButton.current?.focus({ preventScroll: true });
-                more.find((m) => m.key === key)?.run();
+                more.find((item) => item.key === key)?.run();
               },
             }}
             // The menu lives outside the card: a press in it is not a press

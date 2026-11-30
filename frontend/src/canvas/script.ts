@@ -485,12 +485,18 @@ export function boundsOfCards(cards: Rect[]): Rect | null {
 
 // ---- links ------------------------------------------------------------------------------------------
 
+/** What a link is: a 角色图 of a 文字稿 (character) or a 参考图 of a 镜头 (reference). */
+export type LinkRole = "character" | "reference";
+
 /**
  * The link role between two selected cards: character (image to script) or
  * reference (image to shot), with the cards the right way round; null when the
  * two cards do not go together.
  */
-export function linkBetween(a: CanvasCard, b: CanvasCard) {
+export function linkBetween(
+  a: CanvasCard,
+  b: CanvasCard,
+): { from: string; to: string; role: LinkRole } | null {
   const [image, other] = a.kind === "image" ? [a, b] : [b, a];
   if (image.kind !== "image") return null;
   if (other.kind === "script")
@@ -550,11 +556,17 @@ export function linkSlot(
 
 /**
  * The document with the image cards `sourceIDs` linked to the card `targetID`
- * (as its 角色图 or 参考图), in that order. Links that exist are skipped, and
- * only as many go in as the slot has room for (a picture that is counted
- * already takes no place). The same object when nothing is added.
+ * (as its 角色图 or 参考图), in that order, each new link with the next id from
+ * `newID`. Links that exist are skipped, and only as many go in as the slot
+ * has room for (a picture that is counted already takes no place). The same
+ * object when nothing is added.
  */
-export function addLinks(doc: Doc, targetID: string, sourceIDs: string[]): Doc {
+export function addLinks(
+  doc: Doc,
+  targetID: string,
+  sourceIDs: string[],
+  newID: () => string,
+): Doc {
   const target = doc.cards.find((c) => c.id === targetID);
   const slot = target && linkSlot(doc, target);
   if (!slot) return doc;
@@ -569,7 +581,7 @@ export function addLinks(doc: Doc, targetID: string, sourceIDs: string[]): Doc {
     counted.add(from.assetID);
     have.add(id);
     added.push({
-      id: crypto.randomUUID(),
+      id: newID(),
       from: id,
       to: targetID,
       role: slot.role,
@@ -864,7 +876,9 @@ export function mergeClipRequests(
  * for (so that a program that closes in between can still find them). A request
  * that replaces a failed one takes its place; no more than MAX_REQUESTS are kept:
  * the oldest that are not being made go first (a clip that is being paid for is
- * never forgotten), and the ones just made stay.
+ * never forgotten), and the ones just made stay. A shot without a pick of its own
+ * gets the picture the clip is drawn from (the first one) as its pick, so the
+ * card shows what the clip used (the same step as the request).
  */
 export function recordClipRequests(
   doc: Doc,
@@ -888,7 +902,8 @@ export function recordClipRequests(
       const drop = list.findIndex((id) => !making(id) && !fresh.has(id));
       list.splice(drop < 0 ? 0 : drop, 1);
     }
-    return { ...c, clipRequests: list };
+    const used = chosenOf(c);
+    return { ...c, clipRequests: list, ...(used ? { chosen: used } : {}) };
   });
   return changed ? { ...doc, cards } : doc;
 }

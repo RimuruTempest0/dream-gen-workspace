@@ -125,7 +125,8 @@ func (a *App) SetAppearance(v string) error {
 }
 
 // OnboardingState tells whether the 新手指引 shows now (show) and which
-// one-time tips have not appeared yet (pendingTips); mode is first, on or off.
+// one-time tips have not appeared yet (pendingTips); mode is first, auto-off,
+// on or off (the manual off).
 func (a *App) OnboardingState() core.OnboardingState { return a.service.OnboardingState() }
 
 // RecordOnboardingStart counts one start of the guide (skipping counts too).

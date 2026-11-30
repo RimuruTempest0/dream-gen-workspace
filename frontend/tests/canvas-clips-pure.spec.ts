@@ -132,6 +132,33 @@ test("the tracker of unsent answers works for clip states too", () => {
   expect(t.isUnsent("r1")).toBe(false);
 });
 
+test("asking for clips writes the picture the clip uses as the shot's pick, in the same step", () => {
+  const doc = {
+    cards: [
+      // No pick: the program draws the clip from the first picture.
+      shot(1, { candidates: ["a1", "b1"] }),
+      // A pick that stands is kept.
+      shot(2, { candidates: ["a2", "b2"], chosen: "b2" }),
+      // A pick that is no longer among the pictures is none.
+      shot(3, { candidates: ["a3", "b3"], chosen: "gone" }),
+      // No pictures: nothing to write.
+      shot(4),
+    ] as CanvasCard[],
+    links: [],
+  };
+  const next = recordClipRequests(doc, [
+    { cardID: "h1", requestID: "r1" },
+    { cardID: "h2", requestID: "r2" },
+    { cardID: "h3", requestID: "r3" },
+    { cardID: "h4", requestID: "r4" },
+  ]);
+  const chosen = next.cards.map((c) => (c as CanvasShotCard).chosen);
+  expect(chosen).toEqual(["a1", "b2", "a3", undefined]);
+  // Shots that no request is for are left alone.
+  const other = recordClipRequests(doc, [{ cardID: "h2", requestID: "r2" }]);
+  expect((other.cards[0] as CanvasShotCard).chosen).toBeUndefined();
+});
+
 test("requests are written on the shots before anything is sent, and a retry takes the place of the failed one", () => {
   const doc = {
     cards: [shot(1, { clipRequests: ["bad"] }), shot(2)] as CanvasCard[],

@@ -498,10 +498,7 @@ type CanvasModels struct {
 func (s *Service) CanvasModelsReady() CanvasModels {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, _, llm := s.rewordLLMLocked(Task{})
-	if llm && s.trialLocked() && !mainLine(c) {
-		llm = false
-	}
+	_, _, llm := s.usableLLMLocked(Task{})
 	return CanvasModels{
 		LLM:   llm,
 		Image: s.imageLineLocked(Canvas{}).Ready,
@@ -533,10 +530,7 @@ func (s *Service) StartSplit(canvasID, cardID, text string) (CanvasSplit, error)
 	if msg := s.licenseBlockMessageLocked(); msg != "" {
 		return CanvasSplit{}, errors.New(msg)
 	}
-	c, key, ok := s.rewordLLMLocked(Task{})
-	if ok && s.trialLocked() && !mainLine(c) {
-		ok = false
-	}
+	c, key, ok := s.usableLLMLocked(Task{})
 	if !ok {
 		return CanvasSplit{}, s.fail("canvas.split.noLLM")
 	}

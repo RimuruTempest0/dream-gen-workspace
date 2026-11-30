@@ -60,7 +60,7 @@ export function WorksGrid({
       <div className="canvas-picker-grid">
         {items.map((a) => {
           const on = picked.includes(a.id);
-          const off = !!blocked?.has(a.id);
+          const blockedNow = !!blocked?.has(a.id);
           return (
             <button
               key={a.id}
@@ -68,14 +68,14 @@ export function WorksGrid({
               className={on ? "canvas-pick is-picked" : "canvas-pick"}
               aria-pressed={on}
               aria-label={t("assets.select", { name: assetLabel(a) })}
-              disabled={off || (full && !on)}
+              disabled={blockedNow || (full && !on)}
               onClick={() => toggle(a)}
             >
               <AssetImage id={a.id} />
               <span className="canvas-pick-box" aria-hidden="true">
                 {on && <CheckOutlined />}
               </span>
-              {off && blockedNote ? (
+              {blockedNow && blockedNote ? (
                 <small className="canvas-pick-note">{blockedNote}</small>
               ) : (
                 onCanvas.has(a.id) && (

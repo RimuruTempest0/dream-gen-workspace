@@ -130,13 +130,11 @@ export function ThemeMark() {
 }
 
 /**
- * Appearance section of the settings page: the way back to following Windows.
- * `embedded` is one item inside the 使用偏好 block (heading one level lower,
- * no panel of its own).
+ * Appearance item of the 使用偏好 block of the settings page: the way back to
+ * following Windows (no panel of its own, its heading one level below the
+ * block's).
  */
-export function AppearancePanel({ embedded }: { embedded?: boolean }) {
-  const Heading = embedded ? "h3" : "h2";
-  const Box = embedded ? "div" : "section";
+export function AppearancePanel() {
   const { pref, mode } = useAppearance();
   const { message } = AntApp.useApp();
   const choose = (next: AppearancePref) => {
@@ -148,13 +146,9 @@ export function AppearancePanel({ embedded }: { embedded?: boolean }) {
     );
   };
   return (
-    <Box
-      className={
-        embedded ? "prefs-item appearance-panel" : "panel appearance-panel"
-      }
-    >
+    <div className="prefs-item appearance-panel">
       <div className="panel-heading">
-        <Heading id="appearance-heading">
+        <h3 id="appearance-heading">
           <span className="anticon" aria-hidden="true">
             <svg viewBox="0 0 28 28" width="1em" height="1em">
               <circle
@@ -172,7 +166,7 @@ export function AppearancePanel({ embedded }: { embedded?: boolean }) {
             </svg>
           </span>{" "}
           {t("shell.appearance.label")}
-        </Heading>
+        </h3>
       </div>
       <div role="radiogroup" aria-labelledby="appearance-heading">
         <Radio.Group
@@ -186,6 +180,6 @@ export function AppearancePanel({ embedded }: { embedded?: boolean }) {
         />
       </div>
       <p className="hint">{t("shell.appearance.hint")}</p>
-    </Box>
+    </div>
   );
 }

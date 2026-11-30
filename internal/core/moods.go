@@ -363,16 +363,6 @@ func (s *Service) moodRewrite(ctx context.Context, c Connection, key string, t T
 	return s.llmRewrite(ctx, c, key, withPromptLanguage(t.Language, moodRequest(t.BasePrompt, m, concept, t.Rendering, len(t.References) > 0)), s.msg("mood.llmStage"), s.moodCheck(t.BasePrompt))
 }
 
-// moodLLMLocked picks the AI 模型 line for a mood rewrite with the concept
-// stage's licence rule: a trial only uses the main line.
-func (s *Service) moodLLMLocked(t Task) (Connection, string, bool) {
-	c, key, ok := s.rewordLLMLocked(t)
-	if ok && s.trialLocked() && !mainLine(c) {
-		return Connection{}, "", false
-	}
-	return c, key, ok
-}
-
 // prepareMoodTask turns a task built from the user's prompt into a mood task:
 // held for the rewrite when an AI 模型 can write it, otherwise with the points
 // appended.
@@ -589,7 +579,7 @@ func (s *Service) retryMoodLocked(source Task) (string, error) {
 			return "", errors.New(msg)
 		}
 		t.Prompt = source.BasePrompt
-		_, _, llm := s.moodLLMLocked(t)
+		_, _, llm := s.usableLLMLocked(t)
 		s.prepareMoodTask(&t, m, concept, llm)
 	}
 	if e := s.ensureCanGenerateLocked(1, c.ID); e != nil {

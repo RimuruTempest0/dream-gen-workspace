@@ -280,6 +280,44 @@ test("the whole walk: write, split with the fake language model, read the progre
   await expect(tour()).toHaveCount(0);
 });
 
+test("step 2 waits while the customer is typing, and goes on when they stop for a moment or leave the box", async () => {
+  await addLanguageModel();
+  await go("SetOnboardingQA", "on", 0, []);
+  await freshCanvas("边写边等");
+  await step(1);
+  await page.locator('[data-onboarding="entry-script"]').click();
+  await step(2);
+  const field = scriptCard().locator("textarea");
+  await expect(field).toBeFocused();
+  // Keys half a second apart are never a pause: the first letter does not end the step.
+  for (const ch of "海边清晨") {
+    await page.keyboard.type(ch);
+    await page.waitForTimeout(500);
+    await step(2);
+  }
+  const last = Date.now();
+  // Stopping for 1.5 seconds moves it on, with the typing not interrupted.
+  await step(3);
+  expect(Date.now() - last).toBeGreaterThan(800);
+  await expect(field).toBeFocused();
+  // A correction at step 3 does not take it back to step 2.
+  await page.keyboard.type("，");
+  await page.waitForTimeout(300);
+  await step(3);
+
+  // Leaving the box moves it on at once.
+  await freshCanvas("离开文本框");
+  await step(1);
+  await page.locator('[data-onboarding="entry-script"]').click();
+  await step(2);
+  await expect(scriptCard().locator("textarea")).toBeFocused();
+  await page.keyboard.type("海");
+  await page.keyboard.press("Escape");
+  await expect(page.locator('.canvas-tour[data-tour-step="3"]')).toBeVisible({
+    timeout: 1000,
+  });
+});
+
 test("skipping counts as a start, and three starts turn the walk off", async () => {
   await go("SetOnboardingQA", "first", 0, []);
   for (const n of [1, 2, 3]) {

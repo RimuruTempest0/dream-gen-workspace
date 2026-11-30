@@ -167,14 +167,14 @@ test.beforeAll(async () => {
   });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await go("SaveConnection", {
-    name: "QA 图片服务",
+    name: "QA 图片模型",
     baseURL: `${root}/img/v1`,
     model: "qa-image",
     key: "qa-img-key",
   });
   await go("SaveConnection", {
     kind: "llm",
-    name: "QA AI 模型",
+    name: "QA 语言模型",
     baseURL: `${root}/llm/v1`,
     model: "qa-llm",
     key: "qa-llm-key",
@@ -368,7 +368,7 @@ test("drawing asks how many images, shows the wait, and offers the candidates", 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("生成 2 张图片？");
   await expect(dialog).toContainText("1 个镜头 × 2 张");
-  await expect(dialog).toContainText("QA 图片服务");
+  await expect(dialog).toContainText("QA 图片模型");
   await dialog.getByRole("button", { name: "取消" }).click();
   expect(imageRequests).toHaveLength(0);
   await first.getByRole("button", { name: "出图", exact: true }).click();
@@ -779,7 +779,7 @@ test("生成设置 shows the line, changes the ratio, and is kept with the canva
   await page.getByRole("button", { name: "生成设置" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("图片模型")).toBeVisible();
-  await expect(dialog).toContainText("QA 图片服务");
+  await expect(dialog).toContainText("QA 图片模型");
   await expect(dialog.getByLabel("画面比例")).toBeVisible();
   await expect(dialog).toContainText("画面比例改了，只影响之后出的图");
   await dialog.getByText("竖屏 9:16").click();

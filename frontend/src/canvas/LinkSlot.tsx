@@ -7,7 +7,7 @@ import { memo } from "react";
 import { CloseOutlined, PlusOutlined } from "@ant-design/icons";
 import { useI18n } from "../i18n";
 import { CanvasImage } from "./CanvasImage";
-import { MAX_REFERENCES, type LinkedImage } from "./script";
+import { MAX_REFERENCES, type LinkRole, type LinkedImage } from "./script";
 
 /** What a slot shows (the same content is the same object, so the card is not drawn again). */
 export type SlotInfo = {
@@ -28,7 +28,7 @@ export const LinkSlot = memo(function LinkSlot({
   onRemove,
 }: {
   id: string;
-  role: "character" | "reference";
+  role: LinkRole;
   slot: SlotInfo;
   /** tabIndex of the buttons (the card is selected or has the keyboard). */
   tab: number;

@@ -54,23 +54,17 @@ export function RailLanguageSwitch({ tooltip }: { tooltip: boolean }) {
 }
 
 /**
- * Language section of the settings page. `embedded` is one item inside the
- * 使用偏好 block (its heading is one level lower, no panel of its own).
+ * Language item of the 使用偏好 block of the settings page (no panel of its
+ * own, its heading one level below the block's).
  */
-export function LanguagePanel({ embedded }: { embedded?: boolean }) {
+export function LanguagePanel() {
   const { lang, languages, choose } = useSwitch();
-  const Heading = embedded ? "h3" : "h2";
-  const Box = embedded ? "div" : "section";
   return (
-    <Box
-      className={
-        embedded ? "prefs-item language-panel" : "panel language-panel"
-      }
-    >
+    <div className="prefs-item language-panel">
       <div className="panel-heading">
-        <Heading id="language-heading">
+        <h3 id="language-heading">
           <GlobalOutlined aria-hidden="true" /> {t("shell.language.label")}
-        </Heading>
+        </h3>
       </div>
       <div role="radiogroup" aria-labelledby="language-heading">
         <Radio.Group
@@ -84,6 +78,6 @@ export function LanguagePanel({ embedded }: { embedded?: boolean }) {
         />
       </div>
       <p className="hint">{t("shell.language.hint")}</p>
-    </Box>
+    </div>
   );
 }

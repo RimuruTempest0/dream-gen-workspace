@@ -37,6 +37,8 @@ export function useOnboarding() {
   };
   return {
     state: query.data,
+    /** `state` was asked from the core after this page opened (it is not left over from an earlier visit). */
+    fresh: query.isFetchedAfterMount,
     /** Counts one start of the guide (skipping it counts too). */
     start: async () =>
       keep(await call<OnboardingState>("RecordOnboardingStart")),

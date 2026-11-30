@@ -276,3 +276,27 @@ test("the next step of a script is worked out from the cards of the canvas, igno
   // The other script's shot has nothing drawn: it does not hold this one back.
   expect(done(withCard)).toEqual(["script", "shots", "images", "clips"]);
 });
+
+test("a shot that already has a clip counts as picked, so a canvas from 0.9.5 is not stuck at 还没挑图", () => {
+  // 0.9.5 never wrote the pick: it made the clip from the first picture.
+  const old = (i: number, extra: Partial<CanvasShotCard> = {}) =>
+    shot(i, { candidates: [`a${i}`, `b${i}`], ...extra });
+  expect(needsPick(old(1))).toBe(true);
+  expect(needsPick(old(1, { clips: ["c1"] }))).toBe(false);
+  // A request in flight (or whose result is unknown) used a picture too.
+  expect(needsPick(old(1, { clipRequests: ["r1"] }))).toBe(false);
+  const r = nextStepOf(
+    input({
+      shots: [old(1, { clips: ["c1"] }), old(2, { clips: ["c2"] })],
+      filmCard: true,
+    }),
+  );
+  expect(done(r)).toEqual(["script", "shots", "images", "clips"]);
+  expect(r.current).toBe("film");
+  expect(r.main).toMatchObject({ action: "film", hasCard: true });
+  // A shot with neither a pick nor a clip is still waiting for one.
+  const mixed = nextStepOf(
+    input({ shots: [old(1, { clips: ["c1"] }), old(2)] }),
+  );
+  expect(mixed.main).toEqual({ kind: "blocked", reason: "pick", shots: [2] });
+});

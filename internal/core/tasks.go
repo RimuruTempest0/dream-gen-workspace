@@ -139,7 +139,7 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		if msg := s.licenseBlockMessageLocked(); msg != "" {
 			return "", errors.New(msg)
 		}
-		_, _, llm = s.moodLLMLocked(Task{})
+		_, _, llm = s.usableLLMLocked(Task{})
 		for i := range tasks {
 			choice := *in.Mood
 			tasks[i].MoodChoice = &choice

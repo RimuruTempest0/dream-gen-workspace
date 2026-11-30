@@ -1,4 +1,4 @@
-// 画布 (0.9.2) desktop QA: the 视频服务 and the 片段. The video service is added on
+// 画布 (0.9.2) desktop QA: the 视频模型 and the 片段. The video model is added on
 // the connections page, clips are asked for with a confirmation that names the
 // number, the seconds, the estimate and the automatic resends, the request is
 // made by a fake video service (a tiny real mp4), the clip plays on the card
@@ -67,6 +67,7 @@ type StoredShot = {
   id: string;
   order: number;
   clips?: string[];
+  chosen?: string;
   chosenClip?: string;
   clipRequests?: string[];
   candidates?: string[];
@@ -167,7 +168,7 @@ test.beforeAll(async () => {
   });
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await go("SaveConnection", {
-    name: "QA 图片服务",
+    name: "QA 图片模型",
     baseURL: `${root}/img/v1`,
     model: "qa-image",
     key: "qa-img-key",
@@ -190,7 +191,7 @@ test("a video service is added on the connections page and tested without making
   await expect(page.getByText("还没有视频模型")).toBeVisible();
   await page.getByRole("button", { name: "添加视频模型" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("连接名称").fill("QA 视频服务");
+  await dialog.getByLabel("连接名称").fill("QA 视频模型");
   // The address may end in /videos.
   await dialog.getByLabel("Base URL").fill(`${root}/vid/v1/videos`);
   await dialog.getByRole("textbox", { name: /API Key/ }).fill("qa-video-key");
@@ -200,13 +201,13 @@ test("a video service is added on the connections page and tested without making
   expect(posts).toHaveLength(0);
   await dialog.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("视频模型已保存")).toBeVisible();
-  const row = page.locator(".connection-row", { hasText: "QA 视频服务" });
+  const row = page.locator(".connection-row", { hasText: "QA 视频模型" });
   await expect(row).toContainText("线路 h3-enhanced-fast · 清晰度 768p");
   await expect(row).toContainText("按内置价目估算");
   await expect(row).toContainText("密钥已保存");
   // It is listed once, in its own panel (not among the image services).
   await expect(
-    page.locator(".connection-row", { hasText: "QA 视频服务" }),
+    page.locator(".connection-row", { hasText: "QA 视频模型" }),
   ).toHaveCount(1);
   const list = await go<{ kind: string; baseURL: string }[]>("ListConnections");
   expect(list.find((c) => c.kind === "video")?.baseURL).toBe(`${root}/vid/v1`);
@@ -288,7 +289,7 @@ test("before any clip the card says so, and a shot without a picture cannot star
   await page.getByRole("button", { name: "生成设置" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("视频模型")).toBeVisible();
-  await expect(dialog).toContainText("QA 视频服务");
+  await expect(dialog).toContainText("QA 视频模型");
   await expect(dialog.getByLabel("清晰度")).toBeVisible();
   await expect(dialog.getByLabel("旁白声音")).toBeVisible();
   // Only what the line makes: h3-enhanced-fast has 480p and 768p.
@@ -311,7 +312,7 @@ test("the confirmation names the clips, the seconds, the estimate and the resend
   // 4 seconds of narration + 1, at 0.064 yuan a second on the 768p line.
   await expect(dialog).toContainText("生成 1 个片段？");
   await expect(dialog).toContainText("共 5 秒");
-  await expect(dialog).toContainText("QA 视频服务");
+  await expect(dialog).toContainText("QA 视频模型");
   await expect(dialog).toContainText("h3-enhanced-fast");
   await expect(dialog).toContainText("清晰度 768p");
   await expect(dialog).toContainText("估计 ¥0.32");
@@ -385,6 +386,8 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   await saved();
   const shot1 = await storedShot(1);
   expect(shot1.clipRequests).toHaveLength(1);
+  // The picture the clip is drawn from is the shot's pick now (it had none).
+  expect(shot1.chosen).toBe(shot1.candidates?.[0]);
   // The same shot cannot be asked again while it waits.
   await expect(first.getByRole("button", { name: "生成片段" })).toBeDisabled();
   await shot("canvas-clip-waiting.png");
@@ -710,7 +713,7 @@ test("both appearances and the five languages, with the accessibility check", as
     // (The name of the video service is the customer's own.)
     if (lang !== "ja")
       expect(
-        (await dialog.innerText()).replace("QA 视频服务", ""),
+        (await dialog.innerText()).replace("QA 视频模型", ""),
         lang,
       ).not.toMatch(han);
     await shot(`canvas-clips-${lang}.png`);

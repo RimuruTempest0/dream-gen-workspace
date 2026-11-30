@@ -454,8 +454,8 @@ test("linking pictures to a slot is one new document, skips what is linked and s
   ];
   const doc: Doc = { cards, links: [linkOf("i1", "h1", "reference")] };
   // The same card again adds nothing (and the document is the same object).
-  expect(addLinks(doc, "h1", ["i1"])).toBe(doc);
-  const more = addLinks(doc, "h1", ["i1", "i2", "i3"]);
+  expect(addLinks(doc, "h1", ["i1"], id)).toBe(doc);
+  const more = addLinks(doc, "h1", ["i1", "i2", "i3"], id);
   expect(more.cards).toBe(doc.cards);
   expect(more.links.map((l) => [l.from, l.to, l.role])).toEqual([
     ["i1", "h1", "reference"],
@@ -463,20 +463,25 @@ test("linking pictures to a slot is one new document, skips what is linked and s
     ["i3", "h1", "reference"],
   ]);
   // Four places: one is taken, so only three of the next four go in.
-  const full = addLinks(doc, "h1", ["i2", "i3", "i4", "i5"]);
+  const full = addLinks(doc, "h1", ["i2", "i3", "i4", "i5"], id);
   expect(full.links.filter((l) => l.to === "h1")).toHaveLength(MAX_REFERENCES);
   expect(full.links.some((l) => l.from === "i5")).toBe(false);
   // A script takes character images.
-  const chars = addLinks(doc, "s1", ["i2"]);
+  const chars = addLinks(doc, "s1", ["i2"], id);
   expect(chars.links.at(-1)).toMatchObject({
     from: "i2",
     to: "s1",
     role: "character",
   });
-  expect(chars.links.at(-1)!.id).toBeTruthy();
+  // The ids are the caller's, one per new link, in order.
+  let k = 0;
+  const own = addLinks(doc, "h1", ["i2", "i3"], () => `link-${++k}`);
+  expect(own.links.slice(-2).map((l) => l.id)).toEqual(["link-1", "link-2"]);
+  expect(addLinks(doc, "h1", ["i1"], () => `link-${++k}`)).toBe(doc);
+  expect(k).toBe(2);
   // A card that is not an image, or a target without a slot, adds nothing.
-  expect(addLinks(doc, "h1", ["s1"])).toBe(doc);
-  expect(addLinks(doc, "i2", ["i3"])).toBe(doc);
+  expect(addLinks(doc, "h1", ["s1"], id)).toBe(doc);
+  expect(addLinks(doc, "i2", ["i3"], id)).toBe(doc);
 });
 
 test("dropping an image on a card with Alt held finds the card that takes it", () => {

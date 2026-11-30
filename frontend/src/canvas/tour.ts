@@ -17,12 +17,23 @@ export type TourCard = {
   scriptID?: string;
 };
 
+/** The walk moves on from step 2 when the customer has typed nothing for this long (milliseconds). */
+export const TOUR_QUIET_MS = 1500;
+
 export type TourInput = {
   cards: readonly TourCard[];
   /** The ids of the cards that were on the canvas when the walk began. */
   baseIds: readonly string[];
   /** The 文字稿 card the walk follows ("" until one is put on the canvas). */
   scriptId: string;
+  /**
+   * The 文字稿 card whose text the customer is typing in right now ("" when
+   * none, or when they stopped for TOUR_QUIET_MS, left the box or used the
+   * sample): step 2 does not end under their hands.
+   */
+  typingId?: string;
+  /** Step 3 was shown and the text is still there: a correction does not take the walk back. */
+  reached3?: boolean;
   /** Step 4 was reached: it stays until the customer ends it. */
   reached4: boolean;
 };
@@ -45,10 +56,13 @@ export function tourProgress(input: TourInput): {
   const shots = input.cards.some(
     (c) => c.kind === "shot" && c.scriptID === card.id,
   );
+  const written =
+    !!(card.text ?? "").trim() &&
+    (input.typingId !== card.id || !!input.reached3);
   const step: TourStep =
     shots || (input.reached4 && card.id === input.scriptId)
       ? 4
-      : (card.text ?? "").trim()
+      : written
         ? 3
         : 2;
   return { step, scriptId: card.id };
@@ -68,12 +82,31 @@ export function tourOnOpen(o: {
   return o.show && o.emptyAtOpen ? "start" : null;
 }
 
+/**
+ * What the walk keeps of where the canvas is now (the followed card, whether
+ * step 3 or 4 was reached). The same object comes back when nothing changed.
+ */
+export function tourRemember(
+  walk: TourMemory,
+  now: { step: TourStep; scriptId: string },
+): TourMemory {
+  const reached4 = now.step === 4 ? true : now.scriptId ? walk.reached4 : false;
+  const reached3 =
+    now.step === 3 ? true : now.step === 4 ? walk.reached3 : false;
+  return walk.scriptId === now.scriptId &&
+    walk.reached3 === reached3 &&
+    walk.reached4 === reached4
+    ? walk
+    : { ...walk, scriptId: now.scriptId, reached3, reached4 };
+}
+
 /** A walk in progress, kept while the page is left and opened again. */
 export type TourMemory = {
   /** Walked again from the "?" menu: nothing is counted, no switch changes. */
   replay: boolean;
   baseIds: string[];
   scriptId: string;
+  reached3: boolean;
   reached4: boolean;
 };
 const memory = new Map<string, TourMemory>();
@@ -85,45 +118,6 @@ export const tourMemory = {
 
 /** The bubble's size in pixels (the style sheet uses the same width). */
 export const TOUR_BUBBLE: Size = { w: 320, h: 190 };
-const EDGE = 8;
-const GAP = 12;
-
-export type Side = "below" | "above" | "right" | "left";
-
-/**
- * Where the bubble's top left goes (stage pixels): on the first side of the
- * target where it fits whole; with none, the first side asked for, pushed back
- * inside the stage. The bubble is aligned with the target's start and never
- * leaves the stage.
- */
-export function bubbleSpot(
-  target: Rect,
-  stage: Size,
-  bubble: Size,
-  order: readonly Side[],
-): { x: number; y: number } {
-  const at = (side: Side) => {
-    switch (side) {
-      case "below":
-        return { x: target.x, y: target.y + target.h + GAP };
-      case "above":
-        return { x: target.x, y: target.y - GAP - bubble.h };
-      case "right":
-        return { x: target.x + target.w + GAP, y: target.y };
-      default:
-        return { x: target.x - GAP - bubble.w, y: target.y };
-    }
-  };
-  const fits = (side: Side, p: { x: number; y: number }) =>
-    side === "below" || side === "above"
-      ? p.y >= EDGE && p.y + bubble.h <= stage.h - EDGE
-      : p.x >= EDGE && p.x + bubble.w <= stage.w - EDGE;
-  const side = order.find((s) => fits(s, at(s))) ?? order[0] ?? "below";
-  const p = at(side);
-  const pin = (v: number, size: number, room: number) =>
-    Math.max(EDGE, Math.min(v, room - size - EDGE));
-  return { x: pin(p.x, bubble.w, stage.w), y: pin(p.y, bubble.h, stage.h) };
-}
 
 /**
  * The view that shows `rect` whole, with `pad` pixels around it and `below`

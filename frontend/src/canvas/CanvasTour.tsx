@@ -6,21 +6,29 @@
 // costs a request is the split, which the customer starts with the card's own
 // button. It never takes the pointer away from the canvas: only the bubble is
 // pressable, the highlight is a ring.
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Link } from "react-router-dom";
 import { Button } from "antd";
-import { call } from "../api";
-import { useI18n } from "../i18n";
+import { useI18n, type MessageKey } from "../i18n";
 import { modelTabPath } from "../modelConnections";
-import { useOnboarding, type OnboardingState } from "../onboarding";
+import { useOnboarding } from "../onboarding";
+import { bubbleSpot } from "./bubble";
 import type { Rect, Size } from "./geometry";
 import {
   TOUR_BUBBLE,
+  TOUR_QUIET_MS,
   TOUR_STEPS,
-  bubbleSpot,
   tourMemory,
   tourOnOpen,
   tourProgress,
+  tourRemember,
   type TourCard,
   type TourMemory,
   type TourStep,
@@ -28,109 +36,138 @@ import {
 
 export type TourNow = { step: TourStep; scriptId: string; replay: boolean };
 
+/** The text field the customer is editing, if any (the page's own state). */
+export type TourEditing = { id: string; field: string } | null;
+
+const newWalk = (replay: boolean, baseIds: string[]): TourMemory => ({
+  replay,
+  baseIds,
+  scriptId: "",
+  reached3: false,
+  reached4: false,
+});
+
 /**
  * The walk in progress (or null), and how it starts and ends. `cards` are the
- * canvas's cards now; `emptyAtOpen` says the canvas had none when it was opened.
+ * canvas's cards now; `emptyAtOpen` says the canvas had none when it was opened;
+ * `editing` is the field being edited, so that step 2 does not end under the
+ * customer's hands.
  */
 export function useCanvasTour(
   canvasId: string,
   cards: readonly TourCard[],
   emptyAtOpen: boolean,
+  editing: TourEditing,
 ) {
   const onboarding = useOnboarding();
-  const [mem, setMem] = useState<TourMemory | null>(
+  const { state, fresh } = onboarding;
+  const [walk, setWalk] = useState<TourMemory | null>(
     () => tourMemory.get(canvasId) ?? null,
   );
-  const mounted = useRef(true);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
-  const counting = useRef(onboarding);
-  counting.current = onboarding;
+  const onboardingRef = useRef(onboarding);
+  onboardingRef.current = onboarding;
+  // The canvas whose start was decided for this visit: it is decided once, so a
+  // walk that ends does not begin again because the state moved.
+  const decidedFor = useRef("");
 
-  // A new walk starts when an empty canvas opens and the core says show; one
+  // A new walk starts when an empty canvas opens and the core says show (asked
+  // after the page opened: the cached state may be from the last visit); one
   // that was going on (the customer went to the settings and came back) goes on.
+  // The memory is what makes a second run of this effect (StrictMode) a no-op.
   useEffect(() => {
-    mounted.current = true;
-    const how = tourOnOpen({
-      show: false,
-      emptyAtOpen,
-      remembered: !!tourMemory.get(canvasId),
-    });
-    if (how === "resume" || !emptyAtOpen) return;
-    // Asked straight from the core: the cached state may be from the last visit.
-    void call<OnboardingState>("OnboardingState")
-      .then((st) => {
-        if (tourMemory.get(canvasId)) return;
-        if (
-          tourOnOpen({ show: st.show, emptyAtOpen, remembered: false }) !==
-          "start"
-        )
-          return;
-        const m: TourMemory = {
-          replay: false,
-          baseIds: [],
-          scriptId: "",
-          reached4: false,
-        };
-        tourMemory.set(canvasId, m);
-        void counting.current.start().catch(() => {});
-        if (mounted.current) setMem(m);
-      })
-      .catch(() => {});
-    return () => {
-      mounted.current = false;
-    };
-  }, [canvasId, emptyAtOpen]);
+    if (decidedFor.current === canvasId) return;
+    if (tourMemory.get(canvasId)) {
+      decidedFor.current = canvasId;
+      return;
+    }
+    if (!emptyAtOpen) {
+      decidedFor.current = canvasId;
+      return;
+    }
+    if (!fresh || !state) return;
+    decidedFor.current = canvasId;
+    if (
+      tourOnOpen({ show: state.show, emptyAtOpen, remembered: false }) !==
+      "start"
+    )
+      return;
+    const started = newWalk(false, []);
+    tourMemory.set(canvasId, started);
+    setWalk(started);
+    void onboardingRef.current.start().catch(() => {});
+  }, [canvasId, emptyAtOpen, fresh, state]);
 
-  const base = mem
+  // The customer is typing in a 文字稿's text until they stop for a moment, leave
+  // the box or use the sample. The quiet is noted against the exact text it
+  // followed, so a new letter is "typing" in the same render it arrives in.
+  const editingTextOf = editing?.field === "text" ? editing.id : "";
+  const editedText = cards.find((c) => c.id === editingTextOf)?.text ?? "";
+  const editedKey = `${editingTextOf}\n${editedText}`;
+  const [quietKey, setQuietKey] = useState("");
+  useEffect(() => {
+    if (!editingTextOf) return;
+    const timer = window.setTimeout(
+      () => setQuietKey(editedKey),
+      TOUR_QUIET_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [editingTextOf, editedKey]);
+  const typingId = quietKey === editedKey ? "" : editingTextOf;
+
+  const progress = walk
     ? tourProgress({
         cards,
-        baseIds: mem.baseIds,
-        scriptId: mem.scriptId,
-        reached4: mem.reached4,
+        baseIds: walk.baseIds,
+        scriptId: walk.scriptId,
+        typingId,
+        reached3: walk.reached3,
+        reached4: walk.reached4,
       })
     : null;
+  const step = progress?.step;
+  const followedId = progress?.scriptId;
   // What was reached is kept (in the memory too, for a return to the page).
   useEffect(() => {
-    if (!mem || !base) return;
-    mem.scriptId = base.scriptId;
-    if (base.step === 4) mem.reached4 = true;
-    else if (!base.scriptId) mem.reached4 = false;
-  });
+    if (!walk || step === undefined || followedId === undefined) return;
+    const next = tourRemember(walk, { step, scriptId: followedId });
+    if (next === walk) return;
+    tourMemory.set(canvasId, next);
+    setWalk(next);
+  }, [canvasId, walk, step, followedId]);
 
   const end = useCallback(() => {
     tourMemory.clear(canvasId);
-    setMem(null);
+    setWalk(null);
   }, [canvasId]);
   // A walk that began on an empty canvas and was left for pictures instead of a
   // 文字稿: it is over (the start was counted, as a skip is).
-  const lost = !!mem && !mem.replay && base?.step === 1 && cards.length > 0;
+  const lost = !!walk && !walk.replay && step === 1 && cards.length > 0;
   useEffect(() => {
     if (lost) end();
   }, [lost, end]);
 
   const tour: TourNow | null =
-    mem && base && !lost ? { ...base, replay: mem.replay } : null;
+    walk && progress && !lost ? { ...progress, replay: walk.replay } : null;
   return {
     tour,
     /** The customer skips: the start was counted already, nothing else is. */
     skip: end,
     /** Step 4's "知道了": one full walk (only the first-use walk is recorded). */
     finish: useCallback(() => {
-      const replay = mem?.replay ?? true;
+      const replay = walk?.replay ?? true;
       end();
-      if (!replay) void counting.current.done().catch(() => {});
-    }, [mem, end]),
+      if (!replay) void onboardingRef.current.done().catch(() => {});
+    }, [walk, end]),
     /** The "?" menu: walk it again, counting nothing and changing no switch. */
     replay: useCallback(() => {
-      const m: TourMemory = {
-        replay: true,
-        baseIds: cardsRef.current.map((c) => c.id),
-        scriptId: "",
-        reached4: false,
-      };
-      tourMemory.set(canvasId, m);
-      setMem(m);
+      const again = newWalk(
+        true,
+        cardsRef.current.map((c) => c.id),
+      );
+      tourMemory.set(canvasId, again);
+      setWalk(again);
     }, [canvasId]),
   };
 }
@@ -139,44 +176,123 @@ const find = (selector: string) =>
   document.querySelector<HTMLElement>(selector);
 const cardEl = (id: string) =>
   find(`[data-card="${CSS.escape(id)}"]`) as HTMLElement | null;
-
-/** The element a step points at (null when it is not on the page, e.g. off screen). */
-function targetOf(tour: TourNow): HTMLElement | null {
-  if (tour.step === 1)
-    return (
-      find('[data-onboarding="entry-script"]') ??
-      find('[data-onboarding="add-script"]')
-    );
-  const card = cardEl(tour.scriptId);
-  if (!card) return null;
-  if (tour.step === 3)
-    return card.querySelector<HTMLElement>("[data-next-main]") ?? card;
-  if (tour.step === 4)
-    return card.querySelector<HTMLElement>(".doc-next") ?? card;
-  return card;
-}
-
-/** Puts the keyboard on what the step points at (not while the customer is typing). */
-function focusTarget(tour: TourNow, done: HTMLElement | null) {
-  const active = document.activeElement as HTMLElement | null;
-  const typing = active?.matches("textarea, input") ?? false;
-  if (tour.step === 4) return done?.focus({ preventScroll: true });
-  const el = targetOf(tour);
-  if (!el) return false;
-  if (tour.step === 2) {
-    if (typing && el.contains(active)) return true;
-    (el.querySelector<HTMLElement>("textarea") ?? el).focus({
-      preventScroll: true,
-    });
-    return true;
-  }
-  if (tour.step === 3 && typing) return true;
-  const control = el.matches("button, a, [tabindex]")
+/** The button or link to press inside `el` (or `el` itself, or the card). */
+const controlIn = (el: HTMLElement) =>
+  el.matches("button, a, [tabindex]")
     ? el
     : (el.querySelector<HTMLElement>("button:not(:disabled), a") ?? el);
-  control.focus({ preventScroll: true });
-  return true;
-}
+
+/** What the layer needs to know to word and equip a step. */
+type StepContext = {
+  llm: boolean;
+  splitting: boolean;
+  t: ReturnType<typeof useI18n>["t"];
+  onSample: () => void;
+  onFinish: () => void;
+  doneButton: RefObject<HTMLButtonElement | null>;
+};
+
+type StepSpec = {
+  /** The element the step points at (null when it is not on the page, e.g. off screen). */
+  target: (scriptId: string) => HTMLElement | null;
+  /**
+   * Puts the keyboard on what the step points at, never while the customer is
+   * typing in it. False means "not yet, ask again" (the target is not drawn).
+   */
+  focus: (
+    target: HTMLElement | null,
+    typing: boolean,
+    active: HTMLElement | null,
+    ctx: StepContext,
+  ) => boolean;
+  /** The sentence of the bubble. */
+  text: (ctx: Pick<StepContext, "llm" | "splitting">) => MessageKey;
+  /** The buttons of the bubble. */
+  actions: (ctx: StepContext) => ReactNode;
+};
+
+/** Everything a step is: where it points, where the keyboard goes, what it says and offers. */
+const STEPS: Record<TourStep, StepSpec> = {
+  1: {
+    target: () =>
+      find('[data-onboarding="entry-script"]') ??
+      find('[data-onboarding="add-script"]'),
+    focus: (target) => {
+      if (!target) return false;
+      controlIn(target).focus({ preventScroll: true });
+      return true;
+    },
+    text: () => "canvas.tour.step1",
+    actions: () => null,
+  },
+  2: {
+    target: (id) => cardEl(id),
+    focus: (target, typing, active) => {
+      if (!target) return false;
+      if (typing && target.contains(active)) return true;
+      (target.querySelector<HTMLElement>("textarea") ?? target).focus({
+        preventScroll: true,
+      });
+      return true;
+    },
+    text: () => "canvas.tour.step2",
+    actions: ({ t, onSample }) => (
+      <Button size="small" onClick={onSample} data-tour="sample">
+        {t("canvas.tour.sample")}
+      </Button>
+    ),
+  },
+  3: {
+    target: (id) => {
+      const card = cardEl(id);
+      return card?.querySelector<HTMLElement>("[data-next-main]") ?? card;
+    },
+    focus: (target, typing) => {
+      if (!target) return false;
+      if (!typing) controlIn(target).focus({ preventScroll: true });
+      return true;
+    },
+    text: ({ llm, splitting }) =>
+      !llm
+        ? "canvas.tour.step3Model"
+        : splitting
+          ? "canvas.tour.step3Busy"
+          : "canvas.tour.step3",
+    actions: ({ t, llm }) =>
+      llm ? null : (
+        <Link
+          className="canvas-tour-link"
+          to={modelTabPath("llm")}
+          data-tour="model"
+        >
+          {t("canvas.next.model.llm")}
+        </Link>
+      ),
+  },
+  4: {
+    target: (id) => {
+      const card = cardEl(id);
+      return card?.querySelector<HTMLElement>(".doc-next") ?? card;
+    },
+    // The 知道了 button is the one thing to press (focus is its own, not the card's).
+    focus: (_target, _typing, _active, { doneButton }) => {
+      doneButton.current?.focus({ preventScroll: true });
+      return true;
+    },
+    text: () => "canvas.tour.step4",
+    actions: ({ t, onFinish, doneButton }) => (
+      <Button
+        ref={doneButton}
+        size="small"
+        type="primary"
+        onClick={onFinish}
+        data-tour="done"
+      >
+        {t("canvas.tour.done")}
+      </Button>
+    ),
+  },
+};
 
 type Measured = {
   ring: Rect | null;
@@ -193,6 +309,11 @@ const same = (a: Rect | null, b: Rect | null) =>
     Math.abs(a.y - b.y) < 0.5 &&
     Math.abs(a.w - b.w) < 0.5 &&
     Math.abs(a.h - b.h) < 0.5);
+
+/** Pixels the highlight ring stands off the target. */
+const RING_PAD = 6;
+/** Where the bubble may go, best side first. */
+const BUBBLE_SIDES = ["below", "above", "right", "left"] as const;
 
 export function CanvasTourLayer({
   tour,
@@ -216,8 +337,8 @@ export function CanvasTourLayer({
   const { t } = useI18n();
   const layer = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLElement>(null);
-  const done = useRef<HTMLButtonElement>(null);
-  const [m, setM] = useState<Measured>({
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const [measured, setMeasured] = useState<Measured>({
     ring: null,
     anchor: null,
     bubbleH: TOUR_BUBBLE.h,
@@ -245,12 +366,11 @@ export function CanvasTourLayer({
             h: r.height,
           };
         };
-        const target = targetOf(tour);
-        const ring = rel(target);
-        const card = tour.step === 1 ? target : cardEl(tour.scriptId);
-        const anchor = tour.step === 1 ? ring : rel(card);
+        const ring = rel(STEPS[tour.step].target(tour.scriptId));
+        // The bubble stands by the entry on step 1 and by the card after that.
+        const anchor = tour.step === 1 ? ring : rel(cardEl(tour.scriptId));
         const bubbleH = bubble.current?.offsetHeight ?? TOUR_BUBBLE.h;
-        setM((old) =>
+        setMeasured((old) =>
           same(old.ring, ring) &&
           same(old.anchor, anchor) &&
           old.bubbleH === bubbleH &&
@@ -272,21 +392,15 @@ export function CanvasTourLayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, scriptId, tour !== null]);
 
-  const text = !tour
-    ? ""
-    : tour.step === 1
-      ? t("canvas.tour.step1")
-      : tour.step === 2
-        ? t("canvas.tour.step2")
-        : tour.step === 3
-          ? t(
-              !llm
-                ? "canvas.tour.step3Model"
-                : splitting
-                  ? "canvas.tour.step3Busy"
-                  : "canvas.tour.step3",
-            )
-          : t("canvas.tour.step4");
+  const ctx: StepContext = {
+    llm,
+    splitting,
+    t,
+    onSample,
+    onFinish,
+    doneButton,
+  };
+  const text = tour ? t(STEPS[tour.step].text(ctx)) : "";
   const stepOf = tour
     ? t("canvas.tour.stepOf", { step: tour.step, total: TOUR_STEPS })
     : "";
@@ -298,17 +412,23 @@ export function CanvasTourLayer({
     let tries = 0;
     const timer = window.setInterval(() => {
       tries++;
-      if (focusTarget(tour, done.current) !== false || tries > 12)
+      const active = document.activeElement as HTMLElement | null;
+      const typing = active?.matches("textarea, input") ?? false;
+      const spec = STEPS[tour.step];
+      if (
+        spec.focus(spec.target(tour.scriptId), typing, active, ctx) ||
+        tries > 12
+      )
         window.clearInterval(timer);
     }, 80);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, scriptId, replay, tour !== null]);
   // The text changes under the same step (no model, splitting): read it again.
-  const first = useRef(true);
+  const announcedOnce = useRef(false);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
+    if (!announcedOnce.current) {
+      announcedOnce.current = true;
       return;
     }
     if (tour) announce(text);
@@ -316,32 +436,24 @@ export function CanvasTourLayer({
   }, [llm, splitting]);
 
   if (!tour) return null;
-  const spot =
-    m.anchor && m.stage.w > 0
-      ? bubbleSpot(
-          m.anchor,
-          m.stage,
-          { w: TOUR_BUBBLE.w, h: m.bubbleH },
-          tour.step === 1
-            ? ["below", "above", "right", "left"]
-            : ["below", "above", "right", "left"],
-        )
-      : {
-          x: Math.max(8, (m.stage.w - TOUR_BUBBLE.w) / 2),
-          y: Math.max(8, m.stage.h - m.bubbleH - 72),
-        };
-  const PAD = 6;
+  // Without a measured target the bubble sits bottom centre.
+  const spot = bubbleSpot(
+    measured.anchor,
+    measured.stage,
+    { w: TOUR_BUBBLE.w, h: measured.bubbleH },
+    BUBBLE_SIDES,
+  );
   return (
     <div ref={layer} className="canvas-tour-layer">
-      {m.ring && (
+      {measured.ring && (
         <div
           className="canvas-tour-ring"
           aria-hidden="true"
           style={{
-            left: m.ring.x - PAD,
-            top: m.ring.y - PAD,
-            width: m.ring.w + 2 * PAD,
-            height: m.ring.h + 2 * PAD,
+            left: measured.ring.x - RING_PAD,
+            top: measured.ring.y - RING_PAD,
+            width: measured.ring.w + 2 * RING_PAD,
+            height: measured.ring.h + 2 * RING_PAD,
           }}
         />
       )}
@@ -368,31 +480,7 @@ export function CanvasTourLayer({
         </div>
         <p className="canvas-tour-text">{text}</p>
         <div className="canvas-tour-actions">
-          {tour.step === 2 && (
-            <Button size="small" onClick={onSample} data-tour="sample">
-              {t("canvas.tour.sample")}
-            </Button>
-          )}
-          {tour.step === 3 && !llm && (
-            <Link
-              className="canvas-tour-link"
-              to={modelTabPath("llm")}
-              data-tour="model"
-            >
-              {t("canvas.next.model.llm")}
-            </Link>
-          )}
-          {tour.step === TOUR_STEPS && (
-            <Button
-              ref={done}
-              size="small"
-              type="primary"
-              onClick={onFinish}
-              data-tour="done"
-            >
-              {t("canvas.tour.done")}
-            </Button>
-          )}
+          {STEPS[tour.step].actions(ctx)}
         </div>
       </section>
     </div>

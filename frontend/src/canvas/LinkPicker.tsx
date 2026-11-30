@@ -11,6 +11,7 @@ import type { Asset } from "../api";
 import { t } from "../i18n";
 import { WorksGrid, useWorks } from "./AssetPicker";
 import { CanvasImage } from "./CanvasImage";
+import type { LinkRole } from "./script";
 
 /** One ticked picture: the card it was ticked on (if on the canvas) or its asset (from the works). */
 export type LinkPick = { assetID: string; cardID?: string; asset?: Asset };
@@ -26,7 +27,7 @@ export function LinkPicker({
   onConfirm,
 }: {
   open: boolean;
-  role: "character" | "reference";
+  role: LinkRole;
   /** How many more pictures the slot takes. */
   room: number;
   /** Assets that take a place already. */
@@ -108,7 +109,7 @@ export function LinkPicker({
               <div className="canvas-picker-grid" data-pick-list="canvas">
                 {cards.map((c, i) => {
                   const on = ids.includes(c.assetID);
-                  const off = counted.has(c.assetID);
+                  const taken = counted.has(c.assetID);
                   return (
                     <button
                       key={c.cardID}
@@ -116,7 +117,7 @@ export function LinkPicker({
                       className={on ? "canvas-pick is-picked" : "canvas-pick"}
                       aria-pressed={on}
                       aria-label={t("canvas.slotPick.card", { n: i + 1 })}
-                      disabled={off || (full && !on)}
+                      disabled={taken || (full && !on)}
                       onClick={() =>
                         toggle({ assetID: c.assetID, cardID: c.cardID })
                       }
@@ -125,7 +126,7 @@ export function LinkPicker({
                       <span className="canvas-pick-box" aria-hidden="true">
                         {on && <CheckOutlined />}
                       </span>
-                      {off && (
+                      {taken && (
                         <small className="canvas-pick-note">
                           {t("canvas.slotPick.linked")}
                         </small>

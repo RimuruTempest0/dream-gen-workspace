@@ -189,6 +189,7 @@ import {
   withDependents,
   withFilmCard,
   yuan,
+  type LinkRole,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
 import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
@@ -496,7 +497,7 @@ function Shortcuts({ className }: { className?: string }) {
 type Pt = { x: number; y: number };
 // The card an image being dragged would link to: its role, and whether Alt is
 // down (the target is lit up) or not yet (it only says how).
-type LinkHint = { id: string; role: string; armed: boolean };
+type LinkHint = { id: string; role: LinkRole; armed: boolean };
 // Every gesture keeps where it started in canvas units (wx, wy) and the screen
 // point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
 // position, so a zoom in the middle of it can be applied again.
@@ -677,6 +678,7 @@ function Editor({
     initial.id,
     doc.cards,
     initial.cards.length === 0,
+    editing,
   );
   const tour = tourWalk.tour;
   const tourRef = useRef(tour);
@@ -871,15 +873,18 @@ function Editor({
     setSelected(next);
   }, []);
   const apply = useCallback(
-    (h: History) => {
+    // `byHistory`: a step undone or redone, not a card the customer adds (that
+    // is the moment of the first-card tip).
+    (h: History, byHistory = false) => {
       const before = hist.current.present.cards.length;
       hist.current = h;
       const lead = h.present.cards[0];
-      tips.cardsChanged(
-        before,
-        h.present.cards.length,
-        lead ? { x: lead.x, y: lead.y, w: lead.w, h: lead.h } : null,
-      );
+      if (!byHistory)
+        tips.cardsChanged(
+          before,
+          h.present.cards.length,
+          lead ? { x: lead.x, y: lead.y, w: lead.w, h: lead.h } : null,
+        );
       setDoc(h.present);
       setSteps({ undo: h.past.length > 0, redo: h.future.length > 0 });
       saver.markDirty();
@@ -934,13 +939,13 @@ function Editor({
   const doUndo = useCallback(() => {
     const h = undo(hist.current);
     if (h === hist.current || refusesClips(h)) return;
-    apply(h);
+    apply(h, true);
     dropMissing(h);
   }, [apply]);
   const doRedo = useCallback(() => {
     const h = redo(hist.current);
     if (h === hist.current || refusesClips(h)) return;
-    apply(h);
+    apply(h, true);
     dropMissing(h);
   }, [apply]);
   const removeSelected = useCallback(() => {
@@ -1008,29 +1013,33 @@ function Editor({
     },
     [],
   );
+  /** The canvas is full: no more cards (the one message every way of adding a card gives). */
+  const warnCardsMax = useCallback(
+    () =>
+      notification.warning({
+        message: t("canvas.cardsMax", { max: MAX_CARDS }),
+      }),
+    [notification, t],
+  );
   const addAssets = useCallback(
     (assets: Asset[]) => {
       if (!assets.length) return;
       const d = hist.current.present;
-      if (d.cards.length + assets.length > MAX_CARDS) {
-        notification.warning({
-          message: t("canvas.cardsMax", { max: MAX_CARDS }),
-        });
-        return;
-      }
+      if (d.cards.length + assets.length > MAX_CARDS) return warnCardsMax();
       const added = imageCardsFor(assets, d.cards);
       change({ ...d, cards: [...d.cards, ...added] });
       select(new Set(added.map((c) => c.id)));
     },
-    [change, select, notification, t, imageCardsFor],
+    [change, select, warnCardsMax, imageCardsFor],
   );
   // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
   const pickLink = useCallback((id: string) => setSlotTarget(id), []);
   const unlinkSlot = useCallback(
     (linkID: string) => {
       const d = hist.current.present;
-      if (!d.links.some((l) => l.id === linkID)) return;
-      change({ ...d, links: d.links.filter((l) => l.id !== linkID) });
+      const next = unlink(d, linkID);
+      if (next === d) return;
+      change(next);
       setAnnouncement(t("canvas.slot.removed"));
     },
     [change, t],
@@ -1054,12 +1063,7 @@ function Editor({
       const fresh = picks.flatMap((p) =>
         !p.cardID && !have.has(p.assetID) && p.asset ? [p.asset] : [],
       );
-      if (d.cards.length + fresh.length > MAX_CARDS) {
-        notification.warning({
-          message: t("canvas.cardsMax", { max: MAX_CARDS }),
-        });
-        return;
-      }
+      if (d.cards.length + fresh.length > MAX_CARDS) return warnCardsMax();
       const added = imageCardsFor(fresh, d.cards);
       const made = new Map(fresh.map((a, i) => [a.id, added[i].id]));
       const ids = picks.flatMap((p) => {
@@ -1070,6 +1074,7 @@ function Editor({
         { ...d, cards: [...d.cards, ...added] },
         target,
         ids,
+        () => crypto.randomUUID(),
       );
       if (next.links === d.links) return;
       change(next);
@@ -1082,7 +1087,7 @@ function Editor({
         ),
       );
     },
-    [slotTarget, change, notification, t, imageCardsFor],
+    [slotTarget, change, warnCardsMax, t, imageCardsFor],
   );
   const importLocal = async () => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -1169,12 +1174,7 @@ function Editor({
         });
         return;
       }
-      if (d.cards.length + 1 > MAX_CARDS) {
-        notification.warning({
-          message: t("canvas.cardsMax", { max: MAX_CARDS }),
-        });
-        return;
-      }
+      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
       const v = view.current;
       const area = live.current.size;
       const foot = scriptFootprint(lineRef.current.ratio);
@@ -1194,7 +1194,7 @@ function Editor({
       change({ ...d, cards: [...d.cards, card] });
       startEdit(card.id, "text");
     },
-    [change, notification, startEdit],
+    [change, notification, startEdit, warnCardsMax],
   );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
@@ -1951,12 +1951,7 @@ function Editor({
           },
           crypto.randomUUID(),
         );
-        if (!res) {
-          notification.warning({
-            message: t("canvas.cardsMax", { max: MAX_CARDS }),
-          });
-          return;
-        }
+        if (!res) return warnCardsMax();
         change(res.doc);
         select(new Set([cardID]));
         setAnnouncement(t("canvas.clip.lastFrameDone", { n: res.to.order }));
@@ -1973,7 +1968,7 @@ function Editor({
         });
       }
     },
-    [change, framing, initial.id, notification, select, t],
+    [change, framing, initial.id, notification, select, t, warnCardsMax],
   );
 
   // ---- 成片: the card, the look-up, asking for a film, exporting ----
@@ -2048,12 +2043,7 @@ function Editor({
         focusCard(existing.id);
         return;
       }
-      if (d.cards.length + 1 > MAX_CARDS) {
-        notification.warning({
-          message: t("canvas.cardsMax", { max: MAX_CARDS }),
-        });
-        return;
-      }
+      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
       const next = withFilmCard(d, scriptID, () => crypto.randomUUID());
       const card = filmCardOf(next.cards, scriptID);
       if (!card) return;
@@ -2061,7 +2051,7 @@ function Editor({
       select(new Set([card.id]));
       focusCard(card.id);
     },
-    [change, notification, select, t],
+    [change, select, warnCardsMax],
   );
   /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
   const filmSet = useCallback(
@@ -3077,15 +3067,15 @@ function Editor({
   // document, only when its cards or links change).
   const slots = useMemo(() => {
     const byID = new Map(doc.cards.map((c) => [c.id, c]));
-    const m = new Map<string, NonNullable<ReturnType<typeof linkSlot>>>();
+    const bySlot = new Map<string, NonNullable<ReturnType<typeof linkSlot>>>();
     for (const c of doc.cards) {
       const slot =
         c.kind === "script" || c.kind === "shot"
           ? linkSlot(doc, c, byID)
           : null;
-      if (slot) m.set(c.id, slot);
+      if (slot) bySlot.set(c.id, slot);
     }
-    return m;
+    return bySlot;
   }, [doc]);
   const slotInfo = (id: string): SlotInfo => {
     const s = slots.get(id);
@@ -3151,8 +3141,6 @@ function Editor({
         slot: slotInfo(c.id),
         split: splits.get(c.id),
         shotCount: count,
-        hasFilm: filmScripts.has(c.id),
-        stale: stale.has(c.id),
         canDraw:
           count > 0 &&
           !splits.has(c.id) &&
@@ -3512,7 +3500,7 @@ function Editor({
                   x2: b.x + b.w / 2,
                   y2: b.y + b.h / 2,
                 };
-                const m = linkMidpoint(a, b);
+                const mid = linkMidpoint(a, b);
                 const r = 11 / shown.k;
                 return (
                   <g key={l.id} className="canvas-link">
@@ -3522,7 +3510,7 @@ function Editor({
                       className="canvas-link-x"
                       data-nodrag
                       data-link={l.id}
-                      transform={`translate(${m.x} ${m.y})`}
+                      transform={`translate(${mid.x} ${mid.y})`}
                       onClick={() => cutLink(l.id)}
                     >
                       <title>{t("canvas.link.remove")}</title>

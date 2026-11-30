@@ -359,10 +359,7 @@ func (s *Service) ComposeConcept(in ConceptInput) (ConceptResult, error) {
 		s.mu.Unlock()
 		return ConceptResult{}, errors.New(msg)
 	}
-	c, key, ok := s.rewordLLMLocked(Task{})
-	if ok && s.trialLocked() && !mainLine(c) {
-		ok = false
-	}
+	c, key, ok := s.usableLLMLocked(Task{})
 	s.mu.Unlock()
 
 	if !ok {

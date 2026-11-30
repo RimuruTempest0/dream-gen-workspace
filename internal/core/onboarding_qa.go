@@ -7,7 +7,7 @@ package core
 // that have already appeared. ("first", 0, nil) is a fresh data directory.
 func (s *Service) SetTestOnboarding(mode string, starts int, seen []string) (OnboardingState, error) {
 	if !validOnboardingMode(mode) {
-		return OnboardingState{}, s.fail("app.onboardingTipInvalid")
+		return OnboardingState{}, s.fail("app.onboardingModeInvalid")
 	}
 	for _, id := range seen {
 		if !validOnboardingTip(id) {

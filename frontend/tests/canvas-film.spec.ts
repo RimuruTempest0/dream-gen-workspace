@@ -186,7 +186,7 @@ test.beforeAll(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   await go("SaveConnection", {
     kind: "video",
-    name: "QA 视频服务",
+    name: "QA 视频模型",
     baseURL: `${root}/vid/v1`,
     model: "h3-enhanced-fast",
     key: "qa-video-key",
@@ -259,7 +259,7 @@ test("a canvas with a script and two shots that have pictures but no clips", asy
 
 test("the script's button makes a 成片 card at the end of the shot row; it says which shots have no clip and does not start", async () => {
   // No clips yet: making them is the main button, the 成片 is under 更多.
-  await fromMore("拼成片");
+  await fromMore("查看成片");
   await expect(filmCard()).toHaveCount(1);
   await expect(filmCard()).toHaveAccessibleName(/成片卡片，文字稿 1/);
   await expect(filmCard()).toContainText("0/2 个镜头有片段");
@@ -283,16 +283,18 @@ test("the script's button makes a 成片 card at the end of the shot row; it say
   await backToScript();
 });
 
-test("a 成片 card that was deleted is put again by 查看成片 (拼成片), at the same place", async () => {
+test("a 成片 card that was deleted is put again by 查看成片 in 更多, at the same place", async () => {
   const before = await storedFilm();
   await showFilmCard();
   await filmCard().locator(".doc-head").click();
   await page.getByRole("button", { name: /删除所选/ }).click();
   await expect(filmCard()).toHaveCount(0);
   await saved();
-  // No card: the script's button is 拼成片 again and puts one.
+  // No card: 更多 still reads 查看成片 (never 拼成片) and puts one again.
   await backToScript();
-  await fromMore("拼成片");
+  await scriptCard().getByRole("button", { name: "更多" }).click();
+  await expect(page.getByRole("menuitem", { name: "拼成片" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "查看成片" }).click();
   await expect(filmCard()).toHaveCount(1);
   await saved();
   const again = await storedFilm();

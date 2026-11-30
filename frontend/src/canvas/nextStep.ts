@@ -67,15 +67,21 @@ export type NextStepInput = {
 /**
  * The shot has pictures to choose from and none is chosen. A single picture is
  * the shot's picture without a choice; a choice that is not among the pictures
- * is none.
+ * is none. A shot that has a clip (or a request for one, in flight or not known)
+ * counts as picked: canvases of 0.9.5 made clips from the first picture without
+ * writing the pick.
  */
 export function needsPick(shot: CanvasShotCard) {
   const c = shot.candidates ?? [];
-  return c.length > 1 && !(shot.chosen && c.includes(shot.chosen));
+  if (c.length < 2) return false;
+  if (shot.chosen && c.includes(shot.chosen)) return false;
+  return !hasClip(shot) && !(shot.clipRequests?.length ?? 0);
 }
 
 const hasImage = (s: CanvasShotCard) => (s.candidates?.length ?? 0) > 0;
-const hasClip = (s: CanvasShotCard) => (s.clips?.length ?? 0) > 0;
+function hasClip(s: CanvasShotCard) {
+  return (s.clips?.length ?? 0) > 0;
+}
 
 /**
  * The next step of a script, from the cards of the canvas: its shots and
