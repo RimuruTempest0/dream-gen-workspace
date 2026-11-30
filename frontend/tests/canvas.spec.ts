@@ -1567,9 +1567,14 @@ test("a trackpad slide pans the canvas both ways, a pinch still zooms, and the v
   // The pan is a change of the view: it is saved with the canvas.
   const expected = await view();
   await saved();
+  // (The saved view is rounded to four decimals.)
   await expect
-    .poll(async () => (await stored()).viewport)
-    .toEqual({ x: expected.x, y: expected.y, k: expected.k });
+    .poll(async () => (await stored()).viewport.x)
+    .toBeCloseTo(expected.x, 2);
+  await expect
+    .poll(async () => (await stored()).viewport.y)
+    .toBeCloseTo(expected.y, 2);
+  expect((await stored()).viewport.k).toBe(expected.k);
   // A pinch (Ctrl + small steps) zooms, and does not move the canvas sideways.
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -4);
@@ -1577,16 +1582,25 @@ test("a trackpad slide pans the canvas both ways, a pinch still zooms, and the v
   await expect.poll(async () => (await view()).k).toBeGreaterThan(1);
   // A background drag goes on from where a slide put the view: no snap back.
   await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect.poll(async () => (await view()).k).toBe(1);
+  // The button's tooltip must be gone: it would take the wheel.
+  await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+  await expect(
+    page.locator(".ant-tooltip:not(.ant-tooltip-hidden)"),
+  ).toHaveCount(0);
   const bg = await emptyPoint();
   const base = await view();
   await page.mouse.move(bg.x, bg.y);
   await page.mouse.down();
-  await page.mouse.move(bg.x + 20, bg.y + 20, { steps: 4 });
+  await page.mouse.move(bg.x - 20, bg.y - 20, { steps: 4 });
+  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y - 20, 1);
+  // A slide in the middle of the drag moves the view, and the drag goes on
+  // from there instead of snapping the view back to where it grabbed.
   await page.mouse.wheel(0, -30);
-  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y + 50, 1);
-  await page.mouse.move(bg.x + 30, bg.y + 25, { steps: 3 });
-  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y + 55, 1);
-  await expect.poll(async () => (await view()).x).toBeCloseTo(base.x + 30, 1);
+  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y + 10, 1);
+  await page.mouse.move(bg.x - 30, bg.y - 25, { steps: 3 });
+  await expect.poll(async () => (await view()).y).toBeCloseTo(base.y + 5, 1);
+  await expect.poll(async () => (await view()).x).toBeCloseTo(base.x - 30, 1);
   await page.mouse.up();
   await page.getByRole("button", { name: "回到 100%" }).click();
   await saved();
