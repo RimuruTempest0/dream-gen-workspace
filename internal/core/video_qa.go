@@ -13,3 +13,7 @@ func SetTestVideoTimes(first, every, resend time.Duration) {
 
 // SetTestFilmDelay makes a film wait this long before ffmpeg runs (desktop QA).
 func SetTestFilmDelay(d time.Duration) { filmTestDelay = d }
+
+// SetTestNoFFmpeg makes HasFFmpeg report false (desktop QA), so the film card's
+// "ffmpeg is missing" hint can be checked without removing the real ffmpeg.
+func SetTestNoFFmpeg(missing bool) { filmTestNoFFmpeg = missing }

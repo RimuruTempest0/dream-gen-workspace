@@ -623,25 +623,20 @@ test("both appearances and the five languages, with the accessibility check", as
 });
 
 test("when ffmpeg is missing the card shows the hint and disables make before clicking", async () => {
-  await page.evaluate(() => {
-    const app = window.go!.main!.App! as Record<
-      string,
-      (...a: unknown[]) => Promise<unknown>
-    >;
-    app.__origHasFFmpeg = app.HasFFmpeg;
-    app.HasFFmpeg = async () => false;
-  });
-  await page.reload();
-  await page.waitForFunction(() => !!window.go?.main?.App);
-  await expect(filmCard()).toContainText("缺少拼成片需要的 ffmpeg");
-  await expect(makeButton("重拼")).toBeDisabled();
-  await page.evaluate(() => {
-    const app = window.go!.main!.App! as Record<
-      string,
-      (...a: unknown[]) => Promise<unknown>
-    >;
-    if (app.__origHasFFmpeg) app.HasFFmpeg = app.__origHasFFmpeg;
-  });
+  // A page reload replaces the bindings, so the program itself is told to
+  // report ffmpeg as missing (a QA-only switch), not a stub in the page.
+  await go("SetQANoFFmpeg", true);
+  try {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(filmCard()).toContainText("缺少拼成片需要的 ffmpeg");
+    await expect(makeButton("重拼")).toBeDisabled();
+  } finally {
+    await go("SetQANoFFmpeg", false);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
+  await expect(makeButton("重拼")).toBeEnabled();
 });
 
 test("no errors or warnings were logged while all of this was used", async () => {
