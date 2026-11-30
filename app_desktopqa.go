@@ -50,7 +50,7 @@ func (a *App) ResetDesktopQAWithSystemLanguage(tag string) error {
 	return nil
 }
 
-// SetOnboardingQA puts the 新手指引 state in a known place: mode "first", "on"
+// SetOnboardingQA puts the 新手指引 state in a known place: mode "first", "auto-off", "on"
 // or "off", the counted starts, and the one-time tips that already appeared
 // ("first-card", "box-select"). SetOnboardingQA("first", 0, []) is the state of
 // a fresh data directory.

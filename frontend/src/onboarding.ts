@@ -6,7 +6,9 @@ import { call } from "./api";
 // the data directory; the frontend only asks "show now?" and reports what the
 // customer did. Names say "onboarding" because "guide mode" already means the
 // Workbench mood guide.
-export type OnboardingMode = "first" | "on" | "off";
+// "auto-off": the guide turned itself off (3 starts or one full walk), the
+// one-time tips still come once each; "off": switched off by hand, no tips.
+export type OnboardingMode = "first" | "auto-off" | "on" | "off";
 /** The one-time tips: the first card lands on the canvas; first drag of the empty background with 3+ cards. */
 export type OnboardingTip = "first-card" | "box-select";
 export type OnboardingState = {
@@ -15,7 +17,7 @@ export type OnboardingState = {
   starts: number;
   /** The guide belongs on an empty canvas now. */
   show: boolean;
-  /** Tips that may still appear (none while the switch is off). */
+  /** Tips that may still appear (none after a manual off; an automatic off keeps the unseen ones). */
   pendingTips: OnboardingTip[];
 };
 
