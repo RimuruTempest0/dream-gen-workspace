@@ -225,6 +225,13 @@
   outline: calc(2px / var(--k)) solid var(--primary);
   outline-offset: calc(2px / var(--k));
 }
+/* The pointer over a card: a clearer border (the resize handles come with it). */
+@media (hover: hover) {
+  .canvas-stage:not(.is-panning) .canvas-card:hover:not(.is-selected) {
+    box-shadow: 0 0 0 calc(2px / var(--k))
+      color-mix(in srgb, var(--primary) 65%, var(--border));
+  }
+}
 .canvas-image {
   position: absolute;
   inset: 0;
@@ -418,8 +425,7 @@
     outline-color: Highlight;
   }
 }
-.canvas-zoom,
-.canvas-hint {
+.canvas-zoom {
   position: absolute;
   bottom: 16px;
   border: 1px solid var(--border);
@@ -438,22 +444,43 @@
   min-width: 34px;
   padding-inline: 8px;
 }
+/* One-time tips (0.9.6): a small bubble that never takes the pointer. */
+.canvas-tip-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-tip {
+  position: absolute;
+  box-sizing: border-box;
+  width: 240px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: canvas-tip-in 0.18s ease-out;
+}
+@keyframes canvas-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-tip {
+    animation: none;
+  }
+}
 .canvas-zoom .canvas-zoom-level {
   min-width: 58px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-.canvas-hint {
-  left: 16px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 16px;
-  max-width: calc(100% - 340px);
-  margin: 0;
-  padding: 7px 12px;
-  color: var(--muted);
-  font-size: 12px;
-  list-style: none;
 }
 
 /* ---- picking images from the works ---- */
@@ -531,8 +558,11 @@
   }
   .canvas-card,
   .canvas-zoom,
-  .canvas-hint {
+  .canvas-tip {
     border-color: CanvasText;
+  }
+  .canvas-card:hover:not(.is-selected) {
+    outline: 2px solid Highlight;
   }
   .canvas-pick.is-picked {
     outline-color: Highlight;
@@ -582,6 +612,12 @@
   background: transparent;
   color: color-mix(in srgb, var(--text) 38%, transparent);
   cursor: not-allowed;
+}
+/* The "?" popover: the whole shortcut table, never wider than the window. */
+.canvas-help-pop {
+  display: grid;
+  gap: 10px;
+  max-width: min(380px, calc(100vw - 48px));
 }
 .canvas-hint-list {
   display: grid;
