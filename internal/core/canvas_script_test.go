@@ -176,7 +176,7 @@ func TestEachScriptKeepsItsOwnPace(t *testing.T) {
 func TestSplitRequestTellsTheModelThePace(t *testing.T) {
 	// 适中 is the request as it was before 0.9.8.
 	const moderate = "通常一两句话、5 到 12 秒一个镜头。镜头最多 30 个。"
-	for pace, want := range map[string]string{
+	for pace, want := range map[ShotPace]string{
 		"":         moderate,
 		"moderate": moderate,
 		"compact":  "通常一句话、3 到 6 秒一个镜头。镜头最多 30 个。",
@@ -202,12 +202,12 @@ func TestStartSplitSendsThePaceToTheModel(t *testing.T) {
 	s := testService(t)
 	c := newCanvas(t, s, "节奏拆")
 	llm := newSplitLLM(t, s, splitReply("画风", [2]string{"一段稿。", "画面"}))
-	for pace, want := range map[string]string{"compact": "3 到 6 秒", "relaxed": "8 到 15 秒", "": "5 到 12 秒", "moderate": "5 到 12 秒"} {
+	for pace, want := range map[ShotPace]string{"compact": "3 到 6 秒", "relaxed": "8 到 15 秒", "": "5 到 12 秒", "moderate": "5 到 12 秒"} {
 		before := llm.count()
 		if _, e := s.StartSplit(c.ID, "s1", "一段稿。", pace, 0); e != nil {
 			t.Fatal(pace, e)
 		}
-		waitFor(t, "split "+pace, func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "done" })
+		waitFor(t, "split "+string(pace), func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "done" })
 		llm.mu.Lock()
 		req := llm.requests[before]
 		llm.mu.Unlock()
@@ -319,22 +319,31 @@ func TestNarrationSeconds(t *testing.T) {
 	}
 }
 
-// The vectors of "the estimate is the same as the program's" in
+// The vectors of "the shot estimate is the same as the program's" in
 // frontend/tests/canvas-script.spec.ts: change both together.
 func TestShotEstimate(t *testing.T) {
-	long := strings.Repeat("字", 450) + "。" // 100.5 seconds
+	long := strings.Repeat("字", 450) + "。"        // 100.5 seconds, nothing to cut at
+	sea := strings.Repeat("清晨的海边，风很轻。", 36)       // 91 seconds, 8–30 shots can be done
+	piece := strings.Repeat("字", 30)              // 6.67 seconds
+	commas := strings.Repeat(piece+"，", 3) + "完。" // 21.5 seconds, 2–4 shots can be done
 	cases := []struct {
-		name, text, pace string
-		lo, hi           int
+		name, text string
+		pace       ShotPace
+		lo, hi     int
 	}{
 		{"one word", "好", "", 1, 1},
 		{"short, 适中", "每一个清晨，都是重新开始的机会。", "", 1, 1}, // 3.9 seconds
-		{"100 seconds, 适中", long, "", 9, 20},
-		{"100 seconds, empty is 适中", long, "moderate", 9, 20},
-		{"100 seconds, 紧凑", long, "compact", 17, 30},
-		{"100 seconds, 舒缓", long, "relaxed", 7, 12},
-		{"the longest script, 舒缓", strings.Repeat("字", 3000), "relaxed", 30, 30},
-		{"an English text", strings.Repeat("word ", 250) + ".", "", 9, 20}, // 100.5 seconds
+		{"91 seconds, 适中", sea, "", 8, 18},
+		{"91 seconds, empty is 适中", sea, "moderate", 8, 18},
+		{"91 seconds, 紧凑", sea, "compact", 16, 30},
+		{"91 seconds, 舒缓 (7 shots would be too few: the least is 8)", sea, "relaxed", 8, 11},
+		{"a long text with nothing to cut at is one shot", long, "", 1, 1},
+		{"a long text with nothing to cut at, 紧凑", long, "compact", 1, 1},
+		{"the longest script, 舒缓", strings.Repeat("字", 3000), "relaxed", 1, 1},
+		{"a few commas cannot make 7 shots", commas, "compact", 4, 4},
+		{"a few commas, 适中", commas, "", 2, 4},
+		{"a few commas, 舒缓", commas, "relaxed", 2, 2},
+		{"an English text", strings.Repeat("word ", 250) + ".", "", 1, 1}, // 100.5 seconds, one sentence
 		{"a text the pace cannot cut", "第一句。第二句。", "relaxed", 1, 1},
 	}
 	for _, c := range cases {
@@ -348,12 +357,15 @@ func TestShotEstimate(t *testing.T) {
 			t.Errorf("%q has an estimate", blank)
 		}
 	}
-	// Every pace stays inside 1–30 and lo never passes hi, for any length.
+	// Every pace stays inside the range the text can be cut into (inside 1–30) and
+	// lo never passes hi, for any length.
 	for n := 1; n <= 3000; n += 7 {
-		for _, pace := range []string{"", "compact", "relaxed"} {
-			lo, hi, _ := shotEstimate(strings.Repeat("字", n), pace)
-			if lo < 1 || hi > maxShotsPerScript || lo > hi {
-				t.Fatalf("%d characters, %q: %d–%d", n, pace, lo, hi)
+		text := strings.Repeat("字，", n/2) + strings.Repeat("好。", n/6) + "字"
+		rlo, rhi, _ := shotRange(text)
+		for _, pace := range []ShotPace{"", "compact", "relaxed"} {
+			lo, hi, _ := shotEstimate(text, pace)
+			if lo < rlo || hi > rhi || lo < 1 || hi > maxShotsPerScript || lo > hi {
+				t.Fatalf("%d characters, %q: %d–%d, outside %d–%d", n, pace, lo, hi, rlo, rhi)
 			}
 		}
 	}

@@ -859,16 +859,24 @@ test("the time a narration takes is the same as the program's", () => {
 
 test("the shot estimate is the same as the program's", () => {
   // The vectors of TestShotEstimate in internal/core/canvas_script_test.go.
-  const long = "字".repeat(450) + "。"; // 100.5 seconds
+  const long = "字".repeat(450) + "。"; // 100.5 seconds, nothing to cut at
+  const sea = "清晨的海边，风很轻。".repeat(36); // 91 seconds, 8–30 shots can be done
+  const piece = "字".repeat(30); // 6.67 seconds
+  const commas = `${piece}，`.repeat(3) + "完。"; // 21.5 seconds, 2–4 shots can be done
   const cases: [string, string, number, number][] = [
     ["好", "", 1, 1],
     ["每一个清晨，都是重新开始的机会。", "", 1, 1],
-    [long, "", 9, 20],
-    [long, "moderate", 9, 20],
-    [long, "compact", 17, 30],
-    [long, "relaxed", 7, 12],
-    ["字".repeat(3000), "relaxed", 30, 30],
-    ["word ".repeat(250) + ".", "", 9, 20],
+    [sea, "", 8, 18],
+    [sea, "moderate", 8, 18],
+    [sea, "compact", 16, 30],
+    [sea, "relaxed", 8, 11], // 7 would be fewer than the text can be cut into
+    [long, "", 1, 1],
+    [long, "compact", 1, 1],
+    ["字".repeat(3000), "relaxed", 1, 1],
+    [commas, "compact", 4, 4], // 7 would be more than the commas give
+    [commas, "", 2, 4],
+    [commas, "relaxed", 2, 2],
+    ["word ".repeat(250) + ".", "", 1, 1],
     ["第一句。第二句。", "relaxed", 1, 1],
   ];
   for (const [text, pace, lo, hi] of cases) {
@@ -876,18 +884,25 @@ test("the shot estimate is the same as the program's", () => {
     expect([got?.lo, got?.hi]).toEqual([lo, hi]);
   }
   // A candidate picture count: two for each of the most shots.
-  expect(estimateShots(long, "")?.images).toBe(40);
+  expect(estimateShots(sea, "")?.images).toBe(36);
   // Nothing written, nothing to estimate.
   expect(estimateShots("", "")).toBeNull();
   expect(estimateShots("  \n ", "compact")).toBeNull();
-  // Always between 1 and 30, and the low end never passes the high end.
-  for (let len = 1; len <= 3000; len += 7)
+  // Always inside the range the text can be cut into (so inside 1–30), and the
+  // low end never passes the high end.
+  for (let len = 1; len <= 3000; len += 7) {
+    const text =
+      "字，".repeat(Math.floor(len / 2)) +
+      "好。".repeat(Math.floor(len / 6)) +
+      "字";
+    const range = shotRange(text)!;
     for (const pace of ["", "compact", "relaxed"] as const) {
-      const got = estimateShots("字".repeat(len), pace)!;
-      expect(got.lo).toBeGreaterThanOrEqual(1);
-      expect(got.hi).toBeLessThanOrEqual(30);
+      const got = estimateShots(text, pace)!;
+      expect(got.lo).toBeGreaterThanOrEqual(range.lo);
+      expect(got.hi).toBeLessThanOrEqual(range.hi);
       expect(got.lo).toBeLessThanOrEqual(got.hi);
     }
+  }
 });
 
 test("a script with no 镜头节奏 is 适中, and a longer pace means fewer shots", () => {
@@ -896,7 +911,7 @@ test("a script with no 镜头节奏 is 适中, and a longer pace means fewer sho
   expect(paceOf(script("稿", { pace: "relaxed" }))).toBe("relaxed");
   // An unknown value (a newer program wrote it) reads as 适中.
   expect(paceOf(script("稿", { pace: "odd" as never }))).toBe("moderate");
-  const text = "字".repeat(450) + "。";
+  const text = "清晨的海边风很轻。".repeat(36); // 82 seconds, 6–30 shots can be done
   const tight = estimateShots(text, "compact")!;
   const mid = estimateShots(text, "moderate")!;
   const loose = estimateShots(text, "relaxed")!;

@@ -209,7 +209,8 @@ const PACE_SECONDS: Record<Pace, { min: number; max: number }> = {
 
 /**
  * What a script will be cut into at a pace, worked out from the time the text
- * takes to say aloud: the least and the most shots (between 1 and 30) and the
+ * takes to say aloud, held to the range the text can be cut into at all
+ * (shotRange, so between 1 and 30): the least and the most shots and the
  * candidate pictures (IMAGES_PER_REQUEST for each of the most shots). null for a
  * text with nothing in it. The same numbers as shotEstimate in
  * internal/core/canvas_script.go; no 语言模型 is asked and nothing costs money.
@@ -218,11 +219,12 @@ export function estimateShots(
   text: string,
   pace?: string,
 ): { lo: number; hi: number; images: number } | null {
-  if (!normalizeScript(text).trim()) return null;
+  const range = shotRange(text);
+  if (!range) return null;
   const { min, max } =
     PACE_SECONDS[PACES.find((p) => p === pace) ?? DEFAULT_PACE];
   const total = narrationSeconds(normalizeScript(text));
-  const clamp = (n: number) => Math.min(MAX_SHOTS, Math.max(1, n));
+  const clamp = (n: number) => Math.min(range.hi, Math.max(range.lo, n));
   const lo = clamp(Math.ceil(total / max - 1e-9));
   const hi = Math.max(lo, clamp(Math.floor(total / min + 1e-9)));
   return { lo, hi, images: hi * IMAGES_PER_REQUEST };

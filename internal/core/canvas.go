@@ -105,7 +105,7 @@ type CanvasCard struct {
 	SplitJob string `json:"splitJob,omitempty"`
 	// Pace is the 镜头节奏 this script is split at (0.9.8): "compact", "moderate"
 	// or "relaxed". "" is 适中, which is what a script saved before 0.9.8 has.
-	Pace string `json:"pace,omitempty"`
+	Pace ShotPace `json:"pace,omitempty"`
 	// ShotCount is how many shots the customer asked this script to be split into
 	// (0.9.8; 0 = not asked: the Pace decides). ShotGot is how many came out when
 	// that was not the number asked for, so the card can say "要求 N 个，拆出 M 个"
@@ -229,6 +229,24 @@ func cleanCanvasName(s *Service, name string) (string, error) {
 // validCanvasID accepts the ids the page makes for cards and links.
 func validCanvasID(id string) bool { return validMediaID(id) && len(id) <= maxCanvasIDLen }
 
+// validBox says whether a card, or a place kept for an image, lies on the canvas:
+// a finite position inside the canvas and a size of more than nothing and no more
+// than maxCardSize.
+func validBox(x, y, w, h float64) bool {
+	return finite(x, y, w, h) && math.Abs(x) <= maxCanvasCoord && math.Abs(y) <= maxCanvasCoord &&
+		w > 0 && h > 0 && w <= maxCardSize && h <= maxCardSize
+}
+
+// distinctMediaIDs says whether every id is a valid media id and none repeats.
+func distinctMediaIDs(ids []string) bool {
+	for i, id := range ids {
+		if !validMediaID(id) || slices.Contains(ids[:i], id) {
+			return false
+		}
+	}
+	return true
+}
+
 func finite(v ...float64) bool {
 	for _, f := range v {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
@@ -295,7 +313,7 @@ func (s *Service) checkCanvas(c *Canvas) error {
 		}
 		ids[card.ID] = true
 		kinds[card.ID] = card.Kind
-		if !finite(card.X, card.Y, card.W, card.H) || math.Abs(card.X) > maxCanvasCoord || math.Abs(card.Y) > maxCanvasCoord || card.W <= 0 || card.H <= 0 || card.W > maxCardSize || card.H > maxCardSize {
+		if !validBox(card.X, card.Y, card.W, card.H) {
 			return s.fail("canvas.card.range")
 		}
 		if e := s.checkCardFields(card); e != nil {

@@ -95,9 +95,12 @@ type canvasWork struct {
 	films  []Film
 }
 
-// imageUnderWay: an image that is queued, being made, being downloaded or paused
-// (a paused one goes on by itself when the pause ends).
-func imageUnderWay(status string) bool { return active(status) || status == "blocked" }
+// imageUnderWay: an image that is queued, being made or being downloaded. One
+// that is paused (blocked: not sent, it waits for the customer's 重试 or 忽略, or
+// for the pause to end) does not keep the round open, or the ring would never
+// come round after a restart: it counts as finished, and is read only when it
+// was queued in the round.
+func imageUnderWay(status string) bool { return active(status) }
 
 // clipUnderWay: a request with an attempt still being worked on (one only asked
 // about for a result nobody expects any more is finished).
@@ -121,7 +124,7 @@ func firstAttempt(attempts []VideoTask) string {
 // canvas can leave thousands of finished ones behind.
 func (s *Service) readCanvasWorkLocked(start string) (canvasWork, error) {
 	w := canvasWork{clips: map[string][]VideoTask{}}
-	where := `id IN (SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND ` + taskStatusExpr + ` IN ('queued','blocked','downloading','submitting','running')`
+	where := `id IN (SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND ` + taskStatusExpr + ` IN ('queued','downloading','submitting','running')`
 	args := []any{}
 	if start != "" {
 		where += ` UNION SELECT id FROM objects INDEXED BY task_created WHERE kind='task' AND created>=?`

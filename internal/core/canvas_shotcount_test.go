@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The vectors of "the range is the same as the program's" in
+// The vectors of "the range of shots a script can be cut into is the same as the program's" in
 // frontend/tests/canvas-script.spec.ts: change both together.
 func TestShotRange(t *testing.T) {
 	sentence := strings.Repeat("字", 30) // 6.67 seconds

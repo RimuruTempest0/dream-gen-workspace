@@ -19,7 +19,22 @@ func startRound(s *Service) {
 
 func seedImage(t *testing.T, s *Service, id, status string, canvas bool) {
 	t.Helper()
-	task := Task{ID: id, Status: status, CreatedAt: Now(), UpdatedAt: Now(), AssetIDs: []string{}}
+	putSeededImage(t, s, id, status, canvas, Now())
+}
+
+// seedImageAt is seedImage queued at a given time (the row the queue reads by its
+// creation time is made so too).
+func seedImageAt(t *testing.T, s *Service, id, status string, canvas bool, created string) {
+	t.Helper()
+	putSeededImage(t, s, id, status, canvas, created)
+	if _, e := s.store.db.Exec(`UPDATE objects SET created=? WHERE kind='task' AND id=?`, created, id); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func putSeededImage(t *testing.T, s *Service, id, status string, canvas bool, created string) {
+	t.Helper()
+	task := Task{ID: id, Status: status, CreatedAt: created, UpdatedAt: Now(), AssetIDs: []string{}}
 	if canvas {
 		task.Origin = originCanvas
 	}
@@ -81,7 +96,9 @@ func TestCanvasProgressCountsEachClassOfARound(t *testing.T) {
 	if p.State != "running" || p.Round == "" {
 		t.Fatal(p)
 	}
-	if p.Images != (ProgressCount{Done: 3, Total: 6}) || p.Clips != (ProgressCount{Done: 1, Total: 2}) {
+	// A paused image (blocked) waits for the customer's 重试 or 忽略: it does not
+	// keep the round open, so it counts as finished.
+	if p.Images != (ProgressCount{Done: 4, Total: 6}) || p.Clips != (ProgressCount{Done: 1, Total: 2}) {
 		t.Fatal(p)
 	}
 	if p.Films.Done != 0 || p.Films.Total != 1 || p.Films.Fraction != 0.45 {
@@ -183,6 +200,35 @@ func TestCanvasProgressRoundEndsWithATickThenGoesIdleAndRestartsFromZero(t *test
 	}
 }
 
+// A paused image (blocked) is not sent and waits for the customer, however long:
+// the round ends when the images that are being made are done.
+func TestCanvasProgressRoundEndsWhileAnImageIsPaused(t *testing.T) {
+	s := testService(t)
+	startRound(s)
+	seedImage(t, s, "i1", "running", true)
+	seedImage(t, s, "i2", "blocked", true)
+	if p := progress(t, s); p.State != "running" || p.Images != (ProgressCount{Done: 1, Total: 2}) {
+		t.Fatal(p)
+	}
+	seedImage(t, s, "i1", "succeeded", true)
+	if p := progress(t, s); p.State != "done" || p.Images != (ProgressCount{Done: 2, Total: 2}) {
+		t.Fatal("the paused image kept the ring from finishing:", p)
+	}
+}
+
+// After a restart the images that were paused are still in the store: with
+// nothing else under way they are no round at all, and the ring does not show a
+// tick again and again.
+func TestCanvasProgressPausedImagesFromBeforeARestartAreNoRound(t *testing.T) {
+	s := testService(t)
+	seedImage(t, s, "i1", "blocked", true)
+	for i := 0; i < 3; i++ {
+		if p := progress(t, s); p.State != "idle" {
+			t.Fatal("poll", i, p)
+		}
+	}
+}
+
 func TestCanvasProgressNewWorkAfterATickStartsANewRound(t *testing.T) {
 	s := testService(t)
 	startRound(s)
@@ -200,10 +246,9 @@ func TestCanvasProgressNewWorkAfterATickStartsANewRound(t *testing.T) {
 
 func TestCanvasProgressWithoutAMarkStartsAtTheFirstUnfinishedTask(t *testing.T) {
 	s := testService(t)
-	seedImage(t, s, "old", "succeeded", true)
-	// i1 is queued later than old, whatever the resolution of the clock.
-	time.Sleep(30 * time.Millisecond)
-	seedImage(t, s, "i1", "running", true)
+	earlier := time.Now().UTC().Add(-time.Hour)
+	seedImageAt(t, s, "old", "succeeded", true, earlier.Format(storedTime))
+	seedImageAt(t, s, "i1", "running", true, earlier.Add(time.Second).Format(storedTime))
 	if p := progress(t, s); p.State != "running" || p.Images != (ProgressCount{Done: 0, Total: 1}) {
 		t.Fatal(p)
 	}

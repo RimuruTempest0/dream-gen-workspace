@@ -64,27 +64,15 @@ func (s *Service) checkGenerations(list []CanvasGeneration) error {
 		if n := utf8.RuneCountInString(g.Prompt); strings.TrimSpace(g.Prompt) == "" || n > maxGenerationRunes {
 			return s.fail("canvas.generate.prompt", "max", maxGenerationRunes)
 		}
-		if g.Count < 1 || g.Count > maxGenerationCount {
-			return s.fail("canvas.generate.count", "max", maxGenerationCount)
+		if e := s.checkCountAndRatio(g.Count, g.Ratio); e != nil {
+			return e
 		}
-		if !validRatio(g.Ratio) {
-			return s.fail("canvas.ratio.invalid")
-		}
-		if len(g.References) > maxShotReferences || len(g.Slots) != g.Count || len(g.Placed) > g.Count {
+		if len(g.References) > maxShotReferences || len(g.Slots) != g.Count || len(g.Placed) > g.Count ||
+			!distinctMediaIDs(g.References) || !distinctMediaIDs(g.Placed) {
 			return s.fail("canvas.generate.invalid")
 		}
-		for j, id := range g.References {
-			if !validMediaID(id) || slices.Contains(g.References[:j], id) {
-				return s.fail("canvas.generate.invalid")
-			}
-		}
-		for j, id := range g.Placed {
-			if !validMediaID(id) || slices.Contains(g.Placed[:j], id) {
-				return s.fail("canvas.generate.invalid")
-			}
-		}
 		for _, slot := range g.Slots {
-			if !finite(slot.X, slot.Y, slot.W, slot.H) || absMax(slot.X, slot.Y) > maxCanvasCoord || slot.W <= 0 || slot.H <= 0 || slot.W > maxCardSize || slot.H > maxCardSize {
+			if !validBox(slot.X, slot.Y, slot.W, slot.H) {
 				return s.fail("canvas.card.range")
 			}
 		}
@@ -92,15 +80,16 @@ func (s *Service) checkGenerations(list []CanvasGeneration) error {
 	return nil
 }
 
-func absMax(v ...float64) float64 {
-	m := 0.0
-	for _, f := range v {
-		if f < 0 {
-			f = -f
-		}
-		m = max(m, f)
+// checkCountAndRatio holds a request to the number of images and the 画面比例 a
+// request may ask for, whether it is being planned or recorded.
+func (s *Service) checkCountAndRatio(count int, ratio string) error {
+	switch {
+	case count < 1 || count > maxGenerationCount:
+		return s.fail("canvas.generate.count", "max", maxGenerationCount)
+	case !validRatio(ratio):
+		return s.fail("canvas.ratio.invalid")
 	}
-	return m
+	return nil
 }
 
 // CanvasImageInput is what the small window asks: how many images, the 画面比例
@@ -134,12 +123,10 @@ func (s *Service) PlanCanvasImage(canvasID string, in CanvasImageInput) (CanvasI
 	if e != nil {
 		return CanvasImagePlan{}, e
 	}
-	switch {
-	case in.Count < 1 || in.Count > maxGenerationCount:
-		return CanvasImagePlan{}, s.fail("canvas.generate.count", "max", maxGenerationCount)
-	case !validRatio(in.Ratio):
-		return CanvasImagePlan{}, s.fail("canvas.ratio.invalid")
-	case len(in.References) > maxShotReferences:
+	if e = s.checkCountAndRatio(in.Count, in.Ratio); e != nil {
+		return CanvasImagePlan{}, e
+	}
+	if len(in.References) > maxShotReferences {
 		return CanvasImagePlan{}, s.fail("canvas.generate.references", "max", maxShotReferences)
 	}
 	line := s.imageLineLocked(c)

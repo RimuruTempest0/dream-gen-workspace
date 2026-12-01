@@ -319,7 +319,7 @@ func splitLanguageRule(lang string) string {
 // splitRequest is the whole request. count > 0 (the 镜头数 the customer asked
 // for, 0.9.8) takes the place of what the pace says about how long a shot
 // usually is: the rule is then the number of shots.
-func splitRequest(lang, script, pace string, count int) string {
+func splitRequest(lang, script string, pace ShotPace, count int) string {
 	rule := paceBounds(pace).Rule
 	if count > 0 {
 		rule = fmt.Sprintf("正好切成 %d 个镜头，不能多也不能少。", count)
@@ -329,12 +329,15 @@ func splitRequest(lang, script, pace string, count int) string {
 
 // ---- the 镜头节奏 (0.9.8) ---------------------------------------------------------
 
+// ShotPace is a 镜头节奏: how long the shots of a split script usually run.
+type ShotPace string
+
 // The three 镜头节奏 a script can be split at. "" (a script nobody chose for) is
 // the same as paceModerate.
 const (
-	paceCompact  = "compact"  // 紧凑
-	paceModerate = "moderate" // 适中, the default
-	paceRelaxed  = "relaxed"  // 舒缓
+	paceCompact  ShotPace = "compact"  // 紧凑
+	paceModerate ShotPace = "moderate" // 适中, the default
+	paceRelaxed  ShotPace = "relaxed"  // 舒缓
 )
 
 // paceBound says what one 镜头节奏 asks for: the seconds one shot usually takes
@@ -345,12 +348,12 @@ type paceBound struct {
 	Rule     string
 }
 
-func validPace(pace string) bool {
+func validPace(pace ShotPace) bool {
 	return pace == "" || pace == paceCompact || pace == paceModerate || pace == paceRelaxed
 }
 
 // paceBounds is the bounds of a pace; an empty or unknown pace is 适中.
-func paceBounds(pace string) paceBound {
+func paceBounds(pace ShotPace) paceBound {
 	switch pace {
 	case paceCompact:
 		return paceBound{3, 6, "通常一句话、3 到 6 秒一个镜头。"}
@@ -362,16 +365,18 @@ func paceBounds(pace string) paceBound {
 
 // shotEstimate is the least and the most shots a script is likely to be cut
 // into at a pace, from the time the whole text takes to say aloud (the same
-// narrationSeconds the shots are measured with), between 1 and 30. ok is false
-// for a text with nothing in it. The page makes the same numbers
-// (estimateShots in frontend/src/canvas/script.ts); it calls no 语言模型.
-func shotEstimate(text, pace string) (lo, hi int, ok bool) {
+// narrationSeconds the shots are measured with), held to the range the text can
+// be cut into at all (shotRange, so between 1 and 30). ok is false for a text
+// with nothing in it. The page makes the same numbers (estimateShots in
+// frontend/src/canvas/script.ts); it calls no 语言模型.
+func shotEstimate(text string, pace ShotPace) (lo, hi int, ok bool) {
 	text = normalizeScript(text)
-	if strings.TrimSpace(text) == "" {
+	rlo, rhi, ok := shotRange(text)
+	if !ok {
 		return 0, 0, false
 	}
 	b, total := paceBounds(pace), narrationSeconds(text)
-	clamp := func(n int) int { return min(maxShotsPerScript, max(1, n)) }
+	clamp := func(n int) int { return min(rhi, max(rlo, n)) }
 	lo = clamp(int(math.Ceil(total/float64(b.Max) - 1e-9)))
 	hi = clamp(int(math.Floor(total/float64(b.Min) + 1e-9)))
 	return lo, max(lo, hi), true
@@ -548,7 +553,7 @@ func (s *Service) problemText(p splitProblem) string {
 // number of shots is not is sent back once as well; if the number is still not
 // the one asked for, that reply is taken (the page says what was asked for and
 // what came out), and so is the first one when the second is wrong in words.
-func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script, pace string, count int) (SplitResult, error) {
+func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script string, pace ShotPace, count int) (SplitResult, error) {
 	script = normalizeScript(script)
 	request := splitRequest(lang, script, pace, count)
 	note := ""
@@ -635,7 +640,7 @@ func (s *Service) CanvasModelsReady() CanvasModels {
 // shots, and returns at once. It is the first of the three confirmed steps: it
 // costs a little AI 模型 money and draws no images. The text is what the page
 // shows now (it may not be saved yet); the shots are cut from exactly that.
-func (s *Service) StartSplit(canvasID, cardID, text, pace string, count int) (CanvasSplit, error) {
+func (s *Service) StartSplit(canvasID, cardID, text string, pace ShotPace, count int) (CanvasSplit, error) {
 	text = normalizeScript(text)
 	if !validCanvasID(canvasID) || !validCanvasID(cardID) {
 		return CanvasSplit{}, s.fail("canvas.card.id")
@@ -701,7 +706,7 @@ func (s *Service) StartSplit(canvasID, cardID, text, pace string, count int) (Ca
 	return job, nil
 }
 
-func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text, pace string, count int) {
+func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text string, pace ShotPace, count int) {
 	defer s.workers.Done()
 	ctx, cancel := context.WithTimeout(s.ctx, splitTimeout)
 	result, e := s.splitScript(ctx, c, key, lang, text, pace, count)

@@ -15,6 +15,14 @@ func generation(id, prompt string, count int, ratio string, refs ...string) Canv
 	return g
 }
 
+// The limits of "the limits of a request are the program's" in
+// frontend/tests/canvas-generate-pure.spec.ts: change both together.
+func TestGenerationLimitsAreThePagesLimits(t *testing.T) {
+	if maxGenerationCount != 20 || maxGenerationRunes != 2000 || maxCanvasGenerations != 20 {
+		t.Fatal(maxGenerationCount, maxGenerationRunes, maxCanvasGenerations)
+	}
+}
+
 func TestPlanCanvasImageSaysLineSizeAndEstimate(t *testing.T) {
 	s := testService(t)
 	_, server := newImageFake(t)

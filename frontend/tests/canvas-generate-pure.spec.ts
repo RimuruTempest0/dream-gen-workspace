@@ -7,6 +7,8 @@ import { intersects, visibleRect, type Rect } from "../src/canvas/geometry";
 import {
   generationProblem,
   MAX_GENERATION_COUNT,
+  MAX_GENERATION_PROMPT,
+  MAX_GENERATIONS,
   mergeGenerations,
   openSlots,
   pendingGenerationIds,
@@ -128,8 +130,11 @@ test("a place that was filled is free again for the next request", () => {
   expect(openSlots(done)).toEqual([]);
 });
 
-test("one request holds at most as many pictures as the queue draws at once", () => {
+test("the limits of a request are the program's (maxGenerationCount, maxGenerationRunes, maxCanvasGenerations in canvas_generate.go)", () => {
+  // One request holds at most as many pictures as the queue draws at once.
   expect(MAX_GENERATION_COUNT).toBe(20);
+  expect(MAX_GENERATION_PROMPT).toBe(2000);
+  expect(MAX_GENERATIONS).toBe(20);
 });
 
 const gen = (

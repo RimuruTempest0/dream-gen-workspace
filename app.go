@@ -377,7 +377,7 @@ func (a *App) DeleteCanvas(id string) error                  { return a.service.
 // pace is the 镜头节奏 of the script ("compact", "moderate", "relaxed" or ""); count is the
 // 镜头数 asked for (0 = not asked).
 func (a *App) StartSplit(canvasID, cardID, text, pace string, count int) (core.CanvasSplit, error) {
-	return a.service.StartSplit(canvasID, cardID, text, pace, count)
+	return a.service.StartSplit(canvasID, cardID, text, core.ShotPace(pace), count)
 }
 func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
 	return a.service.ListSplits(canvasID)
@@ -412,9 +412,10 @@ func (a *App) CancelCanvasImage(canvasID, requestID string) error {
 func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
 	return a.service.CanvasImageStates(requestIDs)
 }
+
 // CanvasProgress is how far the canvas's current round of 出图, 片段 and 成片 is (the rail's ring).
 func (a *App) CanvasProgress() (core.CanvasProgress, error) { return a.service.CanvasProgress() }
-func (a *App) ScriptFingerprint(text string) string { return core.ScriptFingerprint(text) }
+func (a *App) ScriptFingerprint(text string) string         { return core.ScriptFingerprint(text) }
 
 // 片段 on the canvas (0.9.2; see internal/core/canvas_clips.go). PlanClips gives the
 // numbers the confirmation shows and a token; GenerateClips must carry that token.
