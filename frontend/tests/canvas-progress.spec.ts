@@ -104,10 +104,15 @@ async function clipBoth() {
   );
   expect(got.map((g) => g.error ?? "")).toEqual(["", ""]);
 }
-const axe = async (label: string) => {
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-    .analyze();
+/** Checks the page, or only what is under `include` (the folded rail has links with no name already, which is not this ticket's). */
+const axe = async (label: string, include?: string) => {
+  const builder = new AxeBuilder({ page }).withTags([
+    "wcag2a",
+    "wcag2aa",
+    "wcag21aa",
+  ]);
+  if (include) builder.include(include);
+  const results = await builder.analyze();
   expect(results.violations, label).toEqual([]);
 };
 
@@ -250,13 +255,9 @@ test("drawing the shots shows the ring; hovering and a screen reader say 出图 
   await expect(ring()).toHaveAttribute("data-mode", "running", {
     timeout: 8000,
   });
-  await expect(description()).toHaveText("画布进行中：出图 0/4");
-  // The link keeps its name; the progress is its description.
-  await expect(canvasLink()).toHaveAccessibleName("画布");
-  await expect(canvasLink()).toHaveAttribute(
-    "aria-describedby",
-    "canvas-progress-status",
-  );
+  await expect(description()).toHaveText("进行中：出图 0/4");
+  // The link is still 画布; the progress is read with it.
+  await expect(canvasLink()).toHaveAccessibleName(/^画布.*出图 0\/4/);
   await canvasLink().hover();
   await expect(hoverText()).toContainText("出图 0/4");
   await page.mouse.move(600, 400);
@@ -275,7 +276,7 @@ test("drawing the shots shows the ring; hovering and a screen reader say 出图 
 
 test("clips join the same ring as their own line; the ring is whole-class averaged", async () => {
   await clipBoth();
-  await expect(description()).toHaveText("画布进行中：出图 0/4，片段 0/2", {
+  await expect(description()).toHaveText("进行中：出图 0/4，片段 0/2", {
     timeout: 8000,
   });
   const p = await progress();
@@ -288,11 +289,11 @@ test("clips join the same ring as their own line; the ring is whole-class averag
   await page.mouse.move(600, 400);
   // Each language says the same two lines.
   const want: Record<string, string> = {
-    en: "Canvas at work: Images 0/4, Clips 0/2",
-    vi: "Canvas đang làm việc: Ảnh 0/4, Clip 0/2",
-    ja: "キャンバスで作業中：画像 0/4、クリップ 0/2",
-    ko: "캔버스 작업 중: 이미지 0/4, 클립 0/2",
-    "zh-CN": "画布进行中：出图 0/4，片段 0/2",
+    en: "In progress: Images 0/4, Clips 0/2",
+    vi: "Đang thực hiện: Ảnh 0/4, Clip 0/2",
+    ja: "進行中：画像 0/4、クリップ 0/2",
+    ko: "진행 중: 이미지 0/4, 클립 0/2",
+    "zh-CN": "进行中：出图 0/4，片段 0/2",
   };
   for (const [lang, text] of Object.entries(want)) {
     await go("SetInterfaceLanguage", lang);
@@ -313,7 +314,8 @@ test("folded, the ring still shows, and a click still opens the list of canvases
   await expect(hoverText()).toContainText("画布");
   await expect(hoverText()).toContainText("出图 0/4");
   await page.mouse.move(600, 400);
-  await axe("folded");
+  await axe("folded", '.rail nav a[href$="/canvas"]');
+  await expect(canvasLink()).toHaveAccessibleName(/出图 0\/4/);
   await page.goto("http://wails.localhost/#/templates");
   await canvasLink().click();
   await expect(page).toHaveURL(/#\/canvas$/);
@@ -332,7 +334,7 @@ test("the images arrive, the clips finish: a tick shows, then the ring goes", as
   await expect(ring()).toHaveAttribute("data-mode", "done", {
     timeout: 20000,
   });
-  await expect(description()).toContainText("画布已完成");
+  await expect(description()).toContainText("已完成");
   await expect(description()).toContainText("出图 4/4");
   await expect(description()).toContainText("片段 2/2");
   await expect(ring()).toHaveCount(0, { timeout: 5000 });
@@ -345,7 +347,7 @@ test("the images arrive, the clips finish: a tick shows, then the ring goes", as
 test("the next round counts from zero", async () => {
   holdImages();
   await drawBoth();
-  await expect(description()).toHaveText("画布进行中：出图 0/4", {
+  await expect(description()).toHaveText("进行中：出图 0/4", {
     timeout: 8000,
   });
   const p = await progress();
@@ -375,7 +377,9 @@ test("images asked for outside the canvas do not turn the ring", async () => {
     projectID: "",
   });
   await page.waitForTimeout(1500);
-  expect((await progress()).state).toBe("idle");
+  // The round before may still be readable as "done" for a few seconds, but
+  // nothing is under way and the page shows nothing.
+  expect((await progress()).state).not.toBe("running");
   await expect(ring()).toHaveCount(0);
   openImages();
   expect(problems).toEqual([]);

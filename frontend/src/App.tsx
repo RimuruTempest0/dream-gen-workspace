@@ -315,11 +315,7 @@ export default function App() {
                         : "")
                     }
                     aria-describedby={
-                      l[0] === "/"
-                        ? "smart-progress-status"
-                        : l[0] === "/canvas" && canvasRing.mode !== "hidden"
-                          ? CANVAS_PROGRESS_STATUS
-                          : undefined
+                      l[0] === "/" ? "smart-progress-status" : undefined
                     }
                   >
                     {l[0] === "/canvas" ? (
@@ -328,16 +324,18 @@ export default function App() {
                       l[2]
                     )}
                     <span className="rail-label">{t(l[1])}</span>
+                    {l[0] === "/canvas" && canvasRing.mode !== "hidden" && (
+                      // Inside the link, so a screen reader reads it with the
+                      // name (the tooltip owns the link's aria-describedby).
+                      <span id={CANVAS_PROGRESS_STATUS} className="sr-only">
+                        {canvasRing.description}
+                      </span>
+                    )}
                     {l[0] === "/tasks" && !!summary.data?.active && (
                       <span className="count">{summary.data.active}</span>
                     )}
                   </NavLink>
                 </Tooltip>
-                {l[0] === "/canvas" && canvasRing.mode !== "hidden" && (
-                  <span id={CANVAS_PROGRESS_STATUS} className="sr-only">
-                    {canvasRing.description}
-                  </span>
-                )}
               </Fragment>
             ) : (
               <div key={i} className="rail-gap" />
