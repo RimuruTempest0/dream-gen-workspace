@@ -27,7 +27,13 @@ if ($Remove) {
         if ($item -and $item.LinkType) { cmd /c rmdir "$($item.FullName)" | Out-Null }
     }
     git -C $toolRoot worktree remove $path
-    if ($LASTEXITCODE -ne 0) { throw "git worktree remove failed (uncommitted changes? commit or discard them first)" }
+    if ($LASTEXITCODE -ne 0) {
+        if (-not (git -C $toolRoot worktree list --porcelain | Select-String -SimpleMatch ($path -replace '\\', '/'))) {
+            # Git let go of the worktree but a shell or editor still has the (now empty) folder open.
+            throw "Worktree removed from git; the empty folder $path is still open somewhere. Leave it (cd elsewhere) and delete the empty folder."
+        }
+        throw "git worktree remove failed: uncommitted changes in $path? Commit or discard them first."
+    }
     Write-Output "Removed $path (branch $Branch kept)"
     return
 }
