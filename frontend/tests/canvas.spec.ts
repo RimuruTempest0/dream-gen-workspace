@@ -122,6 +122,13 @@ const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
   });
+// The toolbar's "添加图片 ▾" menu (0.9.8): open it and pick one item.
+const addImageButton = () =>
+  page.locator(".canvas-bar").getByRole("button", { name: "添加图片" });
+async function addImage(item: string) {
+  await addImageButton().click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
 async function stored() {
   return go<{
     revision: number;
@@ -242,7 +249,7 @@ test("an empty canvas offers two entries, reachable by keyboard and read by name
   await expect(entryScript()).toHaveAccessibleDescription(/.{4,}/);
   await expect(entryImages()).toHaveAccessibleDescription(/.{4,}/);
   // The toolbar still has its buttons.
-  for (const name of ["从作品添加", "导入本机图片", "添加文字稿"])
+  for (const name of ["添加图片", "添加文字稿"])
     await expect(
       page.locator(".canvas-bar").getByRole("button", { name }),
     ).toBeVisible();
@@ -262,6 +269,93 @@ test("an empty canvas offers two entries, reachable by keyboard and read by name
     .poll(() => entryImages().evaluate((el) => getComputedStyle(el).cursor))
     .toBe("pointer");
   expect(await view()).toEqual(before);
+});
+
+test("the toolbar adds images from one menu: order, items, keyboard, and busy import", async () => {
+  // Left to right: 添加图片, 添加文字稿, 生成设置, then undo, redo, delete.
+  const names = await page
+    .locator(".canvas-bar-actions")
+    .getByRole("button")
+    .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  expect(names).toEqual([
+    "添加图片",
+    "添加文字稿",
+    "生成设置",
+    "撤销",
+    "重做",
+    "删除所选",
+  ]);
+  const trigger = addImageButton();
+  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  // The two old buttons are gone from the bar.
+  for (const name of ["从作品添加", "导入本机图片"])
+    await expect(
+      page.locator(".canvas-bar").getByRole("button", { name }),
+    ).toHaveCount(0);
+  // Pressing it lists the two items, in this order.
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const items = page.getByRole("menuitem");
+  await expect(items).toHaveText(["从作品添加", "导入本机图片"]);
+  await page.keyboard.press("Escape");
+  await expect(items).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  // The system's file dialog is not shown here: an import waits until released.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const app = window.go!.main!.App!;
+    w.__busyReal = app.ImportFiles;
+    app.ImportFiles = () =>
+      new Promise((resolve) => {
+        w.__busyDone = () => resolve([]);
+      }) as never;
+  });
+  // The keyboard alone: Enter opens with the first item ready and Enter
+  // chooses it; Esc closes the picker and the focus is on the button again.
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("从作品添加图片")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => !!document.activeElement?.closest(".ant-modal-wrap")),
+    )
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  // Gone for good (the closing animation is over), the focus is on the button.
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  // The arrow down opens it too, and the arrows move to the second item.
+  await page.keyboard.press("ArrowDown");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(items).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  // While that import runs its item cannot be pressed; the other still can.
+  await trigger.click();
+  await expect(
+    page.getByRole("menuitem", { name: "导入本机图片" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await expect(
+    page.getByRole("menuitem", { name: "从作品添加" }),
+  ).not.toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, () => void>;
+    w.__busyDone();
+    window.go!.main!.App!.ImportFiles = w.__busyReal as never;
+  });
+  await trigger.click();
+  await expect(
+    page.getByRole("menuitem", { name: "导入本机图片" }),
+  ).not.toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await expect(entries()).toBeVisible();
 });
 
 test("the main entry puts a script in the middle, opens it for typing, and is one undo step", async () => {
@@ -413,7 +507,7 @@ test("the entries read in every language and both appearances, and pass the acce
 });
 
 test("adding from the works puts the images near the centre without overlap", async () => {
-  await page.getByRole("button", { name: "从作品添加" }).click();
+  await addImage("从作品添加");
   const dialog = page.getByRole("dialog");
   // Nothing picked yet: the add button is off.
   await expect(
@@ -461,7 +555,7 @@ test("adding from the works puts the images near the centre without overlap", as
     expect(p.w / p.h).toBeCloseTo(assets[i].w / assets[i].h, 1);
   }
   // A second batch lands in free space too.
-  await page.getByRole("button", { name: "从作品添加" }).click();
+  await addImage("从作品添加");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: `选择 ${assets[3].name}` })
@@ -749,7 +843,7 @@ test("Delete removes cards, not the images; undo brings them back", async () => 
 });
 
 test("shortcuts stay off while a dialog is open", async () => {
-  await page.getByRole("button", { name: "从作品添加" }).click();
+  await addImage("从作品添加");
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect
     .poll(() =>
@@ -888,7 +982,7 @@ test("import from this computer adds the chosen images as cards", async () => {
     },
     extra.map((a) => ({ id: a.id, name: a.name, width: a.w, height: a.h })),
   );
-  await page.getByRole("button", { name: "导入本机图片" }).click();
+  await addImage("导入本机图片");
   await expect(cards()).toHaveCount(4);
   await saved();
   expect((await stored()).cards.map((c) => c.assetID)).toEqual(
@@ -979,12 +1073,32 @@ test("every text is in the language chosen, in the list and in the editor", asyn
   const marker = /\bcanvas\.[a-z]+(\.[a-zA-Z]+)?\b/;
   const expectations: Record<
     string,
-    { new: string; add: string; count: RegExp }
+    { new: string; add: string; items: string[]; count: RegExp }
   > = {
-    en: { new: "New canvas", add: "Add from works", count: /2 cards/ },
-    vi: { new: "Tạo canvas mới", add: "Thêm từ tác phẩm", count: /2 thẻ/ },
-    ja: { new: "新しいキャンバス", add: "作品から追加", count: /カード 2 枚/ },
-    ko: { new: "새 캔버스", add: "작품에서 추가", count: /카드 2장/ },
+    en: {
+      new: "New canvas",
+      add: "Add image",
+      items: ["Add from works", "Import from this computer"],
+      count: /2 cards/,
+    },
+    vi: {
+      new: "Tạo canvas mới",
+      add: "Thêm ảnh",
+      items: ["Thêm từ tác phẩm", "Nhập ảnh từ máy"],
+      count: /2 thẻ/,
+    },
+    ja: {
+      new: "新しいキャンバス",
+      add: "画像を追加",
+      items: ["作品から追加", "このパソコンから読み込む"],
+      count: /カード 2 枚/,
+    },
+    ko: {
+      new: "새 캔버스",
+      add: "이미지 추가",
+      items: ["작품에서 추가", "이 컴퓨터에서 가져오기"],
+      count: /카드 2장/,
+    },
   };
   for (const [lang, want] of Object.entries(expectations)) {
     await go("SetInterfaceLanguage", lang);
@@ -1008,6 +1122,11 @@ test("every text is in the language chosen, in the list and in the editor", asyn
     expect(text).not.toMatch(marker);
     // Only the canvas name (data) may be Chinese.
     expect(text.replace(/第二块/g, "")).not.toMatch(han(lang));
+    // The add-image menu has its items in this language too.
+    await page.getByRole("button", { name: want.add }).click();
+    await expect(page.getByRole("menuitem")).toHaveText(want.items);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
     await expect(page.locator(".canvas-stage")).toHaveAttribute(
       "aria-label",
       /.+/,
@@ -1075,6 +1194,28 @@ test("both appearances look right", async () => {
     await page.mouse.move(700, 600);
     await page.waitForTimeout(400);
     await shot(`editor-two-cards-${mode}.png`);
+    // The open add-image menu reads in this appearance and passes the check.
+    await addImageButton().click();
+    await expect(page.getByRole("menuitem")).toHaveCount(2);
+    await page.waitForTimeout(300);
+    await shot(`editor-add-image-menu-${mode}.png`);
+    const menuText = await page
+      .getByRole("menuitem", { name: "从作品添加" })
+      .evaluate((el) => {
+        const c = getComputedStyle(el).color;
+        const bg = getComputedStyle(
+          el.closest(".ant-dropdown-menu")!,
+        ).backgroundColor;
+        return { c, bg };
+      });
+    expect(menuText.c).not.toBe(menuText.bg);
+    const menuAxe = await new AxeBuilder({ page })
+      .include(".ant-dropdown")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(menuAxe.violations).toEqual([]);
+    await page.keyboard.press("Escape");
+    await page.mouse.move(700, 600);
     const dot = await page.locator(".canvas-stage").evaluate((el) => ({
       bg: getComputedStyle(el).backgroundColor,
       dots: getComputedStyle(el).backgroundImage.includes("radial-gradient"),
@@ -1911,9 +2052,7 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     await wideHelp.click();
     await expect(page.locator(".ant-popover")).toContainText("滚轮缩放");
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "从作品添加" }),
-    ).toContainText("从作品添加");
+    await expect(addImageButton()).toContainText("添加图片");
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 1000,
       height: 700,
@@ -1923,11 +2062,19 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     const help = page.getByRole("button", { name: "操作提示" });
     await expect(help).toBeVisible();
     // Icon only, still named, and the name is the tooltip.
-    const add = page.getByRole("button", { name: "从作品添加" });
-    await expect(add).not.toContainText("从作品添加");
-    await expect(
-      page.getByRole("button", { name: "导入本机图片" }),
-    ).toBeVisible();
+    const add = addImageButton();
+    await expect(add).not.toContainText("添加图片");
+    // The icon is followed by the drop-down arrow, so it reads as a menu.
+    await expect(add.locator(".anticon")).toHaveCount(2);
+    await expect(add.locator(".anticon-down")).toBeVisible();
+    await add.hover();
+    await expect(page.getByRole("tooltip")).toContainText("添加图片");
+    await add.click();
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "从作品添加",
+      "导入本机图片",
+    ]);
+    await page.keyboard.press("Escape");
     await expect(
       page.getByRole("button", { name: /^删除所选/ }),
     ).toBeDisabled();
