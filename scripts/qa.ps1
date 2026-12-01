@@ -105,7 +105,9 @@ try {
     Write-Output '=== playwright ==='
     Push-Location (Join-Path $projectRoot 'frontend')
     try {
-        $pwArgs = @('node_modules\@playwright\test\cli.js', 'test') + $Specs + @('--reporter=line')
+        # Playwright reads file arguments as regular expressions: forward slashes, relative to frontend.
+        $specArgs = @($Specs | ForEach-Object { ($_ -replace '\\', '/') -replace '^frontend/', '' })
+        $pwArgs = @('node_modules\@playwright\test\cli.js', 'test') + $specArgs + @('--reporter=line')
         if ($Grep) { $pwArgs += @('-g', $Grep) }
         $ErrorActionPreference = 'Continue'
         & node @pwArgs 2>&1 | ForEach-Object { "$_" }
