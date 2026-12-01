@@ -6,6 +6,7 @@ package core
 // again from them, also after the program was closed in between.
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -330,6 +331,10 @@ type ShotImageState struct {
 	AssetIDs  []string `json:"assetIDs"`
 	Failed    int      `json:"failed"`
 	Error     string   `json:"error,omitempty"`
+	// Paused is why the images still to come are held back (for example "paused
+	// when the program closed"), when none of them is being made: State is still
+	// "waiting", for a pause ends by itself or is ended by the customer.
+	Paused string `json:"paused,omitempty"`
 }
 
 // maxStateRequests is the most requests a canvas can have on its shots (five
@@ -414,7 +419,7 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			}
 			return tasks[i].ID < tasks[j].ID
 		})
-		waiting := false
+		waiting, going, held := false, false, ""
 		for _, t := range tasks {
 			if t.AutoRetriedAs != "" || t.PolicyRetriedAs != "" {
 				continue // replaced by the attempt that follows it
@@ -426,6 +431,11 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			case active(t.Status) || t.Status == "blocked":
 				// A paused image (blocked) goes on by itself when the pause ends.
 				waiting = true
+				if t.Status == "blocked" {
+					held = cmp.Or(held, t.Error, "paused")
+				} else {
+					going = true
+				}
 			case t.Status == "succeeded":
 				st.AssetIDs = append(st.AssetIDs, t.AssetIDs...)
 			default:
@@ -438,6 +448,9 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 		switch {
 		case waiting:
 			st.State = "waiting"
+			if !going {
+				st.Paused = held
+			}
 		case len(st.AssetIDs) > 0:
 			st.State = "done"
 		case len(tasks) == 0:

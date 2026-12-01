@@ -404,6 +404,11 @@ func (a *App) PlanCanvasImage(canvasID string, in core.CanvasImageInput) (core.C
 func (a *App) GenerateCanvasImage(canvasID, requestID string) error {
 	return a.service.GenerateCanvasImage(canvasID, requestID)
 }
+
+// CancelCanvasImage stops the unsent images of a request that is given up (ignored or asked again).
+func (a *App) CancelCanvasImage(canvasID, requestID string) error {
+	return a.service.CancelCanvasImage(canvasID, requestID)
+}
 func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
 	return a.service.CanvasImageStates(requestIDs)
 }

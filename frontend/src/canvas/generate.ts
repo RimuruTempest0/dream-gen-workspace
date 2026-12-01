@@ -78,14 +78,59 @@ export function reserveSlots(p: {
   }));
 }
 
-/** A request that ended without pictures to show: why, or that it was never sent. */
-export type LostGeneration = { id: string; error: string; unsent: boolean };
+/**
+ * What is wrong with a request that is not going on, for its places to say (the
+ * places stay on the canvas until the customer retries or ignores them): it
+ * failed (`error` is why, from the image queue), it was never sent (only when
+ * `unsent` says it is believed), or it is held back (`reason`, for example the
+ * program was closed while it waited). Null when nothing is wrong.
+ */
+export type GenerationProblem =
+  | { kind: "failed"; error: string }
+  | { kind: "unsent" }
+  | { kind: "paused"; reason: string };
+
+export function generationProblem(
+  st: ShotImageState | undefined,
+  unsent: boolean,
+): GenerationProblem | null {
+  if (!st) return null;
+  if (st.state === "failed") return { kind: "failed", error: st.error ?? "" };
+  if (st.state === "unsent") return unsent ? { kind: "unsent" } : null;
+  if (st.state === "waiting" && st.paused)
+    return { kind: "paused", reason: st.paused };
+  return null;
+}
+
+/** How many pictures a retry asks for: the places no picture has taken. */
+export function retryCount(g: CanvasGeneration) {
+  return openSlots(g).length;
+}
+
+/**
+ * The places a retry draws into: the open ones of the request it takes the place
+ * of, when it asks for as many images in the same 画面比例 (so the places do not
+ * move). Null when the places have to be kept anew.
+ */
+export function reuseSlots(
+  old: CanvasGeneration,
+  count: number,
+  ratio: string,
+): CanvasSlot[] | null {
+  const open = openSlots(old);
+  return count === open.length && ratio === old.ratio ? open : null;
+}
+
+/** A request that came to some pictures but not all: how many did not, and why. */
+export type ShortGeneration = { id: string; failed: number; error: string };
 
 /**
  * The requests after the states of their images were looked up. Pictures that
  * arrived become image cards in the next places (`made`, to be added in every
- * undo step); a request whose images are all there, or that failed or was never
- * sent (once the guard believes it), is over. `cut` counts the pictures that
+ * undo step); a request whose images are all there is over (`short` says when
+ * some of them did not come). A request that failed, was never sent or is held
+ * back stays with its places, for the customer to retry or ignore (`unsent` lists
+ * the ones the guard believes were never sent). `cut` counts the pictures that
  * found the canvas full (they stay in 作品与素材). The same list comes back when
  * nothing changed.
  */
@@ -98,11 +143,13 @@ export function mergeGenerations(
 ): {
   generations: CanvasGeneration[];
   made: CanvasCard[];
-  lost: LostGeneration[];
+  unsent: string[];
+  short: ShortGeneration[];
   cut: number;
 } {
   const made: CanvasCard[] = [];
-  const lost: LostGeneration[] = [];
+  const unsent: string[] = [];
+  const short: ShortGeneration[] = [];
   let cut = 0;
   let changed = false;
   const next: CanvasGeneration[] = [];
@@ -113,15 +160,12 @@ export function mergeGenerations(
       continue;
     }
     if (st.state === "unsent") {
-      if (guard.unsent(g.id)) {
-        lost.push({ id: g.id, error: "", unsent: true });
-        changed = true;
-      } else next.push(g);
+      if (guard.unsent(g.id)) unsent.push(g.id);
+      next.push(g);
       continue;
     }
     if (st.state === "failed") {
-      lost.push({ id: g.id, error: st.error ?? "", unsent: false });
-      changed = true;
+      next.push(g);
       continue;
     }
     const placed = [...(g.placed ?? [])];
@@ -147,6 +191,8 @@ export function mergeGenerations(
     }
     if (st.state === "done") {
       changed = true; // every picture is there; the places never filled are given up
+      if (st.failed > 0)
+        short.push({ id: g.id, failed: st.failed, error: st.error ?? "" });
       continue;
     }
     if (placed.length !== (g.placed?.length ?? 0)) {
@@ -154,7 +200,7 @@ export function mergeGenerations(
       next.push({ ...g, placed });
     } else next.push(g);
   }
-  return { generations: changed ? next : gens, made, lost, cut };
+  return { generations: changed ? next : gens, made, unsent, short, cut };
 }
 
 /** The cards that are not on the doc yet, added at the end (the same doc when none is). */

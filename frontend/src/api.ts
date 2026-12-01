@@ -326,6 +326,8 @@ export type CanvasImagePlan = {
     costUnit?: string;
     costSamples?: number;
   };
+  /** Why the licence or quota would refuse the request (hosted edition). */
+  blocked?: string;
 };
 export type ShotImageRequest = {
   cardID: string;
@@ -344,6 +346,8 @@ export type ShotImageState = {
   assetIDs: string[];
   failed: number;
   error?: string;
+  /** Why the images still to come are held back, when none is being made. */
+  paused?: string;
 };
 // 片段 (0.9.2; internal/core/canvas_clips.go).
 export type CanvasVideoLine = {

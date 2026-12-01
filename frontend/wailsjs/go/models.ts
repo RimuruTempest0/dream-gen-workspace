@@ -1001,6 +1001,7 @@ export namespace core {
 	    images: number;
 	    references: number;
 	    estimate: SuiteEstimate;
+	    blocked?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasImagePlan(source);
@@ -1013,6 +1014,7 @@ export namespace core {
 	        this.images = source["images"];
 	        this.references = source["references"];
 	        this.estimate = this.convertValues(source["estimate"], SuiteEstimate);
+	        this.blocked = source["blocked"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2851,6 +2853,7 @@ export namespace core {
 	    assetIDs: string[];
 	    failed: number;
 	    error?: string;
+	    paused?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ShotImageState(source);
@@ -2864,6 +2867,7 @@ export namespace core {
 	        this.assetIDs = source["assetIDs"];
 	        this.failed = source["failed"];
 	        this.error = source["error"];
+	        this.paused = source["paused"];
 	    }
 	}
 	export class ShotImageSubmitted {

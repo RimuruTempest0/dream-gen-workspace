@@ -210,13 +210,17 @@ import {
   GenerateImageDialog,
   type GenerateAnswer,
 } from "../canvas/GenerateImageDialog";
+import { GenerationSlot } from "../canvas/GenerationSlot";
 import {
   MAX_GENERATIONS,
   addMade,
+  generationProblem,
   mergeGenerations,
   openSlots,
   pendingGenerationIds,
   reserveSlots,
+  retryCount,
+  reuseSlots,
 } from "../canvas/generate";
 import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
 import type { SlotInfo } from "../canvas/LinkSlot";
@@ -631,13 +635,17 @@ function Editor({
   // 生成图片: the window (with the assets of the image cards that were selected
   // when it opened) and the requests under way, which are kept with the canvas but
   // not in the undo history (a picture that was paid for is never taken back).
-  const [genDialog, setGenDialog] = useState<{ selected: string[] } | null>(
-    null,
-  );
+  // `again` is the request that did not come, when the window asks for it again.
+  const [genDialog, setGenDialog] = useState<{
+    selected: string[];
+    again?: CanvasGeneration;
+  } | null>(null);
   const [generations, setGenerationsState] = useState<CanvasGeneration[]>(
     initial.generations ?? [],
   );
   const gensRef = useRef(generations);
+  // The requests the program says were never sent (and the page believes it).
+  const [unsentGens, setUnsentGens] = useState<string[]>([]);
   // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
   const [slotTarget, setSlotTarget] = useState<string | null>(null);
   // The card the keyboard is on (the one stop of the cards in the Tab order).
@@ -1667,13 +1675,21 @@ function Editor({
           setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
         }
         if (r.cut > 0) warnCardsMax();
-        for (const lost of r.lost)
-          notification.error({
-            message: lost.unsent
-              ? t("canvas.gen.unsent")
-              : t("canvas.gen.failed", {
-                  reason: lost.error || t("ui.action.failed"),
-                }),
+        // A request that failed, was never sent or is held back keeps its places and
+        // says so there (to retry or ignore); only the pictures that did not come
+        // from a request that otherwise worked are told here, once.
+        setUnsentGens((old) =>
+          old.length === r.unsent.length &&
+          old.every((id, i) => id === r.unsent[i])
+            ? old
+            : r.unsent,
+        );
+        for (const s of r.short)
+          notification.warning({
+            message: t("canvas.gen.short", {
+              failed: s.failed,
+              reason: s.error || t("ui.action.failed"),
+            }),
             duration: 0,
           });
       }
@@ -1812,10 +1828,14 @@ function Editor({
   // The request is written on the canvas first, with the places kept for its
   // pictures, and saved; only then is it sent (so a program closed in between
   // finds the images again). The window's button was the confirmation.
+  // `again` is a request that did not come, which this one takes the place of: its
+  // images that were not sent are stopped, and it draws into the same places when
+  // it asks for as many images in the same 画面比例.
   const submitGenerate = useCallback(
-    async (a: GenerateAnswer) => {
+    async (a: GenerateAnswer, again?: CanvasGeneration) => {
       const d = hist.current.present;
-      if (gensRef.current.length >= MAX_GENERATIONS) {
+      const others = gensRef.current.filter((g) => g.id !== again?.id);
+      if (others.length >= MAX_GENERATIONS) {
         notification.warning({
           message: t("canvas.gen.max", { max: MAX_GENERATIONS }),
         });
@@ -1823,18 +1843,36 @@ function Editor({
       }
       if (d.cards.length + a.count > MAX_CARDS) return warnCardsMax();
       const id = crypto.randomUUID();
-      const slots = reserveSlots({
-        count: a.count,
-        size: a.plan.size,
-        view: view.current,
-        area: live.current.size,
-        cards: d.cards,
-        generations: gensRef.current,
-      });
+      if (again) {
+        // The old request's images that were not sent (paused, for one) must never
+        // go out later: stop them while the request is still on the saved canvas.
+        try {
+          const end = await saverRef.current.flush();
+          if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
+          await call("CancelCanvasImage", initial.id, again.id);
+        } catch (e) {
+          notification.error({
+            message: t("ui.action.failed"),
+            description: canvasErrorText(e),
+            duration: 0,
+          });
+          return;
+        }
+      }
+      const slots =
+        (again && reuseSlots(again, a.count, a.ratio)) ||
+        reserveSlots({
+          count: a.count,
+          size: a.plan.size,
+          view: view.current,
+          area: live.current.size,
+          cards: d.cards,
+          generations: others,
+        });
       sending.current.add(id);
       tracker.current.note([id]);
       setGenerations([
-        ...gensRef.current,
+        ...others,
         {
           id,
           prompt: a.prompt,
@@ -1850,7 +1888,12 @@ function Editor({
         if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
         await call("GenerateCanvasImage", initial.id, id);
       } catch (e) {
-        setGenerations(gensRef.current.filter((g) => g.id !== id));
+        // Refused (or not saved): the new request goes, and the one it was to replace
+        // is back, so its places and its reason are not lost with it.
+        setGenerations([
+          ...gensRef.current.filter((g) => g.id !== id),
+          ...(again ? [again] : []),
+        ]);
         notification.error({
           message: t("ui.action.failed"),
           description: canvasErrorText(e),
@@ -1863,6 +1906,31 @@ function Editor({
     },
     [initial.id, notification, pollImages, setGenerations, t, warnCardsMax],
   );
+  /** Ignore a request that did not come: its places go, and what was not sent is stopped. */
+  const ignoreGeneration = useCallback(
+    async (g: CanvasGeneration) => {
+      try {
+        const end = await saverRef.current.flush();
+        if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
+        await call("CancelCanvasImage", initial.id, g.id);
+      } catch (e) {
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+          duration: 0,
+        });
+        return;
+      }
+      setGenerations(gensRef.current.filter((x) => x.id !== g.id));
+      setAnnouncement(t("canvas.gen.ignored"));
+    },
+    [initial.id, notification, setGenerations, t],
+  );
+  /** Ask again for a request that did not come: the window starts with what it asked. */
+  const retryGeneration = useCallback(async (g: CanvasGeneration) => {
+    await saverRef.current.flush();
+    setGenDialog({ selected: g.references ?? [], again: g });
+  }, []);
   /** Open the window: the selected image cards are the 参考图 it starts with. */
   const openGenerate = useCallback(async () => {
     // The canvas's 生成设置 are read from the saved canvas.
@@ -3884,22 +3952,25 @@ function Editor({
             {visible}
             {/* The places kept for pictures that are being made: not cards (they
                 cannot be selected or linked); a press goes through to the canvas. */}
-            {generations.flatMap((g) =>
-              openSlots(g).map((s, i) => (
-                <div
+            {generations.flatMap((g) => {
+              const problem = sending.current.has(g.id)
+                ? null
+                : generationProblem(
+                    imageStates.get(g.id),
+                    unsentGens.includes(g.id),
+                  );
+              return openSlots(g).map((s, i) => (
+                <GenerationSlot
                   key={`${g.id}:${(g.placed?.length ?? 0) + i}`}
-                  className="canvas-slot"
-                  style={{
-                    transform: `translate(${s.x}px, ${s.y}px)`,
-                    width: s.w,
-                    height: s.h,
-                  }}
-                >
-                  <LoadingOutlined aria-hidden="true" />
-                  <span>{t("canvas.gen.slot")}</span>
-                </div>
-              )),
-            )}
+                  g={g}
+                  slot={s}
+                  first={i === 0}
+                  problem={problem}
+                  onRetry={(x) => void retryGeneration(x)}
+                  onIgnore={(x) => void ignoreGeneration(x)}
+                />
+              ));
+            })}
             {linkHint &&
               (() => {
                 const c = cardAt.get(linkHint.id);
@@ -4207,10 +4278,18 @@ function Editor({
         canvasID={initial.id}
         ratio={line.ratio}
         selected={genDialog?.selected ?? NO_IDS}
+        start={
+          genDialog?.again && {
+            prompt: genDialog.again.prompt,
+            count: retryCount(genDialog.again),
+            ratio: genDialog.again.ratio,
+          }
+        }
         onClose={() => setGenDialog(null)}
         onConfirm={(answer) => {
+          const again = genDialog?.again;
           setGenDialog(null);
-          void submitGenerate(answer);
+          void submitGenerate(answer, again);
         }}
       />
       <AssetPicker

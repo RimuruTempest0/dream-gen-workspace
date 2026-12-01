@@ -5,11 +5,14 @@ import { test, expect } from "@playwright/test";
 import type { CanvasCard, CanvasGeneration, ShotImageState } from "../src/api";
 import { intersects, visibleRect, type Rect } from "../src/canvas/geometry";
 import {
+  generationProblem,
   MAX_GENERATION_COUNT,
   mergeGenerations,
   openSlots,
   pendingGenerationIds,
   reserveSlots,
+  retryCount,
+  reuseSlots,
   slotSize,
 } from "../src/canvas/generate";
 
@@ -199,31 +202,78 @@ test("when all are there the request is over, and places never filled are given 
   const r = merge([g], [state("g1", "done", ["a1", "a2"], { failed: 1 })]);
   expect(r.made.map((c) => c.assetID)).toEqual(["a1", "a2"]);
   expect(r.generations).toEqual([]);
-  expect(r.lost).toEqual([]);
   expect(pendingGenerationIds(r.generations)).toEqual([]);
 });
 
-test("a request that failed is over and says why", () => {
-  const r = merge(
-    [gen("g1", 2)],
-    [state("g1", "failed", [], { error: "余额不足" })],
-  );
-  expect(r.generations).toEqual([]);
-  expect(r.lost).toEqual([{ id: "g1", error: "余额不足", unsent: false }]);
+test("a request that failed stays on the canvas, to be retried or ignored", () => {
+  const list = [gen("g1", 2)];
+  const r = merge(list, [state("g1", "failed", [], { error: "余额不足" })]);
+  expect(r.generations).toBe(list); // nothing changed: the same list
+  expect(r.made).toEqual([]);
 });
 
-test("a request nothing is known of is kept, and one never sent goes only when it is believed", () => {
+test("a request nothing is known of is kept, and one never sent is kept and told apart once it is believed", () => {
   const g = gen("g1", 2);
   expect(merge([g], []).generations).toEqual([g]);
   expect(merge([g], [state("g1", "unsent")]).generations).toEqual([g]);
   const sending = { sending: new Set(["g1"]), unsent: () => true };
-  expect(merge([g], [state("g1", "unsent")], [], sending).generations).toEqual([
-    g,
-  ]);
+  const r0 = merge([g], [state("g1", "unsent")], [], sending);
+  expect(r0.generations).toEqual([g]);
+  expect(r0.unsent).toEqual([]);
   const believed = { sending: new Set<string>(), unsent: () => true };
   const r = merge([g], [state("g1", "unsent")], [], believed);
+  expect(r.generations).toEqual([g]);
+  expect(r.unsent).toEqual(["g1"]);
+  expect(merge([g], [state("g1", "unsent")]).unsent).toEqual([]);
+});
+
+test("images that came when others did not are told, once, as the request ends", () => {
+  const r = merge(
+    [gen("g1", 3)],
+    [state("g1", "done", ["a1"], { failed: 2, error: "内容审核没通过" })],
+  );
+  expect(r.made).toHaveLength(1);
   expect(r.generations).toEqual([]);
-  expect(r.lost).toEqual([{ id: "g1", error: "", unsent: true }]);
+  expect(r.short).toEqual([{ id: "g1", failed: 2, error: "内容审核没通过" }]);
+  const whole = merge([gen("g2", 2)], [state("g2", "done", ["a1", "a2"])]);
+  expect(whole.short).toEqual([]);
+});
+
+test("what is wrong with a request that is not going on", () => {
+  expect(generationProblem(undefined, false)).toBeNull();
+  expect(generationProblem(state("g", "waiting"), false)).toBeNull();
+  expect(generationProblem(state("g", "done", ["a"]), false)).toBeNull();
+  expect(
+    generationProblem(state("g", "failed", [], { error: "余额不足" }), false),
+  ).toEqual({ kind: "failed", error: "余额不足" });
+  expect(generationProblem(state("g", "failed"), false)).toEqual({
+    kind: "failed",
+    error: "",
+  });
+  // Never sent: only once it is believed (the first answers may come too early).
+  expect(generationProblem(state("g", "unsent"), false)).toBeNull();
+  expect(generationProblem(state("g", "unsent"), true)).toEqual({
+    kind: "unsent",
+  });
+  // Held back (for example when the program was closed): still waiting, but not going on.
+  expect(
+    generationProblem(
+      state("g", "waiting", [], { paused: "退出时暂停" }),
+      false,
+    ),
+  ).toEqual({ kind: "paused", reason: "退出时暂停" });
+});
+
+test("a retry takes the same places when it asks for as many images in the same ratio", () => {
+  const g = gen("g1", 3);
+  expect(retryCount(g)).toBe(3);
+  expect(reuseSlots(g, 3, "9:16")).toEqual(g.slots);
+  expect(reuseSlots(g, 2, "9:16")).toBeNull();
+  expect(reuseSlots(g, 3, "16:9")).toBeNull();
+  // Pictures that already came are cards: only the places still open are drawn again.
+  const part = gen("g1", 3, ["a1"]);
+  expect(retryCount(part)).toBe(2);
+  expect(reuseSlots(part, 2, "9:16")).toEqual(part.slots.slice(1));
 });
 
 test("a full canvas takes no more cards, the pictures stay in 作品与素材", () => {

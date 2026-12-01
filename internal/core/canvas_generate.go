@@ -114,12 +114,15 @@ type CanvasImageInput struct {
 // CanvasImagePlan says what drawing will do, for the confirmation: the line
 // (Line.Ready is false when there is no image model), the size the 画面比例 asks
 // the service for, how many images and 参考图, and what it is likely to cost.
+// Blocked is the reason when the licence or the quota of a hosted edition would
+// refuse the request (the same words the request itself is refused with).
 type CanvasImagePlan struct {
 	Line       CanvasImageLine `json:"line"`
 	Size       string          `json:"size"`
 	Images     int             `json:"images"`
 	References int             `json:"references"`
 	Estimate   SuiteEstimate   `json:"estimate"`
+	Blocked    string          `json:"blocked,omitempty"`
 }
 
 // PlanCanvasImage reads the canvas's 生成设置 (service and model) and answers the
@@ -144,8 +147,29 @@ func (s *Service) PlanCanvasImage(canvasID string, in CanvasImageInput) (CanvasI
 	plan := CanvasImagePlan{Line: line, Size: line.Size, Images: in.Count, References: len(in.References)}
 	if line.Ready {
 		plan.Estimate, _ = s.estimateSuiteLocked(line.ConnectionID, line.Model, line.Size, in.Count)
+		if e = s.ensureCanGenerateLocked(in.Count, line.ConnectionID); e != nil {
+			plan.Blocked = s.errText(e)
+		}
 	}
 	return plan, nil
+}
+
+// CancelCanvasImage gives up a request of the saved canvas that did not come to
+// pictures (the customer ignored it or asked again): the images of it that were
+// not sent yet, including the ones paused when the program closed, are stopped, so
+// they are never sent later by mistake. Images already sent are left as they are.
+func (s *Service) CancelCanvasImage(canvasID, requestID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, e := s.loadCanvas(canvasID)
+	if e != nil {
+		return e
+	}
+	if !slices.ContainsFunc(c.Generations, func(g CanvasGeneration) bool { return g.ID == requestID }) {
+		return s.fail("canvas.generate.notRecorded")
+	}
+	s.cancelRequestLocked(requestID, c.ProjectID)
+	return nil
 }
 
 // GenerateCanvasImage queues the images of a request that is on the saved canvas

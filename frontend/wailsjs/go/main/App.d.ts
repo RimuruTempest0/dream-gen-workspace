@@ -16,6 +16,8 @@ export function Backup():Promise<boolean>;
 
 export function CancelAgentAnalysis(arg1:string):Promise<void>;
 
+export function CancelCanvasImage(arg1:string,arg2:string):Promise<void>;
+
 export function CancelConnectionTest(arg1:string):Promise<void>;
 
 export function CancelFilm(arg1:string):Promise<void>;

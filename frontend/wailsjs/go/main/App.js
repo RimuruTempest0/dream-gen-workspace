@@ -30,6 +30,10 @@ export function CancelAgentAnalysis(arg1) {
   return window['go']['main']['App']['CancelAgentAnalysis'](arg1);
 }
 
+export function CancelCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['CancelCanvasImage'](arg1, arg2);
+}
+
 export function CancelConnectionTest(arg1) {
   return window['go']['main']['App']['CancelConnectionTest'](arg1);
 }

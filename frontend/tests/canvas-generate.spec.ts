@@ -32,6 +32,8 @@ const problems: string[] = [];
 const imageRequests: { prompt: string; size: string; refs: number }[] = [];
 /** While held, the image service keeps its answers back until release() is called. */
 let hold = false;
+/** While set, the image service refuses every picture with this text. */
+let fail = "";
 const held: (() => void)[] = [];
 const release = () => {
   hold = false;
@@ -159,6 +161,7 @@ test.beforeAll(async () => {
           size = v.size;
         }
         imageRequests.push({ prompt, size, refs });
+        if (fail) return reply(400, { error: { message: fail } });
         const send = () => reply(200, { data: [{ b64_json: fixture }] });
         if (hold) held.push(send);
         else send();
@@ -375,6 +378,166 @@ test("a second request keeps clear of the places of the first, and a ratio of it
   for (const r of second) expect(r.size).toBe("1792x1024");
   await expect(imageCards()).toHaveCount(6);
   await saved();
+});
+
+// ---- when it does not go well (0.9.8 ticket 03) ----
+const problem = () => page.locator(".canvas-slot.is-problem");
+const failedPlace = () => page.locator('[data-gen-problem="failed"]');
+const retryButton = () => failedPlace().getByRole("button", { name: /^重试/ });
+const ignoreButton = () => failedPlace().getByRole("button", { name: /^忽略/ });
+async function failOnce(words: string) {
+  await reset();
+  imageRequests.length = 0;
+  hold = false;
+  fail = "QA refused this picture";
+  await openGenerate();
+  await dialog().getByLabel("画面描述").fill(words);
+  await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  await expect(problem()).toHaveCount(2, { timeout: 30000 });
+}
+
+test("a request that failed keeps its places and says why; 重试 draws again with the same words", async () => {
+  await failOnce("会失败的画面");
+  // The first place carries the reason (the image queue's own) and the two buttons.
+  await expect(failedPlace()).toHaveCount(1);
+  await expect(failedPlace()).toContainText("图片没有生成：");
+  await expect(failedPlace()).toContainText("QA refused this picture");
+  await expect(problem().nth(1)).toContainText("没有出图");
+  await expect(retryButton()).toBeVisible();
+  await expect(ignoreButton()).toBeVisible();
+  await expect(retryButton()).toHaveAccessibleName("重试：会失败的画面");
+  await expect(ignoreButton()).toHaveAccessibleName("忽略：会失败的画面");
+  // Still recorded on the canvas, with its places: nothing is lost by looking away.
+  await saved();
+  const kept = (await stored()).generations!;
+  expect(kept).toHaveLength(1);
+  await shot("canvas-generate-failed-dark.png");
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+  // A press on the place itself goes through to the canvas, not to the buttons.
+  await problem().nth(1).click({ force: true });
+  await expect(page.locator(".canvas-card.is-selected")).toHaveCount(0);
+  // 重试 opens the window again with the same words, number and 画面比例: a new
+  // confirmation of the cost; cancelling leaves the failed places as they are.
+  await retryButton().click();
+  await expect(dialog()).toBeVisible();
+  await expect(dialog().getByLabel("画面描述")).toHaveValue("会失败的画面");
+  await expect(dialog().getByLabel("张数")).toHaveValue("2");
+  await expect(dialog().locator(".ant-select-selection-item")).toHaveText(
+    "竖屏 9:16",
+  );
+  await dialog().getByRole("button", { name: "取消" }).click();
+  await expect(dialog()).toBeHidden();
+  await expect(problem()).toHaveCount(2);
+  // Now the service works: asking again draws into the same places.
+  fail = "";
+  imageRequests.length = 0;
+  await retryButton().click();
+  await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  await expect(slots()).toHaveCount(0, { timeout: 30000 });
+  await expect(imageCards()).toHaveCount(4);
+  expect(imageRequests.map((r) => r.prompt)).toEqual([
+    "会失败的画面",
+    "会失败的画面",
+  ]);
+  await saved();
+  const now = await stored();
+  expect(now.generations ?? []).toHaveLength(0);
+  const made = now.cards.filter((c) => !["i1", "i2"].includes(c.id));
+  expect(made).toHaveLength(2);
+  for (let i = 0; i < 2; i++) {
+    expect(made[i].x).toBe(kept[0].slots[i].x);
+    expect(made[i].y).toBe(kept[0].slots[i].y);
+  }
+});
+
+test("ignoring a request that failed takes its places away", async () => {
+  await failOnce("要忽略的画面");
+  await ignoreButton().click();
+  await expect(slots()).toHaveCount(0);
+  await expect(page.getByText("已忽略，占位已去掉")).toHaveCount(1);
+  await saved();
+  expect((await stored()).generations ?? []).toHaveLength(0);
+  await expect(imageCards()).toHaveCount(2);
+  // Gone for good: after the page is loaded again nothing comes back.
+  await page.reload();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await expect(slots()).toHaveCount(0);
+  fail = "";
+});
+
+test("a request that failed is found again with its reason after the page was loaded again", async () => {
+  await failOnce("再次打开");
+  await page.reload();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await expect(problem()).toHaveCount(2, { timeout: 15000 });
+  await expect(failedPlace()).toContainText("QA refused this picture");
+  await ignoreButton().click();
+  await expect(slots()).toHaveCount(0);
+  fail = "";
+});
+
+test("without an image model the window's button goes to the image models of the settings", async () => {
+  const lines = await go<{ id: string }[]>("ListConnections");
+  for (const c of lines) await go("DeleteConnection", c.id);
+  await reset();
+  await openGenerate();
+  await expect(dialog()).toContainText("还没有可用的图片模型");
+  await expect(
+    dialog().getByRole("button", { name: /^生成 \d+ 张$/ }),
+  ).toHaveCount(0);
+  const toSettings = dialog().getByRole("button", {
+    name: "先添加一个图片模型 →",
+  });
+  await expect(toSettings).toBeEnabled();
+  await toSettings.click();
+  await expect(page).toHaveURL(/#\/settings\?tab=image$/);
+  await expect(page.getByRole("tab", { name: "图片模型" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  // Add one again; the canvas draws as before.
+  await go("SaveConnection", {
+    name: "QA 图片模型",
+    baseURL: `${root}/img/v1`,
+    model: "qa-image",
+    key: "qa-img-key",
+  });
+  await reset();
+  await openGenerate();
+  await expect(dialog().getByLabel("画面描述")).toBeVisible();
+  await expect(
+    dialog().getByRole("button", { name: "生成 2 张" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
+test("the pictures drawn from words count in the 画布 progress ring until they are done", async () => {
+  await reset();
+  imageRequests.length = 0;
+  fail = "";
+  hold = true;
+  await openGenerate();
+  await dialog().getByLabel("画面描述").fill("进度圈");
+  await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  const link = page.locator('.rail nav a[href$="/canvas"]');
+  await expect(
+    link.locator('[data-testid="canvas-rail-ring"]'),
+  ).toHaveAttribute("data-mode", "running", { timeout: 10000 });
+  await expect(page.locator("#canvas-progress-status")).toHaveText(
+    "进行中：出图 0/2",
+  );
+  release();
+  await expect(slots()).toHaveCount(0, { timeout: 30000 });
+  await expect(
+    link.locator('[data-testid="canvas-rail-ring"]'),
+  ).toHaveAttribute("data-mode", "done", { timeout: 10000 });
+  const p = await go<{ images: { done: number; total: number } }>(
+    "CanvasProgress",
+  );
+  expect(p.images).toEqual({ done: 2, total: 2 });
 });
 
 test("the window passes the accessibility check in 明 and 暗", async () => {

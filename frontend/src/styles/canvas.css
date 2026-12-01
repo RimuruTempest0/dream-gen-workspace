@@ -1427,6 +1427,36 @@
 .canvas-slot .anticon {
   font-size: max(20px, calc(18px / var(--k)));
 }
+/* A request that did not come: the places say so; the first carries the reason and
+   the two buttons, which are the only part of a place that takes a press. */
+.canvas-slot.is-problem {
+  border-color: var(--danger);
+  color: var(--danger);
+  padding: calc(8px / var(--k));
+  text-align: center;
+}
+.canvas-slot-reason {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.canvas-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(6px / var(--k));
+  pointer-events: auto;
+}
+.canvas-slot-actions .ant-btn {
+  height: auto;
+  padding: 0.2em 0.7em;
+  font-size: inherit;
+  line-height: 1.4;
+}
 .canvas-gen-form {
   display: grid;
   gap: 14px;

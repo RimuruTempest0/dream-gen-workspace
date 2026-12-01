@@ -4,6 +4,7 @@
 // likely to cost; its button is the confirmation. The request itself is made by
 // the page (CanvasEditor), which writes it on the canvas first.
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Alert, Button, Input, InputNumber, Modal, Select } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import { CloseOutlined } from "@ant-design/icons";
@@ -15,6 +16,7 @@ import {
 } from "../api";
 import { AssetImage } from "../ui";
 import { formatNumber, t, type MessageKey } from "../i18n";
+import { modelTabPath } from "../modelConnections";
 import {
   DEFAULT_GENERATION_COUNT,
   MAX_GENERATION_COUNT,
@@ -32,11 +34,15 @@ export type GenerateAnswer = {
   plan: CanvasImagePlan;
 };
 
+/** What the window starts with when a request that did not come is asked again. */
+export type GenerateStart = { prompt: string; count: number; ratio: string };
+
 export function GenerateImageDialog({
   open,
   canvasID,
   ratio: canvasRatio,
   selected,
+  start,
   onClose,
   onConfirm,
 }: {
@@ -46,6 +52,8 @@ export function GenerateImageDialog({
   ratio: string;
   /** The assets of the image cards selected when the window was opened. */
   selected: string[];
+  /** The words, number and 画面比例 of the request that is asked again. */
+  start?: GenerateStart;
   onClose: () => void;
   onConfirm: (answer: GenerateAnswer) => void;
 }) {
@@ -62,6 +70,7 @@ export function GenerateImageDialog({
         canvasID={canvasID}
         ratio={canvasRatio}
         selected={selected}
+        start={start}
         onClose={onClose}
         onConfirm={onConfirm}
       />
@@ -73,18 +82,21 @@ function GenerateForm({
   canvasID,
   ratio: canvasRatio,
   selected,
+  start,
   onClose,
   onConfirm,
 }: {
   canvasID: string;
   ratio: string;
   selected: string[];
+  start?: GenerateStart;
   onClose: () => void;
   onConfirm: (answer: GenerateAnswer) => void;
 }) {
-  const [prompt, setPrompt] = useState("");
-  const [count, setCount] = useState(DEFAULT_GENERATION_COUNT);
-  const [ratio, setRatio] = useState(canvasRatio);
+  const nav = useNavigate();
+  const [prompt, setPrompt] = useState(start?.prompt ?? "");
+  const [count, setCount] = useState(start?.count ?? DEFAULT_GENERATION_COUNT);
+  const [ratio, setRatio] = useState(start?.ratio ?? canvasRatio);
   // The selected cards, minus the ones taken out; only the first few go along.
   const [out, setOut] = useState<string[]>([]);
   const kept = selected.filter((id) => !out.includes(id));
@@ -122,7 +134,8 @@ function GenerateForm({
       });
   }, [canvasID, count, ratio, refKey]);
   const text = prompt.trim();
-  const ready = !!plan?.line.ready;
+  const noModel = !!plan && !plan.line.ready;
+  const ready = !!plan?.line.ready && !plan.blocked;
   const n = Math.min(MAX_GENERATION_COUNT, Math.max(1, count || 1));
   const est = plan?.estimate;
   return (
@@ -203,8 +216,11 @@ function GenerateForm({
       <div className="canvas-gen-plan" aria-live="polite">
         {problem ? (
           <Alert type="error" showIcon message={problem} />
-        ) : plan && !plan.line.ready ? (
+        ) : noModel ? (
           <Alert type="warning" showIcon message={t("canvas.gen.noLine")} />
+        ) : plan?.blocked ? (
+          // The licence or the quota of a hosted edition refuses it: said as the request would be.
+          <Alert type="error" showIcon message={plan.blocked} />
         ) : plan ? (
           <>
             <p>
@@ -234,17 +250,34 @@ function GenerateForm({
       </div>
       <div className="canvas-gen-footer">
         <Button onClick={onClose}>{t("canvas.gen.cancel")}</Button>
-        <Button
-          type="primary"
-          disabled={!ready || !text}
-          title={!text ? t("canvas.gen.promptRequired") : undefined}
-          onClick={() =>
-            plan &&
-            onConfirm({ prompt: text, count: n, ratio, references: refs, plan })
-          }
-        >
-          {t("canvas.gen.ok", { count: n })}
-        </Button>
+        {noModel ? (
+          // No image model to draw with: the button goes to where one is added.
+          <Button
+            type="primary"
+            data-gen-model="image"
+            onClick={() => nav(modelTabPath("image"))}
+          >
+            {t("canvas.next.model.image")}
+          </Button>
+        ) : (
+          <Button
+            type="primary"
+            disabled={!ready || !text}
+            title={!text ? t("canvas.gen.promptRequired") : undefined}
+            onClick={() =>
+              plan &&
+              onConfirm({
+                prompt: text,
+                count: n,
+                ratio,
+                references: refs,
+                plan,
+              })
+            }
+          >
+            {t("canvas.gen.ok", { count: n })}
+          </Button>
+        )}
       </div>
     </div>
   );
