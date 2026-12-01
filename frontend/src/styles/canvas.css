@@ -1404,6 +1404,104 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* 生成图片: the place kept for a picture that is being made. Not a card: a press
+   goes through to the canvas, so it can be neither selected nor linked. */
+.canvas-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  border: calc(2px / var(--k)) dashed var(--muted);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--muted);
+  font-size: max(14px, calc(13px / var(--k)));
+  pointer-events: none;
+  user-select: none;
+}
+.canvas-slot .anticon {
+  font-size: max(20px, calc(18px / var(--k)));
+}
+.canvas-gen-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.canvas-gen-form label,
+.canvas-gen-label {
+  display: block;
+  margin-bottom: 4px;
+}
+.canvas-gen-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.canvas-gen-ratio {
+  min-width: 160px;
+}
+.canvas-gen-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.canvas-gen-ref {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.canvas-gen-ref .image-frame {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.canvas-gen-ref-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-gen-ref-x:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.canvas-gen-plan p {
+  margin: 0;
+}
+.canvas-gen-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (forced-colors: active) {
+  .canvas-slot {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+}
 .canvas-settings-form {
   display: grid;
   gap: 14px;

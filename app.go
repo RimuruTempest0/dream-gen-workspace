@@ -395,6 +395,15 @@ func (a *App) PlanShotImages(canvasID string, cardIDs []string) (core.ShotImageP
 func (a *App) GenerateShotImages(canvasID string, reqs []core.ShotImageRequest) ([]core.ShotImageSubmitted, error) {
 	return a.service.GenerateShotImages(canvasID, reqs)
 }
+
+// 生成图片 (0.9.8; internal/core/canvas_generate.go): the plan for the small window, and the
+// request, which must be recorded on the saved canvas first.
+func (a *App) PlanCanvasImage(canvasID string, in core.CanvasImageInput) (core.CanvasImagePlan, error) {
+	return a.service.PlanCanvasImage(canvasID, in)
+}
+func (a *App) GenerateCanvasImage(canvasID, requestID string) error {
+	return a.service.GenerateCanvasImage(canvasID, requestID)
+}
 func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
 	return a.service.CanvasImageStates(requestIDs)
 }

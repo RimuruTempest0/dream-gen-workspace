@@ -201,6 +201,8 @@ func TestCanvasProgressNewWorkAfterATickStartsANewRound(t *testing.T) {
 func TestCanvasProgressWithoutAMarkStartsAtTheFirstUnfinishedTask(t *testing.T) {
 	s := testService(t)
 	seedImage(t, s, "old", "succeeded", true)
+	// i1 is queued later than old, whatever the resolution of the clock.
+	time.Sleep(30 * time.Millisecond)
 	seedImage(t, s, "i1", "running", true)
 	if p := progress(t, s); p.State != "running" || p.Images != (ProgressCount{Done: 0, Total: 1}) {
 		t.Fatal(p)
@@ -236,5 +238,29 @@ func TestShotImagesAreMarkedAsFromTheCanvas(t *testing.T) {
 	}
 	if p := progress(t, s); p.Images.Total != 2 {
 		t.Fatal("a workbench image counted:", p)
+	}
+}
+
+// The images of 生成图片 are the canvas's too: they join the 出图 count of the ring.
+func TestGeneratedCanvasImagesJoinTheProgressRing(t *testing.T) {
+	s := testService(t)
+	_, server := newImageFake(t)
+	conn := saveConnection(t, s, server.URL+"/v1")
+	c := newCanvas(t, s, "生成进度")
+	c.ImageConnectionID, c.ImageModel = conn.ID, "test-image"
+	c.Generations = []CanvasGeneration{generation("g-prog", "a red bicycle", 3, "1:1")}
+	c, e := s.SaveCanvas(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if p := progress(t, s); p.State != "idle" {
+		t.Fatal(p)
+	}
+	// The queue is not started: the three images stay queued.
+	if e = s.GenerateCanvasImage(c.ID, "g-prog"); e != nil {
+		t.Fatal(e)
+	}
+	if p := progress(t, s); p.State != "running" || p.Images != (ProgressCount{Done: 0, Total: 3}) {
+		t.Fatal("generated images are not in the ring:", p)
 	}
 }

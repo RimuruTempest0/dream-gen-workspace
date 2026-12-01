@@ -193,9 +193,12 @@ type Canvas struct {
 	VideoModel        string `json:"videoModel,omitempty"`
 	VideoResolution   string `json:"videoResolution,omitempty"`
 	Voice             string `json:"voice,omitempty"`
-	Revision          int    `json:"revision"`
-	CreatedAt         string `json:"createdAt"`
-	UpdatedAt         string `json:"updatedAt"`
+	// Generations are the pictures being drawn from words (0.9.8, 生成图片): the
+	// requests recorded before they are sent, with the places kept for the images.
+	Generations []CanvasGeneration `json:"generations,omitempty"`
+	Revision    int                `json:"revision"`
+	CreatedAt   string             `json:"createdAt"`
+	UpdatedAt   string             `json:"updatedAt"`
 }
 
 // CanvasSummary is a row of the canvas list: no cards, so the list stays light.
@@ -278,6 +281,9 @@ func (s *Service) checkCanvas(c *Canvas) error {
 	if len(c.VideoConnectionID) > maxCanvasIDLen || len(c.VideoModel) > maxImageModelLen || (c.VideoResolution != "" && !validResolution(c.VideoResolution)) ||
 		(c.Voice != "" && c.Voice != voiceFemale && c.Voice != voiceMale) || strings.ContainsFunc(c.VideoConnectionID+c.VideoModel, unicode.IsControl) {
 		return s.fail("canvas.videoLine.invalid")
+	}
+	if e := s.checkGenerations(c.Generations); e != nil {
+		return e
 	}
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
 	kinds := make(map[string]string, len(c.Cards))
@@ -595,8 +601,10 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	// == cannot compare), and so do the 出图设置.
 	layoutSame := stored.Ratio == c.Ratio && stored.ImageConnectionID == c.ImageConnectionID && stored.ImageModel == c.ImageModel &&
 		stored.VideoConnectionID == c.VideoConnectionID && stored.VideoModel == c.VideoModel && stored.VideoResolution == c.VideoResolution && stored.Voice == c.Voice &&
-		slices.EqualFunc(stored.Cards, c.Cards, CanvasCard.same) && slices.Equal(stored.Links, c.Links)
+		slices.EqualFunc(stored.Cards, c.Cards, CanvasCard.same) && slices.Equal(stored.Links, c.Links) &&
+		slices.EqualFunc(stored.Generations, c.Generations, CanvasGeneration.same)
 	stored.Ratio, stored.Viewport, stored.Cards, stored.Links = c.Ratio, c.Viewport, c.Cards, c.Links
+	stored.Generations = c.Generations
 	stored.ImageConnectionID, stored.ImageModel = c.ImageConnectionID, c.ImageModel
 	stored.VideoConnectionID, stored.VideoModel, stored.VideoResolution, stored.Voice = c.VideoConnectionID, c.VideoModel, c.VideoResolution, c.Voice
 	stored.Revision++
