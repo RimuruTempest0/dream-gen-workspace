@@ -59,6 +59,8 @@ type GenerateInput struct {
 	Mood    *MoodChoice    `json:"mood,omitempty"`
 	Concept *ConceptChoice `json:"concept,omitempty"`
 	Compare bool           `json:"compare,omitempty"`
+	// origin says which page asked (originCanvas); it is set inside the program only.
+	origin string
 }
 type Task struct {
 	// Concept is the concept stage label the prompt was written with (0.7.18).
@@ -79,6 +81,9 @@ type Task struct {
 	// its AI rewrites keep it after a switch. Empty before 0.8.0 (Chinese).
 	Language   string `json:"language,omitempty"`
 	AgentRunID string `json:"agentRunID,omitempty"`
+	// Origin is the page that asked for the image: "canvas" for the 画布 (the left
+	// rail counts those), empty for the others.
+	Origin     string `json:"origin,omitempty"`
 	PlanItemID string `json:"planItemID,omitempty"`
 	// RefinedFrom is the task whose image this attempt adjusts; RefineInstruction is the user's request.
 	RefinedFrom       string `json:"refinedFrom,omitempty"`

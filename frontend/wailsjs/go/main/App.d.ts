@@ -36,6 +36,8 @@ export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotIma
 
 export function CanvasModelsReady():Promise<core.CanvasModels>;
 
+export function CanvasProgress():Promise<core.CanvasProgress>;
+
 export function ChangeDataDirectory(arg1:string):Promise<core.Summary>;
 
 export function CheckForUpdate():Promise<core.UpdateStatus>;

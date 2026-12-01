@@ -70,6 +70,10 @@ export function CanvasModelsReady() {
   return window['go']['main']['App']['CanvasModelsReady']();
 }
 
+export function CanvasProgress() {
+  return window['go']['main']['App']['CanvasProgress']();
+}
+
 export function ChangeDataDirectory(arg1) {
   return window['go']['main']['App']['ChangeDataDirectory'](arg1);
 }

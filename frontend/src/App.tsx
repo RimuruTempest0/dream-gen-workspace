@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   NavLink,
   Navigate,
@@ -44,6 +44,13 @@ import { Settings } from "./pages/Settings";
 import { appName, t, useI18n, type MessageKey } from "./i18n";
 import { RailLanguageSwitch } from "./i18n/LanguageSwitch";
 import { ThemeMark } from "./ThemeMark";
+import {
+  CANVAS_PROGRESS_KEY,
+  CANVAS_PROGRESS_STATUS,
+  CanvasRailIcon,
+  CanvasRailTip,
+  useCanvasRailProgress,
+} from "./canvas/RailProgress";
 
 // Shows the newest smart-generation run while it is unfinished: a ring filled by
 // finished images, a spinner while analyzing, a dot while waiting for input.
@@ -145,6 +152,7 @@ export default function App() {
   const qc = useQueryClient();
   const { modal, notification } = AntApp.useApp();
   const summary = useData<Summary>(["summary"], "Dashboard", [], 4000);
+  const canvasRing = useCanvasRailProgress();
   // The rail stays open; the user collapses it with the button beside the
   // wordmark, and the choice is kept for the next start.
   const [collapsed, setCollapsed] = useState(() => {
@@ -176,6 +184,7 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ["tasks"] });
       qc.invalidateQueries({ queryKey: ["assets"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
+      qc.invalidateQueries({ queryKey: [CANVAS_PROGRESS_KEY] });
     });
     const off = window.runtime?.EventsOn("tasks:changed", refresh);
     // "Unsaved changes, close anyway?" Resolves true when the customer chooses to
@@ -282,31 +291,52 @@ export default function App() {
         <nav aria-label={t("shell.nav.label")}>
           {links.map((l, i) =>
             l ? (
-              <Tooltip
-                key={l[0]}
-                title={collapsed ? t(l[1]) : undefined}
-                placement="right"
-              >
-                <NavLink
-                  to={l[0]}
-                  end={l[0] !== "/canvas"}
-                  className={({ isActive }) =>
-                    "rail-item" +
-                    (isActive || (l[0] === "/settings" && inSystem)
-                      ? " active"
-                      : "")
+              <Fragment key={l[0]}>
+                <Tooltip
+                  title={
+                    l[0] === "/canvas" && canvasRing.mode !== "hidden" ? (
+                      <CanvasRailTip
+                        progress={canvasRing}
+                        name={collapsed ? t(l[1]) : undefined}
+                      />
+                    ) : collapsed ? (
+                      t(l[1])
+                    ) : undefined
                   }
-                  aria-describedby={
-                    l[0] === "/" ? "smart-progress-status" : undefined
-                  }
+                  placement="right"
                 >
-                  {l[2]}
-                  <span className="rail-label">{t(l[1])}</span>
-                  {l[0] === "/tasks" && !!summary.data?.active && (
-                    <span className="count">{summary.data.active}</span>
-                  )}
-                </NavLink>
-              </Tooltip>
+                  <NavLink
+                    to={l[0]}
+                    end={l[0] !== "/canvas"}
+                    className={({ isActive }) =>
+                      "rail-item" +
+                      (isActive || (l[0] === "/settings" && inSystem)
+                        ? " active"
+                        : "")
+                    }
+                    aria-describedby={
+                      l[0] === "/" ? "smart-progress-status" : undefined
+                    }
+                  >
+                    {l[0] === "/canvas" ? (
+                      <CanvasRailIcon progress={canvasRing} />
+                    ) : (
+                      l[2]
+                    )}
+                    <span className="rail-label">{t(l[1])}</span>
+                    {l[0] === "/canvas" && canvasRing.mode !== "hidden" && (
+                      // Inside the link, so a screen reader reads it with the
+                      // name (the tooltip owns the link's aria-describedby).
+                      <span id={CANVAS_PROGRESS_STATUS} className="sr-only">
+                        {canvasRing.description}
+                      </span>
+                    )}
+                    {l[0] === "/tasks" && !!summary.data?.active && (
+                      <span className="count">{summary.data.active}</span>
+                    )}
+                  </NavLink>
+                </Tooltip>
+              </Fragment>
             ) : (
               <div key={i} className="rail-gap" />
             ),
