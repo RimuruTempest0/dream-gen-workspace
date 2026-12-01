@@ -618,9 +618,10 @@ function ScriptNext({
       <ShotPacing
         pace={pace}
         text={text}
-        // Not while a split runs; once the shots are there the choice is only
-        // shown (changing it after a split comes with its own confirmation).
-        lock={running ? "running" : shotCount > 0 ? "done" : null}
+        // Not while a split runs; once the shots are there a change is asked
+        // about first (splitting again loses the images and clips).
+        lock={running ? "running" : null}
+        done={shotCount > 0}
         tab={tab}
         onPick={(p) => ops.pace(id, p)}
         count={asked}

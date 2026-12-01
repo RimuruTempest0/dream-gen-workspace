@@ -345,15 +345,11 @@ test("while a split runs the number cannot be changed, and the model is asked fo
   expect(asked[0]).toContain("镜头最多 30 个");
 });
 
-test("after the split the number is only shown, and there is nothing to say when it came out as asked", async () => {
+test("after the split the number is still shown (changing it asks first), and there is nothing to say when it came out as asked", async () => {
   await expect(page.locator(".canvas-card.is-shot")).toHaveCount(12);
-  await expect(pace()).toHaveAttribute("data-pace-lock", "done");
-  await expect(field()).toBeDisabled();
+  await expect(pace()).toHaveAttribute("data-pace-split", "true");
+  await expect(field()).toBeEnabled();
   await expect(field()).toHaveValue("12");
-  await expect(field()).toHaveAttribute(
-    "title",
-    "已拆成镜头，这里显示拆分时的镜头数设置",
-  );
   await expect(estimate()).toHaveCount(0);
   await expect(reason()).toHaveCount(0);
   await expect(miss()).toHaveCount(0);
@@ -363,7 +359,7 @@ test("after the split the number is only shown, and there is nothing to say when
   expect(card.shotGot).toBeUndefined();
   await reopen();
   await expect(field()).toHaveValue("12");
-  await expect(field()).toBeDisabled();
+  await expect(field()).toBeEnabled();
 });
 
 test("when the model does not give the number after one more try, the card says what was asked and what came out", async () => {
@@ -388,7 +384,7 @@ test("when the model does not give the number after one more try, the card says 
   await expect(miss()).toContainText("要求 10 个，拆出 9 个");
   await expect(miss()).toHaveAttribute("role", "status");
   await expect(field()).toHaveValue("10");
-  await expect(field()).toBeDisabled();
+  await expect(field()).toBeEnabled();
   await expect.poll(async () => (await savedScripts())[0].shotGot).toBe(9);
   // It is on the card when it is opened again.
   await reopen();
@@ -412,7 +408,7 @@ test("the model gives the number on the second try: the first reply is not kept,
   expect(asked[before + 1]).toContain("你上一次的回复有问题");
   expect(asked[before + 1]).toContain("要求正好 6 个镜头");
   expect(asked[before + 1]).toContain("5 个");
-  await expect(pace()).toHaveAttribute("data-pace-lock", "done");
+  await expect(pace()).toHaveAttribute("data-pace-split", "true");
   await expect(miss()).toHaveCount(0);
   const [card] = await savedScripts();
   expect([card.shotCount, card.shotGot]).toEqual([6, undefined]);

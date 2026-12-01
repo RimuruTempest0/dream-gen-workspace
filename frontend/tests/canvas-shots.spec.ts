@@ -733,8 +733,8 @@ test("leaving the page does not lose the images or a split that were still being
   llmDelay = 2500;
   await scriptCard().getByRole("button", { name: "重新拆镜头" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("会替换现有的 3 个镜头");
-  await expect(dialog).toContainText("已出的图仍在作品里");
+  await expect(dialog).toContainText("重新拆会丢掉已出的图和片段");
+  await expect(dialog).toContainText("替换现有的 3 个镜头");
   await dialog.getByRole("button", { name: "拆成镜头" }).click();
   await expect(scriptCard()).toContainText("正在拆镜头");
   await saved();

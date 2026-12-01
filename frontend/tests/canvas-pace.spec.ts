@@ -3,7 +3,8 @@
 // the program's estimate of the shots and candidate images (no 语言模型 asked,
 // nothing billed). Each script card keeps its own; the choice is one undo step,
 // it is saved with the canvas, it goes into the rule the 语言模型 is given, and
-// it can only be looked at while a split runs and once the shots are there. A fake
+// it cannot be changed while a split runs (once the shots are there a change is
+// asked about first: canvas-resplit.spec.ts). A fake
 // 语言模型 stands in for the real one; nothing real is called.
 import {
   test,
@@ -264,24 +265,21 @@ test("while a split runs the choice cannot be changed, and its rule goes to the 
   expect(asked[0]).toContain("镜头最多 30 个");
 });
 
-test("after the split the choice is only shown, and the estimate is gone", async () => {
-  await expect(pace()).toHaveAttribute("data-pace-lock", "done");
+test("after the split the choice is still shown and can be picked (it asks first), and the estimate is gone", async () => {
+  await expect(pace()).toHaveAttribute("data-pace-split", "true");
   await expect(option("紧凑")).toHaveAttribute("aria-pressed", "true");
-  await expect(option("紧凑")).toBeDisabled();
-  await expect(option("适中")).toBeDisabled();
-  await expect(option("舒缓")).toBeDisabled();
+  await expect(option("紧凑")).toBeEnabled();
+  await expect(option("适中")).toBeEnabled();
+  await expect(option("舒缓")).toBeEnabled();
   await expect(note()).toContainText("镜头短、换得快");
   await expect(estimate()).toHaveCount(0);
-  await expect(pace().getByRole("group", { name: "镜头节奏" })).toHaveAttribute(
-    "title",
-    "已按这个镜头节奏拆成镜头",
-  );
+  await expect(pace()).not.toHaveAttribute("data-pace-lock", /.*/);
   // The second script is not split: still free, with its estimate.
   await expect(option("舒缓", 1)).toBeEnabled();
   await expect(estimate(1)).toBeVisible();
   await reopen();
   await expect(pace()).toHaveAttribute("data-pace", "compact");
-  await expect(pace()).toHaveAttribute("data-pace-lock", "done");
+  await expect(pace()).toHaveAttribute("data-pace-split", "true");
 });
 
 test("the other two choices go to the model as their own rule", async () => {
@@ -304,7 +302,7 @@ test("the other two choices go to the model as their own rule", async () => {
     .getByRole("dialog")
     .getByRole("button", { name: "拆成镜头" })
     .click();
-  await expect(pace()).toHaveAttribute("data-pace-lock", "done", {
+  await expect(pace()).toHaveAttribute("data-pace-split", "true", {
     timeout: 20000,
   });
   expect(asked).toHaveLength(2);

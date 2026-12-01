@@ -327,6 +327,34 @@ export function shotCountOf(card: CanvasScriptCard) {
     : 0;
 }
 
+/**
+ * A script with a new 镜头节奏 and/or 镜头数 (a key left out stays as it is).
+ * The defaults are written as nothing: 适中 and a 镜头数 of 0. Any other id
+ * (or a card that is no script) changes nothing.
+ */
+export function withSplitSettings(
+  doc: Doc,
+  scriptID: string,
+  set: { pace?: Pace; count?: number },
+): Doc {
+  return {
+    ...doc,
+    cards: doc.cards.map((c) => {
+      if (c.id !== scriptID || !isScript(c)) return c;
+      const next: CanvasScriptCard = { ...c };
+      if (set.pace !== undefined) {
+        next.pace = set.pace;
+        if (set.pace === DEFAULT_PACE) delete next.pace;
+      }
+      if (set.count !== undefined) {
+        next.shotCount = set.count;
+        if (set.count <= 0) delete next.shotCount;
+      }
+      return next;
+    }),
+  };
+}
+
 /** The scripts whose text is no longer the text their shots were cut from. */
 export function staleScripts(cards: CanvasCard[]): Set<string> {
   const split = new Set(cards.filter(isShot).map((c) => c.scriptID));

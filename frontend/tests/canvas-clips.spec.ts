@@ -355,6 +355,18 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   await fromMore("重新拆镜头");
   await expect(page.getByText("请等片段出完再重新拆镜头")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The same when a new 镜头节奏 or 镜头数 would split again (0.9.8): the reason,
+  // no question, and the card keeps what it has.
+  const pacing = scriptCard().locator(".doc-pace");
+  await pacing.locator('[data-pace-option="compact"]').click();
+  await expect(
+    page.getByText("请等片段出完再重新拆镜头").first(),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(pacing.locator('[data-pace-option="moderate"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect.poll(() => posts.length).toBe(1);
   const req = posts[0];
   expect(req.auth).toBe("Bearer qa-video-key");

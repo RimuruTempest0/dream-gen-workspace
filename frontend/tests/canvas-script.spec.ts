@@ -50,6 +50,7 @@ import {
   textLines,
   unlink,
   updateStates,
+  withSplitSettings,
   type Doc,
   type MergeGuard,
 } from "../src/canvas/script";
@@ -999,4 +1000,31 @@ test("a split puts what was asked for and what came out on the card", () => {
     id,
   )!.cards[0] as CanvasScriptCard;
   expect([plain.shotCount, plain.shotGot]).toEqual([undefined, undefined]);
+});
+
+test("a new 镜头节奏 or 镜头数 for a script that is split is a card change: the defaults are written as nothing", () => {
+  const doc = {
+    cards: [
+      script("甲。乙。丙。", { pace: "compact", shotCount: 2 }),
+      script("别的。", { id: "s2", pace: "relaxed" }),
+    ],
+    links: [],
+  };
+  // A pace: the 镜头数 and the other script are left as they are.
+  const slow = withSplitSettings(doc, "s1", { pace: "relaxed" });
+  const s1 = slow.cards[0] as CanvasScriptCard;
+  expect([s1.pace, s1.shotCount]).toEqual(["relaxed", 2]);
+  expect((slow.cards[1] as CanvasScriptCard).pace).toBe("relaxed");
+  // 适中 is written as nothing; so is a 镜头数 of 0.
+  const plain = withSplitSettings(doc, "s1", { pace: "moderate", count: 0 });
+  const p1 = plain.cards[0] as CanvasScriptCard;
+  expect("pace" in p1).toBe(false);
+  expect("shotCount" in p1).toBe(false);
+  expect(withSplitSettings(doc, "s1", { count: 3 }).cards[0]).toMatchObject({
+    pace: "compact",
+    shotCount: 3,
+  });
+  // The original is not touched, and an id that is no script changes nothing.
+  expect((doc.cards[0] as CanvasScriptCard).pace).toBe("compact");
+  expect(withSplitSettings(doc, "nope", { pace: "relaxed" })).toEqual(doc);
 });

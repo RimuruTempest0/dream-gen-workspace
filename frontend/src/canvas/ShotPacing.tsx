@@ -16,8 +16,8 @@ import {
   type Pace,
 } from "./script";
 
-/** Why the choice cannot be changed now: a split is running, or the script is already split. */
-export type PaceLock = "running" | "done" | null;
+/** Why the choice cannot be changed now: a split is running. */
+export type PaceLock = "running" | null;
 
 export type ShotPacingProps = {
   /** The pace of the card (an empty value is already 适中). */
@@ -25,6 +25,12 @@ export type ShotPacingProps = {
   /** What the script says now: the estimate and the range are worked out from it. */
   text: string;
   lock: PaceLock;
+  /**
+   * The script is split already: the estimate has been answered, and a change
+   * is a question first (the card's owner asks it; this shows nothing of it,
+   * and keeps what is shown at what the card has until the answer is yes).
+   */
+  done: boolean;
   /** 0 while the card's buttons are in the Tab order, -1 otherwise. */
   tab: number;
   onPick: (pace: Pace) => void;
@@ -43,6 +49,7 @@ export function ShotPacing({
   pace,
   text,
   lock,
+  done,
   tab,
   onPick,
   count,
@@ -52,8 +59,6 @@ export function ShotPacing({
   const { t } = useI18n();
   const label = t("canvas.pace.label");
   const countLabel = t("canvas.count.label");
-  // After the split the shots are there: the estimate has been answered.
-  const done = lock === "done";
   // The number of the card as the text allows it now (the text may have changed).
   const fit = clampShotCount(text, count);
   const shown = fit.value;
@@ -67,12 +72,8 @@ export function ShotPacing({
       (fit.moved ? { kind: fit.moved, lo: fit.lo, hi: fit.hi } : null));
   const range = lock ? null : shotRange(text);
   const estimate = done || shown > 0 ? null : estimateShots(text, pace);
-  const why = lock
-    ? t(`canvas.pace.locked${done ? "Done" : "Running"}`)
-    : undefined;
-  const countWhy = lock
-    ? t(`canvas.count.locked${done ? "Done" : "Running"}`)
-    : undefined;
+  const why = lock ? t("canvas.pace.lockedRunning") : undefined;
+  const countWhy = lock ? t("canvas.count.lockedRunning") : undefined;
   const commit = () => {
     if (draft === null) return;
     const asked = Number(draft.trim());
@@ -83,7 +84,11 @@ export function ShotPacing({
       return;
     }
     const r = clampShotCount(text, asked);
-    setJustMoved(r.moved ? { kind: r.moved, lo: r.lo, hi: r.hi } : null);
+    // On a split card the number is not the card's until the question is
+    // answered yes (the question says which number it is).
+    setJustMoved(
+      r.moved && !done ? { kind: r.moved, lo: r.lo, hi: r.hi } : null,
+    );
     if (r.value !== count) onCount(r.value);
   };
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -105,6 +110,7 @@ export function ShotPacing({
       data-nodrag
       data-pace={pace}
       data-pace-lock={lock ?? undefined}
+      data-pace-split={done ? "true" : undefined}
       data-count={shown || undefined}
     >
       <div className="doc-pace-row">

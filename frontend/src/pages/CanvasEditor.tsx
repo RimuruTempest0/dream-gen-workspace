@@ -137,7 +137,6 @@ import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
-  DEFAULT_PACE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
@@ -198,6 +197,7 @@ import {
   updateStates,
   VOICES,
   withDependents,
+  withSplitSettings,
   withFilmCard,
   yuan,
   type LinkRole,
@@ -1418,8 +1418,12 @@ function Editor({
       run.busy = false;
     }
   }, [takeSplits]);
+  // Split a script (again). `set` is a new 镜头节奏 or 镜头数 the customer picked
+  // on a card that is split already: it is asked about first (the same question
+  // as 更多 → 重新拆镜头), and only a yes saves it and splits by it. A no leaves
+  // the card as it was: nothing was written, so there is nothing to undo.
   const askSplit = useCallback(
-    (id: string) => {
+    (id: string, set?: { pace?: Pace; count?: number }) => {
       const card = hist.current.present.cards.find((c) => c.id === id);
       if (!card || card.kind !== "script") return;
       const text = card.text ?? "";
@@ -1459,28 +1463,59 @@ function Editor({
           {have > 0 && (
             <p>{t("canvas.split.confirmReplace", { count: have })}</p>
           )}
+          {set?.pace !== undefined && (
+            <p data-split-change="pace">
+              {t("canvas.split.confirmPace", {
+                pace: t(`canvas.pace.${set.pace}`),
+              })}
+            </p>
+          )}
+          {set?.count !== undefined && (
+            <p data-split-change="count">
+              {set.count > 0
+                ? t("canvas.split.confirmCount", { count: set.count })
+                : t("canvas.split.confirmNoCount", {
+                    pace: t(`canvas.pace.${paceOf(card)}`),
+                  })}
+            </p>
+          )}
         </>,
         async () => {
-          // What is on the card now is what is split.
+          // What is on the card now is what is split, with the new setting.
           const now = hist.current.present.cards.find((c) => c.id === id);
+          const mine = now?.kind === "script" ? now : null;
+          const pace = set?.pace ?? (mine ? paceOf(mine) : "moderate");
+          const wanted = mine
+            ? clampShotCount(mine.text ?? "", set?.count ?? shotCountOf(mine))
+                .value
+            : 0;
           const job = await call<CanvasSplit>(
             "StartSplit",
             initial.id,
             id,
-            now?.kind === "script" ? (now.text ?? "") : text,
-            // The 镜头节奏 the card has now, and its 镜头数 as the text allows it.
-            now?.kind === "script" ? paceOf(now) : "moderate",
-            now?.kind === "script"
-              ? clampShotCount(now.text ?? "", shotCountOf(now)).value
-              : 0,
+            mine ? (mine.text ?? "") : text,
+            // The 镜头节奏, and the 镜头数 as the text allows it.
+            pace,
+            wanted,
           );
+          // The split has started: only now the new setting is kept (as one
+          // step of its own, before the shots it makes).
+          if (set) {
+            const d = hist.current.present;
+            change(
+              withSplitSettings(d, id, {
+                ...(set.pace !== undefined ? { pace } : {}),
+                ...(set.count !== undefined ? { count: wanted } : {}),
+              }),
+            );
+          }
           setSplits((old) => new Map(old).set(id, job));
         },
         false,
         t("canvas.split.confirmOk"),
       );
     },
-    [actions, initial.id, notification, t],
+    [actions, change, initial.id, notification, t],
   );
   useEffect(() => {
     void refreshSplits();
@@ -2170,41 +2205,32 @@ function Editor({
   /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
   // The 镜头节奏 of a script: one undo step. 适中 is written as nothing, as
   // it is for a script from before 0.9.8. Not while the script is being split
-  // or has its shots (the card does not offer it; this is the same rule).
+  // (the card does not offer it; this is the same rule). A script that has its
+  // shots is asked about first: splitting again loses the images and clips.
   const setPace = useCallback(
     (id: string, pace: Pace) => {
       const d = hist.current.present;
       const card = d.cards.find((c) => c.id === id);
       if (!card || !isScript(card) || paceOf(card) === pace) return;
-      if (
-        splits.get(id)?.state === "running" ||
-        shotsOf(d.cards, id).length > 0
-      )
-        return;
-      const next: CanvasScriptCard = { ...card, pace };
-      if (pace === DEFAULT_PACE) delete next.pace;
-      change({ ...d, cards: d.cards.map((c) => (c.id === id ? next : c)) });
+      if (splits.get(id)?.state === "running") return;
+      if (shotsOf(d.cards, id).length > 0) return askSplit(id, { pace });
+      change(withSplitSettings(d, id, { pace }));
     },
-    [change, splits],
+    [askSplit, change, splits],
   );
   // The 镜头数 of a script: one undo step, and 0 takes it away. The same rule as
-  // the pace: not while the script is being split or has its shots. The number has
-  // been moved into the range the text allows before it gets here.
+  // the pace. The number has been moved into the range the text allows before it
+  // gets here.
   const setShotCount = useCallback(
     (id: string, count: number) => {
       const d = hist.current.present;
       const card = d.cards.find((c) => c.id === id);
       if (!card || !isScript(card) || shotCountOf(card) === count) return;
-      if (
-        splits.get(id)?.state === "running" ||
-        shotsOf(d.cards, id).length > 0
-      )
-        return;
-      const next: CanvasScriptCard = { ...card, shotCount: count };
-      if (count <= 0) delete next.shotCount;
-      change({ ...d, cards: d.cards.map((c) => (c.id === id ? next : c)) });
+      if (splits.get(id)?.state === "running") return;
+      if (shotsOf(d.cards, id).length > 0) return askSplit(id, { count });
+      change(withSplitSettings(d, id, { count }));
     },
-    [change, splits],
+    [askSplit, change, splits],
   );
   const filmSet = useCallback(
     (id: string, patch: FilmPatch) => {
