@@ -120,6 +120,7 @@ func (s *Service) CreateBackup(destination string) error {
 	}
 	return os.Rename(name, destination)
 }
+
 // heldClipTasks are the clips cards use: the clips on the shots, and the finished
 // tasks of requests still on a shot (not merged yet).
 func heldClipTasks(st *Store) (map[string]bool, error) {

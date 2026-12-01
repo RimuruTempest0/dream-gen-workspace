@@ -1,9 +1,9 @@
 package core
 
 import (
-	"imageworkbench/internal/i18n"
 	"crypto/sha256"
 	"encoding/hex"
+	"imageworkbench/internal/i18n"
 	"os"
 	"path/filepath"
 	"strings"

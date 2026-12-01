@@ -33,7 +33,7 @@ type probeCase struct {
 	seconds         int
 	resolution      string
 	extra           func(t *testing.T) map[string]any // fields merged into the request
-	perSecond       float64                            // yuan, lowest tier, for the ledger
+	perSecond       float64                           // yuan, lowest tier, for the ledger
 }
 
 const (

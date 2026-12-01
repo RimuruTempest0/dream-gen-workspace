@@ -17,7 +17,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"strings"
-
 )
 
 //go:embed fixed_lists.json
@@ -162,4 +161,3 @@ func orZh(v, fallback string) string {
 	}
 	return v
 }
-

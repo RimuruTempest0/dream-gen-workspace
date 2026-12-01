@@ -1,9 +1,9 @@
 package core
 
 import (
-	"imageworkbench/internal/i18n"
 	"encoding/base64"
 	"encoding/json"
+	"imageworkbench/internal/i18n"
 	"net/http"
 	"net/http/httptest"
 	"strings"
