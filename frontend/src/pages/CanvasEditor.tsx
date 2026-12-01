@@ -32,6 +32,7 @@ import {
   App as AntApp,
   Alert,
   Button,
+  Dropdown,
   Modal,
   Popover,
   Select,
@@ -43,6 +44,7 @@ import {
   CheckOutlined,
   DeleteOutlined,
   DisconnectOutlined,
+  DownOutlined,
   ExpandOutlined,
   FileAddOutlined,
   LinkOutlined,
@@ -1166,6 +1168,35 @@ function Editor({
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
     if (assets?.length) addAssets(assets);
   };
+  // The toolbar's 添加图片 menu, top to bottom. Another way of getting a picture
+  // onto the canvas is one more entry here.
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const addImageItems: {
+    key: string;
+    icon: ReactNode;
+    label: string;
+    disabled?: boolean;
+    run: () => void;
+  }[] = [
+    {
+      key: "works",
+      icon: <PictureOutlined aria-hidden="true" />,
+      label: t("canvas.add"),
+      run: () => setPicker(true),
+    },
+    {
+      key: "import",
+      icon: actions.busy ? (
+        <LoadingOutlined aria-hidden="true" />
+      ) : (
+        <UploadOutlined aria-hidden="true" />
+      ),
+      label: t("canvas.import"),
+      disabled: actions.busy,
+      run: () => void importLocal(),
+    },
+  ];
 
   // ---- 文字稿 and 镜头: editing ----
   /** The shots of a script that is being split again are about to be replaced. */
@@ -3406,24 +3437,53 @@ function Editor({
           <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
         </div>
         <div className="canvas-bar-actions">
-          <Tooltip title={tip(t("canvas.add"))}>
-            <Button
-              icon={<PictureOutlined aria-hidden="true" />}
-              aria-label={t("canvas.add")}
-              onClick={() => setPicker(true)}
+          <Tooltip title={tip(t("canvas.addImage"))}>
+            <Dropdown
+              trigger={["click"]}
+              placement="bottomLeft"
+              open={addMenuOpen}
+              onOpenChange={setAddMenuOpen}
+              // Enter or Space opens it with the first item ready, then the
+              // arrows move and Enter chooses; Esc closes it back on the button.
+              autoFocus
+              menu={{
+                items: addImageItems.map((item) => ({
+                  key: item.key,
+                  icon: item.icon,
+                  label: item.label,
+                  disabled: item.disabled,
+                })),
+                onClick: ({ key }) => {
+                  setAddMenuOpen(false);
+                  const item = addImageItems.find((i) => i.key === key);
+                  // The keyboard stays on the button (a dialog the item opens
+                  // gives it back there when it closes). Not inside this key
+                  // press: the Enter that chose the item would then press the
+                  // button too and open the menu again.
+                  window.setTimeout(() => {
+                    addButton.current?.focus({ preventScroll: true });
+                    item?.run();
+                  }, 0);
+                },
+              }}
             >
-              {label(t("canvas.add"))}
-            </Button>
-          </Tooltip>
-          <Tooltip title={tip(t("canvas.import"))}>
-            <Button
-              icon={<UploadOutlined aria-hidden="true" />}
-              aria-label={t("canvas.import")}
-              loading={actions.busy}
-              onClick={importLocal}
-            >
-              {label(t("canvas.import"))}
-            </Button>
+              <Button
+                ref={addButton}
+                icon={<PictureOutlined aria-hidden="true" />}
+                aria-label={t("canvas.addImage")}
+                aria-haspopup="menu"
+                aria-expanded={addMenuOpen}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && !addMenuOpen) {
+                    e.preventDefault();
+                    setAddMenuOpen(true);
+                  }
+                }}
+              >
+                {label(t("canvas.addImage"))}
+                <DownOutlined className="canvas-add-caret" aria-hidden="true" />
+              </Button>
+            </Dropdown>
           </Tooltip>
           <Tooltip title={tip(t("canvas.addScript"))}>
             <Button

@@ -137,6 +137,14 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+/* 添加图片 ▾: the arrow stays after the words, or after the icon when narrow. */
+.canvas-bar .canvas-add-caret {
+  margin-inline-start: 6px;
+  font-size: 10px;
+}
+.canvas-bar.is-narrow .canvas-add-caret {
+  margin-inline-start: 4px;
+}
 .canvas-title {
   max-width: 34vw;
   overflow: hidden;
