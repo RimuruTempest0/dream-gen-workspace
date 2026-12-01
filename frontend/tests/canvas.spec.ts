@@ -293,11 +293,11 @@ test("the toolbar adds images from one menu: order, items, keyboard, and busy im
     await expect(
       page.locator(".canvas-bar").getByRole("button", { name }),
     ).toHaveCount(0);
-  // Pressing it lists the two items, in this order.
+  // Pressing it lists the three items, in this order.
   await trigger.click();
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   const items = page.getByRole("menuitem");
-  await expect(items).toHaveText(["从作品添加", "导入本机图片"]);
+  await expect(items).toHaveText(["从作品添加", "生成图片", "导入本机图片"]);
   await page.keyboard.press("Escape");
   await expect(items).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -328,11 +328,13 @@ test("the toolbar adds images from one menu: order, items, keyboard, and busy im
   // Gone for good (the closing animation is over), the focus is on the button.
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
-  // The arrow down opens it too, and the arrows move to the second item.
+  // The arrow down opens it too, and the arrows move on to the import item.
   await page.keyboard.press("ArrowDown");
   await expect(items.first()).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(2)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(items).toHaveCount(0);
   await expect(trigger).toBeFocused();
@@ -1078,25 +1080,25 @@ test("every text is in the language chosen, in the list and in the editor", asyn
     en: {
       new: "New canvas",
       add: "Add image",
-      items: ["Add from works", "Import from this computer"],
+      items: ["Add from works", "Generate image", "Import from this computer"],
       count: /2 cards/,
     },
     vi: {
       new: "Tạo canvas mới",
       add: "Thêm ảnh",
-      items: ["Thêm từ tác phẩm", "Nhập ảnh từ máy"],
+      items: ["Thêm từ tác phẩm", "Tạo ảnh", "Nhập ảnh từ máy"],
       count: /2 thẻ/,
     },
     ja: {
       new: "新しいキャンバス",
       add: "画像を追加",
-      items: ["作品から追加", "このパソコンから読み込む"],
+      items: ["作品から追加", "画像を生成", "このパソコンから読み込む"],
       count: /カード 2 枚/,
     },
     ko: {
       new: "새 캔버스",
       add: "이미지 추가",
-      items: ["작품에서 추가", "이 컴퓨터에서 가져오기"],
+      items: ["작품에서 추가", "이미지 생성", "이 컴퓨터에서 가져오기"],
       count: /카드 2장/,
     },
   };
@@ -1196,7 +1198,7 @@ test("both appearances look right", async () => {
     await shot(`editor-two-cards-${mode}.png`);
     // The open add-image menu reads in this appearance and passes the check.
     await addImageButton().click();
-    await expect(page.getByRole("menuitem")).toHaveCount(2);
+    await expect(page.getByRole("menuitem")).toHaveCount(3);
     await page.waitForTimeout(300);
     await shot(`editor-add-image-menu-${mode}.png`);
     const menuText = await page
@@ -2072,6 +2074,7 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     await add.click();
     await expect(page.getByRole("menuitem")).toHaveText([
       "从作品添加",
+      "生成图片",
       "导入本机图片",
     ]);
     await page.keyboard.press("Escape");

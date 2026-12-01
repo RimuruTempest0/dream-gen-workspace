@@ -283,6 +283,42 @@ export type ShotImagePlan = {
   images: number;
   cut: number;
 };
+/** A place kept on the canvas for one picture that is being made (canvas units). */
+export type CanvasSlot = { x: number; y: number; w: number; h: number };
+/**
+ * 生成图片 (0.9.8; internal/core/canvas_generate.go): pictures drawn from words,
+ * written on the canvas before they are sent. `id` is the request id, `placed`
+ * the images that became cards already.
+ */
+export type CanvasGeneration = {
+  id: string;
+  prompt: string;
+  count: number;
+  ratio: string;
+  references?: string[];
+  slots: CanvasSlot[];
+  placed?: string[];
+};
+export type CanvasImageInput = {
+  count: number;
+  ratio: string;
+  references: string[];
+};
+export type CanvasImagePlan = {
+  line: CanvasImageLine;
+  size: string;
+  images: number;
+  references: number;
+  estimate: {
+    images: number;
+    medianMS?: number;
+    durationSamples?: number;
+    costPerImage?: number;
+    cost?: number;
+    costUnit?: string;
+    costSamples?: number;
+  };
+};
 export type ShotImageRequest = {
   cardID: string;
   requestID: string;
@@ -405,6 +441,8 @@ export type Canvas = {
   viewport: { x: number; y: number; k: number };
   cards: CanvasCard[];
   links: CanvasLink[];
+  // Pictures being drawn from words (0.9.8); not part of the undo history.
+  generations?: CanvasGeneration[];
   // 出图设置 (0.9.1): the image service and model for 候选图; empty means the
   // line last used in 专业模式.
   imageConnectionID?: string;

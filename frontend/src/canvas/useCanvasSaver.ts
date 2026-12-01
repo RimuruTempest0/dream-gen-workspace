@@ -34,6 +34,7 @@ type Snapshot = Pick<
   | "videoModel"
   | "videoResolution"
   | "voice"
+  | "generations"
 >;
 
 /** Milliseconds; a variable so a test can run the retries quickly. */

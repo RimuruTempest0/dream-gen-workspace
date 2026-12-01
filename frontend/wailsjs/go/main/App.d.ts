@@ -112,6 +112,8 @@ export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
 
+export function GenerateCanvasImage(arg1:string,arg2:string):Promise<void>;
+
 export function GenerateClips(arg1:string,arg2:Array<core.ClipRequest>,arg3:string):Promise<Array<core.ClipSubmitted>>;
 
 export function GenerateShotImages(arg1:string,arg2:Array<core.ShotImageRequest>):Promise<Array<core.ShotImageSubmitted>>;
@@ -199,6 +201,8 @@ export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
 export function OnboardingState():Promise<core.OnboardingState>;
 
 export function OpenDataDirectory():Promise<void>;
+
+export function PlanCanvasImage(arg1:string,arg2:core.CanvasImageInput):Promise<core.CanvasImagePlan>;
 
 export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
 

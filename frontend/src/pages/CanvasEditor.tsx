@@ -54,6 +54,7 @@ import {
   PlusOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
+  ThunderboltOutlined,
   UploadOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -63,6 +64,7 @@ import {
   type Asset,
   type Canvas,
   type CanvasCard,
+  type CanvasGeneration,
   type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
@@ -194,6 +196,18 @@ import {
   type LinkRole,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import {
+  GenerateImageDialog,
+  type GenerateAnswer,
+} from "../canvas/GenerateImageDialog";
+import {
+  MAX_GENERATIONS,
+  addMade,
+  mergeGenerations,
+  openSlots,
+  pendingGenerationIds,
+  reserveSlots,
+} from "../canvas/generate";
 import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
 import type { SlotInfo } from "../canvas/LinkSlot";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
@@ -202,6 +216,7 @@ import { TOUR_BUBBLE, revealView } from "../canvas/tour";
 import { captureLastFrame } from "../canvas/frame";
 
 const NO_ASSETS = new Set<string>();
+const NO_IDS: string[] = [];
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -603,6 +618,16 @@ function Editor({
     "" | "pan" | "drag" | "resize" | "box"
   >("");
   const [picker, setPicker] = useState(false);
+  // 生成图片: the window (with the assets of the image cards that were selected
+  // when it opened) and the requests under way, which are kept with the canvas but
+  // not in the undo history (a picture that was paid for is never taken back).
+  const [genDialog, setGenDialog] = useState<{ selected: string[] } | null>(
+    null,
+  );
+  const [generations, setGenerationsState] = useState<CanvasGeneration[]>(
+    initial.generations ?? [],
+  );
+  const gensRef = useRef(generations);
   // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
   const [slotTarget, setSlotTarget] = useState<string | null>(null);
   // The card the keyboard is on (the one stop of the cards in the Tab order).
@@ -727,15 +752,24 @@ function Editor({
     videoModel: lineRef.current.videoModel,
     videoResolution: lineRef.current.videoResolution,
     voice: lineRef.current.voice as Canvas["voice"],
+    generations: gensRef.current,
   }));
   const saverRef = useRef(saver);
   saverRef.current = saver;
+  const setGenerations = useCallback(
+    (next: CanvasGeneration[]) => {
+      gensRef.current = next;
+      setGenerationsState(next);
+      saver.markDirty();
+    },
+    [saver.markDirty],
+  );
   const conflict = saver.state === "conflict";
   live.current = {
     doc,
     selected,
     size,
-    picker: picker || slotTarget !== null,
+    picker: picker || slotTarget !== null || genDialog !== null,
     conflict,
     asking,
   };
@@ -1113,6 +1147,12 @@ function Editor({
       run: () => setPicker(true),
     },
     {
+      key: "generate",
+      icon: <ThunderboltOutlined aria-hidden="true" />,
+      label: t("canvas.generateImage"),
+      run: () => void openGenerate(),
+    },
+    {
       key: "import",
       icon: actions.busy ? (
         <LoadingOutlined aria-hidden="true" />
@@ -1423,7 +1463,11 @@ function Editor({
   const pollImages = useCallback(
     async (every = false) => {
       const present = hist.current.present;
-      const all = pendingRequests(present.cards);
+      // The images of the shots, and of the pictures drawn from words.
+      const all = [
+        ...pendingRequests(present.cards),
+        ...pendingGenerationIds(gensRef.current),
+      ];
       tracker.current.note(all);
       tracker.current.prune(new Set(all));
       const ids = every
@@ -1447,7 +1491,10 @@ function Editor({
       if (mine < polls.current.applied) return;
       polls.current.applied = mine;
       tracker.current.observe(states);
-      const live = new Set(pendingRequests(hist.current.present.cards));
+      const live = new Set([
+        ...pendingRequests(hist.current.present.cards),
+        ...pendingGenerationIds(gensRef.current),
+      ]);
       const known = updateStates(imageStatesRef.current, states, live);
       imageStatesRef.current = known;
       setImageStates(known);
@@ -1485,10 +1532,40 @@ function Editor({
           }),
           duration: 10,
         });
+      // Pictures drawn from words: each that arrived becomes an image card in its
+      // place, in every undo step (undoing never takes a paid picture back).
+      const gens = gensRef.current;
+      if (gens.length) {
+        const r = mergeGenerations(
+          hist.current.present.cards,
+          gens,
+          known,
+          guard,
+          () => crypto.randomUUID(),
+        );
+        if (r.generations !== gens) setGenerations(r.generations);
+        if (r.made.length) {
+          apply(mapAll(hist.current, (d) => addMade(d, r.made)));
+          setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
+        }
+        if (r.cut > 0) warnCardsMax();
+        for (const lost of r.lost)
+          notification.error({
+            message: lost.unsent
+              ? t("canvas.gen.unsent")
+              : t("canvas.gen.failed", {
+                  reason: lost.error || t("ui.action.failed"),
+                }),
+            duration: 0,
+          });
+      }
     },
-    [apply, notification, t],
+    [apply, notification, t, setGenerations, warnCardsMax],
   );
-  const requestKey = pendingRequests(doc.cards).join(",");
+  const requestKey = [
+    ...pendingRequests(doc.cards),
+    ...pendingGenerationIds(generations),
+  ].join(",");
   useEffect(() => {
     if (!requestKey) {
       setImageStates((old) => (old.size ? new Map() : old));
@@ -1613,6 +1690,75 @@ function Editor({
     },
     [actions, initial.id, notification, submitDraw, t],
   );
+  // ---- 生成图片: pictures drawn from words ----
+  // The request is written on the canvas first, with the places kept for its
+  // pictures, and saved; only then is it sent (so a program closed in between
+  // finds the images again). The window's button was the confirmation.
+  const submitGenerate = useCallback(
+    async (a: GenerateAnswer) => {
+      const d = hist.current.present;
+      if (gensRef.current.length >= MAX_GENERATIONS) {
+        notification.warning({
+          message: t("canvas.gen.max", { max: MAX_GENERATIONS }),
+        });
+        return;
+      }
+      if (d.cards.length + a.count > MAX_CARDS) return warnCardsMax();
+      const id = crypto.randomUUID();
+      const slots = reserveSlots({
+        count: a.count,
+        size: a.plan.size,
+        view: view.current,
+        area: live.current.size,
+        cards: d.cards,
+        generations: gensRef.current,
+      });
+      sending.current.add(id);
+      tracker.current.note([id]);
+      setGenerations([
+        ...gensRef.current,
+        {
+          id,
+          prompt: a.prompt,
+          count: a.count,
+          ratio: a.ratio,
+          ...(a.references.length ? { references: a.references } : {}),
+          slots,
+        },
+      ]);
+      setAnnouncement(t("canvas.gen.started", { count: a.count }));
+      try {
+        const end = await saverRef.current.flush();
+        if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
+        await call("GenerateCanvasImage", initial.id, id);
+      } catch (e) {
+        setGenerations(gensRef.current.filter((g) => g.id !== id));
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+          duration: 0,
+        });
+      } finally {
+        sending.current.delete(id);
+        void pollImages(true);
+      }
+    },
+    [initial.id, notification, pollImages, setGenerations, t, warnCardsMax],
+  );
+  /** Open the window: the selected image cards are the 参考图 it starts with. */
+  const openGenerate = useCallback(async () => {
+    // The canvas's 生成设置 are read from the saved canvas.
+    await saverRef.current.flush();
+    const assets: string[] = [];
+    for (const c of hist.current.present.cards)
+      if (
+        c.kind === "image" &&
+        live.current.selected.has(c.id) &&
+        !assets.includes(c.assetID)
+      )
+        assets.push(c.assetID);
+    setGenDialog({ selected: assets });
+  }, []);
   /** Shots that are not waiting for images. */
   const idle = (cards: CanvasCard[], ids: string[]) =>
     ids.filter((id) => {
@@ -3584,6 +3730,24 @@ function Editor({
               })}
             </svg>
             {visible}
+            {/* The places kept for pictures that are being made: not cards (they
+                cannot be selected or linked); a press goes through to the canvas. */}
+            {generations.flatMap((g) =>
+              openSlots(g).map((s, i) => (
+                <div
+                  key={`${g.id}:${(g.placed?.length ?? 0) + i}`}
+                  className="canvas-slot"
+                  style={{
+                    transform: `translate(${s.x}px, ${s.y}px)`,
+                    width: s.w,
+                    height: s.h,
+                  }}
+                >
+                  <LoadingOutlined aria-hidden="true" />
+                  <span>{t("canvas.gen.slot")}</span>
+                </div>
+              )),
+            )}
             {linkHint &&
               (() => {
                 const c = cardAt.get(linkHint.id);
@@ -3886,6 +4050,17 @@ function Editor({
           </div>
         )}
       </Modal>
+      <GenerateImageDialog
+        open={genDialog !== null}
+        canvasID={initial.id}
+        ratio={line.ratio}
+        selected={genDialog?.selected ?? NO_IDS}
+        onClose={() => setGenDialog(null)}
+        onConfirm={(answer) => {
+          setGenDialog(null);
+          void submitGenerate(answer);
+        }}
+      />
       <AssetPicker
         open={picker}
         onClose={() => setPicker(false)}
