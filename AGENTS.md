@@ -22,3 +22,7 @@ single-context：仓库根目录一份 `GLOSSARY.md` + `docs/adr/`。详见 `doc
 ### Dev environment
 
 运行构建、测试、格式化或桌面 QA 前，先读 `docs/agents/dev-environment.md`（本地工具链路径、`scripts/check.ps1`、PowerShell 5.1 与桌面 QA 约束）。
+
+### Subagents
+
+派子代理或在工作区里当子代理时，先读 `docs/agents/subagents.md`（建工作区、单条命令、后台运行、QA 锁）。

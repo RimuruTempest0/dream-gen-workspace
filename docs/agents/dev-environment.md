@@ -23,7 +23,8 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 
 - **PowerShell 5.1**: chain commands with `;` (not `&&`).
 - **Code search**: use `git grep` (`rg` is not installed on `PATH`).
-- **Worktrees**: run `scripts\check.ps1` inside worktrees (it automatically junctions `frontend\node_modules`); remove or kill subagent worktrees before deleting their branches.
+- **Worktrees**: create and remove them with `scripts\new-worktree.ps1` (branches from the integration branch and links `.tools` and `frontend\node_modules`); see `docs/agents/subagents.md`. `scripts\check.ps1` and `scripts\qa.ps1` run inside worktrees.
+- **Line endings**: `.gitattributes` checks text out as LF (`.ps1`/`.bat`/`.cmd` as CRLF). The pre-commit hook (`scripts/hooks/pre-commit`, installed as `.git/hooks/pre-commit`) checks gofmt and prettier on the staged files.
 - **Verification discipline**: never dismiss a failing `scripts\check.ps1` test as "pre-existing" without reproducing it on the base branch or inspecting the failing assertion. When renaming `agent.stage.*` or error strings, check legacy matchers in `internal/core/llm_monitor.go` (`legacyWaitingStages`) and `frontend/src/ui.tsx`.
 - **Go formatting**: run `gofmt -w <changed-files>` only; avoid `go fmt ./...`, which rewrites line endings on unrelated files.
 - **Python**: run script files only (`python -I script.py`); passing code via stdin (`python -`) hangs in interactive mode.
@@ -32,12 +33,11 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 
 - **Pure unit tests** (no WebView2 needed, does not touch `docs/ui-test-results.json`):
   `pnpm --dir frontend run test:unit` (or run via `scripts\check.ps1`).
-- **Full Desktop QA** (WebView2 CDP on port 9223):
-  1. Build `frontend/dist` first (`vite build`).
-  2. Put `.tools\pwsh-shim`, Node, and Go on `PATH` and set `PSExecutionPolicyPreference=Bypass`.
-  3. Run `powershell -ExecutionPolicy Bypass -File scripts\desktop-qa.ps1` (clears proxy vars and waits for CDP readiness), then `node node_modules\@playwright\test\cli.js test` inside `frontend/`.
-  4. Must run on an interactive `WinSta0\Default` desktop (fails with WebView2 `80070578` inside sandboxed secondary desktops).
-  5. Stop the process recorded in `.tools\desktop-qa.pid` afterwards; commit regenerated `docs/ui-test-results.json` and `docs/*.png` separately.
+- **Desktop QA** (WebView2 CDP on port 9223, one window per machine):
+  `powershell -ExecutionPolicy Bypass -File scripts\qa.ps1 [-Specs tests\a.spec.ts,...] [-Grep text] [-Owner name]`.
+  It waits for the shared lock `.tools\desktop-qa.lock`, builds `frontend\dist`, starts the QA app with isolated data (`scripts\desktop-qa.ps1`), runs Playwright, and stops the app and releases the lock on success or failure. No `-Specs` runs the full suite.
+  - It needs an interactive `WinSta0\Default` desktop (WebView2 fails with `80070578` on sandboxed secondary desktops).
+  - A subset run restores `docs/ui-test-results.json` and `docs/*.png`. After a full run, commit the regenerated files as their own commit.
 
 ## `canvas` Branch & Local Profile Builds
 

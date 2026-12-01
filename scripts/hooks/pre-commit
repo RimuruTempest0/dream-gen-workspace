@@ -1,0 +1,43 @@
+#!/bin/sh
+# Formatting check on the files being committed, the same rules as scripts/check.ps1's first
+# step and CI: gofmt for Go (on the staged content), prettier for frontend src/tests/tests-admin.
+# Installed copy: .git/hooks/pre-commit (shared by every worktree). Source: scripts/hooks/pre-commit.
+root=$(git rev-parse --show-toplevel)
+common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+main=$(dirname "$common")
+fail=0
+
+gofmt="$main/.tools/go/bin/gofmt.exe"
+[ -x "$gofmt" ] || gofmt=gofmt
+for f in $(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR -- '*.go'); do
+  if [ -n "$(git show ":$f" | "$gofmt" -l 2>&1)" ]; then
+    echo "pre-commit: not gofmt-formatted: $f" >&2
+    fail=1
+  fi
+done
+
+front=$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR -- \
+  'frontend/src/*' 'frontend/tests/*' 'frontend/tests-admin/*' | sed 's|^frontend/||')
+if [ -n "$front" ]; then
+  node=$(command -v node)
+  if [ -z "$node" ]; then
+    node=$(grep -o "'[^']*node\.exe'" "$main/.tools/node.ps1" 2>/dev/null | head -1 | tr -d "'")
+  fi
+  prettier="$root/frontend/node_modules/prettier/bin/prettier.cjs"
+  [ -f "$prettier" ] || prettier="$main/frontend/node_modules/prettier/bin/prettier.cjs"
+  if [ -z "$node" ] || [ ! -f "$prettier" ]; then
+    echo "pre-commit: node or prettier not found; formatting not checked" >&2
+  else
+    # shellcheck disable=SC2086
+    if ! (cd "$root/frontend" && "$node" "$prettier" --check --ignore-unknown --log-level warn $front); then
+      echo "pre-commit: run prettier --write on the files above (inside frontend)" >&2
+      fail=1
+    fi
+  fi
+fi
+
+if [ "$fail" -ne 0 ]; then
+  echo "pre-commit: formatting check failed; fix and commit again." >&2
+  exit 1
+fi
+exit 0

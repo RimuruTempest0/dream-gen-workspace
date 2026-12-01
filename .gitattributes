@@ -1,0 +1,14 @@
+# Line endings: the repository stores LF. Checking text out as LF too keeps
+# gofmt -l, prettier and the regenerated Wails bindings in step with git, so a
+# build or a format run never leaves whitespace-only changes behind.
+* text=auto eol=lf
+
+# Windows PowerShell 5.1 and cmd scripts stay CRLF. (scripts/build.ps1 also keeps
+# its UTF-8 BOM; line-ending conversion does not touch the BOM.)
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.ico binary
+*.mp4 binary
