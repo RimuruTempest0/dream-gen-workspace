@@ -1017,6 +1017,41 @@
   color: var(--muted);
   font-size: 12px;
 }
+/* The 镜头节奏 (0.9.8): the three choices on a line, what the chosen one means and
+   what it is expected to make under it, all above the main button. */
+.doc-pace {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.doc-pace-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.doc-pace-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-pace-note,
+.doc-pace-estimate {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-pace-estimate {
+  color: var(--text);
+}
+.doc-pace .doc-view:disabled {
+  cursor: not-allowed;
+}
+.doc-pace .doc-view[aria-pressed="false"]:disabled {
+  opacity: 0.5;
+}
 .doc-step {
   display: inline-flex;
   align-items: center;

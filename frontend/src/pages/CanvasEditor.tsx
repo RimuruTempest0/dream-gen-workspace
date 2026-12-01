@@ -130,6 +130,7 @@ import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
+  DEFAULT_PACE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
@@ -161,6 +162,7 @@ import {
   mergeClipRequests,
   mergeRequestsCounted,
   newScriptCard,
+  paceOf,
   nextShotOf,
   ownStates,
   pendingClipRequests,
@@ -190,6 +192,7 @@ import {
   withFilmCard,
   yuan,
   type LinkRole,
+  type Pace,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
 import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
@@ -1359,6 +1362,8 @@ function Editor({
             initial.id,
             id,
             now?.kind === "script" ? (now.text ?? "") : text,
+            // The 镜头节奏 the card has now.
+            now?.kind === "script" ? paceOf(now) : "moderate",
           );
           setSplits((old) => new Map(old).set(id, job));
         },
@@ -2054,6 +2059,25 @@ function Editor({
     [change, select, warnCardsMax],
   );
   /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
+  // The 镜头节奏 of a script: one undo step. 适中 is written as nothing, as
+  // it is for a script from before 0.9.8. Not while the script is being split
+  // or has its shots (the card does not offer it; this is the same rule).
+  const setPace = useCallback(
+    (id: string, pace: Pace) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || paceOf(card) === pace) return;
+      if (
+        splits.get(id)?.state === "running" ||
+        shotsOf(d.cards, id).length > 0
+      )
+        return;
+      const next: CanvasScriptCard = { ...card, pace };
+      if (pace === DEFAULT_PACE) delete next.pace;
+      change({ ...d, cards: d.cards.map((c) => (c.id === id ? next : c)) });
+    },
+    [change, splits],
+  );
   const filmSet = useCallback(
     (id: string, patch: FilmPatch) => {
       const d = hist.current.present;
@@ -2208,6 +2232,7 @@ function Editor({
     change: editChange,
     endEdit,
     split: askSplit,
+    pace: setPace,
     drawScript: (id) => {
       const cards = hist.current.present.cards;
       void askDraw(
@@ -2254,6 +2279,7 @@ function Editor({
       change: (...a) => handlers.current.change(...a),
       endEdit: (...a) => handlers.current.endEdit(...a),
       split: (...a) => handlers.current.split(...a),
+      pace: (...a) => handlers.current.pace(...a),
       drawScript: (...a) => handlers.current.drawScript(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),

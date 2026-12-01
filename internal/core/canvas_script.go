@@ -300,7 +300,7 @@ const splitInstruction = `你是视频分镜助手。下面是顾客写好的一
 
 规则：
 1. 切分：只在句子或意思的自然停顿处切开。把各镜头的 narration 按顺序连起来，必须与原文逐字相同：一个字、一个标点都不能改、不能增、不能删、不能调换顺序；不润色、不翻译、不纠正错字，也不要在 narration 里加引号或序号。
-2. 每个镜头的旁白念出来不超过 15 秒（中文约每秒 4.5 个字，英文约每秒 2.5 个词，标点算停顿），也不要切得太碎：通常一两句话、5 到 12 秒一个镜头。镜头最多 30 个。
+2. 每个镜头的旁白念出来不超过 15 秒（中文约每秒 4.5 个字，英文约每秒 2.5 个词，标点算停顿），也不要切得太碎：{PACE}镜头最多 30 个。
 3. look（人物与画风）：这条视频所有镜头共用的说明，两到四句。写主要人物的长相、年龄、发型、穿着（没有人物就写主体和场景的特征），再写整体画风、色调和光线。要具体、可以画出来，不要写“好看”“高级”这类空话。
 4. visual（画面说明）：这个镜头里看到什么、怎么动，一到两句。写清景别、主体、动作、环境和镜头运动；人物按 look 里写的样子出现，但每条 visual 都要能单独看懂，不写“同上”“如前”。不写字幕，不写画面里出现的任何文字、标题或水印；不要复述旁白的话。
 5. 只输出一个 JSON 对象，不要解释，不要代码块：{"look":"…","shots":[{"narration":"…","visual":"…"}]}
@@ -314,8 +314,58 @@ func splitLanguageRule(lang string) string {
 	return "语言：look 和 visual 用英文（English）写。narration 保持原文的语言和文字，不翻译。"
 }
 
-func splitRequest(lang, script string) string {
-	return splitInstruction + splitLanguageRule(lang) + "\n\n文字稿：\n" + script
+func splitRequest(lang, script, pace string) string {
+	return strings.Replace(splitInstruction, "{PACE}", paceBounds(pace).Rule, 1) + splitLanguageRule(lang) + "\n\n文字稿：\n" + script
+}
+
+// ---- the 镜头节奏 (0.9.8) ---------------------------------------------------------
+
+// The three 镜头节奏 a script can be split at. "" (a script nobody chose for) is
+// the same as paceModerate.
+const (
+	paceCompact  = "compact"  // 紧凑
+	paceModerate = "moderate" // 适中, the default
+	paceRelaxed  = "relaxed"  // 舒缓
+)
+
+// paceBound says what one 镜头节奏 asks for: the seconds one shot usually takes
+// (the estimate and the rule given to the 语言模型 both come from these), and
+// the sentence of the splitting rule.
+type paceBound struct {
+	Min, Max int
+	Rule     string
+}
+
+func validPace(pace string) bool {
+	return pace == "" || pace == paceCompact || pace == paceModerate || pace == paceRelaxed
+}
+
+// paceBounds is the bounds of a pace; an empty or unknown pace is 适中.
+func paceBounds(pace string) paceBound {
+	switch pace {
+	case paceCompact:
+		return paceBound{3, 6, "通常一句话、3 到 6 秒一个镜头。"}
+	case paceRelaxed:
+		return paceBound{8, 15, "通常两三句话、8 到 15 秒一个镜头。"}
+	}
+	return paceBound{5, 12, "通常一两句话、5 到 12 秒一个镜头。"}
+}
+
+// shotEstimate is the least and the most shots a script is likely to be cut
+// into at a pace, from the time the whole text takes to say aloud (the same
+// narrationSeconds the shots are measured with), between 1 and 30. ok is false
+// for a text with nothing in it. The page makes the same numbers
+// (estimateShots in frontend/src/canvas/script.ts); it calls no 语言模型.
+func shotEstimate(text, pace string) (lo, hi int, ok bool) {
+	text = normalizeScript(text)
+	if strings.TrimSpace(text) == "" {
+		return 0, 0, false
+	}
+	b, total := paceBounds(pace), narrationSeconds(text)
+	clamp := func(n int) int { return min(maxShotsPerScript, max(1, n)) }
+	lo = clamp(int(math.Ceil(total/float64(b.Max) - 1e-9)))
+	hi = clamp(int(math.Floor(total/float64(b.Min) + 1e-9)))
+	return lo, max(lo, hi), true
 }
 
 // splitRetryNote is added to the request when the first reply did not do.
@@ -438,9 +488,9 @@ func (s *Service) problemText(p splitProblem) string {
 // splitScript sends the script to the AI 模型 and returns the shots. The first
 // reply that does not match the script (or is not the JSON asked for) is sent
 // back once with the reason; a second one fails and nothing is returned.
-func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script string) (SplitResult, error) {
+func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script, pace string) (SplitResult, error) {
 	script = normalizeScript(script)
-	request := splitRequest(lang, script)
+	request := splitRequest(lang, script, pace)
 	note := ""
 	var last splitProblem
 	for attempt := 0; attempt < 2; attempt++ {
@@ -510,10 +560,13 @@ func (s *Service) CanvasModelsReady() CanvasModels {
 // shots, and returns at once. It is the first of the three confirmed steps: it
 // costs a little AI 模型 money and draws no images. The text is what the page
 // shows now (it may not be saved yet); the shots are cut from exactly that.
-func (s *Service) StartSplit(canvasID, cardID, text string) (CanvasSplit, error) {
+func (s *Service) StartSplit(canvasID, cardID, text, pace string) (CanvasSplit, error) {
 	text = normalizeScript(text)
 	if !validCanvasID(canvasID) || !validCanvasID(cardID) {
 		return CanvasSplit{}, s.fail("canvas.card.id")
+	}
+	if !validPace(pace) {
+		return CanvasSplit{}, s.fail("canvas.script.pace")
 	}
 	switch n := utf8.RuneCountInString(strings.TrimSpace(text)); {
 	case n < 1:
@@ -563,14 +616,14 @@ func (s *Service) StartSplit(canvasID, cardID, text string) (CanvasSplit, error)
 	s.splits[job.ID] = true
 	_ = s.store.appendLog("info", "image", "", s.msg("canvas.log.splitStarted"))
 	s.workers.Add(1)
-	go s.runSplit(job, c, key, lang, text)
+	go s.runSplit(job, c, key, lang, text, pace)
 	return job, nil
 }
 
-func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text string) {
+func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text, pace string) {
 	defer s.workers.Done()
 	ctx, cancel := context.WithTimeout(s.ctx, splitTimeout)
-	result, e := s.splitScript(ctx, c, key, lang, text)
+	result, e := s.splitScript(ctx, c, key, lang, text, pace)
 	cancel()
 	if s.ctx.Err() != nil {
 		return // closing: the job is shown as interrupted when the program starts again

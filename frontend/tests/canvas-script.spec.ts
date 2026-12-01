@@ -16,6 +16,7 @@ import {
   addCandidates,
   applySplit,
   chosenOf,
+  estimateShots,
   fingerprint,
   forgetRequests,
   linkBetween,
@@ -27,13 +28,16 @@ import {
   linkTarget,
   mergeRequests,
   mergeRequestsCounted,
+  narrationSeconds,
   ownStates,
+  paceOf,
   pendingRequests,
   recordRequests,
   removeCards,
   SHOT_MAX_LINES,
   SHOT_MIN_LINES,
   shotLinesFor,
+  shotSeconds,
   shotSize,
   shotsMaking,
   shotsOf,
@@ -822,4 +826,78 @@ test("the shots of a script that wait for images are known from their requests",
     "h3",
   ]);
   expect(shotsMaking(cards, "other", states)).toEqual([]);
+});
+
+test("the time a narration takes is the same as the program's", () => {
+  // The cases of TestNarrationSeconds in internal/core/canvas_script_test.go.
+  const cases: [string, number][] = [
+    ["好", 3],
+    ["每一个清晨，都是重新开始的机会。", 4],
+    ["字".repeat(45), 10],
+    ["字".repeat(200), 15],
+    ["Every morning is a chance to start again.", 4],
+    ["It costs 3.5 million, or 1,200 each.", 4],
+    ["don't stop", 3],
+  ];
+  for (const [text, seconds] of cases) expect(shotSeconds(text)).toBe(seconds);
+  expect(narrationSeconds("每一个清晨，都是重新开始的机会。")).toBeCloseTo(
+    14 / 4.5 + 0.25 + 0.5,
+    6,
+  );
+  expect(narrationSeconds("一，二。")).toBeGreaterThan(
+    narrationSeconds("一二"),
+  );
+  expect(narrationSeconds("一二三四五六七八九十一二三四五六七八")).toBeCloseTo(
+    4,
+    6,
+  );
+});
+
+test("the shot estimate is the same as the program's", () => {
+  // The vectors of TestShotEstimate in internal/core/canvas_script_test.go.
+  const long = "字".repeat(450) + "。"; // 100.5 seconds
+  const cases: [string, string, number, number][] = [
+    ["好", "", 1, 1],
+    ["每一个清晨，都是重新开始的机会。", "", 1, 1],
+    [long, "", 9, 20],
+    [long, "moderate", 9, 20],
+    [long, "compact", 17, 30],
+    [long, "relaxed", 7, 12],
+    ["字".repeat(3000), "relaxed", 30, 30],
+    ["word ".repeat(250) + ".", "", 9, 20],
+    ["第一句。第二句。", "relaxed", 1, 1],
+  ];
+  for (const [text, pace, lo, hi] of cases) {
+    const got = estimateShots(text, pace);
+    expect([got?.lo, got?.hi]).toEqual([lo, hi]);
+  }
+  // A candidate picture count: two for each of the most shots.
+  expect(estimateShots(long, "")?.images).toBe(40);
+  // Nothing written, nothing to estimate.
+  expect(estimateShots("", "")).toBeNull();
+  expect(estimateShots("  \n ", "compact")).toBeNull();
+  // Always between 1 and 30, and the low end never passes the high end.
+  for (let len = 1; len <= 3000; len += 7)
+    for (const pace of ["", "compact", "relaxed"] as const) {
+      const got = estimateShots("字".repeat(len), pace)!;
+      expect(got.lo).toBeGreaterThanOrEqual(1);
+      expect(got.hi).toBeLessThanOrEqual(30);
+      expect(got.lo).toBeLessThanOrEqual(got.hi);
+    }
+});
+
+test("a script with no 镜头节奏 is 适中, and a longer pace means fewer shots", () => {
+  expect(paceOf(script("稿"))).toBe("moderate");
+  expect(paceOf(script("稿", { pace: "compact" }))).toBe("compact");
+  expect(paceOf(script("稿", { pace: "relaxed" }))).toBe("relaxed");
+  // An unknown value (a newer program wrote it) reads as 适中.
+  expect(paceOf(script("稿", { pace: "odd" as never }))).toBe("moderate");
+  const text = "字".repeat(450) + "。";
+  const tight = estimateShots(text, "compact")!;
+  const mid = estimateShots(text, "moderate")!;
+  const loose = estimateShots(text, "relaxed")!;
+  expect(tight.lo).toBeGreaterThan(mid.lo);
+  expect(mid.lo).toBeGreaterThan(loose.lo);
+  expect(tight.hi).toBeGreaterThan(mid.hi);
+  expect(mid.hi).toBeGreaterThan(loose.hi);
 });

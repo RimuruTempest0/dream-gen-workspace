@@ -116,6 +116,112 @@ export function fingerprint(text: string) {
   return `${[...norm].length}:${h.toString(16).padStart(8, "0")}`;
 }
 
+// ---- how long a narration takes, and the 镜头节奏 (0.9.8) --------------------------
+
+const CJK_PER_SECOND = 4.5; // Chinese, Japanese and Korean characters
+const WORDS_PER_SECOND = 2.5; // words of other scripts
+const STRONG_PAUSE = 0.5; // seconds: a sentence end or a line break
+const WEAK_PAUSE = 0.25; // seconds: a comma or a colon
+const STRONG_PUNCT = "。！？.!?；;…\n";
+const WEAK_PUNCT = "，、,：:—–-";
+const CJK =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const LETTER_OR_DIGIT = /^[\p{L}\p{Nd}]$/u;
+const DIGIT = /^\p{Nd}$/u;
+const MIN_SHOT_SECONDS = 3;
+const MAX_SHOT_SECONDS = 15;
+
+/**
+ * The seconds a narration takes to say aloud, the same as narrationSeconds in
+ * internal/core/canvas_script.go (the tests check both against the same cases).
+ */
+export function narrationSeconds(text: string) {
+  const runes = [...text];
+  const inNumber = (i: number) =>
+    (runes[i] === "." || runes[i] === ",") &&
+    i > 0 &&
+    i + 1 < runes.length &&
+    DIGIT.test(runes[i - 1]) &&
+    DIGIT.test(runes[i + 1]);
+  let cjk = 0;
+  let words = 0;
+  let strong = 0;
+  let weak = 0;
+  let inWord = false;
+  runes.forEach((r, i) => {
+    if (inNumber(i)) return; // the point in 3.5 or the comma in 1,200 is no pause
+    if (CJK.test(r)) {
+      cjk++;
+      inWord = false;
+    } else if (LETTER_OR_DIGIT.test(r)) {
+      if (!inWord) words++;
+      inWord = true;
+    } else if ((r === "'" || r === "’") && inWord) {
+      // don't, it's: one word
+    } else if (STRONG_PUNCT.includes(r)) {
+      strong++;
+      inWord = false;
+    } else if (WEAK_PUNCT.includes(r)) {
+      weak++;
+      inWord = false;
+    } else {
+      inWord = false;
+    }
+  });
+  return (
+    cjk / CJK_PER_SECOND +
+    words / WORDS_PER_SECOND +
+    strong * STRONG_PAUSE +
+    weak * WEAK_PAUSE
+  );
+}
+
+/** The estimate kept on a shot: whole seconds between 3 and 15. */
+export function shotSeconds(text: string) {
+  return Math.min(
+    MAX_SHOT_SECONDS,
+    Math.max(MIN_SHOT_SECONDS, Math.ceil(narrationSeconds(text) - 1e-9)),
+  );
+}
+
+/** The 镜头节奏 a 文字稿 can be split at; 适中 is what an empty value means. */
+export type Pace = "compact" | "moderate" | "relaxed";
+export const PACES: Pace[] = ["compact", "moderate", "relaxed"];
+export const DEFAULT_PACE: Pace = "moderate";
+
+/** The pace of a script: no value (a script from before 0.9.8) or an unknown one is 适中. */
+export function paceOf(card: CanvasScriptCard): Pace {
+  return PACES.find((p) => p === card.pace) ?? DEFAULT_PACE;
+}
+
+/** The seconds one shot usually takes at a pace (paceBounds in canvas_script.go). */
+const PACE_SECONDS: Record<Pace, { min: number; max: number }> = {
+  compact: { min: 3, max: 6 },
+  moderate: { min: 5, max: 12 },
+  relaxed: { min: 8, max: 15 },
+};
+
+/**
+ * What a script will be cut into at a pace, worked out from the time the text
+ * takes to say aloud: the least and the most shots (between 1 and 30) and the
+ * candidate pictures (IMAGES_PER_REQUEST for each of the most shots). null for a
+ * text with nothing in it. The same numbers as shotEstimate in
+ * internal/core/canvas_script.go; no 语言模型 is asked and nothing costs money.
+ */
+export function estimateShots(
+  text: string,
+  pace?: string,
+): { lo: number; hi: number; images: number } | null {
+  if (!normalizeScript(text).trim()) return null;
+  const { min, max } =
+    PACE_SECONDS[PACES.find((p) => p === pace) ?? DEFAULT_PACE];
+  const total = narrationSeconds(normalizeScript(text));
+  const clamp = (n: number) => Math.min(MAX_SHOTS, Math.max(1, n));
+  const lo = clamp(Math.ceil(total / max - 1e-9));
+  const hi = Math.max(lo, clamp(Math.floor(total / min + 1e-9)));
+  return { lo, hi, images: hi * IMAGES_PER_REQUEST };
+}
+
 /** The scripts whose text is no longer the text their shots were cut from. */
 export function staleScripts(cards: CanvasCard[]): Set<string> {
   const split = new Set(cards.filter(isShot).map((c) => c.scriptID));

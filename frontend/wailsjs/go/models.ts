@@ -721,6 +721,7 @@ export namespace core {
 	    look?: string;
 	    splitAt?: string;
 	    splitJob?: string;
+	    pace?: string;
 	    scriptID?: string;
 	    order?: number;
 	    narration?: string;
@@ -760,6 +761,7 @@ export namespace core {
 	        this.look = source["look"];
 	        this.splitAt = source["splitAt"];
 	        this.splitJob = source["splitJob"];
+	        this.pace = source["pace"];
 	        this.scriptID = source["scriptID"];
 	        this.order = source["order"];
 	        this.narration = source["narration"];

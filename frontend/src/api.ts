@@ -204,6 +204,8 @@ export type CanvasScriptCard = CanvasCardBase & {
   splitAt?: string;
   // The split job whose shots are on the canvas: a job found again is not put on twice.
   splitJob?: string;
+  // 镜头节奏 (0.9.8): the pace this script is split at; none means 适中.
+  pace?: "compact" | "moderate" | "relaxed";
 };
 // 镜头 (0.9.1): the 旁白 is read only; candidates are asset ids, chosen is one
 // of them ("" means the first), requests are image request ids not yet merged.

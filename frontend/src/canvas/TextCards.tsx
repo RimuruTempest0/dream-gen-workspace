@@ -41,6 +41,7 @@ import type {
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
+import { ShotPacing } from "./ShotPacing";
 import type { Tier } from "./geometry";
 import {
   IMAGES_PER_REQUEST,
@@ -49,6 +50,8 @@ import {
   VISUAL_MAX,
   chosenClipOf,
   chosenOf,
+  paceOf,
+  type Pace,
 } from "./script";
 import { needsPick, type MainAction, type NextStep } from "./nextStep";
 import { modelTabPath } from "../modelConnections";
@@ -61,6 +64,8 @@ export type CardOps = {
   change: (id: string, field: Field, value: string) => void;
   endEdit: (id: string, field: Field, escape: boolean) => void;
   split: (id: string) => void;
+  /** Set the 镜头节奏 of a 文字稿 card (one undo step). */
+  pace: (id: string, pace: Pace) => void;
   drawScript: (id: string) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
@@ -434,6 +439,8 @@ export const ScriptDoc = memo(function ScriptDoc({
       />
       <ScriptNext
         id={card.id}
+        text={text}
+        pace={paceOf(card)}
         split={split}
         shotCount={shotCount}
         canDraw={canDraw}
@@ -487,6 +494,8 @@ export function NextSteps({ next }: { next: NextStep }) {
 
 type ScriptNextProps = {
   id: string;
+  text: string;
+  pace: Pace;
   split?: CanvasSplit;
   shotCount: number;
   canDraw: boolean;
@@ -507,6 +516,8 @@ const MORE_ACTIONS: MainAction[] = ["split", "draw", "clips", "film"];
  */
 function ScriptNext({
   id,
+  text,
+  pace,
   split,
   shotCount,
   canDraw,
@@ -594,6 +605,15 @@ function ScriptNext({
   return (
     <footer className="doc-foot doc-next">
       <NextSteps next={next} />
+      <ShotPacing
+        pace={pace}
+        text={text}
+        // Not while a split runs; once the shots are there the choice is only
+        // shown (changing it after a split comes with its own confirmation).
+        lock={running ? "running" : shotCount > 0 ? "done" : null}
+        tab={tab}
+        onPick={(p) => ops.pace(id, p)}
+      />
       <div className="doc-status" data-nodrag>
         {left && <span>{left}</span>}
       </div>
