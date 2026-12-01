@@ -93,6 +93,10 @@ func (s *Service) recordUsageLocked(prev, next upstreamUsage) {
 func (s *Service) EstimateSuite(connectionID, model, size string, count int) (SuiteEstimate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.estimateSuiteLocked(connectionID, model, size, count)
+}
+
+func (s *Service) estimateSuiteLocked(connectionID, model, size string, count int) (SuiteEstimate, error) {
 	est := SuiteEstimate{Images: count}
 	var c Connection
 	if connectionID != "" && s.store.Get("connection", connectionID, &c) == nil && model == "" {

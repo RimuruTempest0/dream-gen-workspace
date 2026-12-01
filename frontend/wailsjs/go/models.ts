@@ -691,6 +691,66 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class CanvasSlot {
+	    x: number;
+	    y: number;
+	    w: number;
+	    h: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasSlot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.w = source["w"];
+	        this.h = source["h"];
+	    }
+	}
+	export class CanvasGeneration {
+	    id: string;
+	    prompt: string;
+	    count: number;
+	    ratio: string;
+	    references?: string[];
+	    slots: CanvasSlot[];
+	    placed?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasGeneration(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.prompt = source["prompt"];
+	        this.count = source["count"];
+	        this.ratio = source["ratio"];
+	        this.references = source["references"];
+	        this.slots = this.convertValues(source["slots"], CanvasSlot);
+	        this.placed = source["placed"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class CanvasLink {
 	    id: string;
 	    from: string;
@@ -721,6 +781,9 @@ export namespace core {
 	    look?: string;
 	    splitAt?: string;
 	    splitJob?: string;
+	    pace?: string;
+	    shotCount?: number;
+	    shotGot?: number;
 	    scriptID?: string;
 	    order?: number;
 	    narration?: string;
@@ -760,6 +823,9 @@ export namespace core {
 	        this.look = source["look"];
 	        this.splitAt = source["splitAt"];
 	        this.splitJob = source["splitJob"];
+	        this.pace = source["pace"];
+	        this.shotCount = source["shotCount"];
+	        this.shotGot = source["shotGot"];
 	        this.scriptID = source["scriptID"];
 	        this.order = source["order"];
 	        this.narration = source["narration"];
@@ -813,6 +879,7 @@ export namespace core {
 	    videoModel?: string;
 	    videoResolution?: string;
 	    voice?: string;
+	    generations?: CanvasGeneration[];
 	    revision: number;
 	    createdAt: string;
 	    updatedAt: string;
@@ -836,6 +903,7 @@ export namespace core {
 	        this.videoModel = source["videoModel"];
 	        this.videoResolution = source["videoResolution"];
 	        this.voice = source["voice"];
+	        this.generations = this.convertValues(source["generations"], CanvasGeneration);
 	        this.revision = source["revision"];
 	        this.createdAt = source["createdAt"];
 	        this.updatedAt = source["updatedAt"];
@@ -860,6 +928,23 @@ export namespace core {
 		}
 	}
 	
+	
+	export class CanvasImageInput {
+	    count: number;
+	    ratio: string;
+	    references: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasImageInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.count = source["count"];
+	        this.ratio = source["ratio"];
+	        this.references = source["references"];
+	    }
+	}
 	export class CanvasImageLine {
 	    ready: boolean;
 	    connectionID: string;
@@ -882,6 +967,74 @@ export namespace core {
 	        this.fromSettings = source["fromSettings"];
 	    }
 	}
+	export class SuiteEstimate {
+	    images: number;
+	    medianMS?: number;
+	    durationSamples?: number;
+	    llmTokens?: number;
+	    llmRuns?: number;
+	    costPerImage?: number;
+	    cost?: number;
+	    costUnit?: string;
+	    costSamples?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SuiteEstimate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.images = source["images"];
+	        this.medianMS = source["medianMS"];
+	        this.durationSamples = source["durationSamples"];
+	        this.llmTokens = source["llmTokens"];
+	        this.llmRuns = source["llmRuns"];
+	        this.costPerImage = source["costPerImage"];
+	        this.cost = source["cost"];
+	        this.costUnit = source["costUnit"];
+	        this.costSamples = source["costSamples"];
+	    }
+	}
+	export class CanvasImagePlan {
+	    line: CanvasImageLine;
+	    size: string;
+	    images: number;
+	    references: number;
+	    estimate: SuiteEstimate;
+	    blocked?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasImagePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasImageLine);
+	        this.size = source["size"];
+	        this.images = source["images"];
+	        this.references = source["references"];
+	        this.estimate = this.convertValues(source["estimate"], SuiteEstimate);
+	        this.blocked = source["blocked"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class CanvasModels {
 	    llm: boolean;
@@ -899,6 +1052,75 @@ export namespace core {
 	        this.video = source["video"];
 	    }
 	}
+	export class FilmsProgress {
+	    done: number;
+	    total: number;
+	    fraction: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmsProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.fraction = source["fraction"];
+	    }
+	}
+	export class ProgressCount {
+	    done: number;
+	    total: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProgressCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	    }
+	}
+	export class CanvasProgress {
+	    state: string;
+	    round?: string;
+	    images: ProgressCount;
+	    clips: ProgressCount;
+	    films: FilmsProgress;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.round = source["round"];
+	        this.images = this.convertValues(source["images"], ProgressCount);
+	        this.clips = this.convertValues(source["clips"], ProgressCount);
+	        this.films = this.convertValues(source["films"], FilmsProgress);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class SplitShot {
 	    narration: string;
 	    visual: string;
@@ -925,6 +1147,8 @@ export namespace core {
 	    startedAt: string;
 	    finishedAt?: string;
 	    splitAt: string;
+	    wanted?: number;
+	    pace?: string;
 	    look?: string;
 	    shots?: SplitShot[];
 	    error?: string;
@@ -942,6 +1166,8 @@ export namespace core {
 	        this.startedAt = source["startedAt"];
 	        this.finishedAt = source["finishedAt"];
 	        this.splitAt = source["splitAt"];
+	        this.wanted = source["wanted"];
+	        this.pace = source["pace"];
 	        this.look = source["look"];
 	        this.shots = this.convertValues(source["shots"], SplitShot);
 	        this.error = source["error"];
@@ -1511,6 +1737,7 @@ export namespace core {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
+	
 	export class GatewayCall {
 	    taskID: string;
 	    at: string;
@@ -2324,6 +2551,7 @@ export namespace core {
 	    nudge?: string;
 	    language?: string;
 	    agentRunID?: string;
+	    origin?: string;
 	    planItemID?: string;
 	    refinedFrom?: string;
 	    refineInstruction?: string;
@@ -2388,6 +2616,7 @@ export namespace core {
 	        this.nudge = source["nudge"];
 	        this.language = source["language"];
 	        this.agentRunID = source["agentRunID"];
+	        this.origin = source["origin"];
 	        this.planItemID = source["planItemID"];
 	        this.refinedFrom = source["refinedFrom"];
 	        this.refineInstruction = source["refineInstruction"];
@@ -2487,6 +2716,7 @@ export namespace core {
 		    return a;
 		}
 	}
+	
 	
 	export class Project {
 	    id: string;
@@ -2625,6 +2855,7 @@ export namespace core {
 	    assetIDs: string[];
 	    failed: number;
 	    error?: string;
+	    paused?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ShotImageState(source);
@@ -2638,6 +2869,7 @@ export namespace core {
 	        this.assetIDs = source["assetIDs"];
 	        this.failed = source["failed"];
 	        this.error = source["error"];
+	        this.paused = source["paused"];
 	    }
 	}
 	export class ShotImageSubmitted {
@@ -2679,34 +2911,7 @@ export namespace core {
 	    }
 	}
 	
-	export class SuiteEstimate {
-	    images: number;
-	    medianMS?: number;
-	    durationSamples?: number;
-	    llmTokens?: number;
-	    llmRuns?: number;
-	    costPerImage?: number;
-	    cost?: number;
-	    costUnit?: string;
-	    costSamples?: number;
 	
-	    static createFrom(source: any = {}) {
-	        return new SuiteEstimate(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.images = source["images"];
-	        this.medianMS = source["medianMS"];
-	        this.durationSamples = source["durationSamples"];
-	        this.llmTokens = source["llmTokens"];
-	        this.llmRuns = source["llmRuns"];
-	        this.costPerImage = source["costPerImage"];
-	        this.cost = source["cost"];
-	        this.costUnit = source["costUnit"];
-	        this.costSamples = source["costSamples"];
-	    }
-	}
 	export class SuiteFeedback {
 	    runID: string;
 	    verdict: string;

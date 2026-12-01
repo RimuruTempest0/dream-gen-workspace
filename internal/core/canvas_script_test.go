@@ -46,6 +46,9 @@ func TestCanvasCardKindsAreValidated(t *testing.T) {
 		"script too long":         base(func(d *Canvas) { d.Cards[1].Text = strings.Repeat("字", 3001) }),
 		"look too long":           base(func(d *Canvas) { d.Cards[1].Look = strings.Repeat("字", 1001) }),
 		"bad split mark":          base(func(d *Canvas) { d.Cards[1].SplitAt = "abc" }),
+		"bad pace":                base(func(d *Canvas) { d.Cards[1].Pace = "fast" }),
+		"shot with a pace":        base(func(d *Canvas) { d.Cards[2].Pace = "compact" }),
+		"image with a pace":       base(func(d *Canvas) { d.Cards[0].Pace = "relaxed" }),
 		"shot without script":     base(func(d *Canvas) { d.Cards[2].ScriptID = "nowhere" }),
 		"shot of an image":        base(func(d *Canvas) { d.Cards[2].ScriptID = "c1" }),
 		"shot number zero":        base(func(d *Canvas) { d.Cards[2].Order = 0 }),
@@ -139,6 +142,86 @@ func TestSavingCanvasKeepsEveryCardField(t *testing.T) {
 		got.Cards[1].Missed != 1 || got.Cards[0].SplitJob != "job-1" || got.Cards[0].Look != script.Look || got.Cards[0].SplitAt != script.SplitAt || got.Cards[0].Text != "你好\n世界" ||
 		got.ImageConnectionID != "conn-1" || got.ImageModel != "gpt-image" || got.Revision != saved.Revision {
 		t.Fatal("fields lost:", got)
+	}
+}
+
+func TestEachScriptKeepsItsOwnPace(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "节奏")
+	a, b, plain := scriptCard("s1", "稿一"), scriptCard("s2", "稿二"), scriptCard("s3", "稿三")
+	a.Pace, b.Pace = "compact", "relaxed"
+	c.Cards = []CanvasCard{a, b, plain}
+	if _, e := s.SaveCanvas(c); e != nil {
+		t.Fatal(e)
+	}
+	got, _ := s.GetCanvas(c.ID)
+	if got.Cards[0].Pace != "compact" || got.Cards[1].Pace != "relaxed" || got.Cards[2].Pace != "" {
+		t.Fatal("pace lost:", got.Cards)
+	}
+	// A change of pace alone is a change: the canvas is saved again.
+	got.Cards[2].Pace = "moderate"
+	if saved, e := s.SaveCanvas(got); e != nil || saved.Revision == got.Revision {
+		t.Fatal("a pace change was not saved", e)
+	}
+	// A canvas saved before 0.9.8 has no pace on its scripts and still opens.
+	var old Canvas
+	if e := json.Unmarshal([]byte(`{"id":"x","cards":[{"id":"s1","kind":"script","x":0,"y":0,"w":380,"h":480,"text":"稿","splitAt":"1:00000000"}]}`), &old); e != nil || old.Cards[0].Pace != "" {
+		t.Fatal(old, e)
+	}
+	if paceBounds("").Max != 12 || paceBounds("bogus").Max != 12 {
+		t.Fatal("an empty (or unknown) pace is 适中")
+	}
+}
+
+func TestSplitRequestTellsTheModelThePace(t *testing.T) {
+	// 适中 is the request as it was before 0.9.8.
+	const moderate = "通常一两句话、5 到 12 秒一个镜头。镜头最多 30 个。"
+	for pace, want := range map[ShotPace]string{
+		"":         moderate,
+		"moderate": moderate,
+		"compact":  "通常一句话、3 到 6 秒一个镜头。镜头最多 30 个。",
+		"relaxed":  "通常两三句话、8 到 15 秒一个镜头。镜头最多 30 个。",
+	} {
+		req := splitRequest("zh-CN", "一段稿。", pace, 0)
+		if !strings.Contains(req, want) {
+			t.Errorf("pace %q: the rule is missing %q in:\n%s", pace, want, req)
+		}
+		// The rest of the rules do not change with the pace.
+		for _, kept := range []string{"逐字相同", "不超过 15 秒", "最多 30 个", "文字稿：\n一段稿。"} {
+			if !strings.Contains(req, kept) {
+				t.Errorf("pace %q lost %q", pace, kept)
+			}
+		}
+	}
+	if strings.Contains(splitRequest("zh-CN", "稿", "compact", 0), "5 到 12 秒") || strings.Contains(splitRequest("zh-CN", "稿", "relaxed", 0), "5 到 12 秒") {
+		t.Fatal("two pace rules in one request")
+	}
+}
+
+func TestStartSplitSendsThePaceToTheModel(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "节奏拆")
+	llm := newSplitLLM(t, s, splitReply("画风", [2]string{"一段稿。", "画面"}))
+	for pace, want := range map[ShotPace]string{"compact": "3 到 6 秒", "relaxed": "8 到 15 秒", "": "5 到 12 秒", "moderate": "5 到 12 秒"} {
+		before := llm.count()
+		if _, e := s.StartSplit(c.ID, "s1", "一段稿。", pace, 0); e != nil {
+			t.Fatal(pace, e)
+		}
+		waitFor(t, "split "+string(pace), func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "done" })
+		// The job says which pace it was cut at, so the page can put the setting on
+		// the card in the same step as the shots.
+		if j, _ := s.ListSplits(c.ID); j[0].Pace != pace {
+			t.Errorf("pace %q: the job says %q", pace, j[0].Pace)
+		}
+		llm.mu.Lock()
+		req := llm.requests[before]
+		llm.mu.Unlock()
+		if !strings.Contains(req, want) {
+			t.Errorf("pace %q: the model was not given %q:\n%s", pace, want, req)
+		}
+	}
+	if _, e := s.StartSplit(c.ID, "s1", "一段稿。", "fast", 0); e == nil {
+		t.Fatal("an unknown pace was accepted")
 	}
 }
 
@@ -238,6 +321,58 @@ func TestNarrationSeconds(t *testing.T) {
 	}
 	if narrationSeconds("一二三四五六七八九十一二三四五六七八") < 3.99 || narrationSeconds("一二三四五六七八九十一二三四五六七八") > 4.01 {
 		t.Fatal("about 4.5 characters a second expected")
+	}
+}
+
+// The vectors of "the shot estimate is the same as the program's" in
+// frontend/tests/canvas-script.spec.ts: change both together.
+func TestShotEstimate(t *testing.T) {
+	long := strings.Repeat("字", 450) + "。"        // 100.5 seconds, nothing to cut at
+	sea := strings.Repeat("清晨的海边，风很轻。", 36)       // 91 seconds, 8–30 shots can be done
+	piece := strings.Repeat("字", 30)              // 6.67 seconds
+	commas := strings.Repeat(piece+"，", 3) + "完。" // 21.5 seconds, 2–4 shots can be done
+	cases := []struct {
+		name, text string
+		pace       ShotPace
+		lo, hi     int
+	}{
+		{"one word", "好", "", 1, 1},
+		{"short, 适中", "每一个清晨，都是重新开始的机会。", "", 1, 1}, // 3.9 seconds
+		{"91 seconds, 适中", sea, "", 8, 18},
+		{"91 seconds, empty is 适中", sea, "moderate", 8, 18},
+		{"91 seconds, 紧凑", sea, "compact", 16, 30},
+		{"91 seconds, 舒缓 (7 shots would be too few: the least is 8)", sea, "relaxed", 8, 11},
+		{"a long text with nothing to cut at is one shot", long, "", 1, 1},
+		{"a long text with nothing to cut at, 紧凑", long, "compact", 1, 1},
+		{"the longest script, 舒缓", strings.Repeat("字", 3000), "relaxed", 1, 1},
+		{"a few commas cannot make 7 shots", commas, "compact", 4, 4},
+		{"a few commas, 适中", commas, "", 2, 4},
+		{"a few commas, 舒缓", commas, "relaxed", 2, 2},
+		{"an English text", strings.Repeat("word ", 250) + ".", "", 1, 1}, // 100.5 seconds, one sentence
+		{"a text the pace cannot cut", "第一句。第二句。", "relaxed", 1, 1},
+	}
+	for _, c := range cases {
+		lo, hi, ok := shotEstimate(c.text, c.pace)
+		if !ok || lo != c.lo || hi != c.hi {
+			t.Errorf("%s: %d–%d (ok %v), want %d–%d", c.name, lo, hi, ok, c.lo, c.hi)
+		}
+	}
+	for _, blank := range []string{"", "  \n "} {
+		if _, _, ok := shotEstimate(blank, ""); ok {
+			t.Errorf("%q has an estimate", blank)
+		}
+	}
+	// Every pace stays inside the range the text can be cut into (inside 1–30) and
+	// lo never passes hi, for any length.
+	for n := 1; n <= 3000; n += 7 {
+		text := strings.Repeat("字，", n/2) + strings.Repeat("好。", n/6) + "字"
+		rlo, rhi, _ := shotRange(text)
+		for _, pace := range []ShotPace{"", "compact", "relaxed"} {
+			lo, hi, _ := shotEstimate(text, pace)
+			if lo < rlo || hi > rhi || lo < 1 || hi > maxShotsPerScript || lo > hi {
+				t.Fatalf("%d characters, %q: %d–%d, outside %d–%d", n, pace, lo, hi, rlo, rhi)
+			}
+		}
 	}
 }
 
@@ -423,7 +558,7 @@ const zhScript = "清晨的海边，风很轻。她沿着沙滩慢慢走。\n\n�
 func TestSplitScriptKeepsTheScriptWordForWord(t *testing.T) {
 	s := testService(t)
 	llm := newSplitLLM(t, s, "```json\n"+splitReply("二十多岁的女孩，白色毛衣，长发；暖色胶片感", [2]string{"清晨的海边，风很轻。", "远景，清晨的海边，浪很小"}, [2]string{"她沿着沙滩慢慢走。", "中景，她沿着沙滩慢慢走，镜头缓缓跟随"}, [2]string{"“每一个清晨，都是重新开始的机会。”", "特写，她望向海面，微微一笑"})+"\n```")
-	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript)
+	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript, "", 0)
 	if e != nil || len(res.Shots) != 3 || res.Look == "" {
 		t.Fatal(res, e)
 	}
@@ -466,7 +601,7 @@ func (s *Service) mustLLM(t *testing.T) Connection {
 func TestSplitScriptAsksForEnglishDescriptionsInOtherLanguages(t *testing.T) {
 	s := testService(t)
 	llm := newSplitLLM(t, s, splitReply("A woman in a white sweater", [2]string{"Every morning is a new start.", "Wide shot of a beach at dawn"}))
-	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "en", "Every morning is a new start.")
+	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "en", "Every morning is a new start.", "", 0)
 	if e != nil || len(res.Shots) != 1 {
 		t.Fatal(res, e)
 	}
@@ -483,7 +618,7 @@ func TestSplitScriptAsksOnceMoreWithTheReason(t *testing.T) {
 	changed := splitReply("画风", [2]string{"清晨的海边，风很轻。", "远景"}, [2]string{"她沿着沙滩走。", "中景"}, [2]string{"“每一个清晨，都是重新开始的机会。”", "特写"})
 	fixed := splitReply("画风", [2]string{"清晨的海边，风很轻。", "远景"}, [2]string{"她沿着沙滩慢慢走。", "中景"}, [2]string{"“每一个清晨，都是重新开始的机会。”", "特写"})
 	llm := newSplitLLM(t, s, changed, fixed)
-	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript)
+	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript, "", 0)
 	if e != nil || len(res.Shots) != 3 || res.Shots[1].Narration != "她沿着沙滩慢慢走。" {
 		t.Fatal(res, e)
 	}
@@ -496,7 +631,7 @@ func TestSplitScriptFailsWhenTheSecondReplyChangesWordsToo(t *testing.T) {
 	s := testService(t)
 	changed := splitReply("画风", [2]string{"清晨的海边，风很轻。", "远景"}, [2]string{"她沿着沙滩走。", "中景"})
 	llm := newSplitLLM(t, s, changed)
-	_, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript)
+	_, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript, "", 0)
 	if e == nil || !strings.Contains(e.Error(), "画布没有改动") {
 		t.Fatal("a changed narration was accepted:", e)
 	}
@@ -521,7 +656,7 @@ func TestSplitScriptRejectsBadReplies(t *testing.T) {
 	} {
 		s := testService(t)
 		llm := newSplitLLM(t, s, reply)
-		if _, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript); e == nil {
+		if _, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", zhScript, "", 0); e == nil {
 			t.Error(name, "was accepted")
 		}
 		if llm.count() != 2 {
@@ -536,7 +671,7 @@ func TestSplitScriptRejectsBadReplies(t *testing.T) {
 	}
 	s := testService(t)
 	newSplitLLM(t, s, splitReply("x", shots...))
-	if _, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", script); e == nil {
+	if _, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", script, "", 0); e == nil {
 		t.Fatal("forty shots accepted")
 	}
 }
@@ -546,7 +681,7 @@ func TestSplitScriptCutsAShotThatIsTooLong(t *testing.T) {
 	sentence := strings.Repeat("字", 40) + "。" // about 9.4 seconds
 	script := sentence + sentence + sentence
 	llm := newSplitLLM(t, s, splitReply("画风", [2]string{script, "同一个画面说明"}))
-	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", script)
+	res, e := s.splitScript(context.Background(), s.mustLLM(t), "llm-key", "zh-CN", script, "", 0)
 	if e != nil || len(res.Shots) < 2 {
 		t.Fatal(res, e)
 	}
@@ -564,7 +699,7 @@ func TestSplitScriptCutsAShotThatIsTooLong(t *testing.T) {
 	s2 := testService(t)
 	flat := strings.Repeat("字", 120)
 	newSplitLLM(t, s2, splitReply("x", [2]string{flat, "画面"}))
-	if _, e = s2.splitScript(context.Background(), s2.mustLLM(t), "llm-key", "zh-CN", flat); e == nil {
+	if _, e = s2.splitScript(context.Background(), s2.mustLLM(t), "llm-key", "zh-CN", flat, "", 0); e == nil {
 		t.Fatal("an uncuttable shot was accepted")
 	}
 }
@@ -572,7 +707,7 @@ func TestSplitScriptCutsAShotThatIsTooLong(t *testing.T) {
 func TestStartSplitNeedsAnAIModel(t *testing.T) {
 	s := testService(t)
 	c := newCanvas(t, s, "无模型")
-	_, e := s.StartSplit(c.ID, "s1", "一段稿")
+	_, e := s.StartSplit(c.ID, "s1", "一段稿", "", 0)
 	if e == nil || !strings.Contains(e.Error(), "系统 → 连接") {
 		t.Fatal("no hint to add an AI model:", e)
 	}
@@ -581,14 +716,14 @@ func TestStartSplitNeedsAnAIModel(t *testing.T) {
 	}
 	newSplitLLM(t, s, splitReply("x", [2]string{"一段稿", "画面"}))
 	for _, bad := range []string{"", "  \n ", strings.Repeat("字", 3001)} {
-		if _, e = s.StartSplit(c.ID, "s1", bad); e == nil {
+		if _, e = s.StartSplit(c.ID, "s1", bad, "", 0); e == nil {
 			t.Error("accepted a script of", len(bad), "bytes")
 		}
 	}
-	if _, e = s.StartSplit(NewID(), "s1", "稿"); e == nil {
+	if _, e = s.StartSplit(NewID(), "s1", "稿", "", 0); e == nil {
 		t.Fatal("split for a canvas that does not exist")
 	}
-	if _, e = s.StartSplit(c.ID, "a/b", "稿"); e == nil {
+	if _, e = s.StartSplit(c.ID, "a/b", "稿", "", 0); e == nil {
 		t.Fatal("bad card id")
 	}
 }
@@ -600,12 +735,12 @@ func TestSplitJobFinishesWithoutThePageAndWaitsToBeTaken(t *testing.T) {
 	llm.delay = 150 * time.Millisecond
 	notified := make(chan struct{}, 4)
 	s.emit = func() { notified <- struct{}{} }
-	job, e := s.StartSplit(c.ID, "s1", "一段稿。")
+	job, e := s.StartSplit(c.ID, "s1", "一段稿。", "", 0)
 	if e != nil || job.State != "running" || job.SplitAt != ScriptFingerprint("一段稿。") {
 		t.Fatal(job, e)
 	}
 	// A second request for the same script while it runs is refused.
-	if _, e = s.StartSplit(c.ID, "s1", "一段稿。"); e == nil {
+	if _, e = s.StartSplit(c.ID, "s1", "一段稿。", "", 0); e == nil {
 		t.Fatal("two jobs for one script")
 	}
 	if jobs, _ := s.ListSplits(c.ID); len(jobs) != 1 || jobs[0].State != "running" {
@@ -634,11 +769,11 @@ func TestSplitJobFinishesWithoutThePageAndWaitsToBeTaken(t *testing.T) {
 		t.Fatal("not dismissed")
 	}
 	// Splitting again after a result nobody took replaces that result.
-	if _, e = s.StartSplit(c.ID, "s1", "一段稿。"); e != nil {
+	if _, e = s.StartSplit(c.ID, "s1", "一段稿。", "", 0); e != nil {
 		t.Fatal(e)
 	}
 	waitFor(t, "second job", func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "done" })
-	if _, e = s.StartSplit(c.ID, "s1", "一段稿。"); e != nil {
+	if _, e = s.StartSplit(c.ID, "s1", "一段稿。", "", 0); e != nil {
 		t.Fatal("a result nobody took blocked the next split:", e)
 	}
 	waitFor(t, "third job", func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "done" })
@@ -655,7 +790,7 @@ func TestSplitJobFailureIsKeptAndAJobCutByAShutdownSaysSo(t *testing.T) {
 	s := testService(t)
 	c := newCanvas(t, s, "失败")
 	newSplitLLM(t, s, "这不是 JSON")
-	if _, e := s.StartSplit(c.ID, "s1", "一段稿。"); e != nil {
+	if _, e := s.StartSplit(c.ID, "s1", "一段稿。", "", 0); e != nil {
 		t.Fatal(e)
 	}
 	waitFor(t, "failure", func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "failed" })

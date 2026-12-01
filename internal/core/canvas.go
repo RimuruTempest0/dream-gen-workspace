@@ -103,6 +103,15 @@ type CanvasCard struct {
 	// the result of a job on the canvas once, and a job it finds again (it was
 	// not dismissed in time) is not put on a second time.
 	SplitJob string `json:"splitJob,omitempty"`
+	// Pace is the 镜头节奏 this script is split at (0.9.8): "compact", "moderate"
+	// or "relaxed". "" is 适中, which is what a script saved before 0.9.8 has.
+	Pace ShotPace `json:"pace,omitempty"`
+	// ShotCount is how many shots the customer asked this script to be split into
+	// (0.9.8; 0 = not asked: the Pace decides). ShotGot is how many came out when
+	// that was not the number asked for, so the card can say "要求 N 个，拆出 M 个"
+	// (0 = it was as asked, or nothing was asked).
+	ShotCount int `json:"shotCount,omitempty"`
+	ShotGot   int `json:"shotGot,omitempty"`
 	// shot (镜头): the script card it belongs to, its number from 1, the 旁白
 	// (read only), the 画面说明, the estimated seconds, whether the 画面说明 needs
 	// checking, the 候选图 (asset ids), the chosen one ("" means the first), and
@@ -143,7 +152,7 @@ type CanvasCard struct {
 // same compares every field (a card holds lists, so == does not apply).
 func (a CanvasCard) same(b CanvasCard) bool {
 	return a.ID == b.ID && a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H &&
-		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt && a.SplitJob == b.SplitJob && a.Missed == b.Missed &&
+		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt && a.SplitJob == b.SplitJob && a.Pace == b.Pace && a.ShotCount == b.ShotCount && a.ShotGot == b.ShotGot && a.Missed == b.Missed &&
 		a.ScriptID == b.ScriptID && a.Order == b.Order && a.Narration == b.Narration && a.Visual == b.Visual &&
 		a.Seconds == b.Seconds && a.Check == b.Check && a.Chosen == b.Chosen &&
 		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests) &&
@@ -184,9 +193,12 @@ type Canvas struct {
 	VideoModel        string `json:"videoModel,omitempty"`
 	VideoResolution   string `json:"videoResolution,omitempty"`
 	Voice             string `json:"voice,omitempty"`
-	Revision          int    `json:"revision"`
-	CreatedAt         string `json:"createdAt"`
-	UpdatedAt         string `json:"updatedAt"`
+	// Generations are the pictures being drawn from words (0.9.8, 生成图片): the
+	// requests recorded before they are sent, with the places kept for the images.
+	Generations []CanvasGeneration `json:"generations,omitempty"`
+	Revision    int                `json:"revision"`
+	CreatedAt   string             `json:"createdAt"`
+	UpdatedAt   string             `json:"updatedAt"`
 }
 
 // CanvasSummary is a row of the canvas list: no cards, so the list stays light.
@@ -216,6 +228,24 @@ func cleanCanvasName(s *Service, name string) (string, error) {
 
 // validCanvasID accepts the ids the page makes for cards and links.
 func validCanvasID(id string) bool { return validMediaID(id) && len(id) <= maxCanvasIDLen }
+
+// validBox says whether a card, or a place kept for an image, lies on the canvas:
+// a finite position inside the canvas and a size of more than nothing and no more
+// than maxCardSize.
+func validBox(x, y, w, h float64) bool {
+	return finite(x, y, w, h) && math.Abs(x) <= maxCanvasCoord && math.Abs(y) <= maxCanvasCoord &&
+		w > 0 && h > 0 && w <= maxCardSize && h <= maxCardSize
+}
+
+// distinctMediaIDs says whether every id is a valid media id and none repeats.
+func distinctMediaIDs(ids []string) bool {
+	for i, id := range ids {
+		if !validMediaID(id) || slices.Contains(ids[:i], id) {
+			return false
+		}
+	}
+	return true
+}
 
 func finite(v ...float64) bool {
 	for _, f := range v {
@@ -270,6 +300,9 @@ func (s *Service) checkCanvas(c *Canvas) error {
 		(c.Voice != "" && c.Voice != voiceFemale && c.Voice != voiceMale) || strings.ContainsFunc(c.VideoConnectionID+c.VideoModel, unicode.IsControl) {
 		return s.fail("canvas.videoLine.invalid")
 	}
+	if e := s.checkGenerations(c.Generations); e != nil {
+		return e
+	}
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
 	kinds := make(map[string]string, len(c.Cards))
 	scripts, shots, filmCards := 0, map[string]int{}, map[string]int{}
@@ -280,7 +313,7 @@ func (s *Service) checkCanvas(c *Canvas) error {
 		}
 		ids[card.ID] = true
 		kinds[card.ID] = card.Kind
-		if !finite(card.X, card.Y, card.W, card.H) || math.Abs(card.X) > maxCanvasCoord || math.Abs(card.Y) > maxCanvasCoord || card.W <= 0 || card.H <= 0 || card.W > maxCardSize || card.H > maxCardSize {
+		if !validBox(card.X, card.Y, card.W, card.H) {
 			return s.fail("canvas.card.range")
 		}
 		if e := s.checkCardFields(card); e != nil {
@@ -360,7 +393,7 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		return s.fail("canvas.card.kind")
 	}
 	foreign := (!isImage && card.AssetID != "") ||
-		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "")) ||
+		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "" || card.Pace != "" || card.ShotCount != 0 || card.ShotGot != 0)) ||
 		(!isShot && !isFilm && card.ScriptID != "") ||
 		(!isShot && (card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
 			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0)) ||
@@ -385,6 +418,12 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		}
 		if !validFingerprint(card.SplitAt) {
 			return s.fail("canvas.script.splitAt")
+		}
+		if !validPace(card.Pace) {
+			return s.fail("canvas.script.pace")
+		}
+		if card.ShotCount < 0 || card.ShotCount > maxShotsPerScript || card.ShotGot < 0 || card.ShotGot > maxShotsPerScript {
+			return s.fail("canvas.script.shotCount")
 		}
 		if card.SplitJob != "" && !validCanvasID(card.SplitJob) {
 			return s.fail("canvas.script.splitJob")
@@ -580,8 +619,10 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	// == cannot compare), and so do the 出图设置.
 	layoutSame := stored.Ratio == c.Ratio && stored.ImageConnectionID == c.ImageConnectionID && stored.ImageModel == c.ImageModel &&
 		stored.VideoConnectionID == c.VideoConnectionID && stored.VideoModel == c.VideoModel && stored.VideoResolution == c.VideoResolution && stored.Voice == c.Voice &&
-		slices.EqualFunc(stored.Cards, c.Cards, CanvasCard.same) && slices.Equal(stored.Links, c.Links)
+		slices.EqualFunc(stored.Cards, c.Cards, CanvasCard.same) && slices.Equal(stored.Links, c.Links) &&
+		slices.EqualFunc(stored.Generations, c.Generations, CanvasGeneration.same)
 	stored.Ratio, stored.Viewport, stored.Cards, stored.Links = c.Ratio, c.Viewport, c.Cards, c.Links
+	stored.Generations = c.Generations
 	stored.ImageConnectionID, stored.ImageModel = c.ImageConnectionID, c.ImageModel
 	stored.VideoConnectionID, stored.VideoModel, stored.VideoResolution, stored.Voice = c.VideoConnectionID, c.VideoModel, c.VideoResolution, c.Voice
 	stored.Revision++

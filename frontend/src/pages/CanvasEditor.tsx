@@ -32,6 +32,7 @@ import {
   App as AntApp,
   Alert,
   Button,
+  Dropdown,
   Modal,
   Popover,
   Select,
@@ -43,6 +44,7 @@ import {
   CheckOutlined,
   DeleteOutlined,
   DisconnectOutlined,
+  DownOutlined,
   ExpandOutlined,
   FileAddOutlined,
   LinkOutlined,
@@ -52,6 +54,7 @@ import {
   PlusOutlined,
   QuestionCircleOutlined,
   SettingOutlined,
+  ThunderboltOutlined,
   UploadOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -61,6 +64,7 @@ import {
   type Asset,
   type Canvas,
   type CanvasCard,
+  type CanvasGeneration,
   type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
@@ -85,14 +89,18 @@ import {
   cardSize,
   centerOf,
   fitView,
+  gridStyle,
   intersects,
+  isPinch,
   neighbourInDirection,
   newCardLongSide,
   pickTier,
   placeCards,
+  pushZoom,
   rectFrom,
   resizeFromCorner,
   sameView,
+  viewTransform,
   scaleCard,
   visibleRect,
   wheelIntent,
@@ -119,6 +127,7 @@ import {
   useCanvasSaver,
   type SaveState,
 } from "../canvas/useCanvasSaver";
+import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import {
   CanvasCardView,
   type FilmInfo,
@@ -161,6 +170,9 @@ import {
   mergeClipRequests,
   mergeRequestsCounted,
   newScriptCard,
+  paceOf,
+  clampShotCount,
+  shotCountOf,
   nextShotOf,
   ownStates,
   pendingClipRequests,
@@ -187,11 +199,29 @@ import {
   updateStates,
   VOICES,
   withDependents,
+  withSplitSettings,
   withFilmCard,
   yuan,
   type LinkRole,
+  type Pace,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
+import {
+  GenerateImageDialog,
+  type GenerateAnswer,
+} from "../canvas/GenerateImageDialog";
+import { GenerationSlot } from "../canvas/GenerationSlot";
+import {
+  MAX_GENERATIONS,
+  addMade,
+  generationProblem,
+  mergeGenerations,
+  openSlots,
+  pendingGenerationIds,
+  reserveSlots,
+  retryCount,
+  reuseSlots,
+} from "../canvas/generate";
 import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
 import type { SlotInfo } from "../canvas/LinkSlot";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
@@ -200,6 +230,7 @@ import { TOUR_BUBBLE, revealView } from "../canvas/tour";
 import { captureLastFrame } from "../canvas/frame";
 
 const NO_ASSETS = new Set<string>();
+const NO_IDS: string[] = [];
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -564,13 +595,6 @@ const cornerOf = (r: Rect, c: Corner): Pt => ({
   y: c === "nw" || c === "ne" ? r.y : r.y + r.h,
 });
 
-/** Spacing of the background dots in canvas units: coarser when zoomed out. */
-function gridStep(k: number) {
-  let step = 32;
-  while (step * k < 14) step *= 4;
-  return step;
-}
-
 function Editor({
   initial,
   onReload,
@@ -601,6 +625,20 @@ function Editor({
     "" | "pan" | "drag" | "resize" | "box"
   >("");
   const [picker, setPicker] = useState(false);
+  // 生成图片: the window (with the assets of the image cards that were selected
+  // when it opened) and the requests under way, which are kept with the canvas but
+  // not in the undo history (a picture that was paid for is never taken back).
+  // `again` is the request that did not come, when the window asks for it again.
+  const [genDialog, setGenDialog] = useState<{
+    selected: string[];
+    again?: CanvasGeneration;
+  } | null>(null);
+  const [generations, setGenerationsState] = useState<CanvasGeneration[]>(
+    initial.generations ?? [],
+  );
+  const gensRef = useRef(generations);
+  // The requests the program says were never sent (and the page believes it).
+  const [unsentGens, setUnsentGens] = useState<string[]>([]);
   // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
   const [slotTarget, setSlotTarget] = useState<string | null>(null);
   // The card the keyboard is on (the one stop of the cards in the Tab order).
@@ -692,6 +730,7 @@ function Editor({
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const boxEl = useRef<HTMLDivElement>(null);
   const cardEls = useRef(new Map<string, HTMLElement>());
   const tiers = useRef(new Map<string, Tier>());
@@ -725,15 +764,24 @@ function Editor({
     videoModel: lineRef.current.videoModel,
     videoResolution: lineRef.current.videoResolution,
     voice: lineRef.current.voice as Canvas["voice"],
+    generations: gensRef.current,
   }));
   const saverRef = useRef(saver);
   saverRef.current = saver;
+  const setGenerations = useCallback(
+    (next: CanvasGeneration[]) => {
+      gensRef.current = next;
+      setGenerationsState(next);
+      saver.markDirty();
+    },
+    [saver.markDirty],
+  );
   const conflict = saver.state === "conflict";
   live.current = {
     doc,
     selected,
     size,
-    picker: picker || slotTarget !== null,
+    picker: picker || slotTarget !== null || genDialog !== null,
     conflict,
     asking,
   };
@@ -770,18 +818,22 @@ function Editor({
   };
 
   // ---- viewport: one frame, one state update ----
-  const showView = useCallback(() => {
-    if (!frame.current)
-      frame.current = requestAnimationFrame(() => {
-        frame.current = 0;
-        setShown(view.current);
-      });
+  /** The zoom is on the move: the image sizes wait until it has rested. */
+  const armSettle = useCallback(() => {
     window.clearTimeout(settle.current);
     settle.current = window.setTimeout(
       () => setRest(view.current.k),
       SETTLE_MS,
     );
   }, []);
+  const showView = useCallback(() => {
+    if (!frame.current)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        setShown(view.current);
+      });
+    armSettle();
+  }, [armSettle]);
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
@@ -789,16 +841,35 @@ function Editor({
     },
     [],
   );
-  const moveView = useCallback(
+  const putView = useCallback(
     (next: View) => {
       // Nothing moved (the wheel at a zoom limit): nothing to save.
       if (sameView(view.current, next)) return;
       view.current = next;
+      // The layer is where the view says in the same frame as the move (a pinch
+      // or a slide takes effect at once); the page's state follows.
+      paintView(layer.current, stage.current, next);
       showView();
       saver.markDirty();
     },
     [showView, saver.markDirty],
   );
+  // ---- zoom glide (0.9.8; frontend/src/canvas/useZoomGlide.ts) ----
+  // The wheel, the buttons, the keys and the percentage glide to a target view.
+  // A pinch, a slide, a drag and every other move go through moveView, which
+  // stops the glide where it is. A glide frame only moves the layer; the view
+  // state and the saved view follow, and the image sizes after the zoom rests.
+  const { glideTo, moveView, stopGlide, glideBase } = useZoomGlide({
+    view,
+    layer,
+    stage,
+    putView,
+    moved: useCallback(() => {
+      armSettle();
+      saver.markDirty();
+    }, [armSettle, saver.markDirty]),
+    commit: useCallback(() => setShown(view.current), []),
+  });
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -843,11 +914,25 @@ function Editor({
       if (intent.kind === "pan") {
         // A trackpad slide: the canvas follows the fingers.
         moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
-      } else {
+      } else if (isPinch(e.deltaY, e.deltaMode, e.ctrlKey) || gesture.current) {
+        // A pinch follows the fingers at once, and so does a wheel step in the
+        // middle of a drag (the dragged thing is held to the pointer).
         moveView(
           zoomAround(
             v,
             v.k * intent.factor,
+            e.clientX - r.left,
+            e.clientY - r.top,
+          ),
+        );
+      } else {
+        // A wheel step glides: the target moves on from where the last one
+        // was heading, with the point under the cursor staying under it.
+        glideTo(
+          pushZoom(
+            v,
+            glideBase(),
+            intent.factor,
             e.clientX - r.left,
             e.clientY - r.top,
           ),
@@ -865,7 +950,7 @@ function Editor({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [moveView]);
+  }, [moveView, glideTo]);
 
   // ---- document changes ----
   const select = useCallback((next: Set<string>) => {
@@ -1093,6 +1178,41 @@ function Editor({
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
     if (assets?.length) addAssets(assets);
   };
+  // The toolbar's 添加图片 menu, top to bottom. Another way of getting a picture
+  // onto the canvas is one more entry here.
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const addImageItems: {
+    key: string;
+    icon: ReactNode;
+    label: string;
+    disabled?: boolean;
+    run: () => void;
+  }[] = [
+    {
+      key: "works",
+      icon: <PictureOutlined aria-hidden="true" />,
+      label: t("canvas.add"),
+      run: () => setPicker(true),
+    },
+    {
+      key: "generate",
+      icon: <ThunderboltOutlined aria-hidden="true" />,
+      label: t("canvas.generateImage"),
+      run: () => void openGenerate(),
+    },
+    {
+      key: "import",
+      icon: actions.busy ? (
+        <LoadingOutlined aria-hidden="true" />
+      ) : (
+        <UploadOutlined aria-hidden="true" />
+      ),
+      label: t("canvas.import"),
+      disabled: actions.busy,
+      run: () => void importLocal(),
+    },
+  ];
 
   // ---- 文字稿 and 镜头: editing ----
   /** The shots of a script that is being split again are about to be replaced. */
@@ -1309,8 +1429,12 @@ function Editor({
       run.busy = false;
     }
   }, [takeSplits]);
+  // Split a script (again). `set` is a new 镜头节奏 or 镜头数 the customer picked
+  // on a card that is split already: it is asked about first (the same question
+  // as 更多 → 重新拆镜头), and only a yes saves it and splits by it. A no leaves
+  // the card as it was: nothing was written, so there is nothing to undo.
   const askSplit = useCallback(
-    (id: string) => {
+    (id: string, set?: { pace?: Pace; count?: number }) => {
       const card = hist.current.present.cards.find((c) => c.id === id);
       if (!card || card.kind !== "script") return;
       const text = card.text ?? "";
@@ -1350,16 +1474,44 @@ function Editor({
           {have > 0 && (
             <p>{t("canvas.split.confirmReplace", { count: have })}</p>
           )}
+          {set?.pace !== undefined && (
+            <p data-split-change="pace">
+              {t("canvas.split.confirmPace", {
+                pace: t(`canvas.pace.${set.pace}`),
+              })}
+            </p>
+          )}
+          {set?.count !== undefined && (
+            <p data-split-change="count">
+              {set.count > 0
+                ? t("canvas.split.confirmCount", { count: set.count })
+                : t("canvas.split.confirmNoCount", {
+                    pace: t(`canvas.pace.${paceOf(card)}`),
+                  })}
+            </p>
+          )}
         </>,
         async () => {
-          // What is on the card now is what is split.
+          // What is on the card now is what is split, with the new setting.
           const now = hist.current.present.cards.find((c) => c.id === id);
+          const mine = now?.kind === "script" ? now : null;
+          const pace = set?.pace ?? (mine ? paceOf(mine) : "moderate");
+          const wanted = mine
+            ? clampShotCount(mine.text ?? "", set?.count ?? shotCountOf(mine))
+                .value
+            : 0;
           const job = await call<CanvasSplit>(
             "StartSplit",
             initial.id,
             id,
-            now?.kind === "script" ? (now.text ?? "") : text,
+            mine ? (mine.text ?? "") : text,
+            // The 镜头节奏, and the 镜头数 as the text allows it.
+            pace,
+            wanted,
           );
+          // The new setting is not written now: the job carries the 镜头节奏 and
+          // the 镜头数 it was cut at, and they go on the card in the same undo
+          // step as the shots, so undo can never leave the two disagreeing.
           setSplits((old) => new Map(old).set(id, job));
         },
         false,
@@ -1392,7 +1544,11 @@ function Editor({
   const pollImages = useCallback(
     async (every = false) => {
       const present = hist.current.present;
-      const all = pendingRequests(present.cards);
+      // The images of the shots, and of the pictures drawn from words.
+      const all = [
+        ...pendingRequests(present.cards),
+        ...pendingGenerationIds(gensRef.current),
+      ];
       tracker.current.note(all);
       tracker.current.prune(new Set(all));
       const ids = every
@@ -1416,7 +1572,10 @@ function Editor({
       if (mine < polls.current.applied) return;
       polls.current.applied = mine;
       tracker.current.observe(states);
-      const live = new Set(pendingRequests(hist.current.present.cards));
+      const live = new Set([
+        ...pendingRequests(hist.current.present.cards),
+        ...pendingGenerationIds(gensRef.current),
+      ]);
       const known = updateStates(imageStatesRef.current, states, live);
       imageStatesRef.current = known;
       setImageStates(known);
@@ -1454,10 +1613,39 @@ function Editor({
           }),
           duration: 10,
         });
+      // Pictures drawn from words: each that arrived becomes an image card in its
+      // place, in every undo step (undoing never takes a paid picture back).
+      const gens = gensRef.current;
+      if (gens.length) {
+        const r = mergeGenerations(
+          hist.current.present.cards,
+          gens,
+          known,
+          guard,
+          () => crypto.randomUUID(),
+        );
+        if (r.generations !== gens) setGenerations(r.generations);
+        if (r.made.length) {
+          apply(mapAll(hist.current, (d) => addMade(d, r.made)));
+          setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
+        }
+        if (r.cut > 0) warnCardsMax();
+        // A request that failed, came to only some of its pictures, was never sent
+        // or is held back keeps its places and says so there (to retry or ignore).
+        setUnsentGens((old) =>
+          old.length === r.unsent.length &&
+          old.every((id, i) => id === r.unsent[i])
+            ? old
+            : r.unsent,
+        );
+      }
     },
-    [apply, notification, t],
+    [apply, notification, t, setGenerations, warnCardsMax],
   );
-  const requestKey = pendingRequests(doc.cards).join(",");
+  const requestKey = [
+    ...pendingRequests(doc.cards),
+    ...pendingGenerationIds(generations),
+  ].join(",");
   useEffect(() => {
     if (!requestKey) {
       setImageStates((old) => (old.size ? new Map() : old));
@@ -1582,6 +1770,127 @@ function Editor({
     },
     [actions, initial.id, notification, submitDraw, t],
   );
+  // ---- 生成图片: pictures drawn from words ----
+  // The request is written on the canvas first, with the places kept for its
+  // pictures, and saved; only then is it sent (so a program closed in between
+  // finds the images again). The window's button was the confirmation.
+  // `again` is a request that did not come, which this one takes the place of: its
+  // images that were not sent are stopped, and it draws into the same places when
+  // it asks for as many images in the same 画面比例.
+  const submitGenerate = useCallback(
+    async (a: GenerateAnswer, again?: CanvasGeneration) => {
+      const d = hist.current.present;
+      const others = gensRef.current.filter((g) => g.id !== again?.id);
+      if (others.length >= MAX_GENERATIONS) {
+        notification.warning({
+          message: t("canvas.gen.max", { max: MAX_GENERATIONS }),
+        });
+        return;
+      }
+      if (d.cards.length + a.count > MAX_CARDS) return warnCardsMax();
+      const id = crypto.randomUUID();
+      if (again) {
+        // The old request's images that were not sent (paused, for one) must never
+        // go out later: stop them while the request is still on the saved canvas.
+        try {
+          const end = await saverRef.current.flush();
+          if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
+          await call("CancelCanvasImage", initial.id, again.id);
+        } catch (e) {
+          notification.error({
+            message: t("ui.action.failed"),
+            description: canvasErrorText(e),
+            duration: 0,
+          });
+          return;
+        }
+      }
+      const slots =
+        (again && reuseSlots(again, a.count, a.ratio)) ||
+        reserveSlots({
+          count: a.count,
+          size: a.plan.size,
+          view: view.current,
+          area: live.current.size,
+          cards: d.cards,
+          generations: others,
+        });
+      sending.current.add(id);
+      tracker.current.note([id]);
+      setGenerations([
+        ...others,
+        {
+          id,
+          prompt: a.prompt,
+          count: a.count,
+          ratio: a.ratio,
+          ...(a.references.length ? { references: a.references } : {}),
+          slots,
+        },
+      ]);
+      setAnnouncement(t("canvas.gen.started", { count: a.count }));
+      try {
+        const end = await saverRef.current.flush();
+        if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
+        await call("GenerateCanvasImage", initial.id, id);
+      } catch (e) {
+        // Refused (or not saved): the new request goes, and the one it was to replace
+        // is back, so its places and its reason are not lost with it.
+        setGenerations([
+          ...gensRef.current.filter((g) => g.id !== id),
+          ...(again ? [again] : []),
+        ]);
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+          duration: 0,
+        });
+      } finally {
+        sending.current.delete(id);
+        void pollImages(true);
+      }
+    },
+    [initial.id, notification, pollImages, setGenerations, t, warnCardsMax],
+  );
+  /** Ignore a request that did not come: its places go, and what was not sent is stopped. */
+  const ignoreGeneration = useCallback(
+    async (g: CanvasGeneration) => {
+      try {
+        const end = await saverRef.current.flush();
+        if (end !== "saved") throw new Error(t("canvas.gen.notSaved"));
+        await call("CancelCanvasImage", initial.id, g.id);
+      } catch (e) {
+        notification.error({
+          message: t("ui.action.failed"),
+          description: canvasErrorText(e),
+          duration: 0,
+        });
+        return;
+      }
+      setGenerations(gensRef.current.filter((x) => x.id !== g.id));
+      setAnnouncement(t("canvas.gen.ignored"));
+    },
+    [initial.id, notification, setGenerations, t],
+  );
+  /** Ask again for a request that did not come: the window starts with what it asked. */
+  const retryGeneration = useCallback(async (g: CanvasGeneration) => {
+    await saverRef.current.flush();
+    setGenDialog({ selected: g.references ?? [], again: g });
+  }, []);
+  /** Open the window: the selected image cards are the 参考图 it starts with. */
+  const openGenerate = useCallback(async () => {
+    // The canvas's 生成设置 are read from the saved canvas.
+    await saverRef.current.flush();
+    const assets: string[] = [];
+    for (const c of hist.current.present.cards)
+      if (
+        c.kind === "image" &&
+        live.current.selected.has(c.id) &&
+        !assets.includes(c.assetID)
+      )
+        assets.push(c.assetID);
+    setGenDialog({ selected: assets });
+  }, []);
   /** Shots that are not waiting for images. */
   const idle = (cards: CanvasCard[], ids: string[]) =>
     ids.filter((id) => {
@@ -2054,6 +2363,35 @@ function Editor({
     [change, select, warnCardsMax],
   );
   /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
+  // The 镜头节奏 of a script: one undo step. 适中 is written as nothing, as
+  // it is for a script from before 0.9.8. Not while the script is being split
+  // (the card does not offer it; this is the same rule). A script that has its
+  // shots is asked about first: splitting again loses the images and clips.
+  const setPace = useCallback(
+    (id: string, pace: Pace) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || paceOf(card) === pace) return;
+      if (splits.get(id)?.state === "running") return;
+      if (shotsOf(d.cards, id).length > 0) return askSplit(id, { pace });
+      change(withSplitSettings(d, id, { pace }));
+    },
+    [askSplit, change, splits],
+  );
+  // The 镜头数 of a script: one undo step, and 0 takes it away. The same rule as
+  // the pace. The number has been moved into the range the text allows before it
+  // gets here.
+  const setShotCount = useCallback(
+    (id: string, count: number) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || shotCountOf(card) === count) return;
+      if (splits.get(id)?.state === "running") return;
+      if (shotsOf(d.cards, id).length > 0) return askSplit(id, { count });
+      change(withSplitSettings(d, id, { count }));
+    },
+    [askSplit, change, splits],
+  );
   const filmSet = useCallback(
     (id: string, patch: FilmPatch) => {
       const d = hist.current.present;
@@ -2208,6 +2546,8 @@ function Editor({
     change: editChange,
     endEdit,
     split: askSplit,
+    pace: setPace,
+    count: setShotCount,
     drawScript: (id) => {
       const cards = hist.current.present.cards;
       void askDraw(
@@ -2254,6 +2594,8 @@ function Editor({
       change: (...a) => handlers.current.change(...a),
       endEdit: (...a) => handlers.current.endEdit(...a),
       split: (...a) => handlers.current.split(...a),
+      pace: (...a) => handlers.current.pace(...a),
+      count: (...a) => handlers.current.count(...a),
       drawScript: (...a) => handlers.current.drawScript(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),
@@ -2398,22 +2740,21 @@ function Editor({
   const zoomTo = useCallback(
     (k: number) => {
       const area = live.current.size;
-      moveView(zoomAround(view.current, k, area.w / 2, area.h / 2));
+      // The middle of the viewport stays put. Steps count from where a glide
+      // under way is heading, so quick presses add up.
+      glideTo(zoomAround(view.current, k, area.w / 2, area.h / 2));
     },
-    [moveView],
+    [glideTo],
   );
   const zoomOut = useCallback(
-    () => zoomTo(view.current.k / ZOOM_STEP),
+    () => zoomTo(glideBase().k / ZOOM_STEP),
     [zoomTo],
   );
-  const zoomIn = useCallback(
-    () => zoomTo(view.current.k * ZOOM_STEP),
-    [zoomTo],
-  );
+  const zoomIn = useCallback(() => zoomTo(glideBase().k * ZOOM_STEP), [zoomTo]);
   const zoomReset = useCallback(() => zoomTo(1), [zoomTo]);
   const zoomFit = useCallback(
-    () => moveView(fitView(hist.current.present.cards, live.current.size)),
-    [moveView],
+    () => glideTo(fitView(hist.current.present.cards, live.current.size)),
+    [glideTo],
   );
 
   // ---- 新手指引 ----
@@ -2693,6 +3034,8 @@ function Editor({
     if (e.button !== 0 && e.button !== 1) return;
     const target = e.target as HTMLElement;
     if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
+    // Grabbing the canvas or a card stops a zoom glide where it is.
+    stopGlide();
     const el = e.currentTarget;
     const p = point(e);
     const w = world(p);
@@ -2837,6 +3180,7 @@ function Editor({
       g.moved = true;
       // The point that was grabbed stays under the pointer.
       view.current = { x: p.x - g.wx * k, y: p.y - g.wy * k, k };
+      paintView(layer.current, stage.current, view.current);
       showView();
     } else if (g.kind === "drag") {
       if (!g.moved && slow) return;
@@ -3236,14 +3580,14 @@ function Editor({
   if (openSlot) lastSlot.current = openSlot;
   const shownSlot = openSlot ?? lastSlot.current;
   const cardAt = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
-  const step = gridStep(shown.k);
-  const stageStyle: CSSProperties = {
-    backgroundSize: `${step * shown.k}px ${step * shown.k}px`,
-    backgroundPosition: `${shown.x - (step * shown.k) / 2}px ${shown.y - (step * shown.k) / 2}px`,
-  };
+  // The layer and the dots are placed by where the view is now, not by the last
+  // state: a glide moves them between two renders and a render must never put
+  // them back.
+  const viewNow = view.current;
+  const stageStyle: CSSProperties = gridStyle(viewNow);
   const layerStyle = {
-    transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.k})`,
-    "--k": shown.k,
+    transform: viewTransform(viewNow),
+    "--k": viewNow.k,
   } as CSSProperties;
   const percent = Math.round(shown.k * 100);
 
@@ -3332,24 +3676,53 @@ function Editor({
           <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
         </div>
         <div className="canvas-bar-actions">
-          <Tooltip title={tip(t("canvas.add"))}>
-            <Button
-              icon={<PictureOutlined aria-hidden="true" />}
-              aria-label={t("canvas.add")}
-              onClick={() => setPicker(true)}
+          <Tooltip title={tip(t("canvas.addImage"))}>
+            <Dropdown
+              trigger={["click"]}
+              placement="bottomLeft"
+              open={addMenuOpen}
+              onOpenChange={setAddMenuOpen}
+              // Enter or Space opens it with the first item ready, then the
+              // arrows move and Enter chooses; Esc closes it back on the button.
+              autoFocus
+              menu={{
+                items: addImageItems.map((item) => ({
+                  key: item.key,
+                  icon: item.icon,
+                  label: item.label,
+                  disabled: item.disabled,
+                })),
+                onClick: ({ key }) => {
+                  setAddMenuOpen(false);
+                  const item = addImageItems.find((i) => i.key === key);
+                  // The keyboard stays on the button (a dialog the item opens
+                  // gives it back there when it closes). Not inside this key
+                  // press: the Enter that chose the item would then press the
+                  // button too and open the menu again.
+                  window.setTimeout(() => {
+                    addButton.current?.focus({ preventScroll: true });
+                    item?.run();
+                  }, 0);
+                },
+              }}
             >
-              {label(t("canvas.add"))}
-            </Button>
-          </Tooltip>
-          <Tooltip title={tip(t("canvas.import"))}>
-            <Button
-              icon={<UploadOutlined aria-hidden="true" />}
-              aria-label={t("canvas.import")}
-              loading={actions.busy}
-              onClick={importLocal}
-            >
-              {label(t("canvas.import"))}
-            </Button>
+              <Button
+                ref={addButton}
+                icon={<PictureOutlined aria-hidden="true" />}
+                aria-label={t("canvas.addImage")}
+                aria-haspopup="menu"
+                aria-expanded={addMenuOpen}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && !addMenuOpen) {
+                    e.preventDefault();
+                    setAddMenuOpen(true);
+                  }
+                }}
+              >
+                {label(t("canvas.addImage"))}
+                <DownOutlined className="canvas-add-caret" aria-hidden="true" />
+              </Button>
+            </Dropdown>
           </Tooltip>
           <Tooltip title={tip(t("canvas.addScript"))}>
             <Button
@@ -3488,7 +3861,7 @@ function Editor({
           onAuxClick={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
         >
-          <div className="canvas-layer" style={layerStyle}>
+          <div ref={layer} className="canvas-layer" style={layerStyle}>
             <svg className="canvas-links" aria-hidden="true">
               {doc.links.map((l) => {
                 const a = cardAt.get(l.from);
@@ -3524,6 +3897,27 @@ function Editor({
               })}
             </svg>
             {visible}
+            {/* The places kept for pictures that are being made: not cards (they
+                cannot be selected or linked); a press goes through to the canvas. */}
+            {generations.flatMap((g) => {
+              const problem = sending.current.has(g.id)
+                ? null
+                : generationProblem(
+                    imageStates.get(g.id),
+                    unsentGens.includes(g.id),
+                  );
+              return openSlots(g).map((s, i) => (
+                <GenerationSlot
+                  key={`${g.id}:${(g.placed?.length ?? 0) + i}`}
+                  g={g}
+                  slot={s}
+                  first={i === 0}
+                  problem={problem}
+                  onRetry={(x) => void retryGeneration(x)}
+                  onIgnore={(x) => void ignoreGeneration(x)}
+                />
+              ));
+            })}
             {linkHint &&
               (() => {
                 const c = cardAt.get(linkHint.id);
@@ -3826,6 +4220,25 @@ function Editor({
           </div>
         )}
       </Modal>
+      <GenerateImageDialog
+        open={genDialog !== null}
+        canvasID={initial.id}
+        ratio={line.ratio}
+        selected={genDialog?.selected ?? NO_IDS}
+        start={
+          genDialog?.again && {
+            prompt: genDialog.again.prompt,
+            count: retryCount(genDialog.again),
+            ratio: genDialog.again.ratio,
+          }
+        }
+        onClose={() => setGenDialog(null)}
+        onConfirm={(answer) => {
+          const again = genDialog?.again;
+          setGenDialog(null);
+          void submitGenerate(answer, again);
+        }}
+      />
       <AssetPicker
         open={picker}
         onClose={() => setPicker(false)}

@@ -16,6 +16,8 @@ export function Backup():Promise<boolean>;
 
 export function CancelAgentAnalysis(arg1:string):Promise<void>;
 
+export function CancelCanvasImage(arg1:string,arg2:string):Promise<void>;
+
 export function CancelConnectionTest(arg1:string):Promise<void>;
 
 export function CancelFilm(arg1:string):Promise<void>;
@@ -35,6 +37,8 @@ export function CanvasFlushed():Promise<void>;
 export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotImageState>>;
 
 export function CanvasModelsReady():Promise<core.CanvasModels>;
+
+export function CanvasProgress():Promise<core.CanvasProgress>;
 
 export function ChangeDataDirectory(arg1:string):Promise<core.Summary>;
 
@@ -111,6 +115,8 @@ export function ForceQuit():Promise<void>;
 export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
+
+export function GenerateCanvasImage(arg1:string,arg2:string):Promise<void>;
 
 export function GenerateClips(arg1:string,arg2:Array<core.ClipRequest>,arg3:string):Promise<Array<core.ClipSubmitted>>;
 
@@ -199,6 +205,8 @@ export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
 export function OnboardingState():Promise<core.OnboardingState>;
 
 export function OpenDataDirectory():Promise<void>;
+
+export function PlanCanvasImage(arg1:string,arg2:core.CanvasImageInput):Promise<core.CanvasImagePlan>;
 
 export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
 
@@ -298,7 +306,7 @@ export function StartFilm(arg1:string,arg2:string):Promise<core.FilmState>;
 
 export function StartSmartGeneration(arg1:core.AgentInput,arg2:string):Promise<string>;
 
-export function StartSplit(arg1:string,arg2:string,arg3:string):Promise<core.CanvasSplit>;
+export function StartSplit(arg1:string,arg2:string,arg3:string,arg4:string,arg5:number):Promise<core.CanvasSplit>;
 
 export function StopBatch(arg1:string):Promise<void>;
 

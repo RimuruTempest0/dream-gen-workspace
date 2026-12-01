@@ -204,6 +204,12 @@ export type CanvasScriptCard = CanvasCardBase & {
   splitAt?: string;
   // The split job whose shots are on the canvas: a job found again is not put on twice.
   splitJob?: string;
+  // 镜头节奏 (0.9.8): the pace this script is split at; none means 适中.
+  pace?: "compact" | "moderate" | "relaxed";
+  // 镜头数 (0.9.8): how many shots the script was asked to be split into (none:
+  // the pace decides), and how many came out when that was not the number asked.
+  shotCount?: number;
+  shotGot?: number;
 };
 // 镜头 (0.9.1): the 旁白 is read only; candidates are asset ids, chosen is one
 // of them ("" means the first), requests are image request ids not yet merged.
@@ -263,6 +269,10 @@ export type CanvasSplit = {
   startedAt: string;
   finishedAt?: string;
   splitAt: string;
+  // The 镜头数 the script was asked to be split into (none: not asked).
+  wanted?: number;
+  // The 镜头节奏 it was cut at (none: a job from before 0.9.8).
+  pace?: "compact" | "moderate" | "relaxed";
   look?: string;
   shots?: SplitShot[];
   error?: string;
@@ -283,6 +293,44 @@ export type ShotImagePlan = {
   images: number;
   cut: number;
 };
+/** A place kept on the canvas for one picture that is being made (canvas units). */
+export type CanvasSlot = { x: number; y: number; w: number; h: number };
+/**
+ * 生成图片 (0.9.8; internal/core/canvas_generate.go): pictures drawn from words,
+ * written on the canvas before they are sent. `id` is the request id, `placed`
+ * the images that became cards already.
+ */
+export type CanvasGeneration = {
+  id: string;
+  prompt: string;
+  count: number;
+  ratio: string;
+  references?: string[];
+  slots: CanvasSlot[];
+  placed?: string[];
+};
+export type CanvasImageInput = {
+  count: number;
+  ratio: string;
+  references: string[];
+};
+export type CanvasImagePlan = {
+  line: CanvasImageLine;
+  size: string;
+  images: number;
+  references: number;
+  estimate: {
+    images: number;
+    medianMS?: number;
+    durationSamples?: number;
+    costPerImage?: number;
+    cost?: number;
+    costUnit?: string;
+    costSamples?: number;
+  };
+  /** Why the licence or quota would refuse the request (hosted edition). */
+  blocked?: string;
+};
 export type ShotImageRequest = {
   cardID: string;
   requestID: string;
@@ -300,6 +348,8 @@ export type ShotImageState = {
   assetIDs: string[];
   failed: number;
   error?: string;
+  /** Why the images still to come are held back, when none is being made. */
+  paused?: string;
 };
 // 片段 (0.9.2; internal/core/canvas_clips.go).
 export type CanvasVideoLine = {
@@ -405,6 +455,8 @@ export type Canvas = {
   viewport: { x: number; y: number; k: number };
   cards: CanvasCard[];
   links: CanvasLink[];
+  // Pictures being drawn from words (0.9.8); not part of the undo history.
+  generations?: CanvasGeneration[];
   // 出图设置 (0.9.1): the image service and model for 候选图; empty means the
   // line last used in 专业模式.
   imageConnectionID?: string;

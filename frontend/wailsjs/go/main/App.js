@@ -30,6 +30,10 @@ export function CancelAgentAnalysis(arg1) {
   return window['go']['main']['App']['CancelAgentAnalysis'](arg1);
 }
 
+export function CancelCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['CancelCanvasImage'](arg1, arg2);
+}
+
 export function CancelConnectionTest(arg1) {
   return window['go']['main']['App']['CancelConnectionTest'](arg1);
 }
@@ -68,6 +72,10 @@ export function CanvasImageStates(arg1) {
 
 export function CanvasModelsReady() {
   return window['go']['main']['App']['CanvasModelsReady']();
+}
+
+export function CanvasProgress() {
+  return window['go']['main']['App']['CanvasProgress']();
 }
 
 export function ChangeDataDirectory(arg1) {
@@ -220,6 +228,10 @@ export function GatewayHealth() {
 
 export function GatewayMonitor(arg1) {
   return window['go']['main']['App']['GatewayMonitor'](arg1);
+}
+
+export function GenerateCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['GenerateCanvasImage'](arg1, arg2);
 }
 
 export function GenerateClips(arg1, arg2, arg3) {
@@ -396,6 +408,10 @@ export function OnboardingState() {
 
 export function OpenDataDirectory() {
   return window['go']['main']['App']['OpenDataDirectory']();
+}
+
+export function PlanCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['PlanCanvasImage'](arg1, arg2);
 }
 
 export function PlanClips(arg1, arg2) {
@@ -594,8 +610,8 @@ export function StartSmartGeneration(arg1, arg2) {
   return window['go']['main']['App']['StartSmartGeneration'](arg1, arg2);
 }
 
-export function StartSplit(arg1, arg2, arg3) {
-  return window['go']['main']['App']['StartSplit'](arg1, arg2, arg3);
+export function StartSplit(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['StartSplit'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function StopBatch(arg1) {

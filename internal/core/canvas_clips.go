@@ -316,6 +316,7 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 	}
 	out := make([]ClipSubmitted, 0, len(reqs))
 	queued := 0
+	s.noteCanvasWorkLocked()
 	for _, r := range reqs {
 		res := ClipSubmitted{CardID: r.CardID, RequestID: r.RequestID}
 		job, ok := byShot[r.CardID]

@@ -374,8 +374,10 @@ func (a *App) DeleteCanvas(id string) error                  { return a.service.
 // Script, shots and 候选图 on the canvas (0.9.1; see internal/core/canvas_script.go
 // and canvas_images.go). The result of StartSplit waits in ListSplits until the
 // page has put it on the canvas and calls DismissSplit.
-func (a *App) StartSplit(canvasID, cardID, text string) (core.CanvasSplit, error) {
-	return a.service.StartSplit(canvasID, cardID, text)
+// pace is the 镜头节奏 of the script ("compact", "moderate", "relaxed" or ""); count is the
+// 镜头数 asked for (0 = not asked).
+func (a *App) StartSplit(canvasID, cardID, text, pace string, count int) (core.CanvasSplit, error) {
+	return a.service.StartSplit(canvasID, cardID, text, core.ShotPace(pace), count)
 }
 func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
 	return a.service.ListSplits(canvasID)
@@ -393,10 +395,27 @@ func (a *App) PlanShotImages(canvasID string, cardIDs []string) (core.ShotImageP
 func (a *App) GenerateShotImages(canvasID string, reqs []core.ShotImageRequest) ([]core.ShotImageSubmitted, error) {
 	return a.service.GenerateShotImages(canvasID, reqs)
 }
+
+// 生成图片 (0.9.8; internal/core/canvas_generate.go): the plan for the small window, and the
+// request, which must be recorded on the saved canvas first.
+func (a *App) PlanCanvasImage(canvasID string, in core.CanvasImageInput) (core.CanvasImagePlan, error) {
+	return a.service.PlanCanvasImage(canvasID, in)
+}
+func (a *App) GenerateCanvasImage(canvasID, requestID string) error {
+	return a.service.GenerateCanvasImage(canvasID, requestID)
+}
+
+// CancelCanvasImage stops the unsent images of a request that is given up (ignored or asked again).
+func (a *App) CancelCanvasImage(canvasID, requestID string) error {
+	return a.service.CancelCanvasImage(canvasID, requestID)
+}
 func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
 	return a.service.CanvasImageStates(requestIDs)
 }
-func (a *App) ScriptFingerprint(text string) string { return core.ScriptFingerprint(text) }
+
+// CanvasProgress is how far the canvas's current round of 出图, 片段 and 成片 is (the rail's ring).
+func (a *App) CanvasProgress() (core.CanvasProgress, error) { return a.service.CanvasProgress() }
+func (a *App) ScriptFingerprint(text string) string         { return core.ScriptFingerprint(text) }
 
 // 片段 on the canvas (0.9.2; see internal/core/canvas_clips.go). PlanClips gives the
 // numbers the confirmation shows and a token; GenerateClips must carry that token.
