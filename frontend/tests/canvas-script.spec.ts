@@ -16,6 +16,7 @@ import {
   addCandidates,
   applySplit,
   chosenOf,
+  clampShotCount,
   estimateShots,
   fingerprint,
   forgetRequests,
@@ -36,7 +37,9 @@ import {
   removeCards,
   SHOT_MAX_LINES,
   SHOT_MIN_LINES,
+  shotCountOf,
   shotLinesFor,
+  shotRange,
   shotSeconds,
   shotSize,
   shotsMaking,
@@ -900,4 +903,100 @@ test("a script with no 镜头节奏 is 适中, and a longer pace means fewer sho
   expect(mid.lo).toBeGreaterThan(loose.lo);
   expect(tight.hi).toBeGreaterThan(mid.hi);
   expect(mid.hi).toBeGreaterThan(loose.hi);
+});
+
+test("the range of shots a script can be cut into is the same as the program's", () => {
+  // The vectors of TestShotRange in internal/core/canvas_shotcount_test.go.
+  const piece = "字".repeat(30); // 6.67 seconds
+  const cases: [string, number, number][] = [
+    ["好", 1, 1],
+    ["第一句。第二句。", 1, 2],
+    ["清晨的海边，风很轻。".repeat(36), 8, 30],
+    ["清晨的海边风很轻。".repeat(36), 6, 30],
+    ["好。".repeat(40), 2, 30],
+    [`${piece}，`.repeat(3) + "完。", 2, 4],
+    ["字".repeat(3000), 1, 1],
+    ["word ".repeat(250) + ".", 1, 1],
+    ["It costs 3.5 million.", 1, 1],
+    ["一，二，三，四。", 1, 4],
+    ["第一行\n第二行\n第三行", 1, 3],
+    ["“好。”“好。”“好。”", 1, 3],
+  ];
+  for (const [text, lo, hi] of cases) {
+    const got = shotRange(text);
+    expect([got?.lo, got?.hi]).toEqual([lo, hi]);
+  }
+  for (const blank of ["", "  \n ", "﻿​"]) expect(shotRange(blank)).toBeNull();
+  // The least never passes the most, and the most is never over 30.
+  for (let len = 1; len <= 3000; len += 11) {
+    const got = shotRange("字，".repeat(len >> 1) + "好。".repeat(len / 6));
+    if (!got) continue;
+    expect(got.lo).toBeGreaterThanOrEqual(1);
+    expect(got.lo).toBeLessThanOrEqual(got.hi);
+    expect(got.hi).toBeLessThanOrEqual(30);
+  }
+});
+
+test("a number of shots that cannot be done is moved to the nearest that can", () => {
+  const text = "清晨的海边，风很轻。".repeat(36); // 8–30
+  const cases: [number, number, string][] = [
+    [0, 0, ""],
+    [8, 8, ""],
+    [12, 12, ""],
+    [30, 30, ""],
+    [3, 8, "low"],
+    [1, 8, "low"],
+    [31, 30, "high"],
+    [500, 30, "high"],
+  ];
+  for (const [asked, value, moved] of cases) {
+    const got = clampShotCount(text, asked);
+    expect([got.value, got.moved]).toEqual([value, moved]);
+    if (moved) expect([got.lo, got.hi]).toEqual([8, 30]);
+  }
+  // Two sentences can be two shots at the most.
+  const two = clampShotCount("第一句。第二句。", 12);
+  expect([two.value, two.moved, two.hi]).toEqual([2, "high", 2]);
+  // Nothing written: only the 1–30 of any script.
+  const none = clampShotCount("", 40);
+  expect([none.value, none.moved]).toEqual([30, "high"]);
+  // A decimal or a fraction is whole shots only; a negative asks for nothing.
+  expect(clampShotCount(text, 12.7).value).toBe(12);
+  expect(clampShotCount(text, -4).value).toBe(0);
+  expect(clampShotCount(text, Number.NaN).value).toBe(0);
+});
+
+test("a script remembers the number of shots it was asked for", () => {
+  expect(shotCountOf(script("稿"))).toBe(0);
+  expect(shotCountOf(script("稿", { shotCount: 12 }))).toBe(12);
+  // A value no program writes reads as nothing asked for.
+  expect(shotCountOf(script("稿", { shotCount: -3 }))).toBe(0);
+  expect(shotCountOf(script("稿", { shotCount: 99 }))).toBe(30);
+  expect(shotCountOf(script("稿", { shotCount: 2.5 }))).toBe(0);
+});
+
+test("a split puts what was asked for and what came out on the card", () => {
+  const doc = { cards: [script("甲。乙。丙。", { shotCount: 2 })], links: [] };
+  // Asked for 2, got 3: the card says so.
+  const off = applySplit(doc, job({ wanted: 2 }), id)!;
+  const card = off.cards[0] as CanvasScriptCard;
+  expect([card.shotCount, card.shotGot]).toEqual([2, 3]);
+  // The number asked for is the one the program held it to, not what was typed.
+  const moved = applySplit(
+    { cards: [script("甲。乙。丙。", { shotCount: 9 })], links: [] },
+    job({ wanted: 3 }),
+    id,
+  )!.cards[0] as CanvasScriptCard;
+  expect([moved.shotCount, moved.shotGot]).toEqual([3, undefined]);
+  // Got what was asked for: nothing to say.
+  const same = applySplit(doc, job({ wanted: 3 }), id)!.cards[0];
+  expect((same as CanvasScriptCard).shotGot).toBeUndefined();
+  // A split with no number asked for leaves no count and no note, and a note
+  // of an earlier split is gone.
+  const plain = applySplit(
+    { cards: [script("甲。乙。丙。", { shotGot: 4 })], links: [] },
+    job(),
+    id,
+  )!.cards[0] as CanvasScriptCard;
+  expect([plain.shotCount, plain.shotGot]).toEqual([undefined, undefined]);
 });

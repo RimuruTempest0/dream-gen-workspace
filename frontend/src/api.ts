@@ -206,6 +206,10 @@ export type CanvasScriptCard = CanvasCardBase & {
   splitJob?: string;
   // 镜头节奏 (0.9.8): the pace this script is split at; none means 适中.
   pace?: "compact" | "moderate" | "relaxed";
+  // 镜头数 (0.9.8): how many shots the script was asked to be split into (none:
+  // the pace decides), and how many came out when that was not the number asked.
+  shotCount?: number;
+  shotGot?: number;
 };
 // 镜头 (0.9.1): the 旁白 is read only; candidates are asset ids, chosen is one
 // of them ("" means the first), requests are image request ids not yet merged.
@@ -265,6 +269,8 @@ export type CanvasSplit = {
   startedAt: string;
   finishedAt?: string;
   splitAt: string;
+  // The 镜头数 the script was asked to be split into (none: not asked).
+  wanted?: number;
   look?: string;
   shots?: SplitShot[];
   error?: string;

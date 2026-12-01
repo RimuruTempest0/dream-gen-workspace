@@ -722,6 +722,8 @@ export namespace core {
 	    splitAt?: string;
 	    splitJob?: string;
 	    pace?: string;
+	    shotCount?: number;
+	    shotGot?: number;
 	    scriptID?: string;
 	    order?: number;
 	    narration?: string;
@@ -762,6 +764,8 @@ export namespace core {
 	        this.splitAt = source["splitAt"];
 	        this.splitJob = source["splitJob"];
 	        this.pace = source["pace"];
+	        this.shotCount = source["shotCount"];
+	        this.shotGot = source["shotGot"];
 	        this.scriptID = source["scriptID"];
 	        this.order = source["order"];
 	        this.narration = source["narration"];
@@ -927,6 +931,7 @@ export namespace core {
 	    startedAt: string;
 	    finishedAt?: string;
 	    splitAt: string;
+	    wanted?: number;
 	    look?: string;
 	    shots?: SplitShot[];
 	    error?: string;
@@ -944,6 +949,7 @@ export namespace core {
 	        this.startedAt = source["startedAt"];
 	        this.finishedAt = source["finishedAt"];
 	        this.splitAt = source["splitAt"];
+	        this.wanted = source["wanted"];
 	        this.look = source["look"];
 	        this.shots = this.convertValues(source["shots"], SplitShot);
 	        this.error = source["error"];

@@ -165,6 +165,8 @@ import {
   mergeRequestsCounted,
   newScriptCard,
   paceOf,
+  clampShotCount,
+  shotCountOf,
   nextShotOf,
   ownStates,
   pendingClipRequests,
@@ -1393,8 +1395,11 @@ function Editor({
             initial.id,
             id,
             now?.kind === "script" ? (now.text ?? "") : text,
-            // The 镜头节奏 the card has now.
+            // The 镜头节奏 the card has now, and its 镜头数 as the text allows it.
             now?.kind === "script" ? paceOf(now) : "moderate",
+            now?.kind === "script"
+              ? clampShotCount(now.text ?? "", shotCountOf(now)).value
+              : 0,
           );
           setSplits((old) => new Map(old).set(id, job));
         },
@@ -2109,6 +2114,25 @@ function Editor({
     },
     [change, splits],
   );
+  // The 镜头数 of a script: one undo step, and 0 takes it away. The same rule as
+  // the pace: not while the script is being split or has its shots. The number has
+  // been moved into the range the text allows before it gets here.
+  const setShotCount = useCallback(
+    (id: string, count: number) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || shotCountOf(card) === count) return;
+      if (
+        splits.get(id)?.state === "running" ||
+        shotsOf(d.cards, id).length > 0
+      )
+        return;
+      const next: CanvasScriptCard = { ...card, shotCount: count };
+      if (count <= 0) delete next.shotCount;
+      change({ ...d, cards: d.cards.map((c) => (c.id === id ? next : c)) });
+    },
+    [change, splits],
+  );
   const filmSet = useCallback(
     (id: string, patch: FilmPatch) => {
       const d = hist.current.present;
@@ -2264,6 +2288,7 @@ function Editor({
     endEdit,
     split: askSplit,
     pace: setPace,
+    count: setShotCount,
     drawScript: (id) => {
       const cards = hist.current.present.cards;
       void askDraw(
@@ -2311,6 +2336,7 @@ function Editor({
       endEdit: (...a) => handlers.current.endEdit(...a),
       split: (...a) => handlers.current.split(...a),
       pace: (...a) => handlers.current.pace(...a),
+      count: (...a) => handlers.current.count(...a),
       drawScript: (...a) => handlers.current.drawScript(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),

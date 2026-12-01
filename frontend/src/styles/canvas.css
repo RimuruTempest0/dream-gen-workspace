@@ -1060,6 +1060,51 @@
 .doc-pace .doc-view[aria-pressed="false"]:disabled {
   opacity: 0.5;
 }
+/* The 镜头数 (0.9.8): a small field and the range that can be filled in. With a
+   number filled in the three choices of pacing are all greyed. */
+.doc-pace[data-count] .doc-view:disabled {
+  opacity: 0.45;
+}
+.doc-count-row {
+  gap: 6px;
+}
+.doc-count-input {
+  box-sizing: border-box;
+  width: 72px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.doc-count-input::placeholder {
+  color: var(--muted);
+}
+.doc-count-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.doc-count-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.doc-count-range {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-count-reason,
+.doc-count-miss {
+  margin: 0;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .doc-step {
   display: inline-flex;
   align-items: center;

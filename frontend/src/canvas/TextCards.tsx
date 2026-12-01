@@ -51,6 +51,7 @@ import {
   chosenClipOf,
   chosenOf,
   paceOf,
+  shotCountOf,
   type Pace,
 } from "./script";
 import { needsPick, type MainAction, type NextStep } from "./nextStep";
@@ -66,6 +67,8 @@ export type CardOps = {
   split: (id: string) => void;
   /** Set the 镜头节奏 of a 文字稿 card (one undo step). */
   pace: (id: string, pace: Pace) => void;
+  /** Set the 镜头数 of a 文字稿 card, 0 for none (one undo step). */
+  count: (id: string, count: number) => void;
   drawScript: (id: string) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
@@ -441,6 +444,8 @@ export const ScriptDoc = memo(function ScriptDoc({
         id={card.id}
         text={text}
         pace={paceOf(card)}
+        asked={shotCountOf(card)}
+        got={card.shotGot ?? 0}
         split={split}
         shotCount={shotCount}
         canDraw={canDraw}
@@ -496,6 +501,9 @@ type ScriptNextProps = {
   id: string;
   text: string;
   pace: Pace;
+  /** The 镜头数 the script was asked to be split into (0 = none), and how many came out when that was not it. */
+  asked: number;
+  got: number;
   split?: CanvasSplit;
   shotCount: number;
   canDraw: boolean;
@@ -518,6 +526,8 @@ function ScriptNext({
   id,
   text,
   pace,
+  asked,
+  got,
   split,
   shotCount,
   canDraw,
@@ -613,6 +623,9 @@ function ScriptNext({
         lock={running ? "running" : shotCount > 0 ? "done" : null}
         tab={tab}
         onPick={(p) => ops.pace(id, p)}
+        count={asked}
+        got={got}
+        onCount={(n) => ops.count(id, n)}
       />
       <div className="doc-status" data-nodrag>
         {left && <span>{left}</span>}

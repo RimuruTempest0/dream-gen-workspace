@@ -106,6 +106,12 @@ type CanvasCard struct {
 	// Pace is the 镜头节奏 this script is split at (0.9.8): "compact", "moderate"
 	// or "relaxed". "" is 适中, which is what a script saved before 0.9.8 has.
 	Pace string `json:"pace,omitempty"`
+	// ShotCount is how many shots the customer asked this script to be split into
+	// (0.9.8; 0 = not asked: the Pace decides). ShotGot is how many came out when
+	// that was not the number asked for, so the card can say "要求 N 个，拆出 M 个"
+	// (0 = it was as asked, or nothing was asked).
+	ShotCount int `json:"shotCount,omitempty"`
+	ShotGot   int `json:"shotGot,omitempty"`
 	// shot (镜头): the script card it belongs to, its number from 1, the 旁白
 	// (read only), the 画面说明, the estimated seconds, whether the 画面说明 needs
 	// checking, the 候选图 (asset ids), the chosen one ("" means the first), and
@@ -146,7 +152,7 @@ type CanvasCard struct {
 // same compares every field (a card holds lists, so == does not apply).
 func (a CanvasCard) same(b CanvasCard) bool {
 	return a.ID == b.ID && a.Kind == b.Kind && a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H &&
-		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt && a.SplitJob == b.SplitJob && a.Pace == b.Pace && a.Missed == b.Missed &&
+		a.AssetID == b.AssetID && a.Text == b.Text && a.Look == b.Look && a.SplitAt == b.SplitAt && a.SplitJob == b.SplitJob && a.Pace == b.Pace && a.ShotCount == b.ShotCount && a.ShotGot == b.ShotGot && a.Missed == b.Missed &&
 		a.ScriptID == b.ScriptID && a.Order == b.Order && a.Narration == b.Narration && a.Visual == b.Visual &&
 		a.Seconds == b.Seconds && a.Check == b.Check && a.Chosen == b.Chosen &&
 		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests) &&
@@ -363,7 +369,7 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		return s.fail("canvas.card.kind")
 	}
 	foreign := (!isImage && card.AssetID != "") ||
-		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "" || card.Pace != "")) ||
+		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "" || card.Pace != "" || card.ShotCount != 0 || card.ShotGot != 0)) ||
 		(!isShot && !isFilm && card.ScriptID != "") ||
 		(!isShot && (card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
 			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0)) ||
@@ -391,6 +397,9 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		}
 		if !validPace(card.Pace) {
 			return s.fail("canvas.script.pace")
+		}
+		if card.ShotCount < 0 || card.ShotCount > maxShotsPerScript || card.ShotGot < 0 || card.ShotGot > maxShotsPerScript {
+			return s.fail("canvas.script.shotCount")
 		}
 		if card.SplitJob != "" && !validCanvasID(card.SplitJob) {
 			return s.fail("canvas.script.splitJob")

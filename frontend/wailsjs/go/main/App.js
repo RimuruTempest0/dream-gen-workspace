@@ -594,8 +594,8 @@ export function StartSmartGeneration(arg1, arg2) {
   return window['go']['main']['App']['StartSmartGeneration'](arg1, arg2);
 }
 
-export function StartSplit(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['StartSplit'](arg1, arg2, arg3, arg4);
+export function StartSplit(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['StartSplit'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function StopBatch(arg1) {

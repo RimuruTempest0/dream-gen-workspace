@@ -197,13 +197,15 @@ const (
 	problemVisual   splitProblemKind = "visual"
 	problemTooMany  splitProblemKind = "tooMany"
 	problemTooLong  splitProblemKind = "tooLong"
+	problemCount    splitProblemKind = "count"
 )
 
 // splitProblem is what is wrong with a reply: it goes back to the AI 模型 as the
 // reason to try again, and to the customer when the second reply is wrong too.
 type splitProblem struct {
 	Kind    splitProblemKind
-	N       int    // shot number from 1
+	N       int    // shot number from 1 (for problemCount: the number of shots asked for)
+	Got     int    // problemCount: the number of shots in the reply
 	Excerpt string // the script text around the problem
 }
 
@@ -314,8 +316,15 @@ func splitLanguageRule(lang string) string {
 	return "语言：look 和 visual 用英文（English）写。narration 保持原文的语言和文字，不翻译。"
 }
 
-func splitRequest(lang, script, pace string) string {
-	return strings.Replace(splitInstruction, "{PACE}", paceBounds(pace).Rule, 1) + splitLanguageRule(lang) + "\n\n文字稿：\n" + script
+// splitRequest is the whole request. count > 0 (the 镜头数 the customer asked
+// for, 0.9.8) takes the place of what the pace says about how long a shot
+// usually is: the rule is then the number of shots.
+func splitRequest(lang, script, pace string, count int) string {
+	rule := paceBounds(pace).Rule
+	if count > 0 {
+		rule = fmt.Sprintf("正好切成 %d 个镜头，不能多也不能少。", count)
+	}
+	return strings.Replace(splitInstruction, "{PACE}", rule, 1) + splitLanguageRule(lang) + "\n\n文字稿：\n" + script
 }
 
 // ---- the 镜头节奏 (0.9.8) ---------------------------------------------------------
@@ -368,6 +377,49 @@ func shotEstimate(text, pace string) (lo, hi int, ok bool) {
 	return lo, max(lo, hi), true
 }
 
+// shotRange is the least and the most shots a script can be cut into (0.9.8),
+// for the 镜头数 a customer may ask for. The least is how many parts the text
+// falls into when it is cut only as much as the 15 seconds of a shot need (at
+// sentence ends, and a sentence that is still too long at commas: breakLong).
+// The most is how many pieces it has when it is cut at every sentence end and
+// every comma, and never more than 30. ok is false for a text with nothing in
+// it. The page makes the same numbers (shotRange in frontend/src/canvas/script.ts).
+func shotRange(text string) (lo, hi int, ok bool) {
+	text = normalizeScript(text)
+	if strings.TrimFunc(text, blank) == "" {
+		return 0, 0, false
+	}
+	parts, _ := breakLong(text)
+	fine := 0
+	for _, p := range pieces(text, strongPunct+weakPunct) {
+		if strings.TrimFunc(p, blank) != "" {
+			fine++
+		}
+	}
+	lo = min(maxShotsPerScript, max(1, len(parts)))
+	return lo, max(lo, min(maxShotsPerScript, fine)), true
+}
+
+// clampShotCount moves a 镜头数 that cannot be done to the nearest that can:
+// moved is "low" when it was under the least, "high" when over the most, and ""
+// when it stays. lo and hi are the range it was held to. 0 (not asked) stays 0.
+func clampShotCount(text string, n int) (value int, moved string, lo, hi int) {
+	if n <= 0 {
+		return 0, "", 0, 0
+	}
+	lo, hi, ok := shotRange(text)
+	if !ok {
+		lo, hi = 1, maxShotsPerScript
+	}
+	switch {
+	case n < lo:
+		return lo, "low", lo, hi
+	case n > hi:
+		return hi, "high", lo, hi
+	}
+	return n, "", lo, hi
+}
+
 // splitRetryNote is added to the request when the first reply did not do.
 func splitRetryNote(p splitProblem) string {
 	why := ""
@@ -386,6 +438,8 @@ func splitRetryNote(p splitProblem) string {
 		why = fmt.Sprintf("第 %d 个镜头的 visual 是空的。", p.N)
 	case problemTooMany:
 		why = "镜头超过了 30 个，请合并成不超过 30 个。"
+	case problemCount:
+		why = fmt.Sprintf("镜头个数不对：要求正好 %d 个镜头，你切成了 %d 个。", p.N, p.Got)
 	case problemTooLong:
 		why = fmt.Sprintf("第 %d 个镜头的 narration 念出来超过 15 秒，又没有句号或逗号可以切开：%s。请在句子的自然停顿处把它切成更短的镜头。", p.N, p.Excerpt)
 	}
@@ -481,6 +535,8 @@ func (s *Service) problemText(p splitProblem) string {
 		return s.msg("canvas.split.problem.tooLong", "n", p.N)
 	case problemTail:
 		return s.msg("canvas.split.problem.tail")
+	case problemCount:
+		return s.msg("canvas.split.problem.count", "want", p.N, "got", p.Got)
 	}
 	return s.msg("canvas.split.problem.tooMany", "max", maxShotsPerScript)
 }
@@ -488,11 +544,16 @@ func (s *Service) problemText(p splitProblem) string {
 // splitScript sends the script to the AI 模型 and returns the shots. The first
 // reply that does not match the script (or is not the JSON asked for) is sent
 // back once with the reason; a second one fails and nothing is returned.
-func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script, pace string) (SplitResult, error) {
+// With a count (the 镜头数 asked for) a reply whose words are right but whose
+// number of shots is not is sent back once as well; if the number is still not
+// the one asked for, that reply is taken (the page says what was asked for and
+// what came out), and so is the first one when the second is wrong in words.
+func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, script, pace string, count int) (SplitResult, error) {
 	script = normalizeScript(script)
-	request := splitRequest(lang, script, pace)
+	request := splitRequest(lang, script, pace, count)
 	note := ""
 	var last splitProblem
+	var spare *SplitResult
 	for attempt := 0; attempt < 2; attempt++ {
 		var result SplitResult
 		var problem *splitProblem
@@ -502,6 +563,10 @@ func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, scri
 				problem = p
 				return s.fail("canvas.split.badReply", "reason", s.problemText(*p))
 			}
+			if count > 0 && len(result.Shots) != count {
+				problem = &splitProblem{Kind: problemCount, N: count, Got: len(result.Shots)}
+				return s.fail("canvas.split.badReply", "reason", s.problemText(*problem))
+			}
 			return nil
 		})
 		if e == nil {
@@ -510,7 +575,14 @@ func (s *Service) splitScript(ctx context.Context, c Connection, key, lang, scri
 		if problem == nil {
 			return SplitResult{}, e
 		}
+		if problem.Kind == problemCount {
+			kept := result
+			spare = &kept
+		}
 		last, note = *problem, splitRetryNote(*problem)
+	}
+	if spare != nil {
+		return *spare, nil
 	}
 	return SplitResult{}, s.fail("canvas.split.failed", "reason", s.problemText(last))
 }
@@ -529,10 +601,13 @@ type CanvasSplit struct {
 	StartedAt  string `json:"startedAt"`
 	FinishedAt string `json:"finishedAt,omitempty"`
 	// SplitAt is the fingerprint of the text that was split.
-	SplitAt string      `json:"splitAt"`
-	Look    string      `json:"look,omitempty"`
-	Shots   []SplitShot `json:"shots,omitempty"`
-	Error   string      `json:"error,omitempty"`
+	SplitAt string `json:"splitAt"`
+	// Wanted is the 镜头数 the script was asked to be split into (0 = none): after
+	// the work is done the page compares it with the number of Shots.
+	Wanted int         `json:"wanted,omitempty"`
+	Look   string      `json:"look,omitempty"`
+	Shots  []SplitShot `json:"shots,omitempty"`
+	Error  string      `json:"error,omitempty"`
 }
 
 // CanvasModels tells which kinds of model a canvas can work with now: the page
@@ -560,7 +635,7 @@ func (s *Service) CanvasModelsReady() CanvasModels {
 // shots, and returns at once. It is the first of the three confirmed steps: it
 // costs a little AI 模型 money and draws no images. The text is what the page
 // shows now (it may not be saved yet); the shots are cut from exactly that.
-func (s *Service) StartSplit(canvasID, cardID, text, pace string) (CanvasSplit, error) {
+func (s *Service) StartSplit(canvasID, cardID, text, pace string, count int) (CanvasSplit, error) {
 	text = normalizeScript(text)
 	if !validCanvasID(canvasID) || !validCanvasID(cardID) {
 		return CanvasSplit{}, s.fail("canvas.card.id")
@@ -568,12 +643,18 @@ func (s *Service) StartSplit(canvasID, cardID, text, pace string) (CanvasSplit, 
 	if !validPace(pace) {
 		return CanvasSplit{}, s.fail("canvas.script.pace")
 	}
+	if count < 0 {
+		return CanvasSplit{}, s.fail("canvas.script.shotCount")
+	}
 	switch n := utf8.RuneCountInString(strings.TrimSpace(text)); {
 	case n < 1:
 		return CanvasSplit{}, s.fail("canvas.script.empty")
 	case utf8.RuneCountInString(text) > maxScriptRunes:
 		return CanvasSplit{}, s.fail("canvas.script.long", "max", maxScriptRunes)
 	}
+	// A number the script cannot be cut into is moved to the nearest that it can
+	// (the page has done the same and told the customer why).
+	count, _, _, _ = clampShotCount(text, count)
 	lang := s.Language()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -606,7 +687,7 @@ func (s *Service) StartSplit(canvasID, cardID, text, pace string) (CanvasSplit, 
 			return CanvasSplit{}, e
 		}
 	}
-	job := CanvasSplit{ID: NewID(), CanvasID: canvasID, CardID: cardID, State: "running", StartedAt: Now(), SplitAt: ScriptFingerprint(text)}
+	job := CanvasSplit{ID: NewID(), CanvasID: canvasID, CardID: cardID, State: "running", StartedAt: Now(), SplitAt: ScriptFingerprint(text), Wanted: count}
 	if e = s.store.Put("canvas_split", job.ID, job); e != nil {
 		return CanvasSplit{}, e
 	}
@@ -616,14 +697,14 @@ func (s *Service) StartSplit(canvasID, cardID, text, pace string) (CanvasSplit, 
 	s.splits[job.ID] = true
 	_ = s.store.appendLog("info", "image", "", s.msg("canvas.log.splitStarted"))
 	s.workers.Add(1)
-	go s.runSplit(job, c, key, lang, text, pace)
+	go s.runSplit(job, c, key, lang, text, pace, count)
 	return job, nil
 }
 
-func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text, pace string) {
+func (s *Service) runSplit(job CanvasSplit, c Connection, key, lang, text, pace string, count int) {
 	defer s.workers.Done()
 	ctx, cancel := context.WithTimeout(s.ctx, splitTimeout)
-	result, e := s.splitScript(ctx, c, key, lang, text, pace)
+	result, e := s.splitScript(ctx, c, key, lang, text, pace, count)
 	cancel()
 	if s.ctx.Err() != nil {
 		return // closing: the job is shown as interrupted when the program starts again

@@ -88,7 +88,7 @@ func TestSplitProbe(t *testing.T) {
 	for i, sc := range splitProbeScripts {
 		started := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), splitTimeout)
-		res, err := s.splitScript(ctx, c, key, sc.lang, sc.text, "")
+		res, err := s.splitScript(ctx, c, key, sc.lang, sc.text, "", 0)
 		cancel()
 		file := map[string]any{"name": sc.name, "lang": sc.lang, "script": sc.text, "seconds": time.Since(started).Seconds()}
 		if err != nil {
