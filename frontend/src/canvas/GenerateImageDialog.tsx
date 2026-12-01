@@ -94,8 +94,13 @@ function GenerateForm({
   const asked = useRef(0);
   // The window takes the keyboard when it has opened; the words come first.
   const promptBox = useRef<TextAreaRef>(null);
+  const form = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const id = window.setTimeout(() => promptBox.current?.focus(), 150);
+    const id = window.setTimeout(() => {
+      // Not when the keyboard is already on one of the fields (someone was quick).
+      if (!form.current?.contains(document.activeElement))
+        promptBox.current?.focus();
+    }, 150);
     return () => window.clearTimeout(id);
   }, []);
   const refKey = refs.join(",");
@@ -121,7 +126,7 @@ function GenerateForm({
   const n = Math.min(MAX_GENERATION_COUNT, Math.max(1, count || 1));
   const est = plan?.estimate;
   return (
-    <div className="canvas-gen-form">
+    <div className="canvas-gen-form" ref={form}>
       <div>
         <label htmlFor="canvas-gen-prompt">{t("canvas.gen.prompt")}</label>
         <Input.TextArea
