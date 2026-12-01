@@ -88,6 +88,11 @@ const savedScripts = async () => {
   return doc.cards.filter((c) => c.kind === "script");
 };
 const savedCount = async (n = 0) => (await savedScripts())[n]?.shotCount;
+/** How many shots the program has saved (the cards in view are fewer when some are out of it). */
+const savedShots = async () => {
+  const doc = await go<{ cards: { kind: string }[] }>("GetCanvas", canvasID);
+  return doc.cards.filter((c) => c.kind === "shot").length;
+};
 const split = async (n = 0) => {
   await scripts().nth(n).locator('[data-next-main="split"]').click();
   await page
@@ -114,7 +119,10 @@ test.beforeAll(async () => {
             .content,
         );
         asked.push(text);
-        const script = text.split("文字稿：\n")[1] ?? "";
+        // A request sent again has the reason added after the script: not part of it.
+        const script = (text.split("文字稿：\n")[1] ?? "").split(
+          "你上一次的回复有问题",
+        )[0];
         const sentences = script.match(/[^。！？]*[。！？]/g) ?? [script];
         // As many shots as the request says (one too few for as many replies as
         // the test wants); with no number, four sentences to a shot.
@@ -283,6 +291,7 @@ test("a number that cannot be done is moved to the nearest that can, and the rea
   await expect(reason()).toHaveCount(0);
   // Only digits go in.
   await field().click();
+  await field().press("Control+a");
   await field().pressSequentially("1a2.b");
   await expect(field()).toHaveValue("12");
   // Escape gives the typing up: the field goes back to what the card has.
@@ -346,14 +355,15 @@ test("while a split runs the number cannot be changed, and the model is asked fo
 });
 
 test("after the split the number is still shown (changing it asks first), and there is nothing to say when it came out as asked", async () => {
-  await expect(page.locator(".canvas-card.is-shot")).toHaveCount(12);
+  await expect.poll(savedShots).toBe(12);
   await expect(pace()).toHaveAttribute("data-pace-split", "true");
   await expect(field()).toBeEnabled();
   await expect(field()).toHaveValue("12");
   await expect(estimate()).toHaveCount(0);
   await expect(reason()).toHaveCount(0);
   await expect(miss()).toHaveCount(0);
-  await expect(range()).not.toContainText("可填");
+  // The field can be filled in again (after a question): the range is still written.
+  await expect(range()).toHaveText("可填 8–30");
   const [card] = await savedScripts();
   expect(card.shotCount).toBe(12);
   expect(card.shotGot).toBeUndefined();
@@ -370,9 +380,7 @@ test("when the model does not give the number after one more try, the card says 
   wrongReplies = 99;
   const before = asked.length;
   await split(0);
-  await expect(page.locator(".canvas-card.is-shot")).toHaveCount(9, {
-    timeout: 20000,
-  });
+  await expect.poll(savedShots, { timeout: 20000 }).toBe(9);
   wrongReplies = 0;
   // Asked twice, the second time with the reason; what came out is kept.
   expect(asked.length - before).toBe(2);
@@ -401,9 +409,7 @@ test("the model gives the number on the second try: the first reply is not kept,
   wrongReplies = 1;
   const before = asked.length;
   await split(0);
-  await expect(page.locator(".canvas-card.is-shot")).toHaveCount(6, {
-    timeout: 20000,
-  });
+  await expect.poll(savedShots, { timeout: 20000 }).toBe(6);
   expect(asked.length - before).toBe(2);
   expect(asked[before + 1]).toContain("你上一次的回复有问题");
   expect(asked[before + 1]).toContain("要求正好 6 个镜头");

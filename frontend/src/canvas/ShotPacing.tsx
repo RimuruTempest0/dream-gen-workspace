@@ -196,7 +196,7 @@ export function ShotPacing({
           })}
         </p>
       )}
-      {shown > 0 && !lock && (
+      {shown > 0 && !lock && !done && (
         <p className="doc-pace-estimate" data-pace-estimate aria-live="polite">
           {t("canvas.count.estimate", {
             count: String(shown),

@@ -61,6 +61,11 @@ const savedScript = async () => {
   }>("GetCanvas", canvasID);
   return doc.cards.filter((c) => c.kind === "script")[0];
 };
+/** How many shots the program has saved (the cards in view are fewer when some are out of it). */
+const savedShots = async () => {
+  const doc = await go<{ cards: { kind: string }[] }>("GetCanvas", canvasID);
+  return doc.cards.filter((c) => c.kind === "shot").length;
+};
 /** Say yes in the confirm box, and wait until the split it started has put its shots on the card. */
 async function yes() {
   const before = (await savedScript()).splitJob;
@@ -180,7 +185,7 @@ test("a script is split at 紧凑 first (the usual flow, one question)", async (
   // The first split loses nothing: it does not say that it does.
   await expect(dialog()).not.toContainText("重新拆会丢掉");
   await yes();
-  await expect(shots()).toHaveCount(9);
+  await expect.poll(savedShots).toBe(9);
   expect(asked).toHaveLength(1);
   expect(asked[0]).toContain("3 到 6 秒一个镜头");
 });
@@ -201,7 +206,7 @@ test("after the split a new 镜头节奏 asks first, and no puts the card back a
   await expect(option("compact")).toHaveAttribute("aria-pressed", "true");
   await expect(option("relaxed")).toHaveAttribute("aria-pressed", "false");
   expect(asked).toHaveLength(1);
-  await expect(shots()).toHaveCount(9);
+  await expect.poll(savedShots).toBe(9);
   await saved();
   expect((await savedScript()).pace).toBe("compact");
   // The last step is still the split itself: one undo takes the shots away
@@ -210,7 +215,7 @@ test("after the split a new 镜头节奏 asks first, and no puts the card back a
   await expect(shots()).toHaveCount(0);
   await expect(option("compact")).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "重做" }).click();
-  await expect(shots()).toHaveCount(9);
+  await expect.poll(savedShots).toBe(9);
   await saved();
 });
 
@@ -223,7 +228,7 @@ test("yes saves the new 镜头节奏 and splits by it again", async () => {
   expect(asked[1]).not.toContain("3 到 6 秒");
   await expect(option("relaxed")).toHaveAttribute("aria-pressed", "true");
   await expect(option("compact")).toHaveAttribute("aria-pressed", "false");
-  await expect(shots()).toHaveCount(9);
+  await expect.poll(savedShots).toBe(9);
   await saved();
   expect((await savedScript()).pace).toBe("relaxed");
   await reopen();
@@ -234,32 +239,32 @@ test("yes saves the new 镜头节奏 and splits by it again", async () => {
 });
 
 test("a new 镜头数 asks first too: no puts the field back, yes splits into exactly that many", async () => {
-  await ask("6");
+  await ask("12");
   await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
-  await expect(dialog()).toContainText("新的镜头数：6");
+  await expect(dialog()).toContainText("新的镜头数：12");
   await no();
   await expect(dialog()).toHaveCount(0);
   await expect(field()).toHaveValue("");
   expect((await savedScript()).shotCount).toBeUndefined();
   expect(asked).toHaveLength(2);
   // The same number again, and yes.
-  await ask("6");
+  await ask("12");
   await yes();
   expect(asked).toHaveLength(3);
-  expect(asked[2]).toContain("正好切成 6 个镜头");
-  await expect(shots()).toHaveCount(6);
-  await expect(field()).toHaveValue("6");
+  expect(asked[2]).toContain("正好切成 12 个镜头");
+  await expect.poll(savedShots).toBe(12);
+  await expect(field()).toHaveValue("12");
   await expect(field()).toBeEnabled();
   // The pacing waits while a number is there.
   await expect(option("compact")).toBeDisabled();
   await saved();
-  expect((await savedScript()).shotCount).toBe(6);
+  expect((await savedScript()).shotCount).toBe(12);
 });
 
 test("更多 → 重新拆镜头 writes the same sentence and splits by what the card has now", async () => {
   await fromMore("重新拆镜头");
   await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
-  await expect(dialog()).toContainText("替换现有的 6 个镜头");
+  await expect(dialog()).toContainText("替换现有的 12 个镜头");
   // Nothing is being changed: no new setting is named.
   await expect(dialog()).not.toContainText("新的镜头");
   await no();
@@ -267,8 +272,8 @@ test("更多 → 重新拆镜头 writes the same sentence and splits by what the
   await fromMore("重新拆镜头");
   await yes();
   expect(asked).toHaveLength(4);
-  expect(asked[3]).toContain("正好切成 6 个镜头");
-  await expect(shots()).toHaveCount(6);
+  expect(asked[3]).toContain("正好切成 12 个镜头");
+  await expect.poll(savedShots).toBe(12);
 });
 
 test("clearing the number asks too, and splits by the pacing again", async () => {
@@ -279,7 +284,7 @@ test("clearing the number asks too, and splits by the pacing again", async () =>
   expect(asked).toHaveLength(5);
   expect(asked[4]).toContain("8 到 15 秒一个镜头");
   expect(asked[4]).not.toContain("正好切成");
-  await expect(shots()).toHaveCount(9);
+  await expect.poll(savedShots).toBe(9);
   await expect(field()).toHaveValue("");
   await expect(option("relaxed")).toBeEnabled();
   await saved();
