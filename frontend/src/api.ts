@@ -271,6 +271,8 @@ export type CanvasSplit = {
   splitAt: string;
   // The 镜头数 the script was asked to be split into (none: not asked).
   wanted?: number;
+  // The 镜头节奏 it was cut at (none: a job from before 0.9.8).
+  pace?: "compact" | "moderate" | "relaxed";
   look?: string;
   shots?: SplitShot[];
   error?: string;

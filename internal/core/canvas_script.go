@@ -609,10 +609,13 @@ type CanvasSplit struct {
 	SplitAt string `json:"splitAt"`
 	// Wanted is the 镜头数 the script was asked to be split into (0 = none): after
 	// the work is done the page compares it with the number of Shots.
-	Wanted int         `json:"wanted,omitempty"`
-	Look   string      `json:"look,omitempty"`
-	Shots  []SplitShot `json:"shots,omitempty"`
-	Error  string      `json:"error,omitempty"`
+	Wanted int `json:"wanted,omitempty"`
+	// Pace is the 镜头节奏 it was cut at: the page puts it on the script card in the
+	// same step as the shots (empty for a job from before 0.9.8: the card keeps its own).
+	Pace  ShotPace    `json:"pace,omitempty"`
+	Look  string      `json:"look,omitempty"`
+	Shots []SplitShot `json:"shots,omitempty"`
+	Error string      `json:"error,omitempty"`
 }
 
 // CanvasModels tells which kinds of model a canvas can work with now: the page
@@ -692,7 +695,7 @@ func (s *Service) StartSplit(canvasID, cardID, text string, pace ShotPace, count
 			return CanvasSplit{}, e
 		}
 	}
-	job := CanvasSplit{ID: NewID(), CanvasID: canvasID, CardID: cardID, State: "running", StartedAt: Now(), SplitAt: ScriptFingerprint(text), Wanted: count}
+	job := CanvasSplit{ID: NewID(), CanvasID: canvasID, CardID: cardID, State: "running", StartedAt: Now(), SplitAt: ScriptFingerprint(text), Wanted: count, Pace: pace}
 	if e = s.store.Put("canvas_split", job.ID, job); e != nil {
 		return CanvasSplit{}, e
 	}

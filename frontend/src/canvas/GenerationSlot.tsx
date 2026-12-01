@@ -1,6 +1,7 @@
 // A place kept on the canvas for a picture that is being drawn from words
 // (生成图片). While the request goes on it says "生成中". When it did not come
-// (failed, never sent, or held back) the places say so, and the first of them
+// (failed, came to only some of its pictures, never sent, or held back) the
+// places that no picture took say so, and the first of them
 // carries the reason and the two ways on: 重试 asks again (the window opens with
 // the same words), 忽略 takes the places away. Not a card: it cannot be selected
 // or linked, and a press anywhere but on the two buttons goes through to the canvas.
@@ -15,6 +16,11 @@ export function problemText(p: GenerationProblem) {
   switch (p.kind) {
     case "failed":
       return t("canvas.gen.failed", {
+        reason: p.error || t("ui.action.failed"),
+      });
+    case "short":
+      return t("canvas.gen.short", {
+        failed: p.failed,
         reason: p.error || t("ui.action.failed"),
       });
     case "unsent":

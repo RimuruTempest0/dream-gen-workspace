@@ -1017,6 +1017,25 @@ test("a split puts what was asked for and what came out on the card", () => {
   expect([plain.shotCount, plain.shotGot]).toEqual([undefined, undefined]);
 });
 
+test("a split puts the 镜头节奏 it was cut at on the card, in the same step as the shots", () => {
+  const doc = {
+    cards: [script("甲。乙。丙。", { pace: "compact", shotCount: 2 })],
+    links: [],
+  };
+  // The customer chose 舒缓 for a script that was split at 紧凑: it is the job
+  // that carries the choice, so the card and its shots cannot disagree.
+  const slow = applySplit(doc, job({ pace: "relaxed", wanted: 2 }), id)!;
+  const card = slow.cards[0] as CanvasScriptCard;
+  expect([card.pace, card.shotCount]).toEqual(["relaxed", 2]);
+  // 适中 is written as nothing.
+  const plain = applySplit(doc, job({ pace: "moderate" }), id)!
+    .cards[0] as CanvasScriptCard;
+  expect("pace" in plain).toBe(false);
+  // A job from before 0.9.8 has no pace: the card keeps its own.
+  const old = applySplit(doc, job(), id)!.cards[0] as CanvasScriptCard;
+  expect(old.pace).toBe("compact");
+});
+
 test("a new 镜头节奏 or 镜头数 for a script that is split is a card change: the defaults are written as nothing", () => {
   const doc = {
     cards: [

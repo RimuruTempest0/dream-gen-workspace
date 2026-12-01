@@ -478,6 +478,13 @@ export function applySplit(
     next.shotCount = job.wanted;
     if (job.shots?.length !== job.wanted) next.shotGot = job.shots?.length;
   }
+  // The 镜头节奏 it was cut at goes on the card with the shots, in this one step
+  // (a setting chosen for a split that was asked about first is kept here, so it
+  // never becomes a step the shots could disagree with).
+  if (job.pace) {
+    next.pace = job.pace;
+    if (job.pace === DEFAULT_PACE) delete next.pace;
+  }
   return {
     cards: [
       ...doc.cards

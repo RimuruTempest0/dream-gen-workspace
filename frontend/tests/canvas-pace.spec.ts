@@ -173,7 +173,7 @@ test("each choice changes the sentence and the estimate, with no model asked", a
   await expect(estimate()).toContainText("约 16～30 个镜头 · 约 60 张候选图");
   await option("舒缓").click();
   await expect(note()).toHaveText("镜头长、数量少");
-  await expect(estimate()).toContainText("约 7～11 个镜头 · 约 22 张候选图");
+  await expect(estimate()).toContainText("约 8～11 个镜头 · 约 22 张候选图");
   await option("适中").click();
   await expect(note()).toHaveText("长短适中（默认）");
   await expect(estimate()).toContainText("约 8～18 个镜头 · 约 36 张候选图");

@@ -202,9 +202,9 @@ test("a picture that arrives becomes a card in the next place, the others keep w
   expect(next.made[0]).toMatchObject({ assetID: "a2", x: 400 });
 });
 
-test("when all are there the request is over, and places never filled are given up", () => {
-  const g = gen("g1", 3);
-  const r = merge([g], [state("g1", "done", ["a1", "a2"], { failed: 1 })]);
+test("when all are there the request is over", () => {
+  const g = gen("g1", 2);
+  const r = merge([g], [state("g1", "done", ["a1", "a2"])]);
   expect(r.made.map((c) => c.assetID)).toEqual(["a1", "a2"]);
   expect(r.generations).toEqual([]);
   expect(pendingGenerationIds(r.generations)).toEqual([]);
@@ -232,22 +232,47 @@ test("a request nothing is known of is kept, and one never sent is kept and told
   expect(merge([g], [state("g1", "unsent")]).unsent).toEqual([]);
 });
 
-test("images that came when others did not are told, once, as the request ends", () => {
-  const r = merge(
-    [gen("g1", 3)],
-    [state("g1", "done", ["a1"], { failed: 2, error: "内容审核没通过" })],
+test("images that came when others did not: the places of the ones that did not stay, to be retried or ignored", () => {
+  const done = state("g1", "done", ["a1"], {
+    failed: 2,
+    error: "内容审核没通过",
+  });
+  const r = merge([gen("g1", 3)], [done]);
+  expect(r.made).toHaveLength(1);
+  expect(r.generations).toHaveLength(1);
+  expect(r.generations[0].placed).toEqual(["a1"]);
+  expect(openSlots(r.generations[0])).toHaveLength(2);
+  // A retry asks for just the missing images, into the same places.
+  expect(retryCount(r.generations[0])).toBe(2);
+  expect(reuseSlots(r.generations[0], 2, "9:16")).toEqual(
+    r.generations[0].slots.slice(1),
   );
+  // Asked again, nothing is put on twice and the list stays as it is.
+  const again = merge(r.generations, [done]);
+  expect(again.made).toEqual([]);
+  expect(again.generations).toBe(r.generations);
+  // A request whose pictures all came is over.
+  const whole = merge([gen("g2", 2)], [state("g2", "done", ["a1", "a2"])]);
+  expect(whole.generations).toEqual([]);
+});
+
+test("a request that is done with no failure gives up the places no picture came for", () => {
+  const r = merge([gen("g1", 3)], [state("g1", "done", ["a1"])]);
   expect(r.made).toHaveLength(1);
   expect(r.generations).toEqual([]);
-  expect(r.short).toEqual([{ id: "g1", failed: 2, error: "内容审核没通过" }]);
-  const whole = merge([gen("g2", 2)], [state("g2", "done", ["a1", "a2"])]);
-  expect(whole.short).toEqual([]);
 });
 
 test("what is wrong with a request that is not going on", () => {
   expect(generationProblem(undefined, false)).toBeNull();
   expect(generationProblem(state("g", "waiting"), false)).toBeNull();
   expect(generationProblem(state("g", "done", ["a"]), false)).toBeNull();
+  // Done, but some of the images did not come: the places left say why.
+  expect(
+    generationProblem(
+      state("g", "done", ["a"], { failed: 2, error: "内容审核没通过" }),
+      false,
+    ),
+  ).toEqual({ kind: "short", failed: 2, error: "内容审核没通过" });
   expect(
     generationProblem(state("g", "failed", [], { error: "余额不足" }), false),
   ).toEqual({ kind: "failed", error: "余额不足" });

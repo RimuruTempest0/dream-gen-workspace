@@ -208,6 +208,11 @@ func TestStartSplitSendsThePaceToTheModel(t *testing.T) {
 			t.Fatal(pace, e)
 		}
 		waitFor(t, "split "+string(pace), func() bool { j, _ := s.ListSplits(c.ID); return len(j) == 1 && j[0].State == "done" })
+		// The job says which pace it was cut at, so the page can put the setting on
+		// the card in the same step as the shots.
+		if j, _ := s.ListSplits(c.ID); j[0].Pace != pace {
+			t.Errorf("pace %q: the job says %q", pace, j[0].Pace)
+		}
 		llm.mu.Lock()
 		req := llm.requests[before]
 		llm.mu.Unlock()

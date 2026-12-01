@@ -8,8 +8,11 @@ import {
   ZOOM_MS,
   animateView,
   easeOut,
+  gridStep,
+  gridStyle,
   isPinch,
   pushZoom,
+  viewTransform,
   zoomAround,
   zoomDuration,
   type View,
@@ -142,4 +145,20 @@ test("only a trackpad pinch skips the glide", () => {
   // Without Ctrl it is never a pinch.
   expect(isPinch(-4, 0, false)).toBe(false);
   expect(isPinch(-100, 0, false)).toBe(false);
+});
+
+test("the layer and the dots behind it are put where the view says", () => {
+  const v: View = { x: -120.5, y: 40, k: 0.5 };
+  expect(viewTransform(v)).toBe("translate(-120.5px, 40px) scale(0.5)");
+  // The dots are 32 units apart, 16 pixels at 50 %, and start half a step back.
+  expect(gridStep(0.5)).toBe(32);
+  expect(gridStyle(v)).toEqual({
+    backgroundSize: "16px 16px",
+    backgroundPosition: "-128.5px 32px",
+  });
+  // Zoomed far out the dots get coarser: never closer than 14 pixels.
+  expect(gridStep(1)).toBe(32);
+  expect(gridStep(0.25)).toBe(128);
+  expect(gridStep(MIN_ZOOM)).toBe(512);
+  expect(gridStep(MIN_ZOOM) * MIN_ZOOM).toBeGreaterThanOrEqual(14);
 });

@@ -34,6 +34,8 @@ const imageRequests: { prompt: string; size: string; refs: number }[] = [];
 let hold = false;
 /** While set, the image service refuses every picture with this text. */
 let fail = "";
+/** The image service refuses this many of the next pictures, then works. */
+let failFirst = 0;
 const held: (() => void)[] = [];
 const release = () => {
   hold = false;
@@ -162,6 +164,10 @@ test.beforeAll(async () => {
         }
         imageRequests.push({ prompt, size, refs });
         if (fail) return reply(400, { error: { message: fail } });
+        if (failFirst > 0) {
+          failFirst -= 1;
+          return reply(400, { error: { message: "QA refused one picture" } });
+        }
         const send = () => reply(200, { data: [{ b64_json: fixture }] });
         if (hold) held.push(send);
         else send();
@@ -451,6 +457,46 @@ test("a request that failed keeps its places and says why; 重试 draws again wi
     expect(made[i].x).toBe(kept[0].slots[i].x);
     expect(made[i].y).toBe(kept[0].slots[i].y);
   }
+});
+
+test("a request that came to only some of its pictures keeps the places of the others; 重试 asks for just those", async () => {
+  await reset();
+  imageRequests.length = 0;
+  hold = false;
+  fail = "";
+  failFirst = 1;
+  await openGenerate();
+  await dialog().getByLabel("画面描述").fill("只出一张");
+  await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  const shortPlace = () => page.locator('[data-gen-problem="short"]');
+  await expect(shortPlace()).toHaveCount(1, { timeout: 30000 });
+  await expect(shortPlace()).toContainText("1 张没有生成成功");
+  await expect(shortPlace()).toContainText("QA refused one picture");
+  // The picture that came is a card; the place of the one that did not stays.
+  await expect(imageCards()).toHaveCount(3);
+  await expect(problem()).toHaveCount(1);
+  await expect(
+    shortPlace().getByRole("button", { name: /^忽略/ }),
+  ).toBeVisible();
+  await saved();
+  const kept = (await stored()).generations!;
+  expect(kept).toHaveLength(1);
+  // 重试 asks for the one missing picture, in the place that was kept.
+  failFirst = 0;
+  imageRequests.length = 0;
+  await shortPlace().getByRole("button", { name: /^重试/ }).click();
+  await expect(dialog().getByLabel("张数")).toHaveValue("1");
+  await dialog().getByRole("button", { name: "生成 1 张" }).click();
+  await expect(slots()).toHaveCount(0, { timeout: 30000 });
+  await expect(imageCards()).toHaveCount(4);
+  expect(imageRequests).toHaveLength(1);
+  await saved();
+  const now = await stored();
+  expect(now.generations ?? []).toHaveLength(0);
+  const made = now.cards.filter((c) => !["i1", "i2"].includes(c.id));
+  expect(made).toHaveLength(2);
+  expect(made[1].x).toBe(kept[0].slots[1].x);
+  expect(made[1].y).toBe(kept[0].slots[1].y);
 });
 
 test("ignoring a request that failed takes its places away", async () => {

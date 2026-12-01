@@ -172,6 +172,26 @@ export function sameView(a: View, b: View) {
   return a.x === b.x && a.y === b.y && a.k === b.k;
 }
 
+/** The CSS transform that puts the canvas layer where the view says. */
+export const viewTransform = (v: View) =>
+  `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+
+/** Spacing of the background dots in canvas units: coarser when zoomed out. */
+export function gridStep(k: number) {
+  let step = 32;
+  while (step * k < 14) step *= 4;
+  return step;
+}
+
+/** The dots behind the canvas for a view: their size and where they start. */
+export function gridStyle(v: View) {
+  const step = gridStep(v.k) * v.k;
+  return {
+    backgroundSize: `${step}px ${step}px`,
+    backgroundPosition: `${v.x - step / 2}px ${v.y - step / 2}px`,
+  };
+}
+
 /** The part of the canvas a viewport of the given size shows. */
 export function visibleRect(view: View, size: Size, margin = 0): Rect {
   const m = margin / view.k;

@@ -231,6 +231,16 @@ test("yes saves the new 镜头节奏 and splits by it again", async () => {
   await expect.poll(savedShots).toBe(9);
   await saved();
   expect((await savedScript()).pace).toBe("relaxed");
+  // The new setting and the new shots are one undo step: the setting never
+  // changes back while the shots stay cut by it.
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(option("compact")).toHaveAttribute("aria-pressed", "true");
+  await expect(option("relaxed")).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "重做" }).click();
+  await expect(option("relaxed")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(savedShots).toBe(9);
+  await saved();
+  expect((await savedScript()).pace).toBe("relaxed");
   await reopen();
   await expect(option("relaxed")).toHaveAttribute("aria-pressed", "true");
   // Picking the one it has is not a change: nothing is asked.

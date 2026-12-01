@@ -85,12 +85,11 @@ import { useLicense } from "../License";
 import { isVideoTrialBlocked } from "../licenseHelpers";
 import { useI18n, type MessageKey } from "../i18n";
 import {
-  ZOOM_MS,
   ZOOM_STEP,
-  animateView,
   cardSize,
   centerOf,
   fitView,
+  gridStyle,
   intersects,
   isPinch,
   neighbourInDirection,
@@ -101,11 +100,11 @@ import {
   rectFrom,
   resizeFromCorner,
   sameView,
+  viewTransform,
   scaleCard,
   visibleRect,
   wheelIntent,
   zoomAround,
-  zoomDuration,
   type Corner,
   type Direction,
   type Rect,
@@ -128,6 +127,7 @@ import {
   useCanvasSaver,
   type SaveState,
 } from "../canvas/useCanvasSaver";
+import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import {
   CanvasCardView,
   type FilmInfo,
@@ -595,13 +595,6 @@ const cornerOf = (r: Rect, c: Corner): Pt => ({
   y: c === "nw" || c === "ne" ? r.y : r.y + r.h,
 });
 
-/** Spacing of the background dots in canvas units: coarser when zoomed out. */
-function gridStep(k: number) {
-  let step = 32;
-  while (step * k < 14) step *= 4;
-  return step;
-}
-
 function Editor({
   initial,
   onReload,
@@ -737,6 +730,7 @@ function Editor({
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const boxEl = useRef<HTMLDivElement>(null);
   const cardEls = useRef(new Map<string, HTMLElement>());
   const tiers = useRef(new Map<string, Tier>());
@@ -824,18 +818,22 @@ function Editor({
   };
 
   // ---- viewport: one frame, one state update ----
-  const showView = useCallback(() => {
-    if (!frame.current)
-      frame.current = requestAnimationFrame(() => {
-        frame.current = 0;
-        setShown(view.current);
-      });
+  /** The zoom is on the move: the image sizes wait until it has rested. */
+  const armSettle = useCallback(() => {
     window.clearTimeout(settle.current);
     settle.current = window.setTimeout(
       () => setRest(view.current.k),
       SETTLE_MS,
     );
   }, []);
+  const showView = useCallback(() => {
+    if (!frame.current)
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        setShown(view.current);
+      });
+    armSettle();
+  }, [armSettle]);
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
@@ -848,65 +846,30 @@ function Editor({
       // Nothing moved (the wheel at a zoom limit): nothing to save.
       if (sameView(view.current, next)) return;
       view.current = next;
+      // The layer is where the view says in the same frame as the move (a pinch
+      // or a slide takes effect at once); the page's state follows.
+      paintView(layer.current, stage.current, next);
       showView();
       saver.markDirty();
     },
     [showView, saver.markDirty],
   );
-  // ---- zoom glide (0.9.8) ----
-  // The wheel, the buttons, the keys and the percentage set a target view and
-  // one requestAnimationFrame loop walks the view there in about 150 ms. A
-  // pinch, a slide, a drag and every other move go through moveView, which
-  // stops the glide where it is. Each frame only changes the layer's transform
-  // (and the grid behind it); the saved view and the image sizes follow the
-  // view as they always did (the settle timer in showView).
-  const glide = useRef<{ from: View; to: View; start: number } | null>(null);
-  const glideFrame = useRef(0);
-  const stopGlide = useCallback(() => {
-    cancelAnimationFrame(glideFrame.current);
-    glideFrame.current = 0;
-    glide.current = null;
-  }, []);
-  useEffect(() => stopGlide, [stopGlide]);
-  const moveView = useCallback(
-    (next: View) => {
-      stopGlide();
-      putView(next);
-    },
-    [stopGlide, putView],
-  );
-  const tick = useCallback(
-    (now: number) => {
-      const g = glide.current;
-      if (!g) return;
-      putView(animateView(g.from, g.to, now - g.start));
-      if (now - g.start >= ZOOM_MS) stopGlide();
-      else glideFrame.current = requestAnimationFrame(tick);
-    },
-    [putView, stopGlide],
-  );
-  /** Glide to `target` from where the view is now (at once with reduced motion). */
-  const glideTo = useCallback(
-    (target: View) => {
-      const reduced = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      if (zoomDuration(reduced) === 0 || sameView(view.current, target)) {
-        moveView(target);
-        return;
-      }
-      cancelAnimationFrame(glideFrame.current);
-      glide.current = {
-        from: view.current,
-        to: target,
-        start: performance.now(),
-      };
-      glideFrame.current = requestAnimationFrame(tick);
-    },
-    [moveView, tick],
-  );
-  /** The view a zoom step starts from: the glide's target while one is under way. */
-  const glideBase = () => glide.current?.to ?? view.current;
+  // ---- zoom glide (0.9.8; frontend/src/canvas/useZoomGlide.ts) ----
+  // The wheel, the buttons, the keys and the percentage glide to a target view.
+  // A pinch, a slide, a drag and every other move go through moveView, which
+  // stops the glide where it is. A glide frame only moves the layer; the view
+  // state and the saved view follow, and the image sizes after the zoom rests.
+  const { glideTo, moveView, stopGlide, glideBase } = useZoomGlide({
+    view,
+    layer,
+    stage,
+    putView,
+    moved: useCallback(() => {
+      armSettle();
+      saver.markDirty();
+    }, [armSettle, saver.markDirty]),
+    commit: useCallback(() => setShown(view.current), []),
+  });
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -1546,24 +1509,16 @@ function Editor({
             pace,
             wanted,
           );
-          // The split has started: only now the new setting is kept (as one
-          // step of its own, before the shots it makes).
-          if (set) {
-            const d = hist.current.present;
-            change(
-              withSplitSettings(d, id, {
-                ...(set.pace !== undefined ? { pace } : {}),
-                ...(set.count !== undefined ? { count: wanted } : {}),
-              }),
-            );
-          }
+          // The new setting is not written now: the job carries the 镜头节奏 and
+          // the 镜头数 it was cut at, and they go on the card in the same undo
+          // step as the shots, so undo can never leave the two disagreeing.
           setSplits((old) => new Map(old).set(id, job));
         },
         false,
         t("canvas.split.confirmOk"),
       );
     },
-    [actions, change, initial.id, notification, t],
+    [actions, initial.id, notification, t],
   );
   useEffect(() => {
     void refreshSplits();
@@ -1675,23 +1630,14 @@ function Editor({
           setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
         }
         if (r.cut > 0) warnCardsMax();
-        // A request that failed, was never sent or is held back keeps its places and
-        // says so there (to retry or ignore); only the pictures that did not come
-        // from a request that otherwise worked are told here, once.
+        // A request that failed, came to only some of its pictures, was never sent
+        // or is held back keeps its places and says so there (to retry or ignore).
         setUnsentGens((old) =>
           old.length === r.unsent.length &&
           old.every((id, i) => id === r.unsent[i])
             ? old
             : r.unsent,
         );
-        for (const s of r.short)
-          notification.warning({
-            message: t("canvas.gen.short", {
-              failed: s.failed,
-              reason: s.error || t("ui.action.failed"),
-            }),
-            duration: 0,
-          });
       }
     },
     [apply, notification, t, setGenerations, warnCardsMax],
@@ -3234,6 +3180,7 @@ function Editor({
       g.moved = true;
       // The point that was grabbed stays under the pointer.
       view.current = { x: p.x - g.wx * k, y: p.y - g.wy * k, k };
+      paintView(layer.current, stage.current, view.current);
       showView();
     } else if (g.kind === "drag") {
       if (!g.moved && slow) return;
@@ -3633,14 +3580,14 @@ function Editor({
   if (openSlot) lastSlot.current = openSlot;
   const shownSlot = openSlot ?? lastSlot.current;
   const cardAt = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
-  const step = gridStep(shown.k);
-  const stageStyle: CSSProperties = {
-    backgroundSize: `${step * shown.k}px ${step * shown.k}px`,
-    backgroundPosition: `${shown.x - (step * shown.k) / 2}px ${shown.y - (step * shown.k) / 2}px`,
-  };
+  // The layer and the dots are placed by where the view is now, not by the last
+  // state: a glide moves them between two renders and a render must never put
+  // them back.
+  const viewNow = view.current;
+  const stageStyle: CSSProperties = gridStyle(viewNow);
   const layerStyle = {
-    transform: `translate(${shown.x}px, ${shown.y}px) scale(${shown.k})`,
-    "--k": shown.k,
+    transform: viewTransform(viewNow),
+    "--k": viewNow.k,
   } as CSSProperties;
   const percent = Math.round(shown.k * 100);
 
@@ -3914,7 +3861,7 @@ function Editor({
           onAuxClick={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
         >
-          <div className="canvas-layer" style={layerStyle}>
+          <div ref={layer} className="canvas-layer" style={layerStyle}>
             <svg className="canvas-links" aria-hidden="true">
               {doc.links.map((l) => {
                 const a = cardAt.get(l.from);

@@ -81,12 +81,14 @@ export function reserveSlots(p: {
 /**
  * What is wrong with a request that is not going on, for its places to say (the
  * places stay on the canvas until the customer retries or ignores them): it
- * failed (`error` is why, from the image queue), it was never sent (only when
+ * failed (`error` is why, from the image queue), it came to some pictures but
+ * not all (`short`: `failed` of them did not come), it was never sent (only when
  * `unsent` says it is believed), or it is held back (`reason`, for example the
  * program was closed while it waited). Null when nothing is wrong.
  */
 export type GenerationProblem =
   | { kind: "failed"; error: string }
+  | { kind: "short"; failed: number; error: string }
   | { kind: "unsent" }
   | { kind: "paused"; reason: string };
 
@@ -96,6 +98,8 @@ export function generationProblem(
 ): GenerationProblem | null {
   if (!st) return null;
   if (st.state === "failed") return { kind: "failed", error: st.error ?? "" };
+  if (st.state === "done" && st.failed > 0)
+    return { kind: "short", failed: st.failed, error: st.error ?? "" };
   if (st.state === "unsent") return unsent ? { kind: "unsent" } : null;
   if (st.state === "waiting" && st.paused)
     return { kind: "paused", reason: st.paused };
@@ -121,18 +125,16 @@ export function reuseSlots(
   return count === open.length && ratio === old.ratio ? open : null;
 }
 
-/** A request that came to some pictures but not all: how many did not, and why. */
-export type ShortGeneration = { id: string; failed: number; error: string };
-
 /**
  * The requests after the states of their images were looked up. Pictures that
  * arrived become image cards in the next places (`made`, to be added in every
- * undo step); a request whose images are all there is over (`short` says when
- * some of them did not come). A request that failed, was never sent or is held
- * back stays with its places, for the customer to retry or ignore (`unsent` lists
- * the ones the guard believes were never sent). `cut` counts the pictures that
- * found the canvas full (they stay in 作品与素材). The same list comes back when
- * nothing changed.
+ * undo step); a request whose images are all there is over. A request that
+ * failed, was never sent or is held back stays with its places, for the customer
+ * to retry or ignore (`unsent` lists the ones the guard believes were never
+ * sent); so does one that came to some pictures but not all: the places of the
+ * ones that did not come stay with the reason (a retry asks for just those).
+ * `cut` counts the pictures that found the canvas full (they stay in 作品与素材).
+ * The same list comes back when nothing changed.
  */
 export function mergeGenerations(
   cards: CanvasCard[],
@@ -144,12 +146,10 @@ export function mergeGenerations(
   generations: CanvasGeneration[];
   made: CanvasCard[];
   unsent: string[];
-  short: ShortGeneration[];
   cut: number;
 } {
   const made: CanvasCard[] = [];
   const unsent: string[] = [];
-  const short: ShortGeneration[] = [];
   let cut = 0;
   let changed = false;
   const next: CanvasGeneration[] = [];
@@ -189,10 +189,10 @@ export function mergeGenerations(
       });
       placed.push(asset);
     }
-    if (st.state === "done") {
-      changed = true; // every picture is there; the places never filled are given up
-      if (st.failed > 0)
-        short.push({ id: g.id, failed: st.failed, error: st.error ?? "" });
+    // Done: every picture is there. The places never filled are given up, unless
+    // an image failed: then they stay, with the reason, to retry or ignore.
+    if (st.state === "done" && !(st.failed > 0 && placed.length < g.count)) {
+      changed = true;
       continue;
     }
     if (placed.length !== (g.placed?.length ?? 0)) {
@@ -200,7 +200,7 @@ export function mergeGenerations(
       next.push({ ...g, placed });
     } else next.push(g);
   }
-  return { generations: changed ? next : gens, made, unsent, short, cut };
+  return { generations: changed ? next : gens, made, unsent, cut };
 }
 
 /** The cards that are not on the doc yet, added at the end (the same doc when none is). */

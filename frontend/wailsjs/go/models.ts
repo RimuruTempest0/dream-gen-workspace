@@ -1148,6 +1148,7 @@ export namespace core {
 	    finishedAt?: string;
 	    splitAt: string;
 	    wanted?: number;
+	    pace?: string;
 	    look?: string;
 	    shots?: SplitShot[];
 	    error?: string;
@@ -1166,6 +1167,7 @@ export namespace core {
 	        this.finishedAt = source["finishedAt"];
 	        this.splitAt = source["splitAt"];
 	        this.wanted = source["wanted"];
+	        this.pace = source["pace"];
 	        this.look = source["look"];
 	        this.shots = this.convertValues(source["shots"], SplitShot);
 	        this.error = source["error"];

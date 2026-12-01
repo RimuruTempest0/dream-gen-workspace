@@ -2621,6 +2621,25 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
   // Unthrottled and throttled results are judged separately.
   const results: Awaited<ReturnType<typeof measure>>[] = [];
   const slow: Awaited<ReturnType<typeof measure>>[] = [];
+  // "Show all cards" glides: wait until the layer has come to rest, so the pan
+  // below is the only thing that moves it.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let last = "";
+        let still = 0;
+        const look = () => {
+          const t = getComputedStyle(
+            document.querySelector(".canvas-layer")!,
+          ).transform;
+          still = t === last ? still + 1 : 0;
+          last = t;
+          if (still >= 5) done();
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
   const v0 = await view();
   results.push(
     await measure("pan, all 100 in view (90 moves)", (step) =>
