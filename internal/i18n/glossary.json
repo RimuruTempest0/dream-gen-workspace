@@ -27,6 +27,8 @@
     { "zh-CN": "语言模型", "en": "language model", "vi": "mô hình ngôn ngữ", "ja": "言語モデル", "ko": "언어 모델", "note": "Connection for script splitting, visual descriptions, prompt rewriting, and analysis." },
     { "zh-CN": "图片模型", "en": "image model", "vi": "mô hình ảnh", "ja": "画像モデル", "ko": "이미지 모델", "note": "Connection for image generation and editing." },
     { "zh-CN": "视频模型", "en": "video model", "vi": "mô hình video", "ja": "動画モデル", "ko": "동영상 모델", "note": "Connection for generating video clips." },
+    { "zh-CN": "镜头节奏", "en": "shot pacing", "vi": "nhịp độ cảnh quay", "ja": "ショットのテンポ", "ko": "샷 리듬", "note": "How long a script's shots run when it is split: tight (紧凑), medium (适中, the default) or relaxed (舒缓). Each script card keeps its own." },
+    { "zh-CN": "镜头数", "en": "number of shots", "vi": "số cảnh quay", "ja": "ショット数", "ko": "샷 수", "note": "The number of shots a customer may ask a script to be split into (optional); when filled in, the shot pacing does not apply. The range that can be filled in comes from the text." },
     { "zh-CN": "新手指引", "en": "Getting started", "vi": "Làm quen", "ja": "はじめかた", "ko": "시작하기", "note": "The walk-through on an empty canvas and its switch in the settings (onboarding). Never 'guide': that word is the mood guide (心境引导 / 引导模式)." }
   ],
   "avoid": [

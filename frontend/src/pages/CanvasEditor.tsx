@@ -85,15 +85,19 @@ import { useLicense } from "../License";
 import { isVideoTrialBlocked } from "../licenseHelpers";
 import { useI18n, type MessageKey } from "../i18n";
 import {
+  ZOOM_MS,
   ZOOM_STEP,
+  animateView,
   cardSize,
   centerOf,
   fitView,
   intersects,
+  isPinch,
   neighbourInDirection,
   newCardLongSide,
   pickTier,
   placeCards,
+  pushZoom,
   rectFrom,
   resizeFromCorner,
   sameView,
@@ -101,6 +105,7 @@ import {
   visibleRect,
   wheelIntent,
   zoomAround,
+  zoomDuration,
   type Corner,
   type Direction,
   type Rect,
@@ -134,6 +139,7 @@ import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import {
   DEFAULT_MUSIC_VOLUME,
+  DEFAULT_PACE,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
   MAX_CANDIDATES,
@@ -165,6 +171,9 @@ import {
   mergeClipRequests,
   mergeRequestsCounted,
   newScriptCard,
+  paceOf,
+  clampShotCount,
+  shotCountOf,
   nextShotOf,
   ownStates,
   pendingClipRequests,
@@ -194,6 +203,7 @@ import {
   withFilmCard,
   yuan,
   type LinkRole,
+  type Pace,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
 import {
@@ -825,7 +835,7 @@ function Editor({
     },
     [],
   );
-  const moveView = useCallback(
+  const putView = useCallback(
     (next: View) => {
       // Nothing moved (the wheel at a zoom limit): nothing to save.
       if (sameView(view.current, next)) return;
@@ -835,6 +845,60 @@ function Editor({
     },
     [showView, saver.markDirty],
   );
+  // ---- zoom glide (0.9.8) ----
+  // The wheel, the buttons, the keys and the percentage set a target view and
+  // one requestAnimationFrame loop walks the view there in about 150 ms. A
+  // pinch, a slide, a drag and every other move go through moveView, which
+  // stops the glide where it is. Each frame only changes the layer's transform
+  // (and the grid behind it); the saved view and the image sizes follow the
+  // view as they always did (the settle timer in showView).
+  const glide = useRef<{ from: View; to: View; start: number } | null>(null);
+  const glideFrame = useRef(0);
+  const stopGlide = useCallback(() => {
+    cancelAnimationFrame(glideFrame.current);
+    glideFrame.current = 0;
+    glide.current = null;
+  }, []);
+  useEffect(() => stopGlide, [stopGlide]);
+  const moveView = useCallback(
+    (next: View) => {
+      stopGlide();
+      putView(next);
+    },
+    [stopGlide, putView],
+  );
+  const tick = useCallback(
+    (now: number) => {
+      const g = glide.current;
+      if (!g) return;
+      putView(animateView(g.from, g.to, now - g.start));
+      if (now - g.start >= ZOOM_MS) stopGlide();
+      else glideFrame.current = requestAnimationFrame(tick);
+    },
+    [putView, stopGlide],
+  );
+  /** Glide to `target` from where the view is now (at once with reduced motion). */
+  const glideTo = useCallback(
+    (target: View) => {
+      const reduced = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      if (zoomDuration(reduced) === 0 || sameView(view.current, target)) {
+        moveView(target);
+        return;
+      }
+      cancelAnimationFrame(glideFrame.current);
+      glide.current = {
+        from: view.current,
+        to: target,
+        start: performance.now(),
+      };
+      glideFrame.current = requestAnimationFrame(tick);
+    },
+    [moveView, tick],
+  );
+  /** The view a zoom step starts from: the glide's target while one is under way. */
+  const glideBase = () => glide.current?.to ?? view.current;
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -879,11 +943,25 @@ function Editor({
       if (intent.kind === "pan") {
         // A trackpad slide: the canvas follows the fingers.
         moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
-      } else {
+      } else if (isPinch(e.deltaY, e.deltaMode, e.ctrlKey) || gesture.current) {
+        // A pinch follows the fingers at once, and so does a wheel step in the
+        // middle of a drag (the dragged thing is held to the pointer).
         moveView(
           zoomAround(
             v,
             v.k * intent.factor,
+            e.clientX - r.left,
+            e.clientY - r.top,
+          ),
+        );
+      } else {
+        // A wheel step glides: the target moves on from where the last one
+        // was heading, with the point under the cursor staying under it.
+        glideTo(
+          pushZoom(
+            v,
+            glideBase(),
+            intent.factor,
             e.clientX - r.left,
             e.clientY - r.top,
           ),
@@ -901,7 +979,7 @@ function Editor({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [moveView]);
+  }, [moveView, glideTo]);
 
   // ---- document changes ----
   const select = useCallback((next: Set<string>) => {
@@ -1430,6 +1508,11 @@ function Editor({
             initial.id,
             id,
             now?.kind === "script" ? (now.text ?? "") : text,
+            // The 镜头节奏 the card has now, and its 镜头数 as the text allows it.
+            now?.kind === "script" ? paceOf(now) : "moderate",
+            now?.kind === "script"
+              ? clampShotCount(now.text ?? "", shotCountOf(now)).value
+              : 0,
           );
           setSplits((old) => new Map(old).set(id, job));
         },
@@ -2231,6 +2314,44 @@ function Editor({
     [change, select, warnCardsMax],
   );
   /** A setting of a 成片 card: one undo step. A key set to undefined is taken away. */
+  // The 镜头节奏 of a script: one undo step. 适中 is written as nothing, as
+  // it is for a script from before 0.9.8. Not while the script is being split
+  // or has its shots (the card does not offer it; this is the same rule).
+  const setPace = useCallback(
+    (id: string, pace: Pace) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || paceOf(card) === pace) return;
+      if (
+        splits.get(id)?.state === "running" ||
+        shotsOf(d.cards, id).length > 0
+      )
+        return;
+      const next: CanvasScriptCard = { ...card, pace };
+      if (pace === DEFAULT_PACE) delete next.pace;
+      change({ ...d, cards: d.cards.map((c) => (c.id === id ? next : c)) });
+    },
+    [change, splits],
+  );
+  // The 镜头数 of a script: one undo step, and 0 takes it away. The same rule as
+  // the pace: not while the script is being split or has its shots. The number has
+  // been moved into the range the text allows before it gets here.
+  const setShotCount = useCallback(
+    (id: string, count: number) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || shotCountOf(card) === count) return;
+      if (
+        splits.get(id)?.state === "running" ||
+        shotsOf(d.cards, id).length > 0
+      )
+        return;
+      const next: CanvasScriptCard = { ...card, shotCount: count };
+      if (count <= 0) delete next.shotCount;
+      change({ ...d, cards: d.cards.map((c) => (c.id === id ? next : c)) });
+    },
+    [change, splits],
+  );
   const filmSet = useCallback(
     (id: string, patch: FilmPatch) => {
       const d = hist.current.present;
@@ -2385,6 +2506,8 @@ function Editor({
     change: editChange,
     endEdit,
     split: askSplit,
+    pace: setPace,
+    count: setShotCount,
     drawScript: (id) => {
       const cards = hist.current.present.cards;
       void askDraw(
@@ -2431,6 +2554,8 @@ function Editor({
       change: (...a) => handlers.current.change(...a),
       endEdit: (...a) => handlers.current.endEdit(...a),
       split: (...a) => handlers.current.split(...a),
+      pace: (...a) => handlers.current.pace(...a),
+      count: (...a) => handlers.current.count(...a),
       drawScript: (...a) => handlers.current.drawScript(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),
@@ -2575,22 +2700,21 @@ function Editor({
   const zoomTo = useCallback(
     (k: number) => {
       const area = live.current.size;
-      moveView(zoomAround(view.current, k, area.w / 2, area.h / 2));
+      // The middle of the viewport stays put. Steps count from where a glide
+      // under way is heading, so quick presses add up.
+      glideTo(zoomAround(view.current, k, area.w / 2, area.h / 2));
     },
-    [moveView],
+    [glideTo],
   );
   const zoomOut = useCallback(
-    () => zoomTo(view.current.k / ZOOM_STEP),
+    () => zoomTo(glideBase().k / ZOOM_STEP),
     [zoomTo],
   );
-  const zoomIn = useCallback(
-    () => zoomTo(view.current.k * ZOOM_STEP),
-    [zoomTo],
-  );
+  const zoomIn = useCallback(() => zoomTo(glideBase().k * ZOOM_STEP), [zoomTo]);
   const zoomReset = useCallback(() => zoomTo(1), [zoomTo]);
   const zoomFit = useCallback(
-    () => moveView(fitView(hist.current.present.cards, live.current.size)),
-    [moveView],
+    () => glideTo(fitView(hist.current.present.cards, live.current.size)),
+    [glideTo],
   );
 
   // ---- 新手指引 ----
@@ -2870,6 +2994,8 @@ function Editor({
     if (e.button !== 0 && e.button !== 1) return;
     const target = e.target as HTMLElement;
     if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
+    // Grabbing the canvas or a card stops a zoom glide where it is.
+    stopGlide();
     const el = e.currentTarget;
     const p = point(e);
     const w = world(p);

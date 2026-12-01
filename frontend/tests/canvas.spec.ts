@@ -163,6 +163,10 @@ test.beforeAll(async () => {
   await go("SetOnboardingQA", "auto-off", 0, ["first-card", "box-select"]);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+  // The wheel, buttons and keys glide for 150 ms (0.9.8). The tests below read
+  // the view right after them, so they run with reduced motion (the view is at
+  // its target at once); the glide has its own tests, which switch it back.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   page.on("console", (m) => {
     // The tests open pages by changing the address, which the router did not
     // make, and say so when the editor holds unsaved changes; the program never
@@ -174,7 +178,11 @@ test.beforeAll(async () => {
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
   assets = await seed(6);
 });
+test.afterEach(async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" }).catch(() => {});
+});
 test.afterAll(async () => {
+  await page.emulateMedia({ reducedMotion: null }).catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await browser?.close();
@@ -689,6 +697,276 @@ test("the wheel zooms around the cursor within 10% to 400%", async () => {
     expect(b.y).toBeGreaterThanOrEqual(stage.y - 1);
     expect(b.y + b.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
   }
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+// ---- the zoom glide (0.9.8) ----
+// Every animation frame's layer transform (view) and the time since `run`
+// began, until `ms` after it ended.
+type Sample = { t: number; x: number; y: number; k: number };
+async function sampleView(run: () => Promise<void>, ms = 450) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __s: Sample[]; __sr: boolean };
+    w.__s = [];
+    w.__sr = true;
+    const t0 = performance.now();
+    const loop = (now: number) => {
+      if (!w.__sr) return;
+      const m = new DOMMatrix(
+        getComputedStyle(document.querySelector(".canvas-layer")!).transform,
+      );
+      w.__s.push({ t: now - t0, x: m.e, y: m.f, k: m.a });
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
+  await run();
+  await page.waitForTimeout(ms);
+  return page.evaluate(() => {
+    const w = window as unknown as { __s: Sample[]; __sr: boolean };
+    w.__sr = false;
+    return w.__s;
+  });
+}
+// The frames between the first and the last change of the zoom.
+const moving = (s: Sample[]) => {
+  const first = s.findIndex((v, i) => i > 0 && v.k !== s[0].k);
+  let last = first;
+  s.forEach((v, i) => {
+    if (i > 0 && v.k !== s[i - 1].k) last = i;
+  });
+  return first < 0 ? [] : s.slice(first - 1, last + 1);
+};
+
+test("the wheel glides about 150 ms to its target with the cursor's point held, then the view is saved", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  await expect(cards().first()).toBeVisible();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect(page.locator(".canvas-zoom-level")).toHaveText("100%");
+  await saved();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  const cursor = {
+    x: stage.x + stage.width * 0.7,
+    y: stage.y + stage.height * 0.4,
+  };
+  const at = { x: cursor.x - stage.x, y: cursor.y - stage.y };
+  const v0 = await view();
+  const w0 = { x: (at.x - v0.x) / v0.k, y: (at.y - v0.y) / v0.k };
+  await page.mouse.move(cursor.x, cursor.y);
+  const s = await sampleView(() => page.mouse.wheel(0, -300));
+  const target = Math.exp(300 * 0.0015);
+  const run = moving(s);
+  // It really glides: several frames between the start and the target.
+  expect(run.length).toBeGreaterThan(3);
+  const span = run[run.length - 1].t - run[0].t;
+  expect(span).toBeGreaterThan(60);
+  expect(span).toBeLessThan(400);
+  // Eased out: never going back, and ending on the target.
+  for (let i = 1; i < run.length; i++)
+    expect(run[i].k).toBeGreaterThanOrEqual(run[i - 1].k);
+  expect(s[s.length - 1].k).toBeCloseTo(target, 3);
+  // The canvas point under the cursor stays under it in every frame.
+  for (const v of s) {
+    expect((at.x - v.x) / v.k).toBeCloseTo(w0.x, 0);
+    expect((at.y - v.y) / v.k).toBeCloseTo(w0.y, 0);
+  }
+  await expect(page.locator(".canvas-zoom-level")).toHaveText(
+    `${Math.round(target * 100)}%`,
+  );
+  // At rest the view is saved, and the cards pick the image size they need.
+  await saved();
+  await expect
+    .poll(async () => (await stored()).viewport.k)
+    .toBeCloseTo(target, 3);
+  const img = cards().first().locator("img");
+  const px = await img.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return Math.max(r.width, r.height) * devicePixelRatio;
+  });
+  if (![320, 1024].some((e) => Math.abs(px / e - 1) < 0.3))
+    await expect(img).toHaveAttribute(
+      "src",
+      new RegExp(
+        `size=${px > 1024 ? "full" : px > 320 ? "preview" : "thumb"}(&|$)`,
+      ),
+      { timeout: 5000 },
+    );
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+test("another wheel step during a glide pushes the target on and goes on from where the view is", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(stage.x + stage.width * 0.4, stage.y + 300);
+  const s = await sampleView(async () => {
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -100);
+  }, 600);
+  // Three notches add up to the three of them, as one glide: nothing restarts
+  // from the first view, nothing goes back.
+  expect(s[s.length - 1].k).toBeCloseTo(Math.exp(0.45), 3);
+  for (let i = 1; i < s.length; i++)
+    expect(s[i].k).toBeGreaterThanOrEqual(s[i - 1].k);
+  expect(moving(s).length).toBeGreaterThan(4);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+test("buttons, the percentage and the keys glide too, around the middle of the viewport", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  const mid = { x: stage.width / 2, y: stage.height / 2 };
+  const start = await view();
+  const w0 = { x: (mid.x - start.x) / start.k, y: (mid.y - start.y) / start.k };
+  // The button: a glide to 125 % with the middle held.
+  const s = await sampleView(() =>
+    page.getByRole("button", { name: "放大" }).click(),
+  );
+  expect(moving(s).length).toBeGreaterThan(3);
+  expect(s[s.length - 1].k).toBeCloseTo(1.25, 3);
+  for (const v of s) {
+    expect((mid.x - v.x) / v.k).toBeCloseTo(w0.x, 0);
+    expect((mid.y - v.y) / v.k).toBeCloseTo(w0.y, 0);
+  }
+  // Two quick presses add up from where the first is heading.
+  await page.getByRole("button", { name: "缩小" }).click();
+  await page.getByRole("button", { name: "缩小" }).click();
+  await expect(page.locator(".canvas-zoom-level")).toHaveText("80%");
+  // The percentage goes back to 100 % with a glide.
+  const back = await sampleView(() =>
+    page.getByRole("button", { name: "回到 100%" }).click(),
+  );
+  expect(moving(back).length).toBeGreaterThan(3);
+  expect(back[back.length - 1].k).toBeCloseTo(1, 3);
+  // The keys: + - 0 and 1 (all cards). Focus is on the canvas, not on a button.
+  const bg = await emptyPoint();
+  await page.mouse.click(bg.x, bg.y);
+  const plus = await sampleView(() => page.keyboard.press("+"));
+  expect(moving(plus).length).toBeGreaterThan(3);
+  expect(plus[plus.length - 1].k).toBeCloseTo(1.25, 3);
+  await page.keyboard.press("-");
+  await expect.poll(async () => (await view()).k).toBeCloseTo(1, 3);
+  await page.keyboard.press("+");
+  await expect.poll(async () => (await view()).k).toBeCloseTo(1.25, 3);
+  const zero = await sampleView(() => page.keyboard.press("0"));
+  expect(moving(zero).length).toBeGreaterThan(3);
+  expect(zero[zero.length - 1].k).toBeCloseTo(1, 3);
+  const fit = await sampleView(() => page.keyboard.press("1"));
+  const fitted = fit[fit.length - 1];
+  await expect.poll(async () => (await view()).k).toBeCloseTo(fitted.k, 4);
+  expect(fitted.k).toBeLessThanOrEqual(1);
+  for (let i = 0; i < 3; i++) {
+    const b = (await cards().nth(i).boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(stage.x - 1);
+    expect(b.x + b.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
+  }
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+test("a trackpad pinch and a slide take effect at once, and stop a glide in progress", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 200);
+  // A pinch (Ctrl + small steps): the new zoom is there in the next frame and
+  // does not move on afterwards.
+  await page.keyboard.down("Control");
+  const pinch = await sampleView(() => page.mouse.wheel(0, -20), 300);
+  await page.keyboard.up("Control");
+  const after = pinch.filter((v) => v.k !== 1);
+  expect(after.length).toBeGreaterThan(2);
+  expect(new Set(after.map((v) => v.k)).size).toBe(1);
+  expect(after[0].k).toBeCloseTo(Math.exp(0.2), 3);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect.poll(async () => (await view()).k).toBe(1);
+  // A slide (small steps, no Ctrl) pans at once, with no change of zoom.
+  const slide = await sampleView(() => page.mouse.wheel(-30, -20), 300);
+  expect(new Set(slide.map((v) => v.k)).size).toBe(1);
+  expect(new Set(slide.map((v) => v.x)).size).toBeLessThanOrEqual(2);
+  // A glide under way is stopped where it is by a pinch.
+  const k = await page.evaluate(async () => {
+    const stageEl = document.querySelector(".canvas-stage")!;
+    const r = stageEl.getBoundingClientRect();
+    const send = (deltaY: number, ctrlKey: boolean) =>
+      stageEl.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY,
+          ctrlKey,
+          clientX: r.left + r.width / 2,
+          clientY: r.top + 200,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const kOf = () =>
+      new DOMMatrix(
+        getComputedStyle(document.querySelector(".canvas-layer")!).transform,
+      ).a;
+    const frame = () =>
+      new Promise<void>((res) => requestAnimationFrame(() => res()));
+    send(-300, false);
+    await frame();
+    await frame();
+    await frame();
+    const mid = kOf();
+    send(-4, true);
+    await frame();
+    await frame();
+    const stopped = kOf();
+    await new Promise((res) => setTimeout(res, 300));
+    return { mid, stopped, end: kOf() };
+  });
+  expect(k.mid).toBeGreaterThan(1);
+  expect(k.mid).toBeLessThan(Math.exp(0.45) - 0.05);
+  // The pinch took over from where the glide had got to (at least as far as
+  // the view showed) and stopped it: the zoom stayed short of the glide's end.
+  expect(k.stopped).toBeGreaterThan(k.mid * Math.exp(0.04) - 0.001);
+  expect(k.stopped).toBeLessThan((Math.exp(0.45) - 0.05) * Math.exp(0.04));
+  expect(k.end).toBe(k.stopped);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+test("grabbing the canvas stops a glide where it is", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await saved();
+  await page.mouse.move(600, 400);
+  const bg = await emptyPoint();
+  const wheel = page.mouse.wheel(0, -300);
+  await wheel;
+  // The press comes a frame or two into the glide.
+  await page.mouse.move(bg.x, bg.y);
+  await page.mouse.down();
+  const held = (await view()).k;
+  await page.waitForTimeout(350);
+  expect((await view()).k).toBe(held);
+  await page.mouse.up();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+test("with reduced motion the wheel goes straight to its target", async () => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect.poll(async () => (await view()).k).toBe(1);
+  await saved();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 300);
+  const s = await sampleView(() => page.mouse.wheel(0, -300), 300);
+  const target = Math.exp(0.45);
+  // Every frame from the first change on is already at the target.
+  const changed = s.filter((v) => v.k !== 1);
+  expect(changed.length).toBeGreaterThan(2);
+  expect(new Set(changed.map((v) => v.k)).size).toBe(1);
+  expect(changed[0].k).toBeCloseTo(target, 3);
   await page.getByRole("button", { name: "回到 100%" }).click();
 });
 
@@ -2160,6 +2438,8 @@ test("the page logged no errors or warnings", () => {
 
 test("100 images on one canvas: panning and zooming stay smooth", async () => {
   test.setTimeout(300000);
+  // The zoom is measured with its glide on (0.9.8).
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const many = await seed(100, [1400, 1000], 100);
   const cols = 10;
   // 100 cards in a grid: `long` is the long side of every card, `gap` the spacing.

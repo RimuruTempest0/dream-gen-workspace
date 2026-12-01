@@ -168,6 +168,8 @@ test.beforeAll(async () => {
   await go("SetAppearance", "dark");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+  // The view is read right after the fit and zoom buttons here: no glide (0.9.8).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   page.on("console", (m) => {
     if (m.text().startsWith("You are trying to use a blocker on a POP")) return;
     if (m.type() === "error" || m.type() === "warning")
@@ -191,6 +193,7 @@ test.beforeAll(async () => {
   canvasID = c.id;
 });
 test.afterAll(async () => {
+  await page.emulateMedia({ reducedMotion: null }).catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await browser?.close();

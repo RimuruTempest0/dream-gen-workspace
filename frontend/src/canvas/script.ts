@@ -116,6 +116,217 @@ export function fingerprint(text: string) {
   return `${[...norm].length}:${h.toString(16).padStart(8, "0")}`;
 }
 
+// ---- how long a narration takes, and the 镜头节奏 (0.9.8) --------------------------
+
+const CJK_PER_SECOND = 4.5; // Chinese, Japanese and Korean characters
+const WORDS_PER_SECOND = 2.5; // words of other scripts
+const STRONG_PAUSE = 0.5; // seconds: a sentence end or a line break
+const WEAK_PAUSE = 0.25; // seconds: a comma or a colon
+const STRONG_PUNCT = "。！？.!?；;…\n";
+const WEAK_PUNCT = "，、,：:—–-";
+const CJK =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u;
+const LETTER_OR_DIGIT = /^[\p{L}\p{Nd}]$/u;
+const DIGIT = /^\p{Nd}$/u;
+const MIN_SHOT_SECONDS = 3;
+const MAX_SHOT_SECONDS = 15;
+
+/** True for a point or comma between two digits (inNumber in canvas_script.go). */
+function inNumberAt(runes: string[], i: number) {
+  return (
+    (runes[i] === "." || runes[i] === ",") &&
+    i > 0 &&
+    i + 1 < runes.length &&
+    DIGIT.test(runes[i - 1]) &&
+    DIGIT.test(runes[i + 1])
+  );
+}
+
+/**
+ * The seconds a narration takes to say aloud, the same as narrationSeconds in
+ * internal/core/canvas_script.go (the tests check both against the same cases).
+ */
+export function narrationSeconds(text: string) {
+  const runes = [...text];
+  const inNumber = (i: number) => inNumberAt(runes, i);
+  let cjk = 0;
+  let words = 0;
+  let strong = 0;
+  let weak = 0;
+  let inWord = false;
+  runes.forEach((r, i) => {
+    if (inNumber(i)) return; // the point in 3.5 or the comma in 1,200 is no pause
+    if (CJK.test(r)) {
+      cjk++;
+      inWord = false;
+    } else if (LETTER_OR_DIGIT.test(r)) {
+      if (!inWord) words++;
+      inWord = true;
+    } else if ((r === "'" || r === "’") && inWord) {
+      // don't, it's: one word
+    } else if (STRONG_PUNCT.includes(r)) {
+      strong++;
+      inWord = false;
+    } else if (WEAK_PUNCT.includes(r)) {
+      weak++;
+      inWord = false;
+    } else {
+      inWord = false;
+    }
+  });
+  return (
+    cjk / CJK_PER_SECOND +
+    words / WORDS_PER_SECOND +
+    strong * STRONG_PAUSE +
+    weak * WEAK_PAUSE
+  );
+}
+
+/** The estimate kept on a shot: whole seconds between 3 and 15. */
+export function shotSeconds(text: string) {
+  return Math.min(
+    MAX_SHOT_SECONDS,
+    Math.max(MIN_SHOT_SECONDS, Math.ceil(narrationSeconds(text) - 1e-9)),
+  );
+}
+
+/** The 镜头节奏 a 文字稿 can be split at; 适中 is what an empty value means. */
+export type Pace = "compact" | "moderate" | "relaxed";
+export const PACES: Pace[] = ["compact", "moderate", "relaxed"];
+export const DEFAULT_PACE: Pace = "moderate";
+
+/** The pace of a script: no value (a script from before 0.9.8) or an unknown one is 适中. */
+export function paceOf(card: CanvasScriptCard): Pace {
+  return PACES.find((p) => p === card.pace) ?? DEFAULT_PACE;
+}
+
+/** The seconds one shot usually takes at a pace (paceBounds in canvas_script.go). */
+const PACE_SECONDS: Record<Pace, { min: number; max: number }> = {
+  compact: { min: 3, max: 6 },
+  moderate: { min: 5, max: 12 },
+  relaxed: { min: 8, max: 15 },
+};
+
+/**
+ * What a script will be cut into at a pace, worked out from the time the text
+ * takes to say aloud: the least and the most shots (between 1 and 30) and the
+ * candidate pictures (IMAGES_PER_REQUEST for each of the most shots). null for a
+ * text with nothing in it. The same numbers as shotEstimate in
+ * internal/core/canvas_script.go; no 语言模型 is asked and nothing costs money.
+ */
+export function estimateShots(
+  text: string,
+  pace?: string,
+): { lo: number; hi: number; images: number } | null {
+  if (!normalizeScript(text).trim()) return null;
+  const { min, max } =
+    PACE_SECONDS[PACES.find((p) => p === pace) ?? DEFAULT_PACE];
+  const total = narrationSeconds(normalizeScript(text));
+  const clamp = (n: number) => Math.min(MAX_SHOTS, Math.max(1, n));
+  const lo = clamp(Math.ceil(total / max - 1e-9));
+  const hi = Math.max(lo, clamp(Math.floor(total / min + 1e-9)));
+  return { lo, hi, images: hi * IMAGES_PER_REQUEST };
+}
+
+// ---- the 镜头数 (0.9.8) -----------------------------------------------------------
+
+/** The closing quotes, brackets and spaces that stay with the sentence they end. */
+const CLOSERS = "”’\"')）」』 \t";
+const EDGE_SPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
+const EDGE_BLANK =
+  /^[\p{White_Space}\u200B\u200C\u200D\u2060\uFEFF]+|[\p{White_Space}\u200B\u200C\u200D\u2060\uFEFF]+$/gu;
+
+/** Cuts text after every character of marks (and the closers after it): the pieces joined are the text (pieces in canvas_script.go). */
+function pieces(text: string, marks: string) {
+  const runes = [...text];
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < runes.length; i++) {
+    if (!marks.includes(runes[i]) || inNumberAt(runes, i)) continue;
+    let j = i + 1;
+    while (
+      j < runes.length &&
+      (marks.includes(runes[j]) || CLOSERS.includes(runes[j]))
+    )
+      j++;
+    out.push(runes.slice(start, j).join(""));
+    start = j;
+    i = j - 1;
+  }
+  if (start < runes.length) out.push(runes.slice(start).join(""));
+  return out;
+}
+
+/** Joins neighbouring pieces while the result still fits in the 15 seconds of a shot (packPieces). */
+function packPieces(parts: string[]) {
+  const out: string[] = [];
+  let cur = "";
+  for (const p of parts) {
+    if (cur !== "" && narrationSeconds(cur + p) > MAX_SHOT_SECONDS) {
+      out.push(cur);
+      cur = "";
+    }
+    cur += p;
+  }
+  if (cur !== "") out.push(cur);
+  return out;
+}
+
+/** How many parts a text falls into when it is cut only as much as 15 seconds a shot need: at sentence ends, and a sentence still too long at commas (breakLong). */
+function leastShots(text: string) {
+  const parts: string[] = [];
+  for (const sentence of packPieces(pieces(text, STRONG_PUNCT))) {
+    if (narrationSeconds(sentence) <= MAX_SHOT_SECONDS) parts.push(sentence);
+    else parts.push(...packPieces(pieces(sentence, WEAK_PUNCT)));
+  }
+  return parts.filter((p) => p.replace(EDGE_SPACE, "") !== "").length;
+}
+
+/**
+ * The least and the most shots a 文字稿 can be cut into, for the 镜头数 a
+ * customer may ask for: the least is the parts the text falls into when cut only
+ * as much as the 15 seconds of a shot need, the most is the pieces it has when
+ * cut at every sentence end and comma, and never more than 30. null for a text
+ * with nothing in it. The same numbers as shotRange in
+ * internal/core/canvas_script.go (the tests check both against the same cases).
+ */
+export function shotRange(text: string): { lo: number; hi: number } | null {
+  const norm = normalizeScript(text);
+  if (norm.replace(EDGE_BLANK, "") === "") return null;
+  const fine = pieces(norm, STRONG_PUNCT + WEAK_PUNCT).filter(
+    (p) => p.replace(EDGE_BLANK, "") !== "",
+  ).length;
+  const lo = Math.min(MAX_SHOTS, Math.max(1, leastShots(norm)));
+  return { lo, hi: Math.max(lo, Math.min(MAX_SHOTS, fine)) };
+}
+
+/**
+ * A 镜头数 moved to the nearest the script can be cut into (clampShotCount in
+ * canvas_script.go): moved says which end it was moved to ("low": the least a
+ * 15-second shot allows, "high": the most the sentences and commas give, or 30),
+ * and lo and hi are the range it was held to. Nothing asked (0, a negative or
+ * not a number) stays 0; a fraction is cut down to whole shots.
+ */
+export function clampShotCount(
+  text: string,
+  asked: number,
+): { value: number; moved: "" | "low" | "high"; lo: number; hi: number } {
+  const n = Number.isFinite(asked) ? Math.floor(asked) : 0;
+  if (n <= 0) return { value: 0, moved: "", lo: 0, hi: 0 };
+  const { lo, hi } = shotRange(text) ?? { lo: 1, hi: MAX_SHOTS };
+  if (n < lo) return { value: lo, moved: "low", lo, hi };
+  if (n > hi) return { value: hi, moved: "high", lo, hi };
+  return { value: n, moved: "", lo, hi };
+}
+
+/** The 镜头数 a script was asked for: 0 for none (a script from before 0.9.8, or a value no program writes). */
+export function shotCountOf(card: CanvasScriptCard) {
+  const n = card.shotCount;
+  return n !== undefined && Number.isInteger(n) && n > 0
+    ? Math.min(MAX_SHOTS, n)
+    : 0;
+}
+
 /** The scripts whose text is no longer the text their shots were cut from. */
 export function staleScripts(cards: CanvasCard[]): Set<string> {
   const split = new Set(cards.filter(isShot).map((c) => c.scriptID));
@@ -229,6 +440,14 @@ export function applySplit(
     splitAt: job.splitAt,
     splitJob: job.id,
   };
+  // The 镜头数 is the one the split was made for (the program may have moved it
+  // to one the text can do); when the model's number is not it, the card says so.
+  delete next.shotCount;
+  delete next.shotGot;
+  if (job.wanted) {
+    next.shotCount = job.wanted;
+    if (job.shots?.length !== job.wanted) next.shotGot = job.shots?.length;
+  }
   return {
     cards: [
       ...doc.cards
