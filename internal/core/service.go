@@ -61,6 +61,10 @@ type Service struct {
 	media mediaState
 	// canvasClock replaces the clock for canvas change times (tests only).
 	canvasClock func() string
+	// round is the canvas's current round of work (canvas_progress.go); progressClock
+	// replaces the clock that ends its tick (tests only).
+	round         canvasRound
+	progressClock func() time.Time
 	// splits marks the canvas split jobs that are running now (see canvas_script.go).
 	splits map[string]bool
 	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is

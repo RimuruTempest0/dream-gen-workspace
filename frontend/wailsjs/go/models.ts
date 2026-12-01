@@ -899,6 +899,74 @@ export namespace core {
 	        this.video = source["video"];
 	    }
 	}
+	export class FilmsProgress {
+	    done: number;
+	    total: number;
+	    fraction: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmsProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.fraction = source["fraction"];
+	    }
+	}
+	export class ProgressCount {
+	    done: number;
+	    total: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProgressCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	    }
+	}
+	export class CanvasProgress {
+	    state: string;
+	    round?: string;
+	    images: ProgressCount;
+	    clips: ProgressCount;
+	    films: FilmsProgress;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.round = source["round"];
+	        this.images = this.convertValues(source["images"], ProgressCount);
+	        this.clips = this.convertValues(source["clips"], ProgressCount);
+	        this.films = this.convertValues(source["films"], FilmsProgress);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class SplitShot {
 	    narration: string;
 	    visual: string;
@@ -1511,6 +1579,7 @@ export namespace core {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
+	
 	export class GatewayCall {
 	    taskID: string;
 	    at: string;
@@ -2324,6 +2393,7 @@ export namespace core {
 	    nudge?: string;
 	    language?: string;
 	    agentRunID?: string;
+	    origin?: string;
 	    planItemID?: string;
 	    refinedFrom?: string;
 	    refineInstruction?: string;
@@ -2388,6 +2458,7 @@ export namespace core {
 	        this.nudge = source["nudge"];
 	        this.language = source["language"];
 	        this.agentRunID = source["agentRunID"];
+	        this.origin = source["origin"];
 	        this.planItemID = source["planItemID"];
 	        this.refinedFrom = source["refinedFrom"];
 	        this.refineInstruction = source["refineInstruction"];
@@ -2487,6 +2558,7 @@ export namespace core {
 		    return a;
 		}
 	}
+	
 	
 	export class Project {
 	    id: string;

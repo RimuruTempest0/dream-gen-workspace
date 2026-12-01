@@ -272,7 +272,7 @@ func (s *Service) GenerateShotImages(canvasID string, reqs []ShotImageRequest) (
 			if r.Replaces != "" {
 				s.cancelRequestLocked(r.Replaces, c.ProjectID)
 			}
-			_, e = s.submit(GenerateInput{
+			_, e = s.submitFromCanvas(GenerateInput{
 				RequestID: r.RequestID, ConnectionID: line.ConnectionID, Model: line.Model,
 				Prompts: []string{shotImagePrompt(lang, script.Look, shot.Visual)}, Count: shotImageCount,
 				References: refs, Size: line.Size, Quality: "auto", ProjectID: c.ProjectID,

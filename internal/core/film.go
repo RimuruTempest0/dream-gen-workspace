@@ -383,6 +383,7 @@ func (s *Service) StartFilm(canvasID, cardID string) (FilmState, error) {
 	if card.MusicID != "" && filmVolume(card) > 0 {
 		f.MusicID, f.MusicName, f.MusicVolume = card.MusicID, card.MusicName, filmVolume(card)
 	}
+	s.noteCanvasWorkLocked()
 	if e = s.store.Put("film", f.ID, f); e != nil {
 		return FilmState{}, e
 	}

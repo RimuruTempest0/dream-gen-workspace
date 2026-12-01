@@ -396,6 +396,8 @@ func (a *App) GenerateShotImages(canvasID string, reqs []core.ShotImageRequest) 
 func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
 	return a.service.CanvasImageStates(requestIDs)
 }
+// CanvasProgress is how far the canvas's current round of 出图, 片段 and 成片 is (the rail's ring).
+func (a *App) CanvasProgress() (core.CanvasProgress, error) { return a.service.CanvasProgress() }
 func (a *App) ScriptFingerprint(text string) string { return core.ScriptFingerprint(text) }
 
 // 片段 on the canvas (0.9.2; see internal/core/canvas_clips.go). PlanClips gives the
