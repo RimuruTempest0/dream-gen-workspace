@@ -144,12 +144,8 @@ func clipSeconds(shotSeconds int) int {
 
 // ---- the prompt ---------------------------------------------------------------------
 
-const (
-	clipNoTextLine   = "画面里不要出现字幕、标题或任何文字，旁白只用声音表达。"
-	clipNoTextLineEn = "No subtitles, titles or any text anywhere in the picture; the narration is spoken only."
-	// clipNegativePrompt goes along as negative_prompt (case 8 of the H3 probe).
-	clipNegativePrompt = "字幕, 文字, 标题, 水印, subtitles, captions, text"
-)
+// clipNegativePrompt goes along as negative_prompt (case 8 of the H3 probe).
+const clipNegativePrompt = "字幕, 文字, 标题, 水印, subtitles, captions, text"
 
 // vietnameseOnly are letters that no other Latin-script language uses: ă đ ơ ư,
 // and the forms with a dot below, a hook or a tone mark on â ê ô. (Plain â ê ô ã õ
@@ -158,7 +154,7 @@ const vietnameseOnly = "ăđơưĩũạảấầẩẫậắằẳẵặẹẻ�
 
 // narrationLanguage names the language of a 旁白 for the sentence that has it
 // said aloud: "zh" (said in Mandarin) or an English name; "" when it is a
-// language the sentence cannot name (the line then points at the quoted text).
+// language the sentence cannot name (the spoken text then has no language tag).
 func narrationLanguage(text string) string {
 	var han, kana, hangul, latin, ascii, vi int
 	for _, r := range strings.ToLower(text) {
@@ -193,71 +189,132 @@ func narrationLanguage(text string) string {
 	return ""
 }
 
-// clipNarrationLine has the 旁白 said aloud, word for word.
+// clipNarrationLine has the 旁白 said aloud, word for word, as an off-screen
+// voiceover in the form of MiniMax's H3 prompt guide: a speaker with a stable
+// ID, the words in <d>[Language] …</d>, and closed lips on screen. A line break
+// in the 旁白 becomes a space; nothing else is changed.
 func clipNarrationLine(narration, voice string) string {
 	lang := narrationLanguage(narration)
-	if lang == "zh" {
-		who := "女声"
-		if voice == voiceMale {
-			who = "男声"
-		}
-		return "画外有一位" + who + "旁白，用普通话清楚、平稳地说：“" + narration + "”"
-	}
 	who := "female"
 	if voice == voiceMale {
 		who = "male"
 	}
-	in := "the language of the quoted text"
-	if lang != "" {
-		in = lang
+	speaker := "A calm adult " + who + " narrator with a clear, steady voice (S1)"
+	tag := ""
+	switch lang {
+	case "zh":
+		speaker = "A calm adult " + who + " narrator speaking standard Mandarin with a clear, steady voice (S1)"
+		tag = "[Chinese] "
+	case "":
+	default:
+		tag = "[" + lang + "] "
 	}
-	return "An off-screen " + who + " narrator says clearly and calmly in " + in + ": \"" + narration + "\""
+	words := strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(narration))
+	return speaker + " says in an off-screen voiceover: <d>" + tag + words + "</d> while every on-screen character's lips remain completely closed."
 }
 
-// clipPrompt is 人物与画风, the 画面说明, the narration sentence and the line
-// that keeps text out of the picture, one to a line. The 旁白 is put in as it
-// is: not translated, not reworded.
-func clipPrompt(look, visual, narration, voice string) string {
-	end := clipNoTextLineEn
-	if narrationLanguage(narration) == "zh" {
-		end = clipNoTextLine
-	}
-	parts := []string{}
-	for _, p := range []string{look, visual} {
-		if p = strings.TrimSpace(p); p != "" {
-			parts = append(parts, p)
+// clipRefKind says what one 参考图 of a clip is for.
+type clipRefKind int
+
+const (
+	refShot      clipRefKind = iota // the picture chosen for the shot
+	refCharacter                    // a 角色图 of the shot's script
+	refExtra                        // a 参考图 linked to the shot itself
+)
+
+// clipPrompt is the prompt of one clip in the full-reference form of MiniMax's
+// H3 prompt guide (github.com/MiniMax-AI/MiniMax-H3, h3-prompt-writing): six
+// sections in a fixed order, the 参考图 labelled <Picture N> in the order they
+// are sent, 角色图 as <Subject N>. 人物与画风 opens the description, the 画面说明
+// is [Shot 1], the 旁白 is an off-screen voiceover put in as it is (not
+// translated, not reworded), no text on screen and no background music (the
+// film adds its own).
+func clipPrompt(look, visual, narration, voice string, refs []clipRefKind) string {
+	var defs, keep, subjects []string
+	anchor := 0
+	for i, k := range refs {
+		pic := fmt.Sprintf("<Picture %d>", i+1)
+		switch k {
+		case refShot:
+			if anchor == 0 {
+				anchor = i + 1
+			}
+			defs = append(defs, pic+" is the composition anchor of [Shot 1]: its subjects, setting, framing, lighting and visual style.")
+			keep = append(keep, pic+" ([Shot 1] composition): fully_preserved - its subjects, setting, framing, lighting and visual style are kept.")
+		case refCharacter:
+			sub := fmt.Sprintf("<Subject %d>", len(subjects)+1)
+			subjects = append(subjects, sub)
+			defs = append(defs, sub+" is the character or subject shown in "+pic+", with the face, hair, body and clothing it has there.")
+			keep = append(keep, sub+" (appears in [Shot 1]): fully_preserved - its face, hair, body and clothing are kept.")
+		default:
+			defs = append(defs, pic+" is an additional reference for [Shot 1]: its subjects, setting and visual style.")
+			keep = append(keep, pic+" ([Shot 1] reference): partially_preserved - its subjects, setting and visual style guide the shot.")
 		}
 	}
-	return strings.Join(append(parts, clipNarrationLine(narration, voice), end), "\n")
+	summary := "[reference generation] One continuous shot"
+	opening := "[Shot 1]"
+	if anchor > 0 {
+		summary += fmt.Sprintf(" that develops from the composition of <Picture %d>", anchor)
+		opening += fmt.Sprintf(" The shot develops from the composition of <Picture %d>.", anchor)
+	}
+	switch len(subjects) {
+	case 0:
+	case 1:
+		summary += ", with " + subjects[0] + " keeping its appearance"
+	default:
+		summary += ", with " + strings.Join(subjects[:len(subjects)-1], ", ") + " and " + subjects[len(subjects)-1] + " keeping their appearance"
+	}
+	summary += ", while an off-screen narrator (S1) speaks the narration."
+	shot := opening
+	if v := strings.TrimSpace(visual); v != "" {
+		shot += " " + v
+	}
+	shot += " " + clipNarrationLine(narration, voice) + " No subtitles, captions, titles, watermarks or any other text appear anywhere on screen."
+	description := shot
+	if l := strings.TrimSpace(look); l != "" {
+		description = l + "\n" + shot
+	}
+	sections := []string{
+		"subject_definitions:\n" + strings.Join(defs, "\n"),
+		"summary:\n" + summary,
+		"retention_analysis:\n" + strings.Join(keep, "\n"),
+		"detailed_description:\n" + description,
+		"overall_soundscape:\nSoft natural ambience that fits the scene stays low beneath the narration.",
+		"non_diegetic_music:\nN/A",
+	}
+	return strings.Join(sections, "\n\n")
 }
 
 // ---- the 参考图 ---------------------------------------------------------------------
 
 // clipReferences are the images a shot's clip is made from, in this order: the
 // picture chosen for the shot, the 角色图 of its script, then the shot's own
-// 参考图 (a last frame linked to it, for instance). At most nine go along; cut
-// is how many were left out.
-func clipReferences(c Canvas, shot CanvasCard) (assets []string, cut int) {
+// 参考图 (a last frame linked to it, for instance). kinds says what each is for.
+// At most nine go along; cut is how many were left out.
+func clipReferences(c Canvas, shot CanvasCard) (assets []string, kinds []clipRefKind, cut int) {
 	if pic := shotPicture(shot); pic != "" {
-		assets = append(assets, pic)
+		assets, kinds = append(assets, pic), append(kinds, refShot)
 	}
-	kinds := map[string]CanvasCard{}
+	cards := map[string]CanvasCard{}
 	for _, card := range c.Cards {
-		kinds[card.ID] = card
+		cards[card.ID] = card
 	}
-	for _, role := range []struct{ name, to string }{{canvasRoleCharacter, shot.ScriptID}, {canvasRoleReference, shot.ID}} {
+	for _, role := range []struct {
+		name, to string
+		kind     clipRefKind
+	}{{canvasRoleCharacter, shot.ScriptID, refCharacter}, {canvasRoleReference, shot.ID, refExtra}} {
 		for _, l := range c.Links {
-			from := kinds[l.From]
+			from := cards[l.From]
 			if l.Role == role.name && l.To == role.to && from.Kind == cardImage && !contains(assets, from.AssetID) {
-				assets = append(assets, from.AssetID)
+				assets, kinds = append(assets, from.AssetID), append(kinds, role.kind)
 			}
 		}
 	}
 	if len(assets) > maxVideoRefs {
 		cut = len(assets) - maxVideoRefs
-		assets = assets[:maxVideoRefs]
+		assets, kinds = assets[:maxVideoRefs], kinds[:maxVideoRefs]
 	}
-	return assets, cut
+	return assets, kinds, cut
 }
 
 func contains(list []string, v string) bool {

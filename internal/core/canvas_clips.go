@@ -189,8 +189,9 @@ func (s *Service) clipJobsLocked(c Canvas, line CanvasVideoLine, cardIDs []strin
 			skipped = append(skipped, job)
 			continue
 		}
-		job.prompt = clipPrompt(script.Look, shot.Visual, shot.Narration, line.Voice)
-		job.refs, job.cut = clipReferences(c, shot)
+		var kinds []clipRefKind
+		job.refs, kinds, job.cut = clipReferences(c, shot)
+		job.prompt = clipPrompt(script.Look, shot.Visual, shot.Narration, line.Voice, kinds)
 		jobs = append(jobs, job)
 	}
 	// One order whatever the order of the question: the token must not depend on it.

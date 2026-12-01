@@ -368,13 +368,16 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   expect(req.body).not.toHaveProperty("input_reference");
   expect(req.body).not.toHaveProperty("generate_audio");
   const prompt = String(req.body.prompt);
+  // MiniMax's H3 full-reference form: six sections, the 参考图 as <Picture 1>.
+  expect(prompt.startsWith("subject_definitions:\n<Picture 1>")).toBe(true);
+  expect(prompt).toContain("\n\nnon_diegetic_music:\nN/A");
   expect(prompt).toContain("二十多岁的女孩，白色毛衣，长发；暖色胶片感");
   expect(prompt).toContain("画面1：清晨的海边，镜头缓缓推进");
   expect(prompt).toContain(
-    "画外有一位女声旁白，用普通话清楚、平稳地说：“清晨的海边，风很轻。”",
+    "female narrator speaking standard Mandarin with a clear, steady voice (S1) says in an off-screen voiceover: <d>[Chinese] 清晨的海边，风很轻。</d>",
   );
   expect(prompt).toContain(
-    "画面里不要出现字幕、标题或任何文字，旁白只用声音表达。",
+    "No subtitles, captions, titles, watermarks or any other text appear anywhere on screen.",
   );
   const refs = (
     req.body.extra as { reference_images: { url: string; role: string }[] }

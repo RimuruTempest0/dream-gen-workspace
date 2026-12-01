@@ -317,11 +317,6 @@ func TestClipRequestBodyPromptSecondsAndReferences(t *testing.T) {
 	for _, p := range fake.posts {
 		byPrompt[p["prompt"].(string)] = p
 	}
-	one := fake.posts[0]
-	if one["prompt"] != "短发女孩，暖色调\n画面1，海边\nAn off-screen male narrator says clearly and calmly in English: \"He said: \\\"it is fine\\\" and left.\"\nNo subtitles, titles or any text anywhere in the picture; the narration is spoken only." {
-		// The order of the two requests is not fixed: find the Chinese one.
-		one = fake.posts[1]
-	}
 	for _, p := range fake.posts {
 		if p["model"] != "h3-enhanced-fast" || p["resolution"] != "768p" || p["ratio"] != "9:16" || p["negative_prompt"] != "字幕, 文字, 标题, 水印, subtitles, captions, text" {
 			t.Fatal(p)
@@ -342,10 +337,10 @@ func TestClipRequestBodyPromptSecondsAndReferences(t *testing.T) {
 			en = p
 		}
 	}
-	if zh["prompt"] != "短发女孩，暖色调\n画面1，海边\n画外有一位男声旁白，用普通话清楚、平稳地说：“第1句旁白。”\n画面里不要出现字幕、标题或任何文字，旁白只用声音表达。" || zh["seconds"].(float64) != 5 {
+	if zp := zh["prompt"].(string); !strings.HasPrefix(zp, "subject_definitions:\n<Picture 1> is the composition anchor") || !strings.Contains(zp, "\n短发女孩，暖色调\n[Shot 1] The shot develops from the composition of <Picture 1>. 画面1，海边 A calm adult male narrator speaking standard Mandarin with a clear, steady voice (S1) says in an off-screen voiceover: <d>[Chinese] 第1句旁白。</d>") || zh["seconds"].(float64) != 5 {
 		t.Fatal("Chinese prompt:", zh["prompt"], zh["seconds"])
 	}
-	if !strings.Contains(en["prompt"].(string), "An off-screen male narrator says clearly and calmly in English: \"He said: \"it is fine\" and left.\"") || en["seconds"].(float64) != 15 {
+	if !strings.Contains(en["prompt"].(string), "says in an off-screen voiceover: <d>[English] He said: \"it is fine\" and left.</d>") || en["seconds"].(float64) != 15 {
 		t.Fatal("English prompt:", en["prompt"], en["seconds"])
 	}
 	// Reference images: the shot's picture, the character image, then the shot's own reference (only the
@@ -453,13 +448,77 @@ func TestClipSecondsPromptAndPriceRules(t *testing.T) {
 			t.Errorf("narrationLanguage(%q) = %q, want %q", text, got, want)
 		}
 	}
-	// The narration goes in word for word, quotes and line breaks included.
-	p := clipPrompt("", "海边", "第一行\n第二行“好”", "")
-	if !strings.Contains(p, "女声旁白，用普通话清楚、平稳地说：“第一行\n第二行“好””") || strings.HasPrefix(p, "\n") {
+	// The narration goes in word for word inside <d> (a line break becomes a
+	// space, so the sections stay one to a line).
+	p := clipPrompt("", "海边", "第一行\n第二行“好”", "", []clipRefKind{refShot})
+	if !strings.Contains(p, "<d>[Chinese] 第一行 第二行“好”</d>") || !strings.Contains(p, "female narrator speaking standard Mandarin") || strings.Contains(p, "\n\n\n") {
 		t.Fatal(p)
 	}
-	if p := clipPrompt("look", "visual", "Bonjour à tous", voiceFemale); !strings.Contains(p, "female narrator says clearly and calmly in the language of the quoted text: \"Bonjour à tous\"") {
+	if p := clipPrompt("look", "visual", "Bonjour à tous", voiceFemale, []clipRefKind{refShot}); !strings.Contains(p, "says in an off-screen voiceover: <d>Bonjour à tous</d>") {
 		t.Fatal(p)
+	}
+	if p := clipPrompt("look", "visual", "He left.", voiceMale, []clipRefKind{refShot}); !strings.Contains(p, "A calm adult male narrator with a clear, steady voice (S1) says in an off-screen voiceover: <d>[English] He left.</d>") {
+		t.Fatal(p)
+	}
+}
+
+// The clip prompt follows MiniMax's H3 full-reference format: six sections in
+// order, the 参考图 labelled in the order they are sent, the 旁白 as an off-screen
+// voiceover, no on-screen text and no background music (the film adds its own).
+func TestClipPromptH3Format(t *testing.T) {
+	p := clipPrompt("短发女孩，暖色调", "海边，镜头缓缓推进", "第1句旁白。", voiceFemale, []clipRefKind{refShot, refCharacter, refCharacter, refExtra})
+	want := `subject_definitions:
+<Picture 1> is the composition anchor of [Shot 1]: its subjects, setting, framing, lighting and visual style.
+<Subject 1> is the character or subject shown in <Picture 2>, with the face, hair, body and clothing it has there.
+<Subject 2> is the character or subject shown in <Picture 3>, with the face, hair, body and clothing it has there.
+<Picture 4> is an additional reference for [Shot 1]: its subjects, setting and visual style.
+
+summary:
+[reference generation] One continuous shot that develops from the composition of <Picture 1>, with <Subject 1> and <Subject 2> keeping their appearance, while an off-screen narrator (S1) speaks the narration.
+
+retention_analysis:
+<Picture 1> ([Shot 1] composition): fully_preserved - its subjects, setting, framing, lighting and visual style are kept.
+<Subject 1> (appears in [Shot 1]): fully_preserved - its face, hair, body and clothing are kept.
+<Subject 2> (appears in [Shot 1]): fully_preserved - its face, hair, body and clothing are kept.
+<Picture 4> ([Shot 1] reference): partially_preserved - its subjects, setting and visual style guide the shot.
+
+detailed_description:
+短发女孩，暖色调
+[Shot 1] The shot develops from the composition of <Picture 1>. 海边，镜头缓缓推进 A calm adult female narrator speaking standard Mandarin with a clear, steady voice (S1) says in an off-screen voiceover: <d>[Chinese] 第1句旁白。</d> while every on-screen character's lips remain completely closed. No subtitles, captions, titles, watermarks or any other text appear anywhere on screen.
+
+overall_soundscape:
+Soft natural ambience that fits the scene stays low beneath the narration.
+
+non_diegetic_music:
+N/A`
+	if p != want {
+		t.Fatalf("got:\n%s", p)
+	}
+	// Only the shot's own picture: no subjects, no "and".
+	p = clipPrompt("", "海边", "Hi.", voiceMale, []clipRefKind{refShot})
+	if strings.Contains(p, "<Subject") || !strings.Contains(p, "summary:\n[reference generation] One continuous shot that develops from the composition of <Picture 1>, while an off-screen narrator (S1) speaks the narration.") || !strings.HasPrefix(p, "subject_definitions:\n<Picture 1>") || !strings.Contains(p, "detailed_description:\n[Shot 1] The shot develops") {
+		t.Fatal(p)
+	}
+}
+
+func TestClipReferenceKinds(t *testing.T) {
+	c := Canvas{
+		Cards: []CanvasCard{
+			{ID: "s", Kind: cardScript},
+			{ID: "h", Kind: cardShot, ScriptID: "s", Candidates: []string{"pic"}},
+			{ID: "r1", Kind: cardImage, AssetID: "role"},
+			{ID: "r2", Kind: cardImage, AssetID: "pic"},
+			{ID: "x", Kind: cardImage, AssetID: "last"},
+		},
+		Links: []CanvasLink{
+			{From: "r1", To: "s", Role: canvasRoleCharacter},
+			{From: "r2", To: "s", Role: canvasRoleCharacter},
+			{From: "x", To: "h", Role: canvasRoleReference},
+		},
+	}
+	assets, kinds, cut := clipReferences(c, c.Cards[1])
+	if strings.Join(assets, ",") != "pic,role,last" || len(kinds) != 3 || kinds[0] != refShot || kinds[1] != refCharacter || kinds[2] != refExtra || cut != 0 {
+		t.Fatal(assets, kinds, cut)
 	}
 	if v, ok := builtinVideoPrice("h3-enhanced-fast", "480p"); !ok || v != 0.05 {
 		t.Fatal(v, ok)
