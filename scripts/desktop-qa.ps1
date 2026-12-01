@@ -32,7 +32,11 @@ if (-not (Test-Path '.tools\desktop-qa\runtime\msedgewebview2.exe')) {
     }
     if (-not $runtimeTarget) { throw 'No WebView2 fixed runtime found for desktop QA' }
     New-Item -ItemType Junction -Path '.tools\desktop-qa\runtime' -Target $runtimeTarget | Out-Null }
-$env:IMAGEWORKBENCH_DATA_DIR = Join-Path $projectRoot ('.tools\qa-data-' + [guid]::NewGuid().ToString('N'))
+# In a git worktree .tools is a junction, and Go cannot resolve a path through one (changing the
+# save location asks for the real path of the data folder): keep the data in the real folder.
+$toolsItem = Get-Item -LiteralPath (Join-Path $projectRoot '.tools')
+$toolsReal = if ($toolsItem.LinkType -and $toolsItem.Target) { [string]($toolsItem.Target | Select-Object -First 1) } else { $toolsItem.FullName }
+$env:IMAGEWORKBENCH_DATA_DIR = Join-Path $toolsReal ('qa-data-' + [guid]::NewGuid().ToString('N'))
 # The QA program folder has no ffmpeg\ (the full package does): the final video of the canvas
 # uses the development copy, as the Go tests do (IW_FFMPEG).
 if (-not $env:IW_FFMPEG -and (Test-Path '.tools\ffmpeg\bin\ffmpeg.exe')) { $env:IW_FFMPEG = (Resolve-Path '.tools\ffmpeg\bin\ffmpeg.exe').Path }

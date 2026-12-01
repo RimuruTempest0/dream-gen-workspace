@@ -500,6 +500,11 @@ test("accessibility and small viewport layout", async () => {
   await expect(page.locator(".ant-message-notice")).toHaveCount(0, {
     timeout: 8000,
   });
+  // So does a notification (模板已保存 from the templates test lasts 4.5
+  // seconds), and the specs before this one can run faster than that.
+  await expect(page.locator(".ant-notification-notice")).toHaveCount(0, {
+    timeout: 8000,
+  });
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
@@ -558,7 +563,12 @@ test("保存位置：取消、拒绝非空目录、迁移数据与设置持久�
       )
     ).dataDir,
   ).toBe(original.dataDir);
-  const tools = path.resolve(import.meta.dirname, "../../.tools");
+  // The real folder: in a git worktree `.tools` is a junction, and Go cannot
+  // resolve a path through one (the program asks for the real path of the new
+  // folder), which would answer "cannot find the path" instead of "not empty".
+  const tools = fs.realpathSync(
+    path.resolve(import.meta.dirname, "../../.tools"),
+  );
   const occupied = fs.mkdtempSync(path.join(tools, "qa-occupied-"));
   fs.writeFileSync(path.join(occupied, "keep.txt"), "keep");
   await page.evaluate((folder) => {
