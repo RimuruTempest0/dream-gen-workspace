@@ -49,6 +49,7 @@ var chineseAllowed = map[string]map[string]string{
 	},
 	"canvas_images.go": {"shotNoTextLine": "Chinese image-prompt line (English: shotNoTextLineEn)"},
 	"canvas_script.go": {
+		"paceBounds":        "rule 2 of the request sent to the AI",
 		"splitInstruction":  "request sent to the AI",
 		"splitLanguageRule": "language rule sent to the AI",
 		"splitRequest":      "request sent to the AI",

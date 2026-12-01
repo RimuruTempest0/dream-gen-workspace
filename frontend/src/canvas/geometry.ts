@@ -41,11 +41,81 @@ export function zoomAround(
   };
 }
 
+/** How long a zoom by the wheel, a button, a key or the percentage glides. */
+export const ZOOM_MS = 150;
+
+/** Ease-out (cubic): quick to start, settling softly. t from 0 to 1. */
+export function easeOut(t: number) {
+  const u = 1 - Math.min(1, Math.max(0, t));
+  return 1 - u * u * u;
+}
+
+/** The glide time: none when the system asks for reduced motion. */
+export const zoomDuration = (reducedMotion: boolean) =>
+  reducedMotion ? 0 : ZOOM_MS;
+
+/**
+ * The view `elapsed` ms into a glide from one view to another. Zoom is eased as
+ * a ratio (a step in at 200% and one out of 50% feel alike) and the position
+ * follows the zoom, so the screen point that does not move between the two
+ * views (the cursor or the middle of the viewport, when the target came from
+ * zoomAround) does not move during the glide either. With the same zoom at both
+ * ends it is a plain eased pan. A duration of 0 is already there.
+ */
+export function animateView(
+  from: View,
+  to: View,
+  elapsed: number,
+  duration = ZOOM_MS,
+): View {
+  if (duration <= 0 || elapsed >= duration) return to;
+  if (elapsed <= 0) return from;
+  const e = easeOut(elapsed / duration);
+  const k = from.k * Math.pow(to.k / from.k, e);
+  // How far along the way the zoom is; with no zoom change, the eased time.
+  const p = to.k === from.k ? e : (k - from.k) / (to.k - from.k);
+  return {
+    x: from.x + (to.x - from.x) * p,
+    y: from.y + (to.y - from.y) * p,
+    k,
+  };
+}
+
+/**
+ * Where a glide is heading after one more zoom step: the zoom of `target`
+ * times `factor` (within the limits), with the canvas point that is under
+ * (cx, cy) in `view` (what the customer sees now) staying there. Pass the
+ * view itself as `target` when nothing glides.
+ */
+export function pushZoom(
+  view: View,
+  target: View,
+  factor: number,
+  cx: number,
+  cy: number,
+): View {
+  const k = clampZoom(target.k * factor);
+  // Already at that zoom (the wheel at a limit): the same target.
+  if (k === target.k) return target;
+  return {
+    x: cx - ((cx - view.x) / view.k) * k,
+    y: cy - ((cy - view.y) / view.k) * k,
+    k,
+  };
+}
+
 /**
  * A pixel wheel step below this comes from a trackpad (a pinch with Ctrl, a
  * two-finger slide without), not from a mouse wheel notch (about 100 pixels).
  */
 export const TRACKPAD_MAX_DELTA = 40;
+
+/**
+ * A trackpad pinch (Ctrl with small pixel steps): it follows the fingers at
+ * once. A mouse notch with Ctrl, in pixels or lines, is a wheel step and glides.
+ */
+export const isPinch = (deltaY: number, deltaMode: number, ctrl: boolean) =>
+  ctrl && deltaMode === 0 && Math.abs(deltaY) < TRACKPAD_MAX_DELTA;
 
 /** A wheel delta in pixels (line and page steps are converted). */
 const wheelPixels = (delta: number, deltaMode: number) =>
@@ -59,8 +129,7 @@ const wheelPixels = (delta: number, deltaMode: number) =>
  */
 export function wheelFactor(deltaY: number, deltaMode = 0, ctrl = false) {
   const px = wheelPixels(deltaY, deltaMode);
-  const pinch = ctrl && deltaMode === 0 && Math.abs(px) < TRACKPAD_MAX_DELTA;
-  const speed = pinch ? 0.01 : 0.0015;
+  const speed = isPinch(px, deltaMode, ctrl) ? 0.01 : 0.0015;
   return Math.exp(-Math.max(-300, Math.min(300, px)) * speed);
 }
 

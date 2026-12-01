@@ -374,8 +374,10 @@ func (a *App) DeleteCanvas(id string) error                  { return a.service.
 // Script, shots and 候选图 on the canvas (0.9.1; see internal/core/canvas_script.go
 // and canvas_images.go). The result of StartSplit waits in ListSplits until the
 // page has put it on the canvas and calls DismissSplit.
-func (a *App) StartSplit(canvasID, cardID, text string) (core.CanvasSplit, error) {
-	return a.service.StartSplit(canvasID, cardID, text)
+// pace is the 镜头节奏 of the script ("compact", "moderate", "relaxed" or ""); count is the
+// 镜头数 asked for (0 = not asked).
+func (a *App) StartSplit(canvasID, cardID, text, pace string, count int) (core.CanvasSplit, error) {
+	return a.service.StartSplit(canvasID, cardID, text, pace, count)
 }
 func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
 	return a.service.ListSplits(canvasID)

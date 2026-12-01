@@ -300,7 +300,7 @@ export function StartFilm(arg1:string,arg2:string):Promise<core.FilmState>;
 
 export function StartSmartGeneration(arg1:core.AgentInput,arg2:string):Promise<string>;
 
-export function StartSplit(arg1:string,arg2:string,arg3:string):Promise<core.CanvasSplit>;
+export function StartSplit(arg1:string,arg2:string,arg3:string,arg4:string,arg5:number):Promise<core.CanvasSplit>;
 
 export function StopBatch(arg1:string):Promise<void>;
 

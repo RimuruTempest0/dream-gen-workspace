@@ -60,6 +60,14 @@ async function fromMore(name: string) {
   await scriptCard().getByRole("button", { name: "更多" }).click();
   await page.getByRole("menuitem", { name }).click();
 }
+// The toolbar's "添加图片 ▾" menu (0.9.8): open it and pick one item.
+async function addImage(item: string) {
+  await page
+    .locator(".canvas-bar")
+    .getByRole("button", { name: "添加图片" })
+    .click();
+  await page.getByRole("menuitem", { name: item }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -160,6 +168,8 @@ test.beforeAll(async () => {
   await go("SetAppearance", "dark");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+  // The view is read right after the fit and zoom buttons here: no glide (0.9.8).
+  await page.emulateMedia({ reducedMotion: "reduce" });
   page.on("console", (m) => {
     if (m.text().startsWith("You are trying to use a blocker on a POP")) return;
     if (m.type() === "error" || m.type() === "warning")
@@ -183,6 +193,7 @@ test.beforeAll(async () => {
   canvasID = c.id;
 });
 test.afterAll(async () => {
+  await page.emulateMedia({ reducedMotion: null }).catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await browser?.close();
@@ -458,7 +469,7 @@ test("a picked candidate is one undo step, and images that arrive stay when undo
 test("a reference image goes into the drawing, and 'all shots' names the number", async () => {
   // An image on the canvas, linked to the second shot as its reference image.
   const asset = await go<{ id: string }>("ImportImage", "参考.png", fixture);
-  await page.getByRole("button", { name: "从作品添加" }).click();
+  await addImage("从作品添加");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "选择 参考.png" })
@@ -503,7 +514,7 @@ test("a reference image goes into the drawing, and 'all shots' names the number"
 
 test("Alt-dragging an image onto a script or shot links it and the image goes back; without Alt it only moves", async () => {
   await go("ImportImage", "角色.png", fixture);
-  await page.getByRole("button", { name: "从作品添加" }).click();
+  await addImage("从作品添加");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "选择 角色.png" })

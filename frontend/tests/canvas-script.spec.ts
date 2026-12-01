@@ -16,6 +16,8 @@ import {
   addCandidates,
   applySplit,
   chosenOf,
+  clampShotCount,
+  estimateShots,
   fingerprint,
   forgetRequests,
   linkBetween,
@@ -27,13 +29,18 @@ import {
   linkTarget,
   mergeRequests,
   mergeRequestsCounted,
+  narrationSeconds,
   ownStates,
+  paceOf,
   pendingRequests,
   recordRequests,
   removeCards,
   SHOT_MAX_LINES,
   SHOT_MIN_LINES,
+  shotCountOf,
   shotLinesFor,
+  shotRange,
+  shotSeconds,
   shotSize,
   shotsMaking,
   shotsOf,
@@ -822,4 +829,174 @@ test("the shots of a script that wait for images are known from their requests",
     "h3",
   ]);
   expect(shotsMaking(cards, "other", states)).toEqual([]);
+});
+
+test("the time a narration takes is the same as the program's", () => {
+  // The cases of TestNarrationSeconds in internal/core/canvas_script_test.go.
+  const cases: [string, number][] = [
+    ["好", 3],
+    ["每一个清晨，都是重新开始的机会。", 4],
+    ["字".repeat(45), 10],
+    ["字".repeat(200), 15],
+    ["Every morning is a chance to start again.", 4],
+    ["It costs 3.5 million, or 1,200 each.", 4],
+    ["don't stop", 3],
+  ];
+  for (const [text, seconds] of cases) expect(shotSeconds(text)).toBe(seconds);
+  expect(narrationSeconds("每一个清晨，都是重新开始的机会。")).toBeCloseTo(
+    14 / 4.5 + 0.25 + 0.5,
+    6,
+  );
+  expect(narrationSeconds("一，二。")).toBeGreaterThan(
+    narrationSeconds("一二"),
+  );
+  expect(narrationSeconds("一二三四五六七八九十一二三四五六七八")).toBeCloseTo(
+    4,
+    6,
+  );
+});
+
+test("the shot estimate is the same as the program's", () => {
+  // The vectors of TestShotEstimate in internal/core/canvas_script_test.go.
+  const long = "字".repeat(450) + "。"; // 100.5 seconds
+  const cases: [string, string, number, number][] = [
+    ["好", "", 1, 1],
+    ["每一个清晨，都是重新开始的机会。", "", 1, 1],
+    [long, "", 9, 20],
+    [long, "moderate", 9, 20],
+    [long, "compact", 17, 30],
+    [long, "relaxed", 7, 12],
+    ["字".repeat(3000), "relaxed", 30, 30],
+    ["word ".repeat(250) + ".", "", 9, 20],
+    ["第一句。第二句。", "relaxed", 1, 1],
+  ];
+  for (const [text, pace, lo, hi] of cases) {
+    const got = estimateShots(text, pace);
+    expect([got?.lo, got?.hi]).toEqual([lo, hi]);
+  }
+  // A candidate picture count: two for each of the most shots.
+  expect(estimateShots(long, "")?.images).toBe(40);
+  // Nothing written, nothing to estimate.
+  expect(estimateShots("", "")).toBeNull();
+  expect(estimateShots("  \n ", "compact")).toBeNull();
+  // Always between 1 and 30, and the low end never passes the high end.
+  for (let len = 1; len <= 3000; len += 7)
+    for (const pace of ["", "compact", "relaxed"] as const) {
+      const got = estimateShots("字".repeat(len), pace)!;
+      expect(got.lo).toBeGreaterThanOrEqual(1);
+      expect(got.hi).toBeLessThanOrEqual(30);
+      expect(got.lo).toBeLessThanOrEqual(got.hi);
+    }
+});
+
+test("a script with no 镜头节奏 is 适中, and a longer pace means fewer shots", () => {
+  expect(paceOf(script("稿"))).toBe("moderate");
+  expect(paceOf(script("稿", { pace: "compact" }))).toBe("compact");
+  expect(paceOf(script("稿", { pace: "relaxed" }))).toBe("relaxed");
+  // An unknown value (a newer program wrote it) reads as 适中.
+  expect(paceOf(script("稿", { pace: "odd" as never }))).toBe("moderate");
+  const text = "字".repeat(450) + "。";
+  const tight = estimateShots(text, "compact")!;
+  const mid = estimateShots(text, "moderate")!;
+  const loose = estimateShots(text, "relaxed")!;
+  expect(tight.lo).toBeGreaterThan(mid.lo);
+  expect(mid.lo).toBeGreaterThan(loose.lo);
+  expect(tight.hi).toBeGreaterThan(mid.hi);
+  expect(mid.hi).toBeGreaterThan(loose.hi);
+});
+
+test("the range of shots a script can be cut into is the same as the program's", () => {
+  // The vectors of TestShotRange in internal/core/canvas_shotcount_test.go.
+  const piece = "字".repeat(30); // 6.67 seconds
+  const cases: [string, number, number][] = [
+    ["好", 1, 1],
+    ["第一句。第二句。", 1, 2],
+    ["清晨的海边，风很轻。".repeat(36), 8, 30],
+    ["清晨的海边风很轻。".repeat(36), 6, 30],
+    ["好。".repeat(40), 2, 30],
+    [`${piece}，`.repeat(3) + "完。", 2, 4],
+    ["字".repeat(3000), 1, 1],
+    ["word ".repeat(250) + ".", 1, 1],
+    ["It costs 3.5 million.", 1, 1],
+    ["一，二，三，四。", 1, 4],
+    ["第一行\n第二行\n第三行", 1, 3],
+    ["“好。”“好。”“好。”", 1, 3],
+  ];
+  for (const [text, lo, hi] of cases) {
+    const got = shotRange(text);
+    expect([got?.lo, got?.hi]).toEqual([lo, hi]);
+  }
+  for (const blank of ["", "  \n ", "﻿​"]) expect(shotRange(blank)).toBeNull();
+  // The least never passes the most, and the most is never over 30.
+  for (let len = 1; len <= 3000; len += 11) {
+    const got = shotRange("字，".repeat(len >> 1) + "好。".repeat(len / 6));
+    if (!got) continue;
+    expect(got.lo).toBeGreaterThanOrEqual(1);
+    expect(got.lo).toBeLessThanOrEqual(got.hi);
+    expect(got.hi).toBeLessThanOrEqual(30);
+  }
+});
+
+test("a number of shots that cannot be done is moved to the nearest that can", () => {
+  const text = "清晨的海边，风很轻。".repeat(36); // 8–30
+  const cases: [number, number, string][] = [
+    [0, 0, ""],
+    [8, 8, ""],
+    [12, 12, ""],
+    [30, 30, ""],
+    [3, 8, "low"],
+    [1, 8, "low"],
+    [31, 30, "high"],
+    [500, 30, "high"],
+  ];
+  for (const [asked, value, moved] of cases) {
+    const got = clampShotCount(text, asked);
+    expect([got.value, got.moved]).toEqual([value, moved]);
+    if (moved) expect([got.lo, got.hi]).toEqual([8, 30]);
+  }
+  // Two sentences can be two shots at the most.
+  const two = clampShotCount("第一句。第二句。", 12);
+  expect([two.value, two.moved, two.hi]).toEqual([2, "high", 2]);
+  // Nothing written: only the 1–30 of any script.
+  const none = clampShotCount("", 40);
+  expect([none.value, none.moved]).toEqual([30, "high"]);
+  // A decimal or a fraction is whole shots only; a negative asks for nothing.
+  expect(clampShotCount(text, 12.7).value).toBe(12);
+  expect(clampShotCount(text, -4).value).toBe(0);
+  expect(clampShotCount(text, Number.NaN).value).toBe(0);
+});
+
+test("a script remembers the number of shots it was asked for", () => {
+  expect(shotCountOf(script("稿"))).toBe(0);
+  expect(shotCountOf(script("稿", { shotCount: 12 }))).toBe(12);
+  // A value no program writes reads as nothing asked for.
+  expect(shotCountOf(script("稿", { shotCount: -3 }))).toBe(0);
+  expect(shotCountOf(script("稿", { shotCount: 99 }))).toBe(30);
+  expect(shotCountOf(script("稿", { shotCount: 2.5 }))).toBe(0);
+});
+
+test("a split puts what was asked for and what came out on the card", () => {
+  const doc = { cards: [script("甲。乙。丙。", { shotCount: 2 })], links: [] };
+  // Asked for 2, got 3: the card says so.
+  const off = applySplit(doc, job({ wanted: 2 }), id)!;
+  const card = off.cards[0] as CanvasScriptCard;
+  expect([card.shotCount, card.shotGot]).toEqual([2, 3]);
+  // The number asked for is the one the program held it to, not what was typed.
+  const moved = applySplit(
+    { cards: [script("甲。乙。丙。", { shotCount: 9 })], links: [] },
+    job({ wanted: 3 }),
+    id,
+  )!.cards[0] as CanvasScriptCard;
+  expect([moved.shotCount, moved.shotGot]).toEqual([3, undefined]);
+  // Got what was asked for: nothing to say.
+  const same = applySplit(doc, job({ wanted: 3 }), id)!.cards[0];
+  expect((same as CanvasScriptCard).shotGot).toBeUndefined();
+  // A split with no number asked for leaves no count and no note, and a note
+  // of an earlier split is gone.
+  const plain = applySplit(
+    { cards: [script("甲。乙。丙。", { shotGot: 4 })], links: [] },
+    job(),
+    id,
+  )!.cards[0] as CanvasScriptCard;
+  expect([plain.shotCount, plain.shotGot]).toEqual([undefined, undefined]);
 });
