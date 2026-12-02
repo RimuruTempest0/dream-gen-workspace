@@ -438,8 +438,8 @@ func (a *App) SaveClipFrame(canvasID string, order int, data string) (core.Asset
 	return a.service.SaveClipFrame(canvasID, order, data)
 }
 
-// 开发者模式 (0.9.9; see internal/core/developer_mode.go): only a developer build has
-// the switch, and only a developer build hands out the prompt of a clip.
+// 开发者模式 (0.9.9; see internal/core/developer_mode.go): the switch and the prompt
+// of a clip are there in every build and licence state.
 func (a *App) DeveloperMode() core.DeveloperModeState { return a.service.DeveloperMode() }
 func (a *App) SetDeveloperMode(on bool) (core.DeveloperModeState, error) {
 	return a.service.SetDeveloperMode(on)

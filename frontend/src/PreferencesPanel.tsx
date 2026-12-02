@@ -42,14 +42,11 @@ function OnboardingSwitch() {
   );
 }
 
-/**
- * 开发者模式 switch (0.9.9). Only a developer build has it: the core says whether
- * it is `available`, and a customer build draws nothing.
- */
+/** 开发者模式 switch (0.9.9). Every build and licence state has it. */
 function DeveloperSwitch() {
   const { state, setOn } = useDeveloperMode();
   const { message } = AntApp.useApp();
-  if (!state?.available) return null;
+  if (!state) return null;
   return (
     <div className="prefs-item developer-panel">
       <div className="panel-heading">

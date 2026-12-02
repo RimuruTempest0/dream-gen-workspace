@@ -88,7 +88,7 @@ test("the settings page opens with 使用偏好: language, appearance, 新手指
     "language-panel",
     "appearance-panel",
     "onboarding-panel",
-    // The QA program is a developer build: it has the 开发者模式 switch too.
+    // Every build has the 开发者模式 switch (decision of 2026-12-02).
     "developer-panel",
   ]);
   expect(

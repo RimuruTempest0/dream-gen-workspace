@@ -197,7 +197,7 @@ _Avoid_: 定妆照、人设图、主体图
 _Avoid_: clip、视频节点
 
 **片段提示词**:
-发给视频模型的全英文提示词，分六段（subject_definitions、summary、retention_analysis、detailed_description、overall_soundscape、non_diegetic_music）。提交片段前由语言模型根据人物与画风、画面说明、旁白和参考图准备，程序检查通过才发出；顾客看不到。旁白原文和画面说明里引号括起的字保持原文，其余全部英文。
+发给视频模型的全英文提示词，分六段（subject_definitions、summary、retention_analysis、detailed_description、overall_soundscape、non_diegetic_music）。提交片段前由语言模型根据人物与画风、画面说明、旁白和参考图准备，程序检查通过才发出；开发者模式打开时才在片段下显示。旁白原文和画面说明里引号括起的字保持原文，其余全部英文。
 _Avoid_: 视频提示词、片段 prompt、生图提示词（那是写给图片模型的）
 
 **语言模型**:

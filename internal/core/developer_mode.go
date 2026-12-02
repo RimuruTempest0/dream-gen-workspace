@@ -2,19 +2,16 @@ package core
 
 // ---- 开发者模式 (0.9.9) --------------------------------------------------------------------
 //
-// A developer build (no licence file, licence mode "developer") can switch on a
-// mode that shows, under every clip, the prompt the video model was sent. The
-// switch is a preference like the appearance. A customer build has no switch: a
-// value saved in the preferences does not count there, and the call that reads a
-// clip prompt is refused, so the prompt never reaches the page of a customer.
+// A switch in the preferences that shows, under every clip, the prompt the video
+// model was sent. Every build has it, in every licence state (decision of
+// 2026-12-02: the mode is open to everybody, so there is no gate). It is off by
+// default; the saved value is all there is to it.
 
 const developerModePrefKey = "developerMode"
 
 // DeveloperModeState is what the settings page and the clip area ask for.
 type DeveloperModeState struct {
-	// Available: this is a developer build, so the switch is shown.
-	Available bool `json:"available"`
-	// On: the switch is on (never true when it is not Available).
+	// On: the switch is on.
 	On bool `json:"on"`
 }
 
@@ -22,33 +19,25 @@ type developerModeRecord struct {
 	On bool `json:"on"`
 }
 
-func (s *Service) developerBuildLocked() bool { return s.lic.mode == "" || s.lic.mode == "developer" }
-
 func (s *Service) developerModeLocked() DeveloperModeState {
-	if !s.developerBuildLocked() {
-		return DeveloperModeState{}
-	}
 	var r developerModeRecord
 	if s.store.Get("preferences", developerModePrefKey, &r) != nil {
 		r = developerModeRecord{}
 	}
-	return DeveloperModeState{Available: true, On: r.On}
+	return DeveloperModeState{On: r.On}
 }
 
-// DeveloperMode tells whether the switch exists in this build and whether it is on.
+// DeveloperMode tells whether the switch is on.
 func (s *Service) DeveloperMode() DeveloperModeState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.developerModeLocked()
 }
 
-// SetDeveloperMode is the switch in the settings; a customer build refuses it.
+// SetDeveloperMode is the switch in the settings.
 func (s *Service) SetDeveloperMode(on bool) (DeveloperModeState, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.developerBuildLocked() {
-		return DeveloperModeState{}, s.fail("app.developerOnly")
-	}
 	if e := s.store.Put("preferences", developerModePrefKey, developerModeRecord{On: on}); e != nil {
 		return DeveloperModeState{}, e
 	}
@@ -78,14 +67,11 @@ type ClipPromptDetail struct {
 
 // ClipPromptDetail reads the prompt record of a clip. id is a clip id (the video
 // task that finished: the shot card holds that once the clip is on it) or a
-// request id (then the newest attempt of the request). A customer build always
-// refuses.
+// request id (then the newest attempt of the request). It does not depend on the
+// licence or on the switch: the page decides when to show it.
 func (s *Service) ClipPromptDetail(id string) (ClipPromptDetail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.developerBuildLocked() {
-		return ClipPromptDetail{}, s.fail("app.developerOnly")
-	}
 	// A request id first (the newest attempt: the first attempt's task id is the
 	// request id too, and a resend must not be hidden behind it), else a task id.
 	tasks, e := s.videoTasksOf([]string{id})

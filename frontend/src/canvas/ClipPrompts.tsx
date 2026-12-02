@@ -1,7 +1,7 @@
 // 开发者模式 (0.9.9): under the clips of a shot, a button per clip that opens the
-// prompt sent to the video model (read-only, monospace, with a copy button). Only
-// a developer build with the switch on draws anything; the Go core refuses the
-// call in any other build, so a customer never gets the text.
+// prompt sent to the video model (read-only, monospace, with a copy button). It
+// draws something only while the switch in the preferences is on; every build has
+// the switch.
 import { useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { App as AntApp, Button, Modal, Tag } from "antd";

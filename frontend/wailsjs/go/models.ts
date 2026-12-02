@@ -1590,7 +1590,6 @@ export namespace core {
 	    }
 	}
 	export class DeveloperModeState {
-	    available: boolean;
 	    on: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -1599,7 +1598,6 @@ export namespace core {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.available = source["available"];
 	        this.on = source["on"];
 	    }
 	}

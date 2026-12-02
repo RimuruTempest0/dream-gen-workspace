@@ -1,10 +1,10 @@
-// 开发者模式 (0.9.9) desktop QA. Only a developer build (no licence file) has the
-// switch in 设置 → 使用偏好; it is off by default and kept by the Go core. With it
-// on, every clip on a shot card has a 提示词 button that opens the prompt sent to
-// the video model (read-only, monospace, a copy button, how it was made); with it
-// off the buttons are gone; a customer licence has no switch and the Go core
-// refuses to hand over a prompt. The video service and the language model are
-// local fakes; nothing real is called.
+// 开发者模式 (0.9.9) desktop QA. Every build and licence state has the switch in
+// 设置 → 使用偏好 (decision of 2026-12-02); it is off by default and kept by the
+// Go core. With it on, every clip on a shot card has a 提示词 button that opens
+// the prompt sent to the video model (read-only, monospace, a copy button, how it
+// was made); with it off the buttons are gone; a customer licence sees and uses
+// the switch and the prompt dialog just the same. The video service and the
+// language model are local fakes; nothing real is called.
 import {
   test,
   expect,
@@ -31,7 +31,7 @@ let canvasID = "";
 const problems: string[] = [];
 let sentPrompt = "";
 
-type State = { available: boolean; on: boolean };
+type State = { on: boolean };
 async function go<T>(name: string, ...args: unknown[]): Promise<T> {
   return page.evaluate(
     async ({ name, args }) => window.go!.main!.App![name](...args),
@@ -138,7 +138,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
-  // Leave the QA instance as the next spec expects it: a developer build.
+  // Leave the QA instance as the next spec expects it: the open edition.
   await go("ResetDesktopQA").catch(() => {});
   await page?.reload();
   await page?.waitForFunction(() => !!window.go?.main?.App).catch(() => {});
@@ -147,24 +147,24 @@ test.afterAll(async () => {
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
-test("a developer build has the switch under 使用偏好, off at first, kept by the Go core", async () => {
+test("the open edition has the switch under 使用偏好, off at first, kept by the Go core", async () => {
   await openSettings();
   await expect(devSwitch()).toBeVisible();
   await expect(devSwitch()).not.toBeChecked();
-  expect(await devState()).toEqual({ available: true, on: false });
-  await expect(prefs().getByText(/只有开发者构建才有这个开关/)).toBeVisible();
+  expect(await devState()).toEqual({ on: false });
+  await expect(prefs().getByText(/每个片段下可以展开查看/)).toBeVisible();
   await expect(devSwitch()).toHaveAccessibleDescription(
-    /只有开发者构建才有这个开关/,
+    /每个片段下可以展开查看/,
   );
   await devSwitch().click();
   await expect(devSwitch()).toBeChecked();
-  expect(await devState()).toEqual({ available: true, on: true });
+  expect(await devState()).toEqual({ on: true });
   // It is still on when the page is loaded again.
   await openSettings();
   await expect(devSwitch()).toBeChecked();
   await devSwitch().click();
   await expect(devSwitch()).not.toBeChecked();
-  expect(await devState()).toEqual({ available: true, on: false });
+  expect(await devState()).toEqual({ on: false });
   await openSettings();
   await expect(devSwitch()).not.toBeChecked();
 });
@@ -280,7 +280,7 @@ test("a canvas with one shot and a finished clip", async () => {
 });
 
 test("with the switch off the card shows no prompt button", async () => {
-  expect(await devState()).toEqual({ available: true, on: false });
+  expect(await devState()).toEqual({ on: false });
   await openEditor();
   await clipsTab().click();
   await expect(shotCards().first().locator(".doc-clip-play")).toBeVisible();
@@ -414,7 +414,7 @@ test("switching it off makes the buttons disappear at once, and it stays off", a
   await openSettings();
   await devSwitch().click();
   await expect(devSwitch()).not.toBeChecked();
-  expect(await devState()).toEqual({ available: true, on: false });
+  expect(await devState()).toEqual({ on: false });
   // Back on the canvas without loading the page again.
   await page.evaluate((id) => {
     window.location.hash = `#/canvas/${id}`;
@@ -429,7 +429,7 @@ test("switching it off makes the buttons disappear at once, and it stays off", a
   await expect(page.locator("[data-dev-prompts]")).toHaveCount(0);
 });
 
-test("a customer licence has no switch and the Go core hands out no prompt", async () => {
+test("a customer licence has the switch and the prompt dialog just the same", async () => {
   const stub = http.createServer((req, res) => {
     req.resume();
     res.setHeader("content-type", "application/json");
@@ -440,36 +440,46 @@ test("a customer licence has no switch and the Go core hands out no prompt", asy
   try {
     const hosted = await go<{ file: string }>("StartTestHosted", base, base, 2);
     expect(hosted.file).toBeTruthy();
-    // The open edition is still a developer build; the switch is on in its data,
-    // then the licence file makes the program a customer's.
-    expect(await devState()).toEqual({ available: true, on: false });
+    expect(await devState()).toEqual({ on: false });
     await go("SetDeveloperMode", true);
-    expect(await devState()).toEqual({ available: true, on: true });
+    expect(await devState()).toEqual({ on: true });
     expect(
       await go<{ mode: string }>("ImportCustomerFile", hosted.file),
     ).toMatchObject({
       mode: "trial",
     });
-    // The value saved in the preferences does not count any more.
-    expect(await devState()).toEqual({ available: false, on: false });
+    // The value saved before the licence file still counts.
+    expect(await devState()).toEqual({ on: true });
     await openSettings();
     await expect(prefs()).toBeVisible();
     await expect(
       prefs().getByRole("switch", { name: "新手指引" }),
     ).toBeVisible();
-    await expect(
-      prefs().getByRole("switch", { name: "开发者模式" }),
-    ).toHaveCount(0);
-    await expect(page.getByText("开发者模式")).toHaveCount(0);
-    await expect(go("SetDeveloperMode", true)).rejects.toThrow();
-    await expect(go("ClipPromptDetail", "anything")).rejects.toThrow(
-      /只有开发者构建/,
-    );
+    await expect(devSwitch()).toBeVisible();
+    await expect(devSwitch()).toBeChecked();
+    await devSwitch().click();
+    await expect(devSwitch()).not.toBeChecked();
+    expect(await devState()).toEqual({ on: false });
+    await devSwitch().click();
+    await expect(devSwitch()).toBeChecked();
+    expect(await devState()).toEqual({ on: true });
     await page.waitForTimeout(800);
     const a11y = await new AxeBuilder({ page })
       .include(".preferences-panel")
       .analyze();
     expect(a11y.violations).toEqual([]);
+    // The core hands out the prompt of the clip made earlier, and the dialog shows it.
+    await openEditor();
+    await clipsTab().click();
+    await expect(promptButton()).toBeVisible();
+    await promptButton().click();
+    const dialog = promptDialog();
+    await expect(dialog).toBeVisible();
+    expect(
+      (await dialog.locator(".dev-prompt").first().textContent())?.trim(),
+    ).toBe(sentPrompt.trim());
+    await page.keyboard.press("Escape");
+    await expect(promptDialog()).toHaveCount(0);
   } finally {
     stub.closeAllConnections();
     await new Promise<void>((r) => stub.close(() => r()));

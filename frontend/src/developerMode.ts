@@ -1,12 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "./api";
 
-// 0.9.9: 开发者模式. Only a developer build (no licence file) has the switch;
-// the Go core decides that. `available` false means the build is a customer one:
-// the switch is not shown, `on` is false whatever was saved, and the call that
-// reads a clip prompt is refused.
+// 0.9.9: 开发者模式. Every build and licence state has the switch (decision of
+// 2026-12-02); it is off by default and kept by the Go core in the preferences.
 export type DeveloperModeState = {
-  available: boolean;
   on: boolean;
 };
 
@@ -38,8 +35,8 @@ export function useDeveloperMode() {
   });
   return {
     state: query.data,
-    /** The prompt panels show: a developer build with the switch on. */
-    active: !!query.data?.available && query.data.on,
+    /** The prompt panels show: the switch is on. */
+    active: !!query.data?.on,
     setOn: async (on: boolean) => {
       const next = await call<DeveloperModeState>("SetDeveloperMode", on);
       client.setQueryData(developerModeKey, next);

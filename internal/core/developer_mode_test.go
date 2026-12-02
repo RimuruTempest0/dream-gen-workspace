@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-// The developer mode switch is kept in the preferences, and only a build without
-// a licence file (licence mode "developer") honours it.
+// The developer mode switch is kept in the preferences. Every build has it, in
+// every licence state (decision of 2026-12-02: 开发者模式 is open to everybody).
 
 func TestDeveloperModeIsOffByDefaultAndKeptAcrossRestarts(t *testing.T) {
 	s, root := newOnboardingService(t)
 	defer func() { s.Dispose() }()
-	if st := s.DeveloperMode(); !st.Available || st.On {
-		t.Fatalf("a new developer build: %+v", st)
+	if st := s.DeveloperMode(); st.On {
+		t.Fatalf("a new build: %+v", st)
 	}
 	st, e := s.SetDeveloperMode(true)
-	if e != nil || !st.Available || !st.On {
+	if e != nil || !st.On {
 		t.Fatalf("switched on: %+v %v", st, e)
 	}
 	s = restartOnboarding(t, s, root)
@@ -32,27 +32,27 @@ func TestDeveloperModeIsOffByDefaultAndKeptAcrossRestarts(t *testing.T) {
 	}
 }
 
-func TestACustomerBuildIgnoresTheSavedSwitchAndCannotSetIt(t *testing.T) {
+func TestEveryLicenceStateHasTheSwitchAndKeepsIt(t *testing.T) {
 	s := testService(t)
-	if _, e := s.SetDeveloperMode(true); e != nil {
-		t.Fatal(e)
-	}
-	for _, mode := range []string{"trial", "active", "expired"} {
+	for _, mode := range []string{"developer", "trial", "active", "expired", "invalid", "mismatch"} {
 		s.mu.Lock()
 		s.lic.mode = mode
 		s.mu.Unlock()
-		if st := s.DeveloperMode(); st.Available || st.On {
-			t.Fatalf("%s: a saved switch must not count: %+v", mode, st)
+		if st, e := s.SetDeveloperMode(true); e != nil || !st.On {
+			t.Fatalf("%s: switching on: %+v %v", mode, st, e)
 		}
-		if st, e := s.SetDeveloperMode(true); e == nil || st.On {
-			t.Fatalf("%s: the switch was set (%+v)", mode, st)
+		if st := s.DeveloperMode(); !st.On {
+			t.Fatalf("%s: the saved switch must count: %+v", mode, st)
+		}
+		if st, e := s.SetDeveloperMode(false); e != nil || st.On {
+			t.Fatalf("%s: switching off: %+v %v", mode, st, e)
 		}
 	}
 }
 
 // ---- the prompt of a clip ---------------------------------------------------------------------
 
-func TestADeveloperBuildReadsTheDetailsOfAClipPrompt(t *testing.T) {
+func TestAClipPromptCanBeReadWithDetails(t *testing.T) {
 	fastVideo(t)
 	s := testService(t)
 	fake, server := newVideoFake(t)
@@ -125,7 +125,7 @@ func TestAClipWhosePromptIsNotThereYetShowsNoPromptAndNoOldWay(t *testing.T) {
 	}
 }
 
-func TestACustomerBuildNeverHandsOutAClipPrompt(t *testing.T) {
+func TestAClipPromptIsReadInEveryLicenceState(t *testing.T) {
 	fastVideo(t)
 	s := testService(t)
 	_, server := newVideoFake(t)
@@ -137,20 +137,13 @@ func TestACustomerBuildNeverHandsOutAClipPrompt(t *testing.T) {
 	waitClip(t, s, requests[0], "done")
 	task := latestTask(t, s, requests[0])
 
-	// Even with the switch saved, a customer authorisation is refused.
-	if _, e := s.SetDeveloperMode(true); e != nil {
-		t.Fatal(e)
-	}
-	for _, mode := range []string{"trial", "active", "expired", "invalid", "mismatch"} {
+	for _, mode := range []string{"developer", "trial", "active", "expired", "invalid", "mismatch"} {
 		s.mu.Lock()
 		s.lic.mode = mode
 		s.mu.Unlock()
 		got, e := s.ClipPromptDetail(requests[0])
-		if e == nil {
-			t.Fatalf("%s: the call was not refused", mode)
-		}
-		if got.Prompt != "" || strings.Contains(e.Error(), task.Prompt) {
-			t.Errorf("%s: the refusal carries the prompt: %+v / %v", mode, got, e)
+		if e != nil || got.Prompt == "" || got.Prompt != task.Prompt {
+			t.Fatalf("%s: the prompt was not handed out: %+v / %v", mode, got, e)
 		}
 	}
 }
