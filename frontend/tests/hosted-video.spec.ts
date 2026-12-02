@@ -9,6 +9,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -123,6 +124,25 @@ async function submitClips(canvasID: string, shotIDs: string[]) {
 
 test.beforeAll(async () => {
   server = http.createServer((req, res) => {
+    if (req.url === "/v1/messages" && req.method === "POST") {
+      // The hosted language model line writes the prompt of every clip.
+      let raw = "";
+      req.on("data", (c) => (raw += c.toString("latin1")));
+      req.on("end", () => {
+        const text = requestText(
+          JSON.parse(Buffer.from(raw, "latin1").toString("utf8")).messages[0]
+            .content,
+        );
+        res.setHeader("content-type", "application/json");
+        res.end(
+          JSON.stringify({
+            content: [{ type: "text", text: clipReply(text) }],
+            usage: { input_tokens: 900, output_tokens: 700 },
+          }),
+        );
+      });
+      return;
+    }
     req.resume();
     if (req.url?.endsWith("/models")) {
       res.setHeader("content-type", "application/json");

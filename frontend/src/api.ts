@@ -392,7 +392,13 @@ export type ClipSubmitted = {
 export type ClipState = {
   requestID: string;
   state: "waiting" | "done" | "failed" | "unknown" | "unsent";
-  stage?: "queued" | "sending" | "making" | "downloading" | "downloadFailed";
+  stage?:
+    | "preparing"
+    | "queued"
+    | "sending"
+    | "making"
+    | "downloading"
+    | "downloadFailed";
   startedAt?: string;
   clipID?: string;
   // Every finished clip of the request (a resend may have come through too).
@@ -484,8 +490,10 @@ export type CanvasSummary = {
 export {
   canvasConflictMarker,
   canvasMissingMarker,
+  canvasNeedsLLMMarker,
   isCanvasConflict,
   isCanvasMissing,
+  isNeedsLLM,
   canvasErrorText,
 } from "./canvas/errors";
 export type Template = {

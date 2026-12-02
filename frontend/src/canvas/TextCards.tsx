@@ -207,6 +207,7 @@ function ClipPlayer({
 }
 
 const waitingKeys: Record<string, MessageKey> = {
+  preparing: "canvas.clip.waiting.preparing",
   queued: "canvas.clip.waiting.queued",
   sending: "canvas.clip.waiting.sending",
   making: "canvas.clip.waiting.making",

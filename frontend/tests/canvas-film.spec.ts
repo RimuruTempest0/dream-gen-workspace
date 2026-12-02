@@ -14,6 +14,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -157,6 +158,17 @@ test.beforeAll(async () => {
             status: "completed",
           });
       }
+      if (url === "/llm/v1/messages") {
+        // The language model that writes the prompt of every clip.
+        const text = requestText(
+          JSON.parse(Buffer.from(raw, "latin1").toString("utf8")).messages[0]
+            .content,
+        );
+        return reply(200, {
+          content: [{ type: "text", text: clipReply(text) }],
+          usage: { input_tokens: 900, output_tokens: 700 },
+        });
+      }
       if (url.startsWith("/img/v1/images/"))
         return reply(200, { data: [{ b64_json: fixture }] });
       res.writeHead(404);
@@ -190,6 +202,13 @@ test.beforeAll(async () => {
     baseURL: `${root}/vid/v1`,
     model: "h3-enhanced-fast",
     key: "qa-video-key",
+  });
+  await go("SaveConnection", {
+    kind: "llm",
+    name: "QA 语言模型",
+    baseURL: `${root}/llm/v1`,
+    model: "qa-llm",
+    key: "qa-llm-key",
   });
 });
 test.afterAll(async () => {

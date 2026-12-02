@@ -13,6 +13,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { clipReply, isClipRequest, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -88,10 +89,16 @@ test.beforeAll(async () => {
           data: [{ id: "qa-image" }, { id: "qa-llm" }, { id: "h3-turbo" }],
         });
       if (url === "/llm/v1/messages") {
-        const text = String(
+        const text = requestText(
           JSON.parse(Buffer.from(raw, "latin1").toString("utf8")).messages[0]
             .content,
         );
+        // The prompt of a clip is written by the same language model.
+        if (isClipRequest(text))
+          return reply(200, {
+            content: [{ type: "text", text: clipReply(text) }],
+            usage: { input_tokens: 900, output_tokens: 700 },
+          });
         const script = text.split("文字稿：\n")[1] ?? "";
         const parts = script.match(/[^。！？]*[。！？]”?/g) ?? [script];
         return reply(200, {

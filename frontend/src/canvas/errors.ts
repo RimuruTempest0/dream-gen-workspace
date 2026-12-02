@@ -9,6 +9,11 @@ export const canvasConflictMarker = "[canvas-conflict] ";
 // The canvas does not exist (any more): it was deleted. Saving it can never work.
 export const canvasMissingMarker = "[canvas-missing] ";
 
+// No language model can write the prompts of the clips: PlanClips and GenerateClips
+// refuse with an error whose text starts with this marker (the rest is in the
+// interface language); the page offers the way to the language model settings.
+export const canvasNeedsLLMMarker = "[needs-llm] ";
+
 function plainText(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -21,10 +26,18 @@ export function isCanvasMissing(e: unknown) {
   return plainText(e).startsWith(canvasMissingMarker);
 }
 
+export function isNeedsLLM(e: unknown) {
+  return plainText(e).startsWith(canvasNeedsLLMMarker);
+}
+
 /** The text of a canvas error for the customer, without the technical marker. */
 export function canvasErrorText(e: unknown) {
   const text = plainText(e);
-  for (const marker of [canvasConflictMarker, canvasMissingMarker])
+  for (const marker of [
+    canvasConflictMarker,
+    canvasMissingMarker,
+    canvasNeedsLLMMarker,
+  ])
     if (text.startsWith(marker)) return text.slice(marker.length);
   return text;
 }

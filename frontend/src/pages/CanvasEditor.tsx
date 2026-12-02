@@ -61,6 +61,7 @@ import {
 import {
   call,
   canvasErrorText,
+  isNeedsLLM,
   type Asset,
   type Canvas,
   type CanvasCard,
@@ -83,6 +84,7 @@ import {
 import { ModelSelect, hostedLineName, useActions, useData } from "../ui";
 import { useLicense } from "../License";
 import { isVideoTrialBlocked } from "../licenseHelpers";
+import { modelTabPath } from "../modelConnections";
 import { useI18n, type MessageKey } from "../i18n";
 import {
   ZOOM_STEP,
@@ -2067,6 +2069,25 @@ function Editor({
       try {
         plan = await call<ClipPlan>("PlanClips", initial.id, ids);
       } catch (e) {
+        if (isNeedsLLM(e)) {
+          // The prompts of the clips are written by a language model: without one
+          // the customer is stopped here, with the way to add one.
+          notification.warning({
+            message: canvasErrorText(e),
+            // (A notification is drawn outside the router: a button, not a <Link>.)
+            description: (
+              <Button
+                type="link"
+                size="small"
+                onClick={() => nav(modelTabPath("llm"))}
+              >
+                {t("canvas.clips.needLLMLink")}
+              </Button>
+            ),
+            duration: 0,
+          });
+          return;
+        }
         notification.error({
           message: t("ui.action.failed"),
           description: canvasErrorText(e),
@@ -2159,7 +2180,7 @@ function Editor({
         videoBlocked,
       );
     },
-    [actions, initial.id, license, notification, submitClips, t],
+    [actions, initial.id, license, nav, notification, submitClips, t],
   );
   /** Shots that are not waiting for a clip (the plan lists the ones without a picture and skips them). */
   const idleForClips = (cards: CanvasCard[], ids: string[]) =>

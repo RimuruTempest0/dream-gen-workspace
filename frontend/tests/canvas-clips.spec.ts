@@ -1,4 +1,7 @@
-// 画布 (0.9.2) desktop QA: the 视频模型 and the 片段. The video model is added on
+// 画布 (0.9.2, 0.9.9) desktop QA: the 视频模型 and the 片段. Since 0.9.9 the prompt
+// of a clip is first written by a language model (a fake one here): the card says
+// 正在准备提示词, a prompt that cannot be had fails the clip for free with the
+// reason, and without a language model the confirmation does not open. The video model is added on
 // the connections page, clips are asked for with a confirmation that names the
 // number, the seconds, the estimate and the automatic resends, the request is
 // made by a fake video service (a tiny real mp4), the clip plays on the card
@@ -15,6 +18,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -46,6 +50,21 @@ let holding = false;
 /** The next request is refused with a 400. */
 let refuseNext = false;
 
+// What the fake language model (the one that writes the clip prompts) was asked
+// and how it answers: "ok" writes a good prompt, "bad" one that fails a check.
+// llmGate, when set, holds every answer until it is opened.
+const asked: string[] = [];
+let llmMode: "ok" | "bad" = "ok";
+let llmGate: Promise<void> | null = null;
+/** A gate the fake model waits at: open it with the returned function. */
+function closeGate() {
+  let open!: () => void;
+  llmGate = new Promise<void>((r) => (open = r));
+  return () => {
+    open();
+    llmGate = null;
+  };
+}
 async function go<T>(name: string, ...args: unknown[]): Promise<T> {
   return page.evaluate(
     async ({ name, args }) => window.go!.main!.App![name](...args),
@@ -143,6 +162,25 @@ test.beforeAll(async () => {
       }
       if (url.startsWith("/img/v1/images/"))
         return reply(200, { data: [{ b64_json: fixture }] });
+      if (url.startsWith("/llm/v1/models"))
+        return reply(200, { data: [{ id: "qa-llm" }] });
+      if (url === "/llm/v1/messages") {
+        const text = requestText(
+          JSON.parse(Buffer.from(raw, "latin1").toString("utf8")).messages[0]
+            .content,
+        );
+        asked.push(text);
+        void (async () => {
+          if (llmGate) await llmGate;
+          reply(200, {
+            content: [
+              { type: "text", text: clipReply(text, llmMode === "bad") },
+            ],
+            usage: { input_tokens: 900, output_tokens: 700 },
+          });
+        })();
+        return;
+      }
       res.writeHead(404);
       res.end();
     });
@@ -305,6 +343,90 @@ test("before any clip the card says so, and a shot without a picture cannot star
   await dialog.getByRole("button", { name: "取消" }).click();
 });
 
+test("without a language model the confirmation does not open: it says so and leads to the settings", async () => {
+  const first = shotCards().first();
+  await first.getByRole("button", { name: "生成片段" }).click();
+  await expect(
+    page.getByText("生成片段前要先有一个语言模型来准备提示词"),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "去添加语言模型" }),
+  ).toBeVisible();
+  await expect(confirmDialog()).toHaveCount(0);
+  expect(posts).toHaveLength(0);
+  expect(asked).toHaveLength(0);
+  expect((await storedShot(1)).clipRequests).toBeUndefined();
+  // (The notice fades in: look at it when it has settled.)
+  await page.waitForTimeout(800);
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(results.violations).toEqual([]);
+  await shot("canvas-clip-no-llm.png");
+  // The same stop in the other languages: the sentence and the link are theirs.
+  const want: Record<string, { text: string; link: string }> = {
+    en: {
+      text: "A language model is needed to prepare the clip prompts",
+      link: "Add a language model",
+    },
+    vi: {
+      text: "Cần một mô hình ngôn ngữ để chuẩn bị prompt",
+      link: "Thêm mô hình ngôn ngữ",
+    },
+    ja: {
+      text: "プロンプトを準備する言語モデルが必要です",
+      link: "言語モデルを追加する",
+    },
+    ko: {
+      text: "프롬프트를 준비할 언어 모델이 필요합니다",
+      link: "언어 모델 추가하기",
+    },
+  };
+  const clipsButton: Record<string, string> = {
+    en: "Make a clip",
+    vi: "Tạo clip",
+    ja: "クリップを作る",
+    ko: "클립 만들기",
+  };
+  for (const [lang, w] of Object.entries(want)) {
+    await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(shotCards().first()).toBeVisible();
+    await clipsTab().click();
+    await first.getByRole("button", { name: clipsButton[lang] }).click();
+    await expect(page.getByText(w.text)).toBeVisible();
+    await expect(page.getByRole("button", { name: w.link })).toBeVisible();
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  // The way to the language model settings is one click away.
+  await expect(shotCards().first()).toBeVisible();
+  await clipsTab().click();
+  await first.getByRole("button", { name: "生成片段" }).click();
+  await page.getByRole("button", { name: "去添加语言模型" }).click();
+  await expect(page).toHaveURL(/#\/settings\?tab=llm$/);
+  await openEditor();
+  // The notice stays until it is closed: close it so it does not cover the next tests.
+  for (const close of await page
+    .locator(".ant-notification-notice-close")
+    .all())
+    await close.click();
+  await expect(page.locator(".ant-notification-notice")).toHaveCount(0);
+  // Adding a language model is what that is for.
+  await go("SaveConnection", {
+    kind: "llm",
+    name: "QA 语言模型",
+    baseURL: `${root}/llm/v1`,
+    model: "qa-llm",
+    key: "qa-llm-key",
+  });
+  await expect(shotCards().first()).toBeVisible();
+  // The card opens on its pictures again: back to the clips for the next tests.
+  await clipsTab().click();
+});
+
 test("the confirmation names the clips, the seconds, the estimate and the resends; cancelling sends nothing", async () => {
   const first = shotCards().first();
   await first.getByRole("button", { name: "生成片段" }).click();
@@ -338,11 +460,17 @@ test("for all shots: the shot without a picture is listed and skipped", async ()
 
 test("a clip is asked for after the request is saved on the shot, and waiting shows the time, not a percentage", async () => {
   holding = true;
+  // The prompt is written first: the card says so, and nothing is sent meanwhile.
+  const openPrompt = closeGate();
   const first = shotCards().first();
   await first.getByRole("button", { name: "生成片段" }).click();
   await confirmDialog().getByRole("button", { name: "生成" }).click();
+  await expect(first).toContainText("正在准备提示词");
   await expect(first).toContainText("已等待");
   await expect(first).not.toContainText("%");
+  await expect.poll(() => asked.length).toBe(1);
+  await shot("canvas-clip-preparing.png");
+  expect(posts).toHaveLength(0);
   // A clip being made has to land on its shot: the shot is not deleted, and the
   // script is not split again, meanwhile.
   await first.locator(".doc-head").click();
@@ -367,6 +495,7 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
     "aria-pressed",
     "true",
   );
+  openPrompt();
   await expect.poll(() => posts.length).toBe(1);
   const req = posts[0];
   expect(req.auth).toBe("Bearer qa-video-key");
@@ -380,16 +509,20 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   expect(req.body).not.toHaveProperty("input_reference");
   expect(req.body).not.toHaveProperty("generate_audio");
   const prompt = String(req.body.prompt);
-  // MiniMax's H3 full-reference form: six sections, the 参考图 as <Picture 1>.
+  // What the video model gets is what the language model wrote: six sections,
+  // the narration word for word in <d>, the labels of the 参考图.
   expect(prompt.startsWith("subject_definitions:\n<Picture 1>")).toBe(true);
   expect(prompt).toContain("\n\nnon_diegetic_music:\nN/A");
-  expect(prompt).toContain("二十多岁的女孩，白色毛衣，长发；暖色胶片感");
-  expect(prompt).toContain("画面1：清晨的海边，镜头缓缓推进");
-  expect(prompt).toContain(
-    "female narrator speaking standard Mandarin with a clear, steady voice (S1) says in an off-screen voiceover: <d>[Chinese] 清晨的海边，风很轻。</d>",
-  );
-  expect(prompt).toContain(
-    "No subtitles, captions, titles, watermarks or any other text appear anywhere on screen.",
+  expect(prompt).toContain("prepared by the QA language model");
+  expect(prompt).toContain("<d>[Chinese] 清晨的海边，风很轻。</d>");
+  expect(prompt).not.toContain("二十多岁的女孩");
+  // What the language model was given: the words of the canvas and the narration.
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain("二十多岁的女孩，白色毛衣，长发；暖色胶片感");
+  expect(asked[0]).toContain("画面1：清晨的海边，镜头缓缓推进");
+  expect(asked[0]).toContain("清晨的海边，风很轻。");
+  expect(asked[0]).toContain(
+    "scene description: 画面1：清晨的海边，镜头缓缓推进",
   );
   const refs = (
     req.body.extra as { reference_images: { url: string; role: string }[] }
@@ -664,6 +797,143 @@ test("a refused request is shown with its reason and can be retried after a new 
   await expect(second).not.toContainText("片段生成失败");
   await saved();
   expect((await storedShot(2)).clipRequests).toBeUndefined();
+});
+
+test("a prompt that cannot be prepared fails the clip with the reason, costs nothing and is retried", async () => {
+  // Another sentence in the scene description: the prompt of an earlier clip of
+  // this shot cannot be used, so the language model is asked.
+  const doc = await stored();
+  await go("SaveCanvas", {
+    ...doc,
+    cards: doc.cards.map((c) =>
+      c.kind === "shot" && c.order === 2
+        ? { ...c, visual: `${c.visual}，海风吹起她的头发` }
+        : c,
+    ),
+  });
+  await openEditor();
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  const second = shotCards().nth(1);
+  const clips = (await storedShot(2)).clips!.length;
+  const before = { posts: posts.length, asked: asked.length };
+  // The language model answers badly twice: the program does not settle for it.
+  llmMode = "bad";
+  await second.getByRole("button", { name: "再生成一个" }).click();
+  await confirmDialog().getByRole("button", { name: "生成" }).click();
+  await expect(second).toContainText("片段生成失败", { timeout: 20000 });
+  await expect(second).toContainText("提示词准备失败");
+  await expect(second).toContainText("non_diegetic_music");
+  // One more question with the problem, and no request to the video service.
+  expect(asked.length).toBe(before.asked + 2);
+  expect(asked[asked.length - 1]).toContain(
+    "Your previous reply could not be used",
+  );
+  await page.waitForTimeout(800);
+  expect(posts.length).toBe(before.posts);
+  const failed = await go<{ items: { message: string }[] }>(
+    "ListLogs",
+    "",
+    "video",
+    "",
+    0,
+    100,
+  );
+  expect(failed.items.map((l) => l.message).join("\n")).toContain(
+    "提示词准备失败",
+  );
+  // Retrying asks again (nothing was written), and then goes through.
+  llmMode = "ok";
+  await second.getByRole("button", { name: "重试" }).click();
+  await expect(confirmDialog()).toContainText("生成 1 个片段？");
+  await confirmDialog().getByRole("button", { name: "生成" }).click();
+  await expect(second.locator(".doc-clip-chip")).toHaveCount(clips + 1, {
+    timeout: 20000,
+  });
+  expect(posts.length).toBe(before.posts + 1);
+  expect(asked.length).toBe(before.asked + 3);
+  await expect(second).not.toContainText("片段生成失败");
+  // The same input again: the prompt that was written is used again, the model is not asked.
+  const askedNow = asked.length;
+  await second.getByRole("button", { name: "再生成一个" }).click();
+  await confirmDialog().getByRole("button", { name: "生成" }).click();
+  await expect(second.locator(".doc-clip-chip")).toHaveCount(clips + 2, {
+    timeout: 20000,
+  });
+  expect(asked.length).toBe(askedNow);
+  expect(String(posts[posts.length - 1].body.prompt)).toBe(
+    String(posts[posts.length - 2].body.prompt),
+  );
+  await saved();
+});
+
+test("the card that is preparing its prompt in both appearances and the five languages", async () => {
+  // A new sentence in the scene description, so the prompt has to be written (the
+  // one of an earlier clip of this shot is used again otherwise, and at once).
+  const doc = await stored();
+  await go("SaveCanvas", {
+    ...doc,
+    cards: doc.cards.map((c) =>
+      c.kind === "shot" && c.order === 1
+        ? { ...c, visual: `${c.visual}，浪花轻轻拍岸` }
+        : c,
+    ),
+  });
+  await openEditor();
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  const first = shotCards().first();
+  await clipsTab(first).click();
+  const open = closeGate();
+  const chips = await first.locator(".doc-clip-chip").count();
+  await first.getByRole("button", { name: "再生成一个" }).click();
+  await confirmDialog().getByRole("button", { name: "生成" }).click();
+  await expect(first).toContainText("正在准备提示词");
+  await saved();
+  const axe = async (label: string) => {
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(results.violations, label).toEqual([]);
+  };
+  const reopen = async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(shotCards().first()).toBeVisible();
+    await clipsTab().click();
+  };
+  for (const mode of ["dark", "light"]) {
+    await go("SetAppearance", mode);
+    await reopen();
+    await expect(first).toContainText("正在准备提示词");
+    await page.waitForTimeout(300);
+    await shot(`canvas-clip-preparing-${mode}.png`);
+    await axe(mode);
+  }
+  await go("SetAppearance", "dark");
+  const want: Record<string, string> = {
+    en: "Preparing the prompt",
+    vi: "Đang chuẩn bị prompt",
+    ja: "プロンプトを準備中",
+    ko: "프롬프트를 준비하는 중",
+  };
+  for (const [lang, text] of Object.entries(want)) {
+    await go("SetInterfaceLanguage", lang);
+    await reopen();
+    await expect(first).toContainText(text);
+    expect(await first.innerText(), lang).not.toMatch(/canvas\.|\{[a-z]+\}/);
+    await shot(`canvas-clip-preparing-${lang}.png`);
+    await axe(lang);
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await go("SetAppearance", "dark");
+  await reopen();
+  // The prompt arrives: the clip is made and put on the shot.
+  open();
+  await expect(first.locator(".doc-clip-chip")).toHaveCount(chips + 1, {
+    timeout: 20000,
+  });
+  await expect(first).not.toContainText("正在准备提示词");
 });
 
 test("both appearances and the five languages, with the accessibility check", async () => {
