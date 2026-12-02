@@ -160,14 +160,15 @@ export type Task = {
     downloadMS?: number;
   };
 };
-export type RecentBatch = {
-  id: string;
-  createdAt: string;
+// 最近生成: a page of the images of this run (newest first) and the numbers of
+// the whole run.
+export type RecentSession = {
+  items: Task[];
   total: number;
   completed: number;
   active: number;
   imageCount: number;
-  tasks: Task[];
+  downloadable: number;
 };
 export type Asset = {
   id: string;

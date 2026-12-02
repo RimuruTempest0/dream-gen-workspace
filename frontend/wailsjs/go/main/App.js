@@ -226,6 +226,10 @@ export function ExportLLMCallsToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportLLMCallsToPath'](arg1, arg2);
 }
 
+export function ExportRecentToPath(arg1) {
+  return window['go']['main']['App']['ExportRecentToPath'](arg1);
+}
+
 export function ForceQuit() {
   return window['go']['main']['App']['ForceQuit']();
 }
@@ -378,8 +382,8 @@ export function ListProjects() {
   return window['go']['main']['App']['ListProjects']();
 }
 
-export function ListRecentBatches(arg1) {
-  return window['go']['main']['App']['ListRecentBatches'](arg1);
+export function ListRecentSession(arg1, arg2) {
+  return window['go']['main']['App']['ListRecentSession'](arg1, arg2);
 }
 
 export function ListShopRules() {

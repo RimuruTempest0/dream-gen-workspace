@@ -2774,28 +2774,26 @@ export namespace core {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
-	export class RecentBatch {
-	    id: string;
-	    createdAt: string;
+	export class RecentSession {
+	    items: Task[];
 	    total: number;
 	    completed: number;
 	    active: number;
 	    imageCount: number;
-	    tasks: Task[];
+	    downloadable: number;
 	
 	    static createFrom(source: any = {}) {
-	        return new RecentBatch(source);
+	        return new RecentSession(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.createdAt = source["createdAt"];
+	        this.items = this.convertValues(source["items"], Task);
 	        this.total = source["total"];
 	        this.completed = source["completed"];
 	        this.active = source["active"];
 	        this.imageCount = source["imageCount"];
-	        this.tasks = this.convertValues(source["tasks"], Task);
+	        this.downloadable = source["downloadable"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

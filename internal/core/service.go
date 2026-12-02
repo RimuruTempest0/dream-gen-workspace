@@ -65,6 +65,11 @@ type Service struct {
 	// replaces the clock that ends its tick (tests only).
 	round         canvasRound
 	progressClock func() time.Time
+	// recentSince is when this run started and recentCarried the images the last run
+	// left unfinished: together they are what 最近生成 shows (recent_session.go).
+	// Set while the service opens; never changed afterwards.
+	recentSince   string
+	recentCarried []string
 	// splits marks the canvas split jobs that are running now (see canvas_script.go).
 	splits map[string]bool
 	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is
@@ -132,6 +137,7 @@ func (s *Service) StopAllQueued() {
 	}
 }
 func NewService(root string) (*Service, error) {
+	started := Now()
 	st, e := Open(root)
 	if e != nil {
 		return nil, e
@@ -154,7 +160,7 @@ func NewService(root string) (*Service, error) {
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{store: st, provider: NewProvider(), ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), allowLocalProduct: qaLocalProduct}
+	s := &Service{store: st, provider: NewProvider(), ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), allowLocalProduct: qaLocalProduct, recentSince: started}
 	s.lang.Store(lang)
 	s.appearance.Store(appearance)
 	st.lang = s.Language
@@ -206,6 +212,7 @@ func NewService(root string) (*Service, error) {
 				return nil, e
 			}
 		}
+		s.carryRecent(t)
 	}
 	s.videoWake, s.videoBusy, s.videoDone = make(chan struct{}, 1), map[string]bool{}, make(chan struct{})
 	s.clipWriting = map[string]chan struct{}{}

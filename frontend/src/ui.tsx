@@ -370,7 +370,23 @@ export function useImageDownloads() {
       notification.success({ message: t("ui.download.zipSaved", { count }) });
     });
   }
-  return { downloadAsset, downloadBatch, busy: actions.busy };
+  // Every finished image of this run (最近生成) in one ZIP.
+  async function downloadRecent() {
+    await actions.run(async () => {
+      const now = new Date();
+      const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+        .map((n) => String(n).padStart(2, "0"))
+        .join("-");
+      const path = await call<string>(
+        "ChooseExportPath",
+        `ImageWorkbench-${day}.zip`,
+      );
+      if (!path) return;
+      const count = await call<number>("ExportRecentToPath", path);
+      notification.success({ message: t("ui.download.zipSaved", { count }) });
+    });
+  }
+  return { downloadAsset, downloadBatch, downloadRecent, busy: actions.busy };
 }
 export function DataState({
   query,
@@ -677,8 +693,13 @@ export function TaskFailureAlert({ task }: { task: Task }) {
 }
 // The asset ids that appeared while this page was open: the images that have
 // just arrived, as opposed to the ones that were already there. `scope` is
-// whatever the list belongs to (a run, a page); a new scope starts over.
-export function useArrivals(scope: string, ids: string[] | undefined) {
+// whatever the list belongs to (a run, a page); a new scope starts over. With
+// `quiet` the ids are only noted as seen (older images a list has just loaded).
+export function useArrivals(
+  scope: string,
+  ids: string[] | undefined,
+  quiet = false,
+) {
   const state = useRef({
     scope,
     seen: null as Set<string> | null,
@@ -693,7 +714,7 @@ export function useArrivals(scope: string, ids: string[] | undefined) {
       for (const id of ids)
         if (!s.seen.has(id)) {
           s.seen.add(id);
-          s.fresh.add(id);
+          if (!quiet) s.fresh.add(id);
         }
   }
   return s.fresh;

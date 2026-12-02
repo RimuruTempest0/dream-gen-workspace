@@ -114,6 +114,8 @@ export function ExportGatewayCallsToPath(arg1:core.MonitorQuery,arg2:string):Pro
 
 export function ExportLLMCallsToPath(arg1:core.MonitorQuery,arg2:string):Promise<number>;
 
+export function ExportRecentToPath(arg1:string):Promise<number>;
+
 export function ForceQuit():Promise<void>;
 
 export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
@@ -190,7 +192,7 @@ export function ListMoods():Promise<core.MoodLibrary>;
 
 export function ListProjects():Promise<Array<core.Project>>;
 
-export function ListRecentBatches(arg1:number):Promise<Array<core.RecentBatch>>;
+export function ListRecentSession(arg1:number,arg2:number):Promise<core.RecentSession>;
 
 export function ListShopRules():Promise<Array<core.ShopRule>>;
 

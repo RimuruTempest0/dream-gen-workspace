@@ -172,8 +172,8 @@ func (a *App) Submit(v core.GenerateInput) (string, error) { return a.service.Su
 func (a *App) ListTasks(status string, offset, limit int) (core.Page, error) {
 	return a.service.ListTasks(status, offset, limit)
 }
-func (a *App) ListRecentBatches(limit int) ([]core.RecentBatch, error) {
-	return a.service.ListRecentBatches(limit)
+func (a *App) ListRecentSession(offset, limit int) (core.RecentSession, error) {
+	return a.service.ListRecentSession(offset, limit)
 }
 func (a *App) GetExportAsset(id string) (core.Asset, error) { return a.service.AssetForExport(id) }
 func (a *App) CancelConnectionTest(id string)               { a.service.CancelConnectionTest(id) }
@@ -292,6 +292,9 @@ func sanitizeExportFilename(name, ext string) string {
 }
 func (a *App) ExportAssetToPath(id, path string) error        { return a.service.ExportAsset(id, path) }
 func (a *App) ExportBatchToPath(id, path string) (int, error) { return a.service.ExportBatch(id, path) }
+func (a *App) ExportRecentToPath(path string) (int, error) {
+	return a.service.ExportRecentSession(path)
+}
 func (a *App) ExportAssetsToPath(ids []string, path string) (int, error) {
 	return a.service.ExportAssets(ids, path)
 }

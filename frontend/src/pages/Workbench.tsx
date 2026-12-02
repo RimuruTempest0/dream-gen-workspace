@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App as AntApp,
   Button,
@@ -28,7 +28,7 @@ import {
   type GenerateInput,
   type Asset,
   type Template,
-  type RecentBatch,
+  type RecentSession,
   type ConceptResult,
   type ConceptChoice,
   type MoodChoice,
@@ -71,6 +71,9 @@ type ConceptUndo = {
   after: string;
 };
 
+// How many images 最近生成 shows first, and how many each 显示更多 adds.
+const recentPage = 20;
+
 export function Workbench() {
   const navigate = useNavigate();
   const actions = useActions();
@@ -84,15 +87,25 @@ export function Workbench() {
     ...allConnections,
     data: allConnections.data?.filter((c) => c.kind === "image"),
   };
-  const tasks = useData<RecentBatch[]>(
-    ["tasks", "recent"],
-    "ListRecentBatches",
-    [6],
-    2500,
-  );
+  // 最近生成: the newest `shown` images of this run; 显示更多 adds a page. New
+  // images come in at the front and the count the user opened stays.
+  const [shown, setShown] = useState(recentPage);
+  const recent = useQuery<RecentSession>({
+    queryKey: ["tasks", "recent", shown],
+    queryFn: () => call<RecentSession>("ListRecentSession", 0, shown),
+    refetchInterval: 2500,
+    placeholderData: (previous) => previous,
+  });
+  const recentItems = recent.data?.items;
+  // Older images that a longer list has just loaded are not "arrivals".
+  const loadedShown = useRef(shown);
+  useEffect(() => {
+    if (!recent.isPlaceholderData) loadedShown.current = shown;
+  }, [recent.data, recent.isPlaceholderData, shown]);
   const arrivals = useArrivals(
     "recent",
-    tasks.data?.flatMap((b) => b.tasks.flatMap((t) => t.assetIDs)),
+    recentItems?.flatMap((t) => t.assetIDs),
+    recent.isPlaceholderData || loadedShown.current !== shown,
   );
   const draft = useData<GenerateInput>(["draft"], "GetDraft");
   const [input, setInput] = useState<GenerateInput>(blankDraft);
@@ -298,19 +311,17 @@ export function Workbench() {
     setInput((v) => ({ ...v, ...p }));
     setFormError("");
   }
-  // Every image of the recent batches, in display order, for the large viewer.
+  // Every image of the list, in display order, for the large viewer.
   const viewerItems: ViewerItem[] = [];
   const viewerTasks = new Map<string, Task>();
-  tasks.data?.forEach((b) =>
-    b.tasks.forEach((t) =>
-      t.assetIDs.forEach((assetID) => {
-        viewerItems.push({
-          assetID,
-          label: t.prompt.length > 28 ? t.prompt.slice(0, 28) + "…" : t.prompt,
-        });
-        viewerTasks.set(assetID, t);
-      }),
-    ),
+  recentItems?.forEach((t) =>
+    t.assetIDs.forEach((assetID) => {
+      viewerItems.push({
+        assetID,
+        label: t.prompt.length > 28 ? t.prompt.slice(0, 28) + "…" : t.prompt,
+      });
+      viewerTasks.set(assetID, t);
+    }),
   );
   function openViewer(assetID: string) {
     const i = viewerItems.findIndex((v) => v.assetID === assetID);
@@ -845,175 +856,170 @@ export function Workbench() {
         </section>
         <section className="panel result-panel">
           <div className="panel-heading">
-            <h2>{tr("workbench.recent")}</h2>
-            <Button type="link" onClick={() => navigate("/tasks")}>
-              {tr("workbench.allRecords")}
-            </Button>
+            <div className="recent-title">
+              <h2>{tr("workbench.recent")}</h2>
+              <p className="hint">{tr("workbench.recent.sub")}</p>
+            </div>
+            {!!recent.data?.total && (
+              <Button type="link" onClick={() => navigate("/tasks")}>
+                {tr("workbench.allRecords")}
+              </Button>
+            )}
           </div>
           <DataState
-            query={tasks}
-            empty={!tasks.data?.length}
-            emptyText={tr("workbench.empty")}
+            query={recent}
+            empty={!recent.data?.total}
+            emptyText={tr("workbench.recent.empty")}
+            action={
+              <Button onClick={() => navigate("/tasks")}>
+                {tr("workbench.allRecords")}
+              </Button>
+            }
           >
-            <div className="recent-batches">
-              {tasks.data?.map((batch) => (
-                <section
-                  className="recent-batch"
-                  key={batch.id}
-                  aria-label={tr("workbench.batchLabel", {
-                    id: batch.id.slice(0, 8),
-                  })}
-                >
-                  <div className="batch-heading">
-                    <div>
-                      <strong>{time(batch.createdAt)}</strong>
-                      <p className="hint">
-                        {tr(
-                          batch.active
-                            ? "workbench.batch.progressActive"
-                            : "workbench.batch.progress",
-                          {
-                            done: batch.completed,
-                            total: batch.total,
-                            images: batch.imageCount,
-                          },
-                        )}
-                      </p>
-                    </div>
-                    <Button
-                      icon={<DownloadOutlined aria-hidden="true" />}
-                      disabled={!batch.imageCount || downloads.busy}
-                      onClick={() => downloads.downloadBatch(batch.id)}
-                    >
-                      {batch.completed === batch.total
-                        ? tr("workbench.batch.download", {
-                            count: batch.imageCount,
-                          })
-                        : tr("workbench.batch.downloadDone", {
-                            count: batch.imageCount,
-                          })}
-                    </Button>
-                  </div>
-                  <div className="recent-results">
-                    {batch.tasks.map((t) => (
-                      <div key={t.id} className="result-item">
-                        {t.assetIDs.length ? (
-                          <div>
-                            {t.assetIDs.map((id, n) => (
-                              <div key={id}>
-                                <button
-                                  type="button"
-                                  className="image-open"
-                                  aria-label={
-                                    t.assetIDs.length > 1
-                                      ? tr("workbench.viewNth", {
-                                          prompt: t.prompt.slice(0, 24),
-                                          n: n + 1,
-                                        })
-                                      : tr("workbench.view", {
-                                          prompt: t.prompt.slice(0, 24),
-                                        })
-                                  }
-                                  onClick={() => openViewer(id)}
-                                >
-                                  <AssetImage
-                                    id={id}
-                                    arrived={arrivals.has(id)}
-                                  />
-                                </button>
-                                <div className="result-image-actions">
-                                  <Button
-                                    size="small"
-                                    icon={
-                                      <DownloadOutlined aria-hidden="true" />
-                                    }
-                                    disabled={downloads.busy}
-                                    onClick={() => downloads.downloadAsset(id)}
-                                  >
-                                    {tr("workbench.download")}
-                                  </Button>
-                                  <Button
-                                    size="small"
-                                    disabled={
-                                      input.references.length >= 4 ||
-                                      input.references.includes(id)
-                                    }
-                                    onClick={() => addReference(id)}
-                                  >
-                                    {input.references.includes(id)
-                                      ? tr("workbench.isRef")
-                                      : tr("workbench.asRef")}
-                                  </Button>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div
-                            className={
-                              taskWorking(t)
-                                ? "result-placeholder is-working"
-                                : "result-placeholder"
-                            }
-                          >
-                            <PictureOutlined aria-hidden="true" />
-                            <Status state={t.status} task={t} />
-                          </div>
-                        )}
-                        <div className="result-copy">
-                          <div className="result-status">
-                            <Status state={t.status} task={t} />
-                            {t.concept && (
-                              <span className="concept-tag">{t.concept}</span>
-                            )}
-                            <MoodTags task={t} />
-                          </div>
-                          <p className="result-prompt" title={t.prompt}>
-                            {t.prompt ||
-                              (t.rewording ? tr("workbench.rewording") : "")}
-                          </p>
-                          {t.mood &&
-                            t.status === "succeeded" &&
-                            t.assetIDs[0] && (
-                              <MoodNudges
-                                onNudge={(n) => nudge(t, t.assetIDs[0], n)}
-                              />
-                            )}
-                          <Button
-                            type="link"
-                            size="small"
-                            className="reuse-prompt"
-                            icon={<EditOutlined aria-hidden="true" />}
-                            onClick={() => reusePrompt(t)}
-                          >
-                            {tr("workbench.reuse")}
-                          </Button>
-                          <small>
-                            {t.model} · {time(t.createdAt)}
-                          </small>
-                          <TaskTiming task={t} />
-                          {t.error &&
-                            (autoHandledNote(t) ? (
-                              <p className="hint" title={t.error}>
-                                {autoHandledNote(t)}
-                              </p>
-                            ) : (
-                              <TaskErrorText error={t.error} />
-                            ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  {batch.total > batch.tasks.length && (
-                    <p className="hint">
-                      {tr("workbench.batch.preview", {
-                        count: batch.tasks.length,
-                      })}
-                    </p>
+            <section
+              className="recent-session"
+              aria-label={tr("workbench.recent.list")}
+            >
+              <div className="recent-summary">
+                <p className="hint" role="status">
+                  {tr(
+                    recent.data?.active
+                      ? "workbench.recent.summaryActive"
+                      : "workbench.recent.summary",
+                    {
+                      done: recent.data?.completed ?? 0,
+                      total: recent.data?.total ?? 0,
+                      images: recent.data?.imageCount ?? 0,
+                    },
                   )}
-                </section>
-              ))}
-            </div>
+                </p>
+                <Button
+                  icon={<DownloadOutlined aria-hidden="true" />}
+                  disabled={!recent.data?.downloadable || downloads.busy}
+                  onClick={() => downloads.downloadRecent()}
+                >
+                  {tr("workbench.recent.download", {
+                    count: recent.data?.downloadable ?? 0,
+                  })}
+                </Button>
+              </div>
+              <div className="recent-results">
+                {recentItems?.map((t) => (
+                  <div key={t.id} className="result-item">
+                    {t.assetIDs.length ? (
+                      <div>
+                        {t.assetIDs.map((id, n) => (
+                          <div key={id}>
+                            <button
+                              type="button"
+                              className="image-open"
+                              aria-label={
+                                t.assetIDs.length > 1
+                                  ? tr("workbench.viewNth", {
+                                      prompt: t.prompt.slice(0, 24),
+                                      n: n + 1,
+                                    })
+                                  : tr("workbench.view", {
+                                      prompt: t.prompt.slice(0, 24),
+                                    })
+                              }
+                              onClick={() => openViewer(id)}
+                            >
+                              <AssetImage id={id} arrived={arrivals.has(id)} />
+                            </button>
+                            <div className="result-image-actions">
+                              <Button
+                                size="small"
+                                icon={<DownloadOutlined aria-hidden="true" />}
+                                disabled={downloads.busy}
+                                onClick={() => downloads.downloadAsset(id)}
+                              >
+                                {tr("workbench.download")}
+                              </Button>
+                              <Button
+                                size="small"
+                                disabled={
+                                  input.references.length >= 4 ||
+                                  input.references.includes(id)
+                                }
+                                onClick={() => addReference(id)}
+                              >
+                                {input.references.includes(id)
+                                  ? tr("workbench.isRef")
+                                  : tr("workbench.asRef")}
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div
+                        className={
+                          taskWorking(t)
+                            ? "result-placeholder is-working"
+                            : "result-placeholder"
+                        }
+                      >
+                        <PictureOutlined aria-hidden="true" />
+                        <Status state={t.status} task={t} />
+                      </div>
+                    )}
+                    <div className="result-copy">
+                      <div className="result-status">
+                        <Status state={t.status} task={t} />
+                        {t.concept && (
+                          <span className="concept-tag">{t.concept}</span>
+                        )}
+                        <MoodTags task={t} />
+                      </div>
+                      <p className="result-prompt" title={t.prompt}>
+                        {t.prompt ||
+                          (t.rewording ? tr("workbench.rewording") : "")}
+                      </p>
+                      {t.mood && t.status === "succeeded" && t.assetIDs[0] && (
+                        <MoodNudges
+                          onNudge={(n) => nudge(t, t.assetIDs[0], n)}
+                        />
+                      )}
+                      <Button
+                        type="link"
+                        size="small"
+                        className="reuse-prompt"
+                        icon={<EditOutlined aria-hidden="true" />}
+                        onClick={() => reusePrompt(t)}
+                      >
+                        {tr("workbench.reuse")}
+                      </Button>
+                      <small>
+                        {t.model} · {time(t.createdAt)}
+                      </small>
+                      <TaskTiming task={t} />
+                      {t.error &&
+                        (autoHandledNote(t) ? (
+                          <p className="hint" title={t.error}>
+                            {autoHandledNote(t)}
+                          </p>
+                        ) : (
+                          <TaskErrorText error={t.error} />
+                        ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {(recent.data?.total ?? 0) > (recentItems?.length ?? 0) && (
+                <div className="recent-more">
+                  <span className="hint">
+                    {tr("workbench.recent.shown", {
+                      shown: recentItems?.length ?? 0,
+                      total: recent.data?.total ?? 0,
+                    })}
+                  </span>
+                  <Button onClick={() => setShown((n) => n + recentPage)}>
+                    {tr("workbench.recent.more")}
+                  </Button>
+                </div>
+              )}
+            </section>
           </DataState>
         </section>
       </div>
