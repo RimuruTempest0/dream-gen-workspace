@@ -105,7 +105,40 @@ func clipRefNotes(c Canvas, look, visual string, assets []string, kinds []clipRe
 	return notes
 }
 
+// clipPromptRecord is the prompt a clip request sends and how it was made. It is
+// part of a VideoTask (its fields are stored at the top of the task), and the
+// one thing a later request of the same key takes over whole.
+type clipPromptRecord struct {
+	// Prompt is what the 视频服务 gets as "prompt": empty while the task is
+	// "preparing", then the prompt a 语言模型 wrote (0.9.9, see clip_prepare.go).
+	Prompt string `json:"prompt"`
+	// NegativePrompt goes with it ("" on a task made before 0.9.9: negativeOrDefault
+	// then takes the old constant).
+	NegativePrompt string `json:"negativePrompt,omitempty"`
+	// RewriteKey is clipRewriteKey of what the prompt was made from (the same key,
+	// the same prompt, so it can be used again), RewriteVersion the version of the
+	// rewrite instruction (clipRewriteVersion), RewriteConnection and RewriteModel
+	// the 语言模型 that wrote it (the name of the connection as the customer sees it),
+	// RewriteReused that the prompt of an earlier task with the same key was used and
+	// no model was asked.
+	RewriteKey        string `json:"rewriteKey,omitempty"`
+	RewriteVersion    string `json:"rewriteVersion,omitempty"`
+	RewriteConnection string `json:"rewriteConnection,omitempty"`
+	RewriteModel      string `json:"rewriteModel,omitempty"`
+	RewriteReused     bool   `json:"rewriteReused,omitempty"`
+}
+
+// negativeOrDefault is the negative_prompt that is sent: the task's own, or for a
+// task made before 0.9.9 (which stored none) the one it always had.
+func (r clipPromptRecord) negativeOrDefault() string {
+	if r.NegativePrompt == "" {
+		return clipNegativePrompt
+	}
+	return r.NegativePrompt
+}
+
 // reusablePromptLocked finds a task of the same rewrite key that has a prompt.
+// The lookup uses the video_rewrite_key index (store.go).
 func (s *Service) reusablePromptLocked(t VideoTask) (VideoTask, bool) {
 	if t.RewriteKey == "" {
 		return VideoTask{}, false
@@ -126,31 +159,69 @@ func (s *Service) reusablePromptLocked(t VideoTask) (VideoTask, bool) {
 }
 
 // clipPrepare writes the prompt of a "preparing" task (the queue loop runs it, up
-// to maxClipPreparing at a time).
+// to maxClipPreparing at a time). A task whose key another task is writing a prompt
+// for right now waits for that one and uses its prompt, so the same input is
+// written once even when two requests are prepared at the same time.
 func (s *Service) clipPrepare(id string) {
+	for {
+		wait := s.clipPrepareOnce(id)
+		if wait == nil {
+			return
+		}
+		select {
+		case <-wait:
+		case <-s.ctx.Done():
+			return
+		}
+	}
+}
+
+// clipPrepareOnce is one go at preparing a task. It returns a channel to wait for
+// (then go again) when another task is writing the same prompt, else nil.
+func (s *Service) clipPrepareOnce(id string) <-chan struct{} {
 	s.mu.Lock()
 	var t VideoTask
 	if s.store.Get("video_task", id, &t) != nil || t.Status != "preparing" || s.paused {
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	if !s.requestHeldLocked(t) {
-		s.clipUnpreparedLocked(&t, s.msg("video.err.cardGone"))
+		s.failPreparingLocked(&t, s.msg("video.err.cardGone"))
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	if prior, ok := s.reusablePromptLocked(t); ok {
-		t.Prompt, t.NegativePrompt = prior.Prompt, prior.NegativePrompt
-		t.RewriteConnection, t.RewriteModel, t.RewriteReused = prior.RewriteConnection, prior.RewriteModel, true
-		s.clipPreparedLocked(&t)
+		t.clipPromptRecord = prior.clipPromptRecord
+		t.RewriteReused = true
+		s.queuePreparedLocked(&t)
 		s.mu.Unlock()
-		return
+		return nil
+	}
+	if writing, ok := s.clipWriting[t.RewriteKey]; ok && t.RewriteKey != "" {
+		s.mu.Unlock()
+		return writing
 	}
 	llm, llmKey, ok := s.usableLLMLocked(Task{})
-	if !ok || t.PromptInput == nil {
-		s.clipUnpreparedLocked(&t, s.fail("canvas.clip.rewrite.error", "reason", s.msg("canvas.clips.noLLM")).Error())
+	switch {
+	case !ok:
+		s.failPreparingLocked(&t, s.fail("canvas.clip.rewrite.error", "reason", s.msg("canvas.clips.noLLM")).Error())
 		s.mu.Unlock()
-		return
+		return nil
+	case t.PromptInput == nil:
+		s.failPreparingLocked(&t, s.fail("canvas.clip.rewrite.error", "reason", s.msg("canvas.clip.rewrite.noInput")).Error())
+		s.mu.Unlock()
+		return nil
+	}
+	// This task writes the prompt of its key; the others of the same key wait.
+	if t.RewriteKey != "" {
+		done := make(chan struct{})
+		s.clipWriting[t.RewriteKey] = done
+		defer func() {
+			s.mu.Lock()
+			delete(s.clipWriting, t.RewriteKey)
+			s.mu.Unlock()
+			close(done)
+		}()
 	}
 	// The images go along when the model sees them: the same compressed copies the
 	// video model gets.
@@ -165,7 +236,7 @@ func (s *Service) clipPrepare(id string) {
 			paths = append(paths, a.Path)
 		}
 	}
-	root, input := s.store.Root, *t.PromptInput
+	store, root, input := s.store, s.store.Root, *t.PromptInput
 	s.mu.Unlock()
 
 	images := make([][]byte, len(paths))
@@ -183,27 +254,35 @@ func (s *Service) clipPrepare(id string) {
 	result, e := s.rewriteClipPrompt(ctx, llm, llmKey, input.rewriteInput(t.Seconds, t.References, images))
 	cancel()
 	if s.ctx.Err() != nil {
-		return // closing: the task is "not sent" when the program starts again
+		return nil // closing: the task is "not sent" when the program starts again
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Paused (a backup, an update) or the data folder replaced: nothing is written;
+	// the task stays "preparing" and is prepared again.
+	if s.paused || s.store != store || s.store.Root != root {
+		return nil
+	}
 	var cur VideoTask
 	if s.store.Get("video_task", id, &cur) != nil || cur.Status != "preparing" {
-		return // the canvas was deleted meanwhile
+		return nil // the canvas was deleted meanwhile
 	}
 	if e != nil {
-		s.clipUnpreparedLocked(&cur, s.redact(e.Error(), llmKey))
-		return
+		s.failPreparingLocked(&cur, s.redact(e.Error(), llmKey))
+		return nil
 	}
-	cur.Prompt, cur.NegativePrompt, cur.RewriteKey = result.Prompt, result.NegativePrompt, result.Key
-	cur.RewriteConnection, cur.RewriteModel, cur.RewriteReused = llm.Name, llm.Model, false
-	s.clipPreparedLocked(&cur)
+	cur.clipPromptRecord = clipPromptRecord{
+		Prompt: result.Prompt, NegativePrompt: result.NegativePrompt, RewriteKey: result.Key, RewriteVersion: clipRewriteVersion,
+		RewriteConnection: llm.Name, RewriteModel: llm.Model,
+	}
+	s.queuePreparedLocked(&cur)
+	return nil
 }
 
-// clipPreparedLocked hands a task whose prompt is there to the video queue.
-func (s *Service) clipPreparedLocked(t *VideoTask) {
-	t.Status, t.RewriteVersion, t.PromptInput, t.UpdatedAt = "queued", clipRewriteVersion, nil, Now()
+// queuePreparedLocked hands a task whose prompt is there to the video queue.
+func (s *Service) queuePreparedLocked(t *VideoTask) {
+	t.Status, t.PromptInput, t.UpdatedAt = "queued", nil, Now()
 	if s.store.Put("video_task", t.ID, *t) != nil {
 		return
 	}
@@ -214,10 +293,11 @@ func (s *Service) clipPreparedLocked(t *VideoTask) {
 	_ = s.store.appendLog("info", "video", t.RequestID, s.msg(key, "model", t.RewriteModel))
 }
 
-// clipUnpreparedLocked ends a task whose prompt could not be had: it was never
-// sent, so nothing is billed and it does not count against the trial.
-func (s *Service) clipUnpreparedLocked(t *VideoTask, reason string) {
-	t.Status, t.Error, t.FinishedAt, t.UpdatedAt, t.PromptInput = "failed", reason, Now(), Now(), nil
+// failPreparingLocked ends a task whose prompt could not be had: it was never
+// sent, so nothing is billed, and it does not count against the trial (its slot
+// is given back).
+func (s *Service) failPreparingLocked(t *VideoTask, reason string) {
+	t.end("failed", reason)
 	if s.store.Put("video_task", t.ID, *t) != nil {
 		return
 	}

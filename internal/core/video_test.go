@@ -825,7 +825,7 @@ func TestRestartKeepsPollingAcceptedRequestsAndNeverSendsThemAgain(t *testing.T)
 		}
 	}
 	st.Put("canvas", saved.ID, saved)
-	stuck := VideoTask{ID: "stuck", RequestID: "stuck", CanvasID: c.ID, CardID: "h1", ConnectionID: conn.ID, Model: "h3-enhanced-fast", Resolution: "768p", Ratio: "9:16", Seconds: 5, Prompt: "p", Status: "submitting", CreatedAt: Now(), UpdatedAt: Now()}
+	stuck := VideoTask{ID: "stuck", RequestID: "stuck", CanvasID: c.ID, CardID: "h1", ConnectionID: conn.ID, Model: "h3-enhanced-fast", Resolution: "768p", Ratio: "9:16", Seconds: 5, clipPromptRecord: clipPromptRecord{Prompt: "p"}, Status: "submitting", CreatedAt: Now(), UpdatedAt: Now()}
 	st.Put("video_task", stuck.ID, stuck)
 	st.Close()
 	videoFirstPoll, videoPollEvery = 20*time.Millisecond, 20*time.Millisecond

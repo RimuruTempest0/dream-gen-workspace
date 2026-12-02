@@ -51,23 +51,9 @@ type VideoTask struct {
 	Resolution   string `json:"resolution"`
 	Ratio        string `json:"ratio"`
 	Seconds      int    `json:"seconds"`
-	// Prompt is what the 视频服务 gets as "prompt": empty while the task is
-	// "preparing", then the prompt a 语言模型 wrote (0.9.9, see clip_prepare.go);
-	// NegativePrompt goes with it ("" on a task made before 0.9.9: videoBody then
-	// takes the old constant).
-	Prompt         string `json:"prompt"`
-	NegativePrompt string `json:"negativePrompt,omitempty"`
-	// The record of how the prompt was made: RewriteKey is clipRewriteKey of what
-	// it was made from (the same key, the same prompt, so it can be used again),
-	// RewriteVersion the version of the rewrite instruction (clipRewriteVersion),
-	// RewriteConnection and RewriteModel the 语言模型 that wrote it (the name of the
-	// connection as the customer sees it), RewriteReused that the prompt of an
-	// earlier task with the same key was used and no model was asked.
-	RewriteKey        string `json:"rewriteKey,omitempty"`
-	RewriteVersion    string `json:"rewriteVersion,omitempty"`
-	RewriteConnection string `json:"rewriteConnection,omitempty"`
-	RewriteModel      string `json:"rewriteModel,omitempty"`
-	RewriteReused     bool   `json:"rewriteReused,omitempty"`
+	// clipPromptRecord is the prompt the 视频服务 gets and how it was made (0.9.9,
+	// see clip_prepare.go); its fields are stored at the top of the task.
+	clipPromptRecord
 	// PromptInput is what the prompt is to be made from, kept while the task is
 	// "preparing" (the canvas may change meanwhile; the customer confirmed this).
 	PromptInput *clipPromptInput `json:"promptInput,omitempty"`
@@ -107,10 +93,25 @@ type VideoTask struct {
 	Trial bool `json:"trial,omitempty"`
 }
 
-// activeVideo says whether a task is still being worked on (download_failed waits
-// for the customer, so it is not).
-func activeVideo(status string) bool {
-	return status == "preparing" || status == "queued" || status == "submitting" || status == "polling" || status == "downloading"
+// activeVideoStatuses are the statuses of a task that is still being worked on
+// (download_failed waits for the customer, so it is not).
+var activeVideoStatuses = []string{"preparing", "queued", "submitting", "polling", "downloading"}
+
+// unsentVideoStatuses are the statuses of a task that has not left the program:
+// nothing was sent, so nothing was billed, and it is not sent from a copy or
+// after a restart.
+var unsentVideoStatuses = []string{"preparing", "queued"}
+
+// activeVideo says whether a task is still being worked on.
+func activeVideo(status string) bool { return slices.Contains(activeVideoStatuses, status) }
+
+// unsentVideo says whether a task has not been sent yet.
+func unsentVideo(status string) bool { return slices.Contains(unsentVideoStatuses, status) }
+
+// end finishes a task that is not going on, with the given terminal status and
+// reason; what it was still to be prepared from is dropped.
+func (t *VideoTask) end(status, reason string) {
+	t.Status, t.Error, t.FinishedAt, t.UpdatedAt, t.PromptInput = status, reason, Now(), Now(), nil
 }
 
 // startedVideo is a task that counts against the limit of requests under way.
@@ -181,7 +182,7 @@ func (s *Service) listVideoTasks(statuses ...string) ([]VideoTask, error) {
 
 // videoUsesConnectionLocked says whether an unfinished request uses the connection.
 func (s *Service) videoUsesConnectionLocked(id string) bool {
-	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "polling", "downloading")
+	tasks, e := s.listVideoTasks(activeVideoStatuses...)
 	if e != nil {
 		return false
 	}
@@ -196,7 +197,7 @@ func (s *Service) videoUsesConnectionLocked(id string) bool {
 // videoBusyLocked says whether any clip request is unfinished (the data folder
 // cannot be moved or replaced meanwhile).
 func (s *Service) videoBusyLocked() bool {
-	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "polling", "downloading")
+	tasks, e := s.listVideoTasks(activeVideoStatuses...)
 	if e != nil {
 		return false
 	}
@@ -213,7 +214,7 @@ func (s *Service) videoBusyLocked() bool {
 // answer with the task id would not be seen). Accepted ones are asked about again
 // after a restart.
 func (s *Service) videoUnsentLocked() int {
-	tasks, e := s.listVideoTasks("preparing", "queued", "submitting")
+	tasks, e := s.listVideoTasks(slices.Concat(unsentVideoStatuses, []string{"submitting"})...)
 	if e != nil {
 		return 0
 	}
@@ -269,7 +270,7 @@ func (s *Service) videoPass() {
 		s.mu.Unlock()
 		return
 	}
-	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "polling", "downloading")
+	tasks, e := s.listVideoTasks(activeVideoStatuses...)
 	if e != nil {
 		s.mu.Unlock()
 		return
@@ -366,7 +367,8 @@ func (s *Service) videoFail(id, reason string, status int) {
 		if !activeVideo(t.Status) {
 			return false
 		}
-		t.Status, t.Error, t.HTTPStatus, t.FinishedAt = "failed", reason, status, Now()
+		t.end("failed", reason)
+		t.HTTPStatus = status
 		return true
 	})
 	if ok {
@@ -483,8 +485,8 @@ func (s *Service) recoverVideoTasks() error {
 	}
 	for _, t := range tasks {
 		switch {
-		case t.Status == "preparing" || t.Status == "queued":
-			t.Status, t.Error, t.FinishedAt, t.UpdatedAt, t.PromptInput = "failed", s.msg("video.err.notSentOnExit"), Now(), Now(), nil
+		case unsentVideo(t.Status):
+			t.end("failed", s.msg("video.err.notSentOnExit"))
 			if e = s.store.Put("video_task", t.ID, t); e != nil {
 				return e
 			}
@@ -733,20 +735,20 @@ func (s *Service) videoSubmit(id string) {
 		return
 	}
 	if !s.requestHeldLocked(cur) {
-		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.msg("video.err.cardGone"), Now(), Now()
+		cur.end("failed", s.msg("video.err.cardGone"))
 		_ = s.store.Put("video_task", cur.ID, cur)
 		_ = s.store.appendLog("warn", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
 		s.mu.Unlock()
 		return
 	}
 	if cur.Attempt > 0 && s.requestHasClipLocked(cur) {
-		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.msg("video.err.notNeeded"), Now(), Now()
+		cur.end("failed", s.msg("video.err.notNeeded"))
 		_ = s.store.Put("video_task", cur.ID, cur)
 		s.mu.Unlock()
 		return
 	}
 	if s.videoTrialStopLocked() {
-		cur.Status, cur.Error, cur.FinishedAt, cur.UpdatedAt = "failed", s.videoTrialStopReasonLocked(), Now(), Now()
+		cur.end("failed", s.videoTrialStopReasonLocked())
 		_ = s.store.Put("video_task", cur.ID, cur)
 		_ = s.store.appendLog("warn", "video", cur.RequestID, s.msg("video.log.failed", "attempt", cur.Attempt+1, "reason", cur.Error))
 		s.mu.Unlock()

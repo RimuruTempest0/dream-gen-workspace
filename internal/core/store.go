@@ -64,6 +64,10 @@ func Open(root string) (*Store, error) {
 		// Finds the tasks of a clip request (0.9.2); a database an older program opens ignores it.
 		_, e = db.Exec(`CREATE INDEX IF NOT EXISTS video_request ON objects(json_extract(body,'$.requestID')) WHERE kind='video_task'`)
 	}
+	if e == nil {
+		// Finds the clip task a prompt can be taken over from (0.9.9).
+		_, e = db.Exec(`CREATE INDEX IF NOT EXISTS video_rewrite_key ON objects(json_extract(body,'$.rewriteKey')) WHERE kind='video_task'`)
+	}
 	if e != nil {
 		db.Close()
 		return nil, e

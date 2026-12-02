@@ -86,24 +86,20 @@ func (s *Service) ClipPromptDetail(id string) (ClipPromptDetail, error) {
 	if !s.developerBuildLocked() {
 		return ClipPromptDetail{}, s.fail("app.developerOnly")
 	}
-	var t VideoTask
-	if s.store.Get("video_task", id, &t) != nil || t.ID != id {
-		tasks, e := s.videoTasksOf([]string{id})
-		if e != nil {
-			return ClipPromptDetail{}, e
-		}
-		var ok bool
-		if t, ok = latestVideoTask(tasks[id]); !ok {
-			return ClipPromptDetail{}, s.fail("app.clipPromptNone")
-		}
+	// A request id first (the newest attempt: the first attempt's task id is the
+	// request id too, and a resend must not be hidden behind it), else a task id.
+	tasks, e := s.videoTasksOf([]string{id})
+	if e != nil {
+		return ClipPromptDetail{}, e
+	}
+	t, ok := latestVideoTask(tasks[id])
+	if !ok && (s.store.Get("video_task", id, &t) != nil || t.ID != id) {
+		return ClipPromptDetail{}, s.fail("app.clipPromptNone")
 	}
 	d := ClipPromptDetail{
-		RequestID: t.RequestID, Status: t.Status, Prompt: t.Prompt, NegativePrompt: t.NegativePrompt,
+		RequestID: t.RequestID, Status: t.Status, Prompt: t.Prompt, NegativePrompt: t.negativeOrDefault(),
 		Connection: t.RewriteConnection, Model: t.RewriteModel, Reused: t.RewriteReused, Version: t.RewriteVersion,
 		Legacy: t.Prompt != "" && t.RewriteVersion == "",
-	}
-	if d.NegativePrompt == "" {
-		d.NegativePrompt = clipNegativePrompt
 	}
 	return d, nil
 }

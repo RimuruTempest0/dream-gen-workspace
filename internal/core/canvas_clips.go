@@ -351,7 +351,7 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 				ID: r.RequestID, RequestID: r.RequestID, CanvasID: c.ID, CardID: job.shot.ID,
 				ConnectionID: line.ConnectionID, Model: line.Model, Resolution: line.Resolution, Ratio: c.Ratio,
 				Seconds: job.seconds, References: job.refs, Status: "preparing",
-				RewriteKey: job.key, RewriteVersion: clipRewriteVersion, PromptInput: &input,
+				clipPromptRecord: clipPromptRecord{RewriteKey: job.key, RewriteVersion: clipRewriteVersion}, PromptInput: &input,
 				CreatedAt: Now(), UpdatedAt: Now(), Trial: s.trialLocked(),
 			}
 			if line.Priced {
@@ -376,13 +376,13 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 // dropUnsentClipsLocked fails the clips of a deleted canvas that were not sent
 // yet (being prepared or queued); the ones already sent finish and keep their files.
 func (s *Service) dropUnsentClipsLocked(canvasID string) {
-	tasks, e := s.listVideoTasks("preparing", "queued")
+	tasks, e := s.listVideoTasks(unsentVideoStatuses...)
 	if e != nil {
 		return
 	}
 	for _, t := range tasks {
 		if t.CanvasID == canvasID {
-			t.Status, t.Error, t.FinishedAt, t.UpdatedAt, t.PromptInput = "failed", s.msg("video.err.canvasDeleted"), Now(), Now(), nil
+			t.end("failed", s.msg("video.err.canvasDeleted"))
 			_ = s.store.Put("video_task", t.ID, t)
 		}
 	}

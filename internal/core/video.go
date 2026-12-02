@@ -292,11 +292,7 @@ func compressReference(data []byte) ([]byte, error) {
 // videoBody is the JSON of POST /videos for a task, with its 参考图 already
 // shrunk (the order is the order of the task's References).
 func videoBody(t VideoTask, refs [][]byte) ([]byte, error) {
-	// A task made before 0.9.9 has no negative prompt of its own: it had this one.
-	negative := t.NegativePrompt
-	if negative == "" {
-		negative = clipNegativePrompt
-	}
+	negative := t.negativeOrDefault()
 	body := map[string]any{
 		"model":           t.Model,
 		"prompt":          t.Prompt,

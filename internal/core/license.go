@@ -447,8 +447,9 @@ func (s *Service) trialCountLocked() (used, pending int) {
 
 // videoTrialUsageLocked counts trial video tasks: succeeded, downloading,
 // download_failed, unknown, and polling with Lost==true count as used;
-// submitting and polling (not Lost) count as inFlight; queued + inFlight count
-// as pending; failed is 0.
+// submitting and polling (not Lost) count as inFlight; preparing, queued and inFlight count
+// as pending (a clip whose prompt is being prepared holds a slot until it is sent or
+// fails: that stops over-submitting, and failing gives the slot back); failed is 0.
 func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
 	tasks, e := s.listVideoTasks()
 	if e != nil {
@@ -457,6 +458,10 @@ func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
 	queued := 0
 	for _, t := range tasks {
 		if !t.Trial {
+			continue
+		}
+		if unsentVideo(t.Status) {
+			queued++
 			continue
 		}
 		switch t.Status {
@@ -470,8 +475,6 @@ func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
 			}
 		case "submitting":
 			inFlight++
-		case "preparing", "queued":
-			queued++
 		}
 	}
 	return used, queued + inFlight, inFlight

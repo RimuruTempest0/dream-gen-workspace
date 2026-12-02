@@ -69,8 +69,11 @@ type Service struct {
 	splits map[string]bool
 	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is
 	// working on, the goroutines, and whether the loop was started.
-	videoWake    chan struct{}
-	videoBusy    map[string]bool
+	videoWake chan struct{}
+	videoBusy map[string]bool
+	// clipWriting holds, for each rewrite key a prompt is being written for, a channel
+	// that closes when that is done (clip_prepare.go); guarded by mu.
+	clipWriting  map[string]chan struct{}
 	videoWorkers sync.WaitGroup
 	videoDone    chan struct{}
 	videoStarted bool
@@ -205,6 +208,7 @@ func NewService(root string) (*Service, error) {
 		}
 	}
 	s.videoWake, s.videoBusy, s.videoDone = make(chan struct{}, 1), map[string]bool{}, make(chan struct{})
+	s.clipWriting = map[string]chan struct{}{}
 	if e = s.recoverVideoTasks(); e != nil {
 		st.Close()
 		cancel()

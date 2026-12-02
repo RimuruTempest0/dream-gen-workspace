@@ -97,7 +97,7 @@ func TestADeveloperBuildReadsTheDetailsOfAClipPrompt(t *testing.T) {
 
 func TestAClipMadeBeforeThePromptWasRewrittenIsReadAsTheOldWay(t *testing.T) {
 	s := testService(t)
-	old := VideoTask{ID: "old-task", RequestID: "old-request", CanvasID: "c", CardID: "h1", Prompt: "短发女孩在雨中跑步", Status: "succeeded", CreatedAt: Now(), UpdatedAt: Now()}
+	old := VideoTask{ID: "old-task", RequestID: "old-request", CanvasID: "c", CardID: "h1", clipPromptRecord: clipPromptRecord{Prompt: "短发女孩在雨中跑步"}, Status: "succeeded", CreatedAt: Now(), UpdatedAt: Now()}
 	if e := s.store.Put("video_task", old.ID, old); e != nil {
 		t.Fatal(e)
 	}
@@ -180,5 +180,27 @@ func TestTheClipStatesTheCanvasGetsCarryNoPrompt(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(body), "prompt") {
 		t.Fatalf("the clip states have a prompt field: %s", body)
+	}
+}
+
+// The first attempt of a request has the request's own id as its task id: asking
+// with the request id still gives the newest attempt after a resend.
+func TestAClipPromptDetailByRequestIdIsTheNewestAttempt(t *testing.T) {
+	s := testService(t)
+	first := VideoTask{ID: "req-1", RequestID: "req-1", Attempt: 0, ResentAs: "req-1-b", clipPromptRecord: clipPromptRecord{Prompt: "first prompt", RewriteVersion: "2"}, Status: "unknown", CreatedAt: "2026-12-02T10:00:00Z", UpdatedAt: Now()}
+	second := VideoTask{ID: "req-1-b", RequestID: "req-1", Attempt: 1, ResendOf: "req-1", clipPromptRecord: clipPromptRecord{Prompt: "second prompt", RewriteVersion: "2"}, Status: "polling", CreatedAt: "2026-12-02T10:05:00Z", UpdatedAt: Now()}
+	for _, task := range []VideoTask{first, second} {
+		if e := s.store.Put("video_task", task.ID, task); e != nil {
+			t.Fatal(e)
+		}
+	}
+	got, e := s.ClipPromptDetail("req-1")
+	if e != nil || got.Prompt != "second prompt" || got.Status != "polling" {
+		t.Errorf("by request id: %+v %v", got, e)
+	}
+	// A clip id of a later attempt is read as that very task.
+	got, e = s.ClipPromptDetail("req-1-b")
+	if e != nil || got.Prompt != "second prompt" {
+		t.Errorf("by task id of the resend: %+v %v", got, e)
 	}
 }

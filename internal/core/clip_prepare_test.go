@@ -627,12 +627,197 @@ func TestAChangeAfterTheConfirmationIsRefusedWhateverIsChanged(t *testing.T) {
 }
 
 func TestATaskOfAnOlderVersionStillSendsTheOldNegativePrompt(t *testing.T) {
-	body, e := videoBody(VideoTask{Model: "m", Prompt: "p", Seconds: 5, Resolution: "768p", Ratio: "9:16"}, nil)
+	body, e := videoBody(VideoTask{Model: "m", clipPromptRecord: clipPromptRecord{Prompt: "p"}, Seconds: 5, Resolution: "768p", Ratio: "9:16"}, nil)
 	if e != nil || !strings.Contains(string(body), `"negative_prompt":"字幕, 文字, 标题, 水印, subtitles, captions, text"`) {
 		t.Fatal(string(body), e)
 	}
-	body, _ = videoBody(VideoTask{Prompt: "p", NegativePrompt: clipNegativePromptWithText}, nil)
+	body, _ = videoBody(VideoTask{clipPromptRecord: clipPromptRecord{Prompt: "p", NegativePrompt: clipNegativePromptWithText}}, nil)
 	if !strings.Contains(string(body), `"negative_prompt":"字幕, 标题, 水印, subtitles, captions, watermark"`) {
 		t.Fatal(string(body))
+	}
+}
+
+// ---- the review fixes of 0.9.9 ----------------------------------------------------------
+
+// Two requests of the same shot that are prepared at once spend one rewrite: the
+// second waits for the first and uses its prompt.
+func TestTwoRequestsWithTheSameKeyArePreparedAtOnceAndAskTheModelOnce(t *testing.T) {
+	fastVideo(t)
+	s := testService(t)
+	_, server := newVideoFake(t)
+	conn := saveVideoService(t, s, server.URL+"/v1")
+	llm := useClipLLM(t, s)
+	release := llm.holdRequests(t)
+	s.Start(nil)
+	c, requests := clipCanvas(t, s, 1, conn)
+	confirmAndGenerate(t, s, c, []string{"h1"}, requests)
+	waitFor(t, "the model to be asked", func() bool { return llm.count() == 1 })
+	// 再生成一个 while the first is still being prepared.
+	another := askAgain(t, s, c, "h1", "clip-req-while-preparing")
+	time.Sleep(300 * time.Millisecond)
+	if llm.count() != 1 {
+		t.Fatalf("the model was asked %d times for the same input", llm.count())
+	}
+	if st := clipState(t, s, another); st.Stage != "preparing" {
+		t.Errorf("the second request while it waits: %+v", st)
+	}
+	release()
+	waitClip(t, s, requests[0], "done")
+	waitClip(t, s, another, "done")
+	if llm.count() != 1 {
+		t.Fatalf("the model was asked %d times for the same input", llm.count())
+	}
+	first, second := latestTask(t, s, requests[0]), latestTask(t, s, another)
+	if first.RewriteReused || !second.RewriteReused || second.Prompt != first.Prompt {
+		t.Errorf("first %+v\nsecond %+v", first.clipPromptRecord, second.clipPromptRecord)
+	}
+}
+
+// When the first of two equal requests fails to get a prompt, the second tries for itself.
+func TestTheSecondRequestPreparesItselfWhenTheFirstOneFailed(t *testing.T) {
+	fastVideo(t)
+	s := testService(t)
+	_, server := newVideoFake(t)
+	conn := saveVideoService(t, s, server.URL+"/v1")
+	llm := useClipLLM(t, s)
+	llm.bad = func(n int) bool { return n < 2 } // the first request's two asks fail
+	release := llm.holdRequests(t)
+	s.Start(nil)
+	c, requests := clipCanvas(t, s, 1, conn)
+	confirmAndGenerate(t, s, c, []string{"h1"}, requests)
+	waitFor(t, "the model to be asked", func() bool { return llm.count() == 1 })
+	another := askAgain(t, s, c, "h1", "clip-req-second")
+	release()
+	waitClip(t, s, requests[0], "failed")
+	waitClip(t, s, another, "done")
+	if llm.count() != 3 {
+		t.Errorf("the model was asked %d times, want 3 (two failed asks, one that worked)", llm.count())
+	}
+}
+
+// A prompt that arrives while the program is paused (a backup, an update) is not
+// written; the request is prepared again afterwards.
+func TestAPromptThatArrivesWhilePausedIsNotWritten(t *testing.T) {
+	fastVideo(t)
+	s := testService(t)
+	_, server := newVideoFake(t)
+	conn := saveVideoService(t, s, server.URL+"/v1")
+	llm := useClipLLM(t, s)
+	release := llm.holdRequests(t)
+	s.Start(nil)
+	c, requests := clipCanvas(t, s, 1, conn)
+	confirmAndGenerate(t, s, c, []string{"h1"}, requests)
+	waitFor(t, "the model to be asked", func() bool { return llm.count() == 1 })
+	s.mu.Lock()
+	s.paused = true
+	s.mu.Unlock()
+	release()
+	waitFor(t, "the preparation to end", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.videoBusy[requests[0]]
+	})
+	if task := latestTask(t, s, requests[0]); task.Status != "preparing" || task.Prompt != "" || task.PromptInput == nil {
+		t.Fatalf("a prompt was written while paused: %+v", task)
+	}
+	s.mu.Lock()
+	s.paused = false
+	s.mu.Unlock()
+	s.wakeVideo()
+	waitClip(t, s, requests[0], "done")
+}
+
+// A task that has nothing to prepare the prompt from says so, not "no language model".
+func TestAPreparingTaskWithoutItsInputFailsWithItsOwnReason(t *testing.T) {
+	s := testService(t)
+	_, server := newVideoFake(t)
+	conn := saveVideoService(t, s, server.URL+"/v1")
+	useClipLLM(t, s)
+	c, requests := clipCanvas(t, s, 1, conn)
+	task := VideoTask{ID: "no-input", RequestID: requests[0], CanvasID: c.ID, CardID: "h1", Status: "preparing", CreatedAt: Now(), UpdatedAt: Now()}
+	if e := s.store.Put("video_task", task.ID, task); e != nil {
+		t.Fatal(e)
+	}
+	s.clipPrepare(task.ID)
+	got := latestTask(t, s, requests[0])
+	if got.Status != "failed" || strings.Contains(got.Error, "语言模型") || !strings.Contains(got.Error, "提示词准备失败") {
+		t.Errorf("task: %+v", got)
+	}
+}
+
+// A preparing clip holds a trial slot (so a trial cannot over-submit); a failed
+// preparation gives it back.
+func TestAFailedPreparationGivesTheTrialSlotBack(t *testing.T) {
+	isolateLicenseState(t)
+	_, relay := newKeyRelay(t)
+	_, videoSrv := newVideoFake(t)
+	cust := writeVideoCustomer(t, relay.URL, videoSrv.URL+"/v1", "", 5, 1, true, nil)
+	s := testService(t)
+	if e := s.LoadLicense(cust.dir); e != nil {
+		t.Fatal(e)
+	}
+	llm := useClipLLM(t, s)
+	llm.bad = func(int) bool { return true }
+	canvas, cardIDs, reqs := seedCanvasWithShots(t, s, 1)
+	plan, e := s.PlanClips(canvas.ID, cardIDs)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.GenerateClips(canvas.ID, reqs, plan.Token); e != nil {
+		t.Fatal(e)
+	}
+	pending := func() int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		_, pending, _ := s.videoTrialUsageLocked()
+		return pending
+	}
+	if pending() != 1 {
+		t.Fatalf("a preparing clip must hold a trial slot, pending %d", pending())
+	}
+	s.clipPrepare(reqs[0].RequestID)
+	if task := latestTask(t, s, reqs[0].RequestID); task.Status != "failed" {
+		t.Fatalf("task: %+v", task)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if used, pending, _ := s.videoTrialUsageLocked(); used != 0 || pending != 0 {
+		t.Errorf("a failed preparation kept its slot: used %d, pending %d", used, pending)
+	}
+	if s.videoTrialStopLocked() {
+		t.Error("the trial stops although nothing was sent")
+	}
+}
+
+// The record of how a prompt was made keeps the names stored tasks already have.
+func TestAStoredTaskKeepsItsPromptRecordFieldNames(t *testing.T) {
+	var task VideoTask
+	stored := `{"id":"a","requestID":"r","prompt":"P","negativePrompt":"N","rewriteKey":"K","rewriteVersion":"2","rewriteConnection":"C","rewriteModel":"M","rewriteReused":true,"status":"queued"}`
+	if e := json.Unmarshal([]byte(stored), &task); e != nil {
+		t.Fatal(e)
+	}
+	want := clipPromptRecord{Prompt: "P", NegativePrompt: "N", RewriteKey: "K", RewriteVersion: "2", RewriteConnection: "C", RewriteModel: "M", RewriteReused: true}
+	if task.clipPromptRecord != want {
+		t.Fatalf("record: %+v", task.clipPromptRecord)
+	}
+	raw, _ := json.Marshal(task)
+	var back map[string]any
+	json.Unmarshal(raw, &back)
+	for _, field := range []string{"prompt", "negativePrompt", "rewriteKey", "rewriteVersion", "rewriteConnection", "rewriteModel", "rewriteReused"} {
+		if _, ok := back[field]; !ok {
+			t.Errorf("field %q is not stored at the top of the task: %s", field, raw)
+		}
+	}
+	if (clipPromptRecord{}).negativeOrDefault() != clipNegativePrompt || want.negativeOrDefault() != "N" {
+		t.Error("the negative prompt fallback")
+	}
+}
+
+// Ending a task that is not going on ends it the same way everywhere.
+func TestEndingAnUnsentTaskDropsItsInput(t *testing.T) {
+	task := VideoTask{Status: "preparing", PromptInput: &clipPromptInput{Narration: "x"}}
+	task.end("failed", "because")
+	if task.Status != "failed" || task.Error != "because" || task.PromptInput != nil || task.FinishedAt == "" || task.UpdatedAt == "" {
+		t.Errorf("task: %+v", task)
 	}
 }
