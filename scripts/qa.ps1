@@ -107,7 +107,14 @@ try {
     try {
         # Playwright reads file arguments as regular expressions: forward slashes, relative to frontend.
         $specArgs = @($Specs | ForEach-Object { ($_ -replace '\\', '/') -replace '^frontend/', '' })
-        $pwArgs = @('node_modules\@playwright\test\cli.js', 'test') + $specArgs + @('--reporter=line')
+        # --reporter replaces the config's reporters, so a full run asks for the json one too and
+        # points it at docs\ui-test-results.json (a subset run keeps the file as it was).
+        $reporter = 'line'
+        if (-not (($Specs.Count -gt 0) -or [bool]$Grep)) {
+            $reporter = 'line,json'
+            $env:PLAYWRIGHT_JSON_OUTPUT_NAME = Join-Path $projectRoot 'docs\ui-test-results.json'
+        }
+        $pwArgs = @('node_modules\@playwright\test\cli.js', 'test') + $specArgs + @("--reporter=$reporter")
         if ($Grep) { $pwArgs += @('-g', $Grep) }
         $ErrorActionPreference = 'Continue'
         & node @pwArgs 2>&1 | ForEach-Object { "$_" }
