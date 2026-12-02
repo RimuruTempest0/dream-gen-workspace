@@ -124,7 +124,7 @@ func firstAttempt(attempts []VideoTask) string {
 // canvas can leave thousands of finished ones behind.
 func (s *Service) readCanvasWorkLocked(start string) (canvasWork, error) {
 	w := canvasWork{clips: map[string][]VideoTask{}}
-	where := `id IN (SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND ` + taskStatusExpr + ` IN ('queued','downloading','submitting','running')`
+	where := `id IN (SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND ` + taskStatusExpr + ` IN (` + activeStatusSQL + `)`
 	args := []any{}
 	if start != "" {
 		where += ` UNION SELECT id FROM objects INDEXED BY task_created WHERE kind='task' AND created>=?`

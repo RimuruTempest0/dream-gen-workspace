@@ -359,32 +359,43 @@ export function useImageDownloads() {
       notification.success({ message: t("ui.download.saved") });
     });
   }
-  async function downloadBatch(id: string) {
+  // One ZIP of originals: ask where, let the service write it, say how many.
+  async function downloadZip(
+    name: string,
+    write: (path: string) => Promise<number>,
+    savedKey: "ui.download.zipSaved" | "ui.download.recentSaved",
+  ) {
     await actions.run(async () => {
-      const path = await call<string>(
-        "ChooseExportPath",
-        `ImageWorkbench-${id.slice(0, 8)}.zip`,
-      );
+      const path = await call<string>("ChooseExportPath", name);
       if (!path) return;
-      const count = await call<number>("ExportBatchToPath", id, path);
-      notification.success({ message: t("ui.download.zipSaved", { count }) });
+      const count = await write(path);
+      notification.success({ message: t(savedKey, { count }) });
     });
   }
-  // Every finished image of this run (最近生成) in one ZIP.
-  async function downloadRecent() {
-    await actions.run(async () => {
-      const now = new Date();
-      const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-        .map((n) => String(n).padStart(2, "0"))
-        .join("-");
-      const path = await call<string>(
-        "ChooseExportPath",
-        `ImageWorkbench-${day}.zip`,
-      );
-      if (!path) return;
-      const count = await call<number>("ExportRecentToPath", path);
-      notification.success({ message: t("ui.download.zipSaved", { count }) });
-    });
+  function downloadBatch(id: string) {
+    return downloadZip(
+      `ImageWorkbench-${id.slice(0, 8)}.zip`,
+      (path) => call<number>("ExportBatchToPath", id, path),
+      "ui.download.zipSaved",
+    );
+  }
+  // Every finished image of this run (最近生成) in one ZIP, named by date and
+  // time so a second download the same day does not reuse the name.
+  function downloadRecent() {
+    const now = new Date();
+    const two = (n: number) => String(n).padStart(2, "0");
+    const stamp =
+      [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+        .map(two)
+        .join("-") +
+      "-" +
+      two(now.getHours()) +
+      two(now.getMinutes());
+    return downloadZip(
+      `ImageWorkbench-${stamp}.zip`,
+      (path) => call<number>("ExportRecentToPath", path),
+      "ui.download.recentSaved",
+    );
   }
   return { downloadAsset, downloadBatch, downloadRecent, busy: actions.busy };
 }

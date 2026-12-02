@@ -12,7 +12,14 @@ import {
 } from "antd";
 import { SafetyCertificateOutlined } from "@ant-design/icons";
 import { call } from "./api";
-import { dateTime, notImages, useActions, useData, time } from "./ui";
+import {
+  dateTime,
+  markModelListsStale,
+  notImages,
+  useActions,
+  useData,
+  time,
+} from "./ui";
 import { t } from "./i18n";
 import { fill } from "./i18n/fill";
 import {
@@ -151,6 +158,7 @@ export function LicensePanel() {
     if (!path) return;
     await call("ImportCustomerFile", path);
     // New lines or a new expiry: refresh every list, not just the licence.
+    markModelListsStale(qc);
     await qc.invalidateQueries(notImages);
     notification.success({ message: t("license.imported") });
   }
@@ -188,6 +196,7 @@ export function LicensePanel() {
       await call("Activate", code);
       setCode("");
       // Activation adds the backup lines: refresh every list, not just the licence.
+      markModelListsStale(qc);
       await qc.invalidateQueries(notImages);
     } catch (e) {
       setError(String((e as Error)?.message || e));

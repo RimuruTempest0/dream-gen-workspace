@@ -881,7 +881,7 @@ test("recent results: single download, whole ten-image set and cancelled export"
   }, set);
   await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(
-    page.getByText(`已保存套图 ZIP（${count} 张）`, { exact: true }),
+    page.getByText(`已保存图片 ZIP（${count} 张）`, { exact: true }),
   ).toBeVisible();
   const zip = fs.readFileSync(set);
   let entries = 0;

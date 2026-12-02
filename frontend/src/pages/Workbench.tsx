@@ -71,8 +71,10 @@ type ConceptUndo = {
   after: string;
 };
 
-// How many images 最近生成 shows first, and how many each 显示更多 adds.
+// How many images 最近生成 shows first, how many each 显示更多 adds, and the most
+// one read returns (recentPageMax in the Go service); beyond it 全部记录 is the way.
 const recentPage = 20;
+const recentMax = 500;
 
 export function Workbench() {
   const navigate = useNavigate();
@@ -1014,9 +1016,24 @@ export function Workbench() {
                       total: recent.data?.total ?? 0,
                     })}
                   </span>
-                  <Button onClick={() => setShown((n) => n + recentPage)}>
-                    {tr("workbench.recent.more")}
-                  </Button>
+                  {shown >= recentMax ? (
+                    <>
+                      <span className="hint">
+                        {tr("workbench.recent.cap", { max: recentMax })}
+                      </span>
+                      <Button onClick={() => navigate("/tasks")}>
+                        {tr("workbench.allRecords")}
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      onClick={() =>
+                        setShown((n) => Math.min(n + recentPage, recentMax))
+                      }
+                    >
+                      {tr("workbench.recent.more")}
+                    </Button>
+                  )}
                 </div>
               )}
             </section>

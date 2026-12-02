@@ -301,7 +301,7 @@ func workingTasks(s *Store, window time.Duration) ([]Task, error) {
 	cutoff := time.Now().Add(-window - 15*time.Hour).UTC().Format(time.RFC3339Nano)
 	// A union of index lookups; one WHERE with OR would scan every task.
 	return listTasksWhere(s, `id IN (
-		SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND `+taskStatusExpr+` IN ('queued','downloading','submitting','running')
+		SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND `+taskStatusExpr+` IN (`+activeStatusSQL+`)
 		UNION SELECT id FROM objects INDEXED BY task_sample_check WHERE kind='task' AND json_extract(body,'$.sampleCheck')='checking'
 		UNION SELECT id FROM objects INDEXED BY task_updated WHERE kind='task' AND json_extract(body,'$.updatedAt')>=?
 		UNION SELECT id FROM objects INDEXED BY task_started WHERE kind='task' AND json_extract(body,'$.diagnostic.startedAt')>=?

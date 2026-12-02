@@ -1821,3 +1821,56 @@ test("in English the automatic mode makes a whole set; every language fits", asy
     await useLanguage("zh-CN");
   }
 });
+
+// The parameter grid's columns may shrink (long values are cut), but the row of
+// 数量 and 比例 beside the start button is made of flex items that keep their width.
+test("the entry's count and ratio fields keep their labels and do not overlap", async () => {
+  test.setTimeout(90000);
+  const cdp = await browser.contexts()[0].newCDPSession(page);
+  try {
+    for (const code of ["vi", "zh-CN"]) {
+      await useLanguage(code);
+      await page.goto("http://wails.localhost/#/");
+      await expect(page.locator(".composer-row .parameter-grid")).toBeVisible();
+      for (const width of [1100, 700, 480, 320]) {
+        await cdp.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 740,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+        await page.waitForTimeout(200);
+        const cells = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll(".composer-row .parameter-grid > div"),
+          ].map((d) => {
+            const r = d.getBoundingClientRect();
+            return {
+              left: r.left,
+              right: r.right,
+              top: r.top,
+              bottom: r.bottom,
+              clipped: d.scrollWidth > d.clientWidth + 1,
+            };
+          }),
+        );
+        expect(cells.length, `${code} ${width}`).toBe(2);
+        expect(
+          cells.map((c) => c.clipped),
+          `${code} ${width} content overflows its cell`,
+        ).toEqual([false, false]);
+        const [a, b] = cells;
+        const apart =
+          a.right <= b.left + 1 ||
+          b.right <= a.left + 1 ||
+          a.bottom <= b.top + 1 ||
+          b.bottom <= a.top + 1;
+        expect(apart, `${code} ${width} the two fields overlap`).toBe(true);
+      }
+    }
+  } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await cdp.detach();
+    await useLanguage("zh-CN");
+  }
+});

@@ -178,12 +178,21 @@ test("two submissions share one block, newest first, with one download", async (
   await page.evaluate((p) => {
     (window as any).originalExportPicker =
       window.go!.main!.App!.ChooseExportPath;
-    window.go!.main!.App!.ChooseExportPath = async () => p;
+    (window as any).offeredNames = [];
+    window.go!.main!.App!.ChooseExportPath = async (name: string) => {
+      (window as any).offeredNames.push(name);
+      return p;
+    };
   }, zipPath);
   await download.click();
+  // 套图 is a product image set; this ZIP is every finished image of the run.
   await expect(
-    page.getByText("已保存套图 ZIP（3 张）", { exact: true }),
+    page.getByText("已保存图片 ZIP（3 张）", { exact: true }),
   ).toBeVisible();
+  // The suggested name carries the time, so a second download the same day differs.
+  expect(await page.evaluate(() => (window as any).offeredNames)).toEqual([
+    expect.stringMatching(/^ImageWorkbench-\d{4}-\d{2}-\d{2}-\d{4}\.zip$/),
+  ]);
   let entries = 0;
   const zip = fs.readFileSync(zipPath);
   for (let i = 0; i < zip.length - 4; i++)
@@ -294,4 +303,63 @@ test("en, vi, ja and ko: the block is translated and fits a narrow window", asyn
     ).toBe(true);
   }
   await go("SetInterfaceLanguage", "zh-CN");
+});
+
+// The page reads at most 500 images. At the cap 显示更多 is gone and the block
+// points to 全部记录, in every language. The read is stubbed: 640 images in the run.
+test("at the 500 cap 显示更多 is replaced by a pointer to 全部记录, in five languages", async () => {
+  for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+    await go("SetInterfaceLanguage", lang);
+    await page.setViewportSize({ width: 1414, height: 1000 });
+    await open("/pro");
+    const panel = page.locator(".result-panel");
+    const more = panel.getByRole("button", {
+      name: say(lang, "workbench.recent.more"),
+      exact: true,
+    });
+    await expect(more).toBeVisible();
+    await page.evaluate(() => {
+      const app = window.go!.main!.App as Record<
+        string,
+        (...a: unknown[]) => Promise<unknown>
+      >;
+      const real = app.ListRecentSession;
+      app.ListRecentSession = async (offset, limit) => {
+        const r = (await real(0, 1)) as {
+          items: { id: string }[];
+          total: number;
+        };
+        const n = Math.min(Number(limit), 500);
+        return {
+          ...r,
+          total: 640,
+          items: Array.from({ length: n }, (_, i) => ({
+            ...r.items[0],
+            id: `stub-${i}`,
+          })),
+        };
+      };
+    });
+    for (let shown = 20; shown < 500; shown += 20) await more.click();
+    await expect(panel.locator(".result-item")).toHaveCount(500);
+    await expect(more).toHaveCount(0);
+    await expect(
+      panel.getByText(
+        say(lang, "workbench.recent.shown", { shown: 500, total: 640 }),
+      ),
+    ).toBeVisible();
+    await expect(
+      panel.getByText(say(lang, "workbench.recent.cap", { max: 500 })),
+    ).toBeVisible();
+    // Two buttons lead to 全部记录: the heading's and the one beside the note.
+    await expect(
+      panel.getByRole("button", {
+        name: say(lang, "workbench.allRecords"),
+        exact: true,
+      }),
+    ).toHaveCount(2);
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await page.setViewportSize({ width: 1414, height: 1000 });
+  await open("/pro");
 });

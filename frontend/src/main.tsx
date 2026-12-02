@@ -7,7 +7,7 @@ import { installTokens, useAntdTheme } from "./tokens";
 import { loadAppearance, useAppearance } from "./appearance";
 import { LanguageProvider, loadLanguage, type LanguageInfo } from "./i18n";
 import App from "./App";
-import { notImages } from "./ui";
+import { markModelListsStale, notImages } from "./ui";
 import "./styles.css";
 installTokens();
 // A data router (not <HashRouter>), so a page can stop a navigation with
@@ -26,6 +26,7 @@ function Themed({ info }: { info: LanguageInfo }) {
       first.current = false;
       return;
     }
+    markModelListsStale(client);
     void client.invalidateQueries(notImages);
   }, [info.code]);
   const theme = useMemo(

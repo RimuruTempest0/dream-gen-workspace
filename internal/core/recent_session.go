@@ -67,7 +67,7 @@ func (s *Service) ListRecentSession(offset, limit int) (RecentSession, error) {
 	r := RecentSession{Items: []Task{}}
 	e := s.store.db.QueryRow(`SELECT COUNT(*),
 			COALESCE(SUM(status='succeeded'),0),
-			COALESCE(SUM(status IN ('queued','submitting','running','downloading')),0),
+			COALESCE(SUM(status IN (`+activeStatusSQL+`)),0),
 			COALESCE(SUM(images),0),
 			COALESCE(SUM(CASE WHEN status='succeeded' THEN images ELSE 0 END),0)
 		FROM (SELECT `+taskStatusExpr+` AS status, COALESCE(json_array_length(json_extract(body,'$.assetIDs')),0) AS images
@@ -90,7 +90,7 @@ func (s *Service) ListRecentSession(offset, limit int) (RecentSession, error) {
 // this run into one ZIP, named and made like a set's (ExportBatch), oldest first.
 func (s *Service) ExportRecentSession(path string) (int, error) {
 	s.mu.Lock()
-	root := s.store.Root
+	root, epoch := s.store.Root, s.media.epoch.Load()
 	where, args := s.recentWhere()
 	tasks, e := listTasksWhere(s.store, `(`+where+`) AND `+taskStatusExpr+`='succeeded'`, args...)
 	if e != nil {
@@ -99,31 +99,12 @@ func (s *Service) ExportRecentSession(path string) (int, error) {
 	}
 	// Newest first as read; the pictures are numbered in the order they were made.
 	slices.Reverse(tasks)
-	assets := []Asset{}
-	seen := map[string]bool{}
-	for _, t := range tasks {
-		for _, id := range t.AssetIDs {
-			if seen[id] {
-				continue
-			}
-			var a Asset
-			if e = s.store.Get("asset", id, &a); e != nil {
-				s.mu.Unlock()
-				return 0, e
-			}
-			if a.TaskID != t.ID {
-				s.mu.Unlock()
-				return 0, s.fail("data.export.mismatch")
-			}
-			seen[id] = true
-			assets = append(assets, a)
-		}
-	}
+	assets, e := s.taskAssets(tasks)
 	s.mu.Unlock()
-	if len(assets) == 0 {
-		return 0, s.fail("data.export.empty")
+	if e != nil {
+		return 0, e
 	}
-	return len(assets), writeAssetZip(root, assets, zipEntryNames(assets), path, s.Language())
+	return s.zipOriginals(root, epoch, assets, path)
 }
 
 // zipEntryNames numbers the pictures of a set: 001.png, 002.png ...

@@ -4,13 +4,20 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-func active(status string) bool {
-	return status == "queued" || status == "submitting" || status == "running" || status == "downloading"
-}
+// activeStatuses are the statuses of an image that is waiting, being made or
+// being downloaded; active() and every SQL list of them (activeStatusSQL) read
+// this one list.
+var activeStatuses = []string{"queued", "submitting", "running", "downloading"}
+
+// activeStatusSQL is activeStatuses as the inside of an SQL IN (...) list.
+var activeStatusSQL = "'" + strings.Join(activeStatuses, "','") + "'"
+
+func active(status string) bool { return slices.Contains(activeStatuses, status) }
 func bounds(offset, limit, total int) (int, int) {
 	if offset < 0 {
 		offset = 0

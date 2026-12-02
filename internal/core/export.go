@@ -33,7 +33,7 @@ func (s *Service) AssetForExport(id string) (Asset, error) {
 // other batches, credentials or provider URLs. A failure leaves no partial ZIP.
 func (s *Service) ExportBatch(batchID, path string) (int, error) {
 	s.mu.Lock()
-	root := s.store.Root
+	root, epoch := s.store.Root, s.media.epoch.Load()
 	tasks, e := List[Task](s.store, "task")
 	if e != nil {
 		s.mu.Unlock()
@@ -49,8 +49,7 @@ func (s *Service) ExportBatch(batchID, path string) (int, error) {
 		}
 	}
 	exported := map[string]bool{}
-	assets := []Asset{}
-	seen := map[string]bool{}
+	picked := []Task{}
 	for _, t := range tasks {
 		if t.BatchID != batchID && !(t.BatchID == "" && t.ID == batchID) {
 			continue
@@ -65,26 +64,52 @@ func (s *Service) ExportBatch(batchID, path string) (int, error) {
 				t = latest
 			}
 		}
+		picked = append(picked, t)
+	}
+	assets, e := s.taskAssets(picked)
+	s.mu.Unlock()
+	if e != nil {
+		return 0, e
+	}
+	return s.zipOriginals(root, epoch, assets, path)
+}
+
+// taskAssets reads the saved pictures of the tasks, in order, each once. The
+// caller holds s.mu.
+func (s *Service) taskAssets(tasks []Task) ([]Asset, error) {
+	assets := []Asset{}
+	seen := map[string]bool{}
+	for _, t := range tasks {
 		for _, id := range t.AssetIDs {
 			if seen[id] {
 				continue
 			}
 			var a Asset
-			if e = s.store.Get("asset", id, &a); e != nil {
-				s.mu.Unlock()
-				return 0, e
+			if e := s.store.Get("asset", id, &a); e != nil {
+				return nil, e
 			}
 			if a.TaskID != t.ID {
-				s.mu.Unlock()
-				return 0, s.fail("data.export.mismatch")
+				return nil, s.fail("data.export.mismatch")
 			}
 			seen[id] = true
 			assets = append(assets, a)
 		}
 	}
-	s.mu.Unlock()
+	return assets, nil
+}
+
+// zipOriginals writes the originals of the assets into one ZIP numbered in
+// order. The files are read under the data folder's read lock, so a swap of the
+// folder is waited for; root and epoch were read together under s.mu, and a
+// folder swapped in between is refused. The caller does not hold s.mu.
+func (s *Service) zipOriginals(root string, epoch int64, assets []Asset, path string) (int, error) {
 	if len(assets) == 0 {
 		return 0, s.fail("data.export.empty")
+	}
+	s.media.fs.RLock()
+	defer s.media.fs.RUnlock()
+	if s.media.epoch.Load() != epoch {
+		return 0, s.fail("data.export.unusable")
 	}
 	return len(assets), writeAssetZip(root, assets, zipEntryNames(assets), path, s.Language())
 }

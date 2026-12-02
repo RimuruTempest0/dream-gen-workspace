@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 最近生成: the professional-mode images of this run (opened since the program
@@ -251,6 +252,73 @@ func TestRecentSessionReadUsesTheTaskIndexes(t *testing.T) {
 	for _, line := range strings.Split(list, "\n") {
 		if strings.Contains(line, "SCAN objects") && !strings.Contains(line, "USING") {
 			t.Fatal("a step walks every row:", line)
+		}
+	}
+}
+
+// Every status the queue counts as under way is counted as active in the summary
+// (the summary's list and active() are one list).
+func TestRecentSessionSummaryCountsEveryActiveStatus(t *testing.T) {
+	s := testService(t)
+	for i, status := range []string{"queued", "submitting", "running", "downloading", "blocked", "failed", "succeeded"} {
+		seedRecent(t, s, fmt.Sprintf("s%d", i), status, fmt.Sprintf("2999-01-0%dT00:00:00.000000000Z", i+1), nil)
+	}
+	r, e := s.ListRecentSession(0, 20)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.Total != 7 || r.Active != 4 || r.Completed != 1 {
+		t.Fatalf("summary %+v", r)
+	}
+	for _, status := range []string{"queued", "submitting", "running", "downloading"} {
+		if !active(status) {
+			t.Fatal(status, "is not active()")
+		}
+	}
+	if active("blocked") || active("succeeded") {
+		t.Fatal("active() counts a status that is not under way")
+	}
+}
+
+// The downloads read the originals under the data folder's read lock, so a swap
+// of the folder (which holds the write lock) is waited for, not raced.
+func TestExportsWaitForADataFolderSwap(t *testing.T) {
+	s := testService(t)
+	png := tinyPNG()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"data": []Output{{Base64: base64.StdEncoding.EncodeToString(png)}}})
+	}))
+	defer upstream.Close()
+	c := saveConnection(t, s, upstream.URL)
+	batch, e := s.Submit(request(c))
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.stepNext()
+	for name, export := range map[string]func(string) (int, error){
+		"recent": s.ExportRecentSession,
+		"batch":  func(path string) (int, error) { return s.ExportBatch(batch, path) },
+	} {
+		s.media.fs.Lock()
+		done := make(chan error, 1)
+		go func() {
+			_, e := export(filepath.Join(t.TempDir(), name+".zip"))
+			done <- e
+		}()
+		select {
+		case e := <-done:
+			s.media.fs.Unlock()
+			t.Fatal(name, "export did not wait for the data folder lock", e)
+		case <-time.After(150 * time.Millisecond):
+		}
+		s.media.fs.Unlock()
+		select {
+		case e := <-done:
+			if e != nil {
+				t.Fatal(name, e)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal(name, "export did not finish after the lock was released")
 		}
 	}
 }

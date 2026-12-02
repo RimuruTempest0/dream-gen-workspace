@@ -77,6 +77,9 @@
   margin: 0;
 }
 .composer-row .parameter-grid > div {
+  /* a flex item here: it keeps its content width (the grid rule's min-width: 0
+     would let a nowrap label shrink under its neighbour) */
+  min-width: auto;
   display: flex;
   align-items: center;
   gap: 6px;
