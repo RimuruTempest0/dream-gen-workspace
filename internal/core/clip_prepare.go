@@ -155,7 +155,7 @@ func (s *Service) clipPrepare(id string) {
 	// The images go along when the model sees them: the same compressed copies the
 	// video model gets.
 	var paths []string
-	if sees(llm) {
+	if takesImages(llm) {
 		for _, assetID := range t.References {
 			var a Asset
 			if s.store.Get("asset", assetID, &a) != nil {

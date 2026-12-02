@@ -19,6 +19,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -163,7 +164,7 @@ func (c Canvas) filmCard(id string) (CanvasCard, bool) {
 // chosenClipOf is the clip a shot shows as its own: the chosen one, else the
 // newest.
 func chosenClipOf(card CanvasCard) string {
-	if card.ChosenClip != "" && contains(card.Clips, card.ChosenClip) {
+	if card.ChosenClip != "" && slices.Contains(card.Clips, card.ChosenClip) {
 		return card.ChosenClip
 	}
 	if n := len(card.Clips); n > 0 {

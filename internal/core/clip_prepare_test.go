@@ -34,7 +34,7 @@ type clipLLM struct {
 
 var (
 	clipLLMs        sync.Map // *Service -> *clipLLM
-	toWordsPattern  = regexp.MustCompile(`(?m)^Text for the <d> tags: (.*)$`)
+	toWordsPattern  = regexp.MustCompile(`(?m)^Paste exactly: <d>(.*)</d>$`)
 	labelDefPattern = regexp.MustCompile(`define (<(?:Picture|Subject) \d+>)`)
 	onScreenPattern = regexp.MustCompile(`(?m)^  "(.*)"$`)
 )

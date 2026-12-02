@@ -18,6 +18,7 @@ import (
 	"image"
 	"image/jpeg"
 	"imageworkbench/internal/license"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -218,7 +219,7 @@ func clipReferences(c Canvas, shot CanvasCard) (assets []string, kinds []clipRef
 	}{{canvasRoleCharacter, shot.ScriptID, refCharacter}, {canvasRoleReference, shot.ID, refExtra}} {
 		for _, l := range c.Links {
 			from := cards[l.From]
-			if l.Role == role.name && l.To == role.to && from.Kind == cardImage && !contains(assets, from.AssetID) {
+			if l.Role == role.name && l.To == role.to && from.Kind == cardImage && !slices.Contains(assets, from.AssetID) {
 				assets, kinds = append(assets, from.AssetID), append(kinds, role.kind)
 			}
 		}
@@ -230,19 +231,10 @@ func clipReferences(c Canvas, shot CanvasCard) (assets []string, kinds []clipRef
 	return assets, kinds, cut
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
 // shotPicture is the image a shot shows as its own: the chosen candidate, else
 // the first; "" when it has none.
 func shotPicture(shot CanvasCard) string {
-	if shot.Chosen != "" && contains(shot.Candidates, shot.Chosen) {
+	if shot.Chosen != "" && slices.Contains(shot.Candidates, shot.Chosen) {
 		return shot.Chosen
 	}
 	if len(shot.Candidates) > 0 {

@@ -18,10 +18,10 @@ export function requestText(content: unknown): string {
 
 /** Whether a request to the language model is the one that asks for a clip prompt. */
 export const isClipRequest = (text: string) =>
-  text.includes("Text for the <d> tags:");
+  text.includes("Paste exactly: <d>");
 
 export function clipReply(request: string, bad = false) {
-  const words = /^Text for the <d> tags: (.*)$/m.exec(request)?.[1] ?? "";
+  const words = /^Paste exactly: <d>(.*)<\/d>$/m.exec(request)?.[1] ?? "";
   const labels = [
     ...request.matchAll(/define (<(?:Picture|Subject) \d+>)/g),
   ].map((m) => m[1]);

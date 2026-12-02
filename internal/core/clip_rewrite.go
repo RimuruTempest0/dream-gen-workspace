@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -38,7 +37,7 @@ func clipQuotedText(visual string) []string {
 	var out []string
 	for _, m := range quotedTextPattern.FindAllStringSubmatch(visual, -1) {
 		text := strings.TrimSpace(m[1] + m[2] + m[3])
-		if text != "" && !contains(out, text) {
+		if text != "" && !slices.Contains(out, text) {
 			out = append(out, text)
 		}
 	}
@@ -113,7 +112,7 @@ type clipRewriteInput struct {
 // seconds, which assets are used for what, and the instruction version.
 func clipRewriteKey(in clipRewriteInput) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%s", clipRewriteVersion, in.Look, in.Visual, in.Narration, in.Voice, in.Seconds, strconv.Itoa(len(in.Refs)))
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%d", clipRewriteVersion, in.Look, in.Visual, in.Narration, in.Voice, in.Seconds, len(in.Refs))
 	for _, r := range in.Refs {
 		fmt.Fprintf(h, "\x00%d:%s", r.Kind, r.Asset)
 	}
@@ -122,8 +121,9 @@ func clipRewriteKey(in clipRewriteInput) string {
 
 // clipRewriteVersion is the version of the rewrite instruction. Raise it with
 // every change of the instruction's wording or rules: prompts written by an
-// older one are not used again.
-var clipRewriteVersion = "1"
+// older one are not used again. (A variable so that a test can play a new
+// version; nothing else assigns it.)
+var clipRewriteVersion = "2"
 
 // ---- the checks -----------------------------------------------------------------------
 
@@ -131,22 +131,25 @@ var clipRewriteVersion = "1"
 // H3 prompt guide).
 var clipSections = []string{"subject_definitions", "summary", "retention_analysis", "detailed_description", "overall_soundscape", "non_diegetic_music"}
 
+// clipProblemKind says which rule a reply broke.
+type clipProblemKind string
+
 // The kinds of problem a reply can have.
 const (
-	clipProblemLength      = "length"      // empty, cut off or far too long
-	clipProblemSections    = "sections"    // a section missing, repeated, empty or out of order
-	clipProblemVoiceover   = "voiceover"   // <d> is not there once, or its words are not the narration
-	clipProblemLabels      = "labels"      // a given label missing or one that was not given
-	clipProblemMusic       = "music"       // non_diegetic_music is not N/A
-	clipProblemQuoted      = "quoted"      // quoted words not written word for word in English double quotes
-	clipProblemNoSubtitles = "nosubtitles" // no sentence that forbids subtitles, titles and watermarks
-	clipProblemLanguage    = "language"    // Chinese, Japanese or Korean outside <d> and the quoted words
+	clipProblemLength      clipProblemKind = "length"      // empty, cut off or far too long
+	clipProblemSections    clipProblemKind = "sections"    // a section missing, repeated, empty or out of order
+	clipProblemVoiceover   clipProblemKind = "voiceover"   // <d> is not there once, or its words are not the narration
+	clipProblemLabels      clipProblemKind = "labels"      // a given label missing or one that was not given
+	clipProblemMusic       clipProblemKind = "music"       // non_diegetic_music is not N/A
+	clipProblemQuoted      clipProblemKind = "quoted"      // quoted words not written word for word in English double quotes
+	clipProblemNoSubtitles clipProblemKind = "nosubtitles" // no sentence that forbids subtitles, titles and watermarks
+	clipProblemLanguage    clipProblemKind = "language"    // Chinese, Japanese or Korean outside <d> and the quoted words
 )
 
 // clipProblem is what is wrong with a reply: Kind says which rule, Detail (in
 // English, for the model) says where.
 type clipProblem struct {
-	Kind   string
+	Kind   clipProblemKind
 	Detail string
 }
 
@@ -155,7 +158,10 @@ type clipPromptSpec struct {
 	// Narration is what <d> must hold: the language tag and the 旁白 with line
 	// breaks turned to spaces.
 	Narration string
-	Labels    []clipLabel
+	// Tag is the language tag at the start of Narration ("" when the language has
+	// no tag). A <d> that holds the narration without it is repaired, not refused.
+	Tag    string
+	Labels []clipLabel
 	// Quoted are the words of the 画面说明 in quotation marks.
 	Quoted []string
 }
@@ -173,6 +179,9 @@ var (
 	voicePattern    = regexp.MustCompile(`(?s)<d>.*?</d>`)
 	sentenceEnd     = regexp.MustCompile(`[.!?\n]+`)
 	negationPattern = regexp.MustCompile(`(?i)\b(no|not|never|without|nor|neither|free of)\b`)
+	subtitleWord    = regexp.MustCompile(`\b(subtitles?|captions?)\b`)
+	titleWord       = regexp.MustCompile(`\btitles?\b`)
+	watermarkWord   = regexp.MustCompile(`\bwatermarks?\b`)
 )
 
 // checkClipPrompt checks a reply to the rewrite request, in the order of the
@@ -187,6 +196,7 @@ func checkClipPrompt(reply string, spec clipPromptSpec) (string, *clipProblem) {
 	if p != nil {
 		return "", p
 	}
+	bodies[3] = repairVoiceTag(bodies[3], spec)
 	parts := make([]string, len(clipSections))
 	for i, name := range clipSections {
 		parts[i] = name + ":\n" + bodies[i]
@@ -246,6 +256,23 @@ func checkClipPrompt(reply string, spec clipPromptSpec) (string, *clipProblem) {
 	return prompt, nil
 }
 
+// repairVoiceTag puts the language tag in front of the narration inside <d> when
+// the model left it out (the words are right, only the tag the program owns is
+// missing). Anything else is left for the check to refuse.
+func repairVoiceTag(detail string, spec clipPromptSpec) string {
+	if spec.Tag == "" || !strings.HasPrefix(spec.Narration, spec.Tag) {
+		return detail
+	}
+	voices := voicePattern.FindAllString(detail, -1)
+	if len(voices) != 1 {
+		return detail
+	}
+	if strings.TrimSuffix(strings.TrimPrefix(voices[0], "<d>"), "</d>") != strings.TrimPrefix(spec.Narration, spec.Tag) {
+		return detail
+	}
+	return strings.Replace(detail, voices[0], "<d>"+spec.Narration+"</d>", 1)
+}
+
 // splitClipSections cuts a reply into the bodies of its six sections. A line
 // that starts with a section name and a colon begins the section (heading
 // marks such as ## or ** around it are ignored); whatever comes before the first
@@ -284,10 +311,11 @@ func splitClipSections(reply string) ([]string, *clipProblem) {
 }
 
 // forbidsOnScreenCaptions reports whether a sentence of text says there are no
-// subtitles, titles and watermarks on screen.
+// subtitles (or captions), titles and watermarks on screen. The words are
+// matched whole: "subtitle" does not count as "title".
 func forbidsOnScreenCaptions(text string) bool {
 	for _, sentence := range sentenceEnd.Split(strings.ToLower(text), -1) {
-		if strings.Contains(sentence, "subtitle") && strings.Contains(sentence, "title") && strings.Contains(sentence, "watermark") && negationPattern.MatchString(sentence) {
+		if subtitleWord.MatchString(sentence) && titleWord.MatchString(sentence) && watermarkWord.MatchString(sentence) && negationPattern.MatchString(sentence) {
 			return true
 		}
 	}
@@ -314,8 +342,9 @@ func foreignScript(text string) string {
 // English throughout except for speech and text that is on screen, labels
 // <Picture N> and <Subject N>, speaker IDs like (S1) with the words in
 // <d>[Language] ...</d>, "says in an off-screen voiceover", and on-screen text
-// in English double quotation marks. Sources (main branch as of 2026-12-02; not copied, not
-// shipped; see ADR 0009): github.com/MiniMax-AI/MiniMax-H3, directory
+// in English double quotation marks. Sources (commit a107547fa669c509b8e6363fe18378d46ab3066c, the
+// latest one that touched skills/h3-prompt-writing when this was written on
+// 2026-12-02; not copied, not shipped; see ADR 0009): github.com/MiniMax-AI/MiniMax-H3, directory
 // skills/h3-prompt-writing, files SKILL.md, references/ref-en.txt and
 // references/base-en.txt, and docs/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md on
 // huggingface.co/MiniMaxAI/MiniMax-H3. The guide has no rule against subtitles
@@ -343,7 +372,7 @@ The sections.
    - Then a paragraph that starts with [Shot 1], without a timestamp. There is exactly one shot: no cuts, no second shot, no time codes.
    - In that paragraph describe the composition and framing, how each subject looks and where it is, the environment, the lighting, the actions and their pace, the camera movement, and the sounds. Name each label where the thing it stands for first appears.
    - Only develop what the scene description already says: you may add shot size, appearance, light, the rhythm of the movement, camera movement and sound, but never a new character, a new story event, a new important object or a change of shot.
-   - The narration comes in as a speech line, written as: a short description of the narrator (calm adult voice, using the voice and language given in the input), then (S1), then "says in an off-screen voiceover:", then <d>TEXT</d> where TEXT is exactly the text the input gives under "Text for the <d> tags", and then a statement that every on-screen character's lips remain completely closed. Copy TEXT character for character: no translation, no correction, no shortening, no added words. <d> appears exactly once in the whole prompt.
+   - The narration comes in as a speech line, written as: a short description of the narrator (calm adult voice, using the voice and language given in the input), then (S1), then "says in an off-screen voiceover:", then the token the input gives after "Paste exactly:", and then a statement that every on-screen character's lips remain completely closed. The token is finished: copy it character for character, from <d> to </d>. The bracketed language tag at its start, such as [Chinese], is part of <d> and must stay; there is no translation, no correction, no shortening and no added word. <d> appears exactly once in the whole prompt.
    - Text on the screen. If the input says there are no words written on screen, state that no text of any kind appears anywhere in the frame. If it lists words, state that the only readable text in the frame is those words, written in straight English double quotation marks exactly as listed (never translated, never reworded), and say where they appear, for example on a sign. In both cases also state that no subtitles, captions, titles or watermarks appear on screen, in one sentence that uses the words "no", "subtitles", "titles" and "watermarks".
 5. overall_soundscape: one to four sentences on the ambient and physical sounds that fit the scene, clearly quieter than the narration. No speech and no music in this section.
 6. non_diegetic_music: write N/A and nothing else (the finished film gets its own music).
@@ -362,15 +391,18 @@ func clipRewriteRequest(in clipRewriteInput, spec clipPromptSpec, attached []boo
 	b.WriteString("\n--- INPUT ---\n")
 	fmt.Fprintf(&b, "Style and characters (any language; use it in English): %s\n", orNone(in.Look))
 	fmt.Fprintf(&b, "Scene description (any language; use it in English): %s\n", orNone(in.Visual))
-	fmt.Fprintf(&b, "Narration (stays as it is): %s\n", strings.TrimSpace(in.Narration))
-	fmt.Fprintf(&b, "Text for the <d> tags: %s\n", spec.Narration)
+	fmt.Fprintf(&b, "Paste exactly: <d>%s</d>\n", spec.Narration)
 	who := "female"
 	if in.Voice == voiceMale {
 		who = "male"
 	}
 	voice := "Narrator voice: a calm adult " + who + " voice"
-	if narrationLanguage(in.Narration) == "zh" {
+	switch lang := narrationLanguage(in.Narration); lang {
+	case "":
+	case "zh":
 		voice += " speaking standard Mandarin"
+	default:
+		voice += " speaking " + lang
 	}
 	fmt.Fprintf(&b, "%s\n", voice)
 	fmt.Fprintf(&b, "Clip length: %d seconds\n", in.Seconds)
@@ -437,9 +469,9 @@ type clipRewrite struct {
 	Key string
 }
 
-// sees reports whether a connection is known to take images (its capabilities
-// were verified for the model it has now).
-func sees(c Connection) bool {
+// takesImages reports whether a connection is known to take images (its
+// capabilities were verified for the model it has now).
+func takesImages(c Connection) bool {
 	return c.Capabilities.Vision && c.Capabilities.Model == c.Model
 }
 
@@ -455,12 +487,13 @@ func (s *Service) rewriteClipPrompt(ctx context.Context, c Connection, key strin
 		kinds[i] = r.Kind
 	}
 	quoted := clipQuotedText(in.Visual)
-	spec := clipPromptSpec{Narration: narrationTag(in.Narration) + narrationWords(in.Narration), Labels: clipLabels(kinds), Quoted: quoted}
+	tag := narrationTag(in.Narration)
+	spec := clipPromptSpec{Narration: tag + narrationWords(in.Narration), Tag: tag, Labels: clipLabels(kinds), Quoted: quoted}
 
 	// The images that go along, as content blocks in the order of in.Refs.
 	attached := make([]bool, len(in.Refs))
 	var blocks []any
-	if sees(c) {
+	if takesImages(c) {
 		for i, r := range in.Refs {
 			if len(r.Image) == 0 {
 				continue
@@ -535,6 +568,9 @@ func (s *Service) clipProblemText(p clipProblem) string {
 		return s.msg("canvas.clip.rewrite.problem.quoted")
 	case clipProblemNoSubtitles:
 		return s.msg("canvas.clip.rewrite.problem.noSubtitles")
+	case clipProblemLanguage:
+		return s.msg("canvas.clip.rewrite.problem.language")
 	}
-	return s.msg("canvas.clip.rewrite.problem.language")
+	// A kind added without a message of its own says what the check found.
+	return p.Detail
 }

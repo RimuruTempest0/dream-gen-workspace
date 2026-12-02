@@ -141,7 +141,7 @@ func goodReply(quoted ...string) string {
 func goodSpec(quoted ...string) clipPromptSpec {
 	in := sampleRewriteInput()
 	kinds := []clipRefKind{in.Refs[0].Kind, in.Refs[1].Kind}
-	return clipPromptSpec{Narration: "[Chinese] " + in.Narration, Labels: clipLabels(kinds), Quoted: quoted}
+	return clipPromptSpec{Tag: "[Chinese] ", Narration: "[Chinese] " + in.Narration, Labels: clipLabels(kinds), Quoted: quoted}
 }
 
 func TestCheckClipPromptAcceptsAGoodReply(t *testing.T) {
@@ -174,7 +174,7 @@ func TestCheckClipPromptRejectsEachKindOfBadReply(t *testing.T) {
 		name  string
 		spec  clipPromptSpec
 		reply func(string) string
-		kind  string
+		kind  clipProblemKind
 	}{
 		{"empty", goodSpec(), func(string) string { return "" }, clipProblemLength},
 		{"cut off", goodSpec(), func(r string) string { return r[:len(r)/2] }, clipProblemSections},
@@ -187,7 +187,7 @@ func TestCheckClipPromptRejectsEachKindOfBadReply(t *testing.T) {
 		{"empty section", goodSpec(), edit("overall_soundscape:\nGentle waves and a light breeze, quieter than the narration.", "overall_soundscape:\n"), clipProblemSections},
 		{"narration reworded", goodSpec(), edit("清晨的海边，风很轻。</d>", "清晨的海边，风很轻柔。</d>"), clipProblemVoiceover},
 		{"narration translated", goodSpec(), edit("[Chinese] 清晨的海边，风很轻。</d>", "[Chinese] At dawn by the sea, the wind is light.</d>"), clipProblemVoiceover},
-		{"language tag dropped", goodSpec(), edit("<d>[Chinese] ", "<d>"), clipProblemVoiceover},
+		{"wrong language tag", goodSpec(), edit("<d>[Chinese] ", "<d>[English] "), clipProblemVoiceover},
 		{"no <d>", goodSpec(), edit("<d>[Chinese] 清晨的海边，风很轻。</d>", "清晨的海边，风很轻。"), clipProblemVoiceover},
 		{"label missing from definitions", goodSpec(), edit("<Subject 1> is the girl shown in <Picture 2>, with", "She is the girl shown in <Picture 2>, with"), clipProblemLabels},
 		{"label missing from retention", goodSpec(), edit("<Subject 1> (appears in [Shot 1]): fully_preserved.", "She appears in [Shot 1]: fully_preserved."), clipProblemLabels},
@@ -200,6 +200,7 @@ func TestCheckClipPromptRejectsEachKindOfBadReply(t *testing.T) {
 		{"quoted text only in curly quotes", goodSpec("OPEN"), edit("\"OPEN\"", "“OPEN”"), clipProblemQuoted},
 		{"no ban on subtitles", goodSpec(), edit("No subtitles, captions, titles or watermarks appear anywhere on screen, and no other text is visible.", "Nothing else is added."), clipProblemNoSubtitles},
 		{"ban misses watermarks", goodSpec(), edit("No subtitles, captions, titles or watermarks", "No subtitles, captions or titles"), clipProblemNoSubtitles},
+		{"ban misses titles (subtitle is not title)", goodSpec(), edit("No subtitles, captions, titles or watermarks", "No subtitles, captions or watermarks"), clipProblemNoSubtitles},
 		{"chinese in the description", goodSpec(), edit("Warm film look with soft colours.", "暖色调，Warm film look."), clipProblemLanguage},
 		{"japanese in the description", goodSpec(), edit("Warm film look", "Warm ひらがな film look"), clipProblemLanguage},
 		{"korean in the soundscape", goodSpec(), edit("Gentle waves", "Gentle 파도 waves"), clipProblemLanguage},
@@ -305,6 +306,7 @@ func TestRewriteClipPromptAsksWithEverythingTheModelNeeds(t *testing.T) {
 		"短发女孩，暖色调，胶片质感", // 人物与画风
 		in.Visual, // 画面说明
 		"营业中",     // the words written on screen
+		"Paste exactly: <d>[Chinese] 清晨的海边，风很轻。</d>",
 		"<Picture 1>", "<Subject 1>", "<Picture 2>",
 		"fully_preserved",
 		"a beach at dawn", // what is known about an image
@@ -431,5 +433,86 @@ func TestClipRewriteRequestNamesEveryReferenceWithItsPurposeAndRetention(t *test
 	text = clipRewriteRequest(in, spec, []bool{true, false, true})
 	if !strings.Contains(text, "retention fully_preserved; image attached") || strings.Contains(text, "you cannot see") {
 		t.Errorf("attached images:\n%s", text)
+	}
+}
+
+// A <d> that holds the narration without the language tag the program owns is
+// repaired (the tag is put in) instead of being sent back to the model.
+func TestCheckClipPromptRepairsAMissingLanguageTag(t *testing.T) {
+	dropped := strings.Replace(goodReply(), "<d>[Chinese] ", "<d>", 1)
+	prompt, p := checkClipPrompt(dropped, goodSpec())
+	if p != nil {
+		t.Fatal(p)
+	}
+	if !strings.Contains(prompt, "<d>[Chinese] 清晨的海边，风很轻。</d>") || strings.Contains(prompt, "<d>清晨") || strings.Count(prompt, "<d>") != 1 {
+		t.Errorf("the tag was not put in:\n%s", prompt)
+	}
+	// Only the tag is repaired: other words in <d> are still a problem.
+	reworded := strings.Replace(dropped, "风很轻。</d>", "风很轻柔。</d>", 1)
+	if _, p = checkClipPrompt(reworded, goodSpec()); p == nil || p.Kind != clipProblemVoiceover {
+		t.Errorf("a reworded narration without the tag: %+v", p)
+	}
+	// A language without a tag is left alone.
+	spec := goodSpec()
+	spec.Tag, spec.Narration = "", "清晨的海边，风很轻。"
+	if _, p = checkClipPrompt(dropped, spec); p != nil {
+		t.Errorf("no tag expected: %+v", p)
+	}
+}
+
+func TestOnScreenCaptionBanNeedsWholeWords(t *testing.T) {
+	for text, want := range map[string]bool{
+		"No subtitles, captions, titles or watermarks appear on screen.":     true,
+		"There are no subtitles, titles or watermarks.":                      true,
+		"Without captions, titles or watermarks.":                            true,
+		"No subtitles or watermarks appear.":                                 false, // titles missing
+		"No subtitle or watermark appears, only a subtitled film.":           false,
+		"Subtitles, titles and watermarks are visible.":                      false, // no negation
+		"The film has subtitles. No titles. Watermarks are absent, no less.": false, // not one sentence
+	} {
+		if got := forbidsOnScreenCaptions(text); got != want {
+			t.Errorf("forbidsOnScreenCaptions(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestClipRewriteRequestGivesTheFinishedVoiceToken(t *testing.T) {
+	text := clipRewriteRequest(sampleRewriteInput(), goodSpec(), []bool{false, false})
+	if !strings.Contains(text, "Paste exactly: <d>[Chinese] 清晨的海边，风很轻。</d>\n") {
+		t.Errorf("the finished token is not in the request:\n%s", text)
+	}
+	if strings.Contains(text, "Narration (stays as it is)") || strings.Contains(text, "Text for the <d> tags") {
+		t.Errorf("the bare narration line is still there:\n%s", text)
+	}
+	if !strings.Contains(clipRewriteInstruction, "bracketed") {
+		t.Error("the instruction must say that the bracketed tag is part of <d>")
+	}
+	if clipRewriteVersion != "2" {
+		t.Errorf("the instruction changed: clipRewriteVersion = %q", clipRewriteVersion)
+	}
+}
+
+func TestNarratorVoiceNamesEveryDetectedLanguage(t *testing.T) {
+	for narration, want := range map[string]string{
+		"清晨的海边。":              "speaking standard Mandarin",
+		"The sea at dawn.":    "speaking English",
+		"朝の海辺です。":             "speaking Japanese",
+		"아침 바다":               "speaking Korean",
+		"Buổi sáng ở bờ biển": "speaking Vietnamese",
+		"Bonjour à tous":      "", // unknown: no language named
+	} {
+		in := sampleRewriteInput()
+		in.Narration = narration
+		tag := narrationTag(narration)
+		spec := clipPromptSpec{Tag: tag, Narration: tag + narrationWords(narration), Labels: clipLabels([]clipRefKind{refShot, refCharacter})}
+		line := ""
+		for _, l := range strings.Split(clipRewriteRequest(in, spec, []bool{false, false}), "\n") {
+			if strings.HasPrefix(l, "Narrator voice:") {
+				line = l
+			}
+		}
+		if want == "" && strings.Contains(line, "speaking") || want != "" && !strings.Contains(line, want) {
+			t.Errorf("%q: voice line %q, want %q", narration, line, want)
+		}
 	}
 }
