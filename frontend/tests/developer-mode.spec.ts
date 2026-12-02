@@ -55,7 +55,7 @@ const clipsTab = () => shotCards().first().locator(".doc-view").nth(1);
 const promptButton = () =>
   shotCards()
     .first()
-    .getByRole("button", { name: /^发给视频模型的提示词，片段 1$/ });
+    .getByRole("button", { name: /^提示词 · 片段 1$/ });
 const promptDialog = () =>
   page.getByRole("dialog", { name: "发给视频模型的提示词" });
 const calm = async () => {
@@ -286,7 +286,7 @@ test("with the switch off the card shows no prompt button", async () => {
   await expect(shotCards().first().locator(".doc-clip-play")).toBeVisible();
   await expect(page.locator("[data-dev-prompts]")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: /发给视频模型的提示词/ }),
+    page.getByRole("button", { name: /^提示词 · (片段|请求) \d+$/ }),
   ).toHaveCount(0);
 });
 

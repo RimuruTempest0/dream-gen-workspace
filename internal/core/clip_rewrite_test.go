@@ -324,7 +324,7 @@ func TestRewriteClipPromptAsksWithEverythingTheModelNeeds(t *testing.T) {
 	}
 	// The call is in the model status.
 	calls, _ := List[LLMCall](s.store, "llm_call")
-	if len(calls) != 1 || calls[0].Kind != "rewrite" || calls[0].Status != "completed" || calls[0].Stage != "准备片段提示词" {
+	if len(calls) != 1 || calls[0].Kind != "clip" || calls[0].Status != "completed" || calls[0].Stage != "准备片段提示词" {
 		t.Errorf("monitor: %+v", calls)
 	}
 }

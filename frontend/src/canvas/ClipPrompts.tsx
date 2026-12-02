@@ -184,17 +184,16 @@ function ClipPromptButton({
         className="doc-dev-open"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={t(
-          item.kind === "clip"
-            ? "canvas.dev.openClip"
-            : "canvas.dev.openRequest",
-          { n: item.n },
-        )}
         title={t("canvas.dev.title")}
         tabIndex={tab}
         onClick={() => setOpen(true)}
       >
-        {t("canvas.dev.open")} {item.n}
+        {t(
+          item.kind === "clip"
+            ? "canvas.dev.shortClip"
+            : "canvas.dev.shortRequest",
+          { n: item.n },
+        )}
       </button>
       <PromptDialog
         item={item}

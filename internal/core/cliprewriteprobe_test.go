@@ -102,7 +102,7 @@ func TestClipRewriteProbe(t *testing.T) {
 	if llm == nil {
 		t.Fatal("no language model connection with a key")
 	}
-	t.Logf("language model: %q, model %q, mode %s, vision verified: %v", llm.Name, llm.Model, llm.Mode, sees(*llm))
+	t.Logf("language model: %q, model %q, mode %s, vision verified: %v", llm.Name, llm.Model, llm.Mode, takesImages(*llm))
 
 	// A fresh data directory for this run, inside the probe folder.
 	runID := time.Now().Format("20060102-150405")
@@ -233,12 +233,12 @@ func TestClipRewriteProbe(t *testing.T) {
 		for _, r := range in.Refs {
 			kinds = append(kinds, r.Kind)
 		}
-		spec := clipPromptSpec{Narration: narrationTag(in.Narration) + narrationWords(in.Narration), Labels: clipLabels(kinds), Quoted: clipQuotedText(in.Visual)}
+		spec := clipPromptSpec{Tag: narrationTag(in.Narration), Narration: narrationTag(in.Narration) + narrationWords(in.Narration), Labels: clipLabels(kinds), Quoted: clipQuotedText(in.Visual)}
 		request := clipRewriteRequest(in, spec, make([]bool, len(in.Refs)))
 		var reply string
 		var problem *clipProblem
 		ctx, cancel := context.WithTimeout(context.Background(), clipRewriteTimeout)
-		_, _ = s.llmAsk(ctx, useLLM, useKey, "rewrite", "diag", request, func(text string) error {
+		_, _ = s.llmAsk(ctx, useLLM, useKey, "clip", "diag", request, func(text string) error {
 			reply = text
 			_, problem = checkClipPrompt(text, spec)
 			return nil
@@ -376,7 +376,7 @@ func rewriteProbeLedgerLLM(t *testing.T, s *Service, out, runID string) []map[st
 	known := rewriteProbeLedgerIDs(out)
 	summary := []map[string]any{}
 	for _, call := range calls {
-		if call.Kind != "rewrite" {
+		if call.Kind != "clip" {
 			continue
 		}
 		yuan := float64(call.InputTokens)/1e6*rewriteProbeYuanPerMInput + float64(call.OutputTokens)/1e6*rewriteProbeYuanPerMOutput

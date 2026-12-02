@@ -50,6 +50,7 @@
     "monitor.llm.kind.creation": "创作分析",
     "monitor.llm.kind.rewrite": "改写提示词",
     "monitor.llm.kind.check": "核对样板",
+    "monitor.llm.kind.clip": "片段提示词",
     "monitor.llm.kind.split": "拆镜头"
   },
   "en": {
@@ -103,6 +104,7 @@
     "monitor.llm.kind.creation": "Creation analysis",
     "monitor.llm.kind.rewrite": "Prompt rewrite",
     "monitor.llm.kind.check": "Sample check",
+    "monitor.llm.kind.clip": "Clip prompt",
     "monitor.llm.kind.split": "Shot split"
   },
   "vi": {
@@ -156,6 +158,7 @@
     "monitor.llm.kind.creation": "Phân tích sáng tạo",
     "monitor.llm.kind.rewrite": "Viết lại câu lệnh",
     "monitor.llm.kind.check": "Kiểm tra ảnh mẫu",
+    "monitor.llm.kind.clip": "Prompt của clip",
     "monitor.llm.kind.split": "Tách cảnh quay"
   },
   "ja": {
@@ -209,6 +212,7 @@
     "monitor.llm.kind.creation": "制作の分析",
     "monitor.llm.kind.rewrite": "プロンプトの書き換え",
     "monitor.llm.kind.check": "見本の確認",
+    "monitor.llm.kind.clip": "クリップのプロンプト",
     "monitor.llm.kind.split": "ショット分割"
   },
   "ko": {
@@ -262,6 +266,7 @@
     "monitor.llm.kind.creation": "창작 분석",
     "monitor.llm.kind.rewrite": "프롬프트 고쳐 쓰기",
     "monitor.llm.kind.check": "샘플 확인",
+    "monitor.llm.kind.clip": "클립 프롬프트",
     "monitor.llm.kind.split": "샷 나누기"
   }
 }

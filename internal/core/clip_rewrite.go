@@ -514,7 +514,7 @@ func (s *Service) rewriteClipPrompt(ctx context.Context, c Connection, key strin
 		}
 		var prompt string
 		var problem *clipProblem
-		_, e := s.llmAsk(ctx, c, key, "rewrite", s.msg("canvas.clip.rewrite.llmStage"), content, func(reply string) error {
+		_, e := s.llmAsk(ctx, c, key, "clip", s.msg("canvas.clip.rewrite.llmStage"), content, func(reply string) error {
 			var p *clipProblem
 			if prompt, p = checkClipPrompt(reply, spec); p != nil {
 				problem = p

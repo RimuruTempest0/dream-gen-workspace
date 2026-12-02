@@ -144,6 +144,7 @@
     "monitor.llm.retry": "重试",
     "monitor.llm.requestID": "供应商请求 ID",
     "monitor.llm.noRequestID": "未返回",
+    "monitor.llm.kind.clip": "片段提示词",
     "monitor.llm.kind.split": "拆镜头"
   },
   "en": {
@@ -291,6 +292,7 @@
     "monitor.llm.retry": "Retry",
     "monitor.llm.requestID": "Provider request ID",
     "monitor.llm.noRequestID": "Not returned",
+    "monitor.llm.kind.clip": "Clip prompt",
     "monitor.llm.kind.split": "Shot split"
   },
   "vi": {
@@ -438,6 +440,7 @@
     "monitor.llm.retry": "Thử lại",
     "monitor.llm.requestID": "ID yêu cầu của nhà cung cấp",
     "monitor.llm.noRequestID": "Không trả về",
+    "monitor.llm.kind.clip": "Prompt của clip",
     "monitor.llm.kind.split": "Tách cảnh quay"
   },
   "ja": {
@@ -585,6 +588,7 @@
     "monitor.llm.retry": "再試行",
     "monitor.llm.requestID": "プロバイダーのリクエスト ID",
     "monitor.llm.noRequestID": "返されていません",
+    "monitor.llm.kind.clip": "クリップのプロンプト",
     "monitor.llm.kind.split": "ショット分割"
   },
   "ko": {
@@ -732,6 +736,7 @@
     "monitor.llm.retry": "재시도",
     "monitor.llm.requestID": "공급자 요청 ID",
     "monitor.llm.noRequestID": "반환되지 않음",
+    "monitor.llm.kind.clip": "클립 프롬프트",
     "monitor.llm.kind.split": "샷 나누기"
   }
 }
