@@ -308,6 +308,9 @@ test("en, vi, ja and ko: the block is translated and fits a narrow window", asyn
 // The page reads at most 500 images. At the cap 显示更多 is gone and the block
 // points to 全部记录, in every language. The read is stubbed: 640 images in the run.
 test("at the 500 cap 显示更多 is replaced by a pointer to 全部记录, in five languages", async () => {
+  // Five languages, each pressing 显示更多 24 times up to 500 cards: it
+  // runs close to the default 45 s alone and goes over it late in the full suite.
+  test.setTimeout(150000);
   for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
     await go("SetInterfaceLanguage", lang);
     await page.setViewportSize({ width: 1414, height: 1000 });
