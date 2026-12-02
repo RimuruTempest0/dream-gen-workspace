@@ -389,6 +389,95 @@ test("workbench picks the model from the gateway's list and sizes from options",
   await expect(page.getByLabel("归属项目")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /项目/ })).toHaveCount(0);
 });
+test("a long default model name stays inside the parameter columns, light and dark, and shows in full on hover", async () => {
+  const go = (name: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([n, a]) => (window.go!.main!.App as any)[n as string](...(a as [])),
+      [name, args] as const,
+    );
+  const longModel = "gpt-image-2.6-sunburst-2k-with-a-very-long-suffix-name";
+  const connections = (await go("ListConnections")) as {
+    id: string;
+    name: string;
+    baseURL: string;
+    model: string;
+  }[];
+  const c = connections.find((x) => x.name === "QA 图片服务")!;
+  const save = (model: string) =>
+    go("SaveConnection", { id: c.id, name: c.name, baseURL: c.baseURL, model });
+  await save(longModel);
+  // The box shows "使用连接默认（<model>）" only while no model is chosen.
+  const draft = (await go("GetDraft")) as Record<string, unknown>;
+  await go("SetDraft", { ...draft, model: "" });
+  try {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await page.getByRole("link", { name: "专业模式", exact: true }).click();
+    const model = page.getByRole("combobox", { name: "模型", exact: true });
+    await expect(model).toBeEnabled();
+    const select = (name: string) =>
+      page
+        .getByRole("combobox", { name, exact: true })
+        .locator("xpath=ancestor::div[contains(@class,'ant-select')][1]");
+    // Both columns stay inside the left panel, never reaching the right column.
+    const inside = async () =>
+      page.evaluate(() => {
+        const edge = (el: Element | null) => el!.getBoundingClientRect().right;
+        const panel = edge(document.querySelector(".composer"));
+        const grid = document.querySelector(".parameter-grid")!;
+        const boxes = [...grid.querySelectorAll(".ant-select")].map(edge);
+        const column = grid.children[1].getBoundingClientRect();
+        const first = grid.children[0].getBoundingClientRect();
+        return {
+          overshoot: Math.max(...boxes) - panel,
+          halves: Math.abs(first.width - column.width),
+        };
+      });
+    for (const mode of ["light", "dark"]) {
+      await go("SetAppearance", mode);
+      await page.reload();
+      await page.waitForFunction(() => !!window.go?.main?.App);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.dataset.mode))
+        .toBe(mode);
+      await expect(model).toBeEnabled();
+      const m = await inside();
+      expect(
+        m.overshoot,
+        `${mode}: select edge past the panel`,
+      ).toBeLessThanOrEqual(0);
+      expect(m.halves, `${mode}: two equal columns`).toBeLessThanOrEqual(1);
+      const a11y = await new AxeBuilder({ page })
+        .include(".parameter-grid")
+        .analyze();
+      expect(a11y.violations).toEqual([]);
+      await page.screenshot({
+        path: path.join(docs, `workbench-long-model-0.9.10-${mode}.png`),
+        fullPage: true,
+      });
+    }
+    // The selected value shows its full name on hover.
+    await expect(
+      select("模型").locator(".ant-select-selection-item"),
+    ).toHaveAttribute(
+      "title",
+      /gpt-image-2\.6-sunburst-2k-with-a-very-long-suffix-name/,
+    );
+    // The long name also fits the narrow one-column layout.
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  } finally {
+    await page.setViewportSize({ width: 1414, height: 1000 });
+    await go("SetAppearance", "system");
+    await save("qa-image");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
+});
 test("prompt templates: saved once, used from both generation pages without losing text", async () => {
   await page.getByRole("link", { name: "模板", exact: true }).click();
   await expect(

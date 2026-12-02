@@ -140,7 +140,8 @@ test("pro mode, history and works pages show no Chinese in en, vi, ja and ko", a
   const c = await go<{ id: string }>("SaveConnection", {
     name: "QA image service",
     baseURL,
-    model: "qa-image",
+    // Long on purpose: the model box (default model) must stay in its column.
+    model: "gpt-image-2.6-sunburst-2k-with-a-very-long-suffix-name",
     key: "qa-key-123",
   });
   // Enough images for the history table to page.
@@ -194,6 +195,21 @@ test("pro mode, history and works pages show no Chinese in en, vi, ja and ko", a
     await expect(page.locator(".recent-batch").first()).toBeVisible();
     await expect(page.locator(".result-item img").first()).toBeVisible();
     await expectTranslated(lang, `${lang} pro`);
+    // Whatever the language, the parameter boxes stay inside the left panel.
+    const overshoot = await page.evaluate(() => {
+      const panel = document
+        .querySelector(".composer")!
+        .getBoundingClientRect();
+      return Math.max(
+        ...[...document.querySelectorAll(".parameter-grid .ant-select")].map(
+          (s) => s.getBoundingClientRect().right - panel.right,
+        ),
+      );
+    });
+    expect(
+      overshoot,
+      `${lang} pro: parameter boxes inside the panel`,
+    ).toBeLessThanOrEqual(0);
     await page.locator(".parameter-grid .ant-select").nth(2).click();
     await expect(page.locator(".ant-select-dropdown:visible")).toBeVisible();
     const sizes = await page
