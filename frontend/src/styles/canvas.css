@@ -1681,6 +1681,93 @@
 .doc-clip-chip:disabled {
   cursor: default;
 }
+/* 开发者模式: the buttons that open the prompt sent to the video model, and the dialog. */
+.doc-clip-dev {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.doc-dev-open {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.doc-dev-open:hover,
+.doc-dev-open[aria-expanded="true"] {
+  border-color: var(--primary);
+  color: var(--text);
+}
+.doc-dev-open:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.dev-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dev-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.dev-block-head h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.dev-prompt {
+  box-sizing: border-box;
+  max-height: 40vh;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font-family: Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dev-prompt:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.dev-empty {
+  color: var(--text);
+  font-family: inherit;
+  font-style: italic;
+}
+.dev-legacy {
+  margin: 0;
+}
+.dev-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.dev-facts dt {
+  color: var(--text);
+  font-weight: 600;
+}
+.dev-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .doc-clip-note {
   display: flex;
   flex-direction: column;

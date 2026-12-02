@@ -1,5 +1,6 @@
 import { App as AntApp, Switch } from "antd";
-import { BookOutlined, SlidersOutlined } from "@ant-design/icons";
+import { BookOutlined, CodeOutlined, SlidersOutlined } from "@ant-design/icons";
+import { useDeveloperMode } from "./developerMode";
 import { LanguagePanel } from "./i18n/LanguageSwitch";
 import { t } from "./i18n";
 import { useOnboarding } from "./onboarding";
@@ -41,7 +42,41 @@ function OnboardingSwitch() {
   );
 }
 
-/** The 使用偏好 block at the top of the settings page: language, appearance, 新手指引. */
+/**
+ * 开发者模式 switch (0.9.9). Only a developer build has it: the core says whether
+ * it is `available`, and a customer build draws nothing.
+ */
+function DeveloperSwitch() {
+  const { state, setOn } = useDeveloperMode();
+  const { message } = AntApp.useApp();
+  if (!state?.available) return null;
+  return (
+    <div className="prefs-item developer-panel">
+      <div className="panel-heading">
+        <h3 id="developer-heading">
+          <CodeOutlined aria-hidden="true" /> {t("settings.developer.label")}
+        </h3>
+        <Switch
+          aria-labelledby="developer-heading"
+          aria-describedby="developer-hint"
+          checked={state.on}
+          onChange={(on) =>
+            setOn(on).catch((e) =>
+              message.error(
+                `${t("settings.developer.failed")}: ${e instanceof Error ? e.message : e}`,
+              ),
+            )
+          }
+        />
+      </div>
+      <p className="hint" id="developer-hint">
+        {t("settings.developer.hint")}
+      </p>
+    </div>
+  );
+}
+
+/** The 使用偏好 block at the top of the settings page: language, appearance, 新手指引, 开发者模式. */
 export function PreferencesPanel() {
   return (
     <section
@@ -56,6 +91,7 @@ export function PreferencesPanel() {
       <LanguagePanel />
       <AppearancePanel />
       <OnboardingSwitch />
+      <DeveloperSwitch />
     </section>
   );
 }

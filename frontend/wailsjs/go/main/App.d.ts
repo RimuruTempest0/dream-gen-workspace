@@ -64,6 +64,8 @@ export function ChooseSkillSource(arg1:boolean):Promise<string>;
 
 export function ClearProductBrowserData():Promise<void>;
 
+export function ClipPromptDetail(arg1:string):Promise<core.ClipPromptDetail>;
+
 export function ComposeConcept(arg1:core.ConceptInput):Promise<core.ConceptResult>;
 
 export function ContinueAgentAnalysis(arg1:core.AgentContinuation):Promise<void>;
@@ -87,6 +89,8 @@ export function DeleteShopRule(arg1:string):Promise<void>;
 export function DeleteSkill(arg1:string):Promise<void>;
 
 export function DeleteTemplate(arg1:string):Promise<void>;
+
+export function DeveloperMode():Promise<core.DeveloperModeState>;
 
 export function DismissSplit(arg1:string):Promise<void>;
 
@@ -273,6 +277,8 @@ export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 export function SetAppearance(arg1:string):Promise<void>;
 
 export function SetCanvasPending(arg1:boolean,arg2:number):Promise<void>;
+
+export function SetDeveloperMode(arg1:boolean):Promise<core.DeveloperModeState>;
 
 export function SetDraft(arg1:core.GenerateInput):Promise<void>;
 

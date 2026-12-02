@@ -88,12 +88,14 @@ test("the settings page opens with 使用偏好: language, appearance, 新手指
     "language-panel",
     "appearance-panel",
     "onboarding-panel",
+    // The QA program is a developer build: it has the 开发者模式 switch too.
+    "developer-panel",
   ]);
   expect(
     (await block.getByRole("heading", { level: 3 }).allTextContents()).map(
       (s) => s.trim(),
     ),
-  ).toEqual(["界面语言", "外观", "新手指引"]);
+  ).toEqual(["界面语言", "外观", "新手指引", "开发者模式"]);
   await expect(
     block.getByRole("radiogroup", { name: "界面语言" }),
   ).toBeVisible();

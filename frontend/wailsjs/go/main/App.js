@@ -126,6 +126,10 @@ export function ClearProductBrowserData() {
   return window['go']['main']['App']['ClearProductBrowserData']();
 }
 
+export function ClipPromptDetail(arg1) {
+  return window['go']['main']['App']['ClipPromptDetail'](arg1);
+}
+
 export function ComposeConcept(arg1) {
   return window['go']['main']['App']['ComposeConcept'](arg1);
 }
@@ -172,6 +176,10 @@ export function DeleteSkill(arg1) {
 
 export function DeleteTemplate(arg1) {
   return window['go']['main']['App']['DeleteTemplate'](arg1);
+}
+
+export function DeveloperMode() {
+  return window['go']['main']['App']['DeveloperMode']();
 }
 
 export function DismissSplit(arg1) {
@@ -544,6 +552,10 @@ export function SetAppearance(arg1) {
 
 export function SetCanvasPending(arg1, arg2) {
   return window['go']['main']['App']['SetCanvasPending'](arg1, arg2);
+}
+
+export function SetDeveloperMode(arg1) {
+  return window['go']['main']['App']['SetDeveloperMode'](arg1);
 }
 
 export function SetDraft(arg1) {

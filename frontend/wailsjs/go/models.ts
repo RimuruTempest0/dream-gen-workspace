@@ -1319,6 +1319,34 @@ export namespace core {
 		}
 	}
 	
+	export class ClipPromptDetail {
+	    requestID: string;
+	    status: string;
+	    prompt: string;
+	    negativePrompt: string;
+	    connection: string;
+	    model: string;
+	    reused: boolean;
+	    version: string;
+	    legacy: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipPromptDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.status = source["status"];
+	        this.prompt = source["prompt"];
+	        this.negativePrompt = source["negativePrompt"];
+	        this.connection = source["connection"];
+	        this.model = source["model"];
+	        this.reused = source["reused"];
+	        this.version = source["version"];
+	        this.legacy = source["legacy"];
+	    }
+	}
 	export class ClipRequest {
 	    cardID: string;
 	    requestID: string;
@@ -1559,6 +1587,20 @@ export namespace core {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.day = source["day"];
 	        this.counts = source["counts"];
+	    }
+	}
+	export class DeveloperModeState {
+	    available: boolean;
+	    on: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DeveloperModeState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.on = source["on"];
 	    }
 	}
 	export class FeedbackImage {

@@ -40,6 +40,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
+import { ClipPrompts } from "./ClipPrompts";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import { ShotPacing } from "./ShotPacing";
 import type { Tier } from "./geometry";
@@ -959,6 +960,23 @@ export const ShotDoc = memo(function ShotDoc({
                   ))}
                 </div>
               )}
+              <ClipPrompts
+                tab={tab}
+                items={[
+                  ...clips.map((id, i) => ({
+                    id,
+                    kind: "clip" as const,
+                    n: i + 1,
+                  })),
+                  ...clipRequests.flatMap((r, i) =>
+                    r.state &&
+                    r.state.state !== "unsent" &&
+                    r.state.state !== "done"
+                      ? [{ id: r.id, kind: "request" as const, n: i + 1 }]
+                      : [],
+                  ),
+                ]}
+              />
               {clipWaiting.map((r) => (
                 <div className="doc-clip-note is-waiting" key={r.id}>
                   <LoadingOutlined aria-hidden="true" />
