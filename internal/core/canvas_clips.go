@@ -191,7 +191,11 @@ func (s *Service) clipJobsLocked(c Canvas, line CanvasVideoLine, cardIDs []strin
 		}
 		var kinds []clipRefKind
 		job.refs, kinds, job.cut = clipReferences(c, shot)
-		job.prompt = clipPrompt(script.Look, shot.Visual, shot.Narration, line.Voice, kinds)
+		job.input = clipPromptInput{
+			Look: script.Look, Visual: shot.Visual, Narration: shot.Narration, Voice: line.Voice,
+			Kinds: kinds, Notes: clipRefNotes(c, script.Look, shot.Visual, job.refs, kinds),
+		}
+		job.key = clipRewriteKey(job.input.rewriteInput(job.seconds, job.refs, nil))
 		jobs = append(jobs, job)
 	}
 	// One order whatever the order of the question: the token must not depend on it.
@@ -228,6 +232,13 @@ func (s *Service) PlanClips(canvasID string, cardIDs []string) (ClipPlan, error)
 	plan := ClipPlan{Line: line, Items: []ClipPlanItem{}, Skipped: []ClipPlanItem{}, Resends: maxVideoResends, Priced: line.Priced}
 	if line.Hosted && !line.Ready {
 		return plan, nil
+	}
+	// The prompts are written by a 语言模型 after the confirmation: without one
+	// the customer is stopped before confirming anything.
+	if line.Ready {
+		if e = s.clipLLMBlockLocked(); e != nil {
+			return ClipPlan{}, e
+		}
 	}
 	jobs, skipped, e := s.clipJobsLocked(c, line, cardIDs)
 	if e != nil {
@@ -289,6 +300,9 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 	if e = s.clipBlockLocked(line); e != nil {
 		return nil, e
 	}
+	if e = s.clipLLMBlockLocked(); e != nil {
+		return nil, e
+	}
 	cardIDs := make([]string, 0, len(reqs))
 	byCard := map[string]string{}
 	for _, r := range reqs {
@@ -332,10 +346,12 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 				res.Error = s.msg("canvas.clips.notRecorded")
 			}
 		default:
+			input := job.input
 			t := VideoTask{
 				ID: r.RequestID, RequestID: r.RequestID, CanvasID: c.ID, CardID: job.shot.ID,
 				ConnectionID: line.ConnectionID, Model: line.Model, Resolution: line.Resolution, Ratio: c.Ratio,
-				Seconds: job.seconds, Prompt: job.prompt, References: job.refs, Status: "queued",
+				Seconds: job.seconds, References: job.refs, Status: "preparing",
+				RewriteKey: job.key, RewriteVersion: clipRewriteVersion, PromptInput: &input,
 				CreatedAt: Now(), UpdatedAt: Now(), Trial: s.trialLocked(),
 			}
 			if line.Priced {
@@ -358,15 +374,15 @@ func (s *Service) GenerateClips(canvasID string, reqs []ClipRequest, token strin
 }
 
 // dropUnsentClipsLocked fails the clips of a deleted canvas that were not sent
-// yet; the ones already sent finish and keep their files.
+// yet (being prepared or queued); the ones already sent finish and keep their files.
 func (s *Service) dropUnsentClipsLocked(canvasID string) {
-	tasks, e := s.listVideoTasks("queued")
+	tasks, e := s.listVideoTasks("preparing", "queued")
 	if e != nil {
 		return
 	}
 	for _, t := range tasks {
 		if t.CanvasID == canvasID {
-			t.Status, t.Error, t.FinishedAt, t.UpdatedAt = "failed", s.msg("video.err.canvasDeleted"), Now(), Now()
+			t.Status, t.Error, t.FinishedAt, t.UpdatedAt, t.PromptInput = "failed", s.msg("video.err.canvasDeleted"), Now(), Now(), nil
 			_ = s.store.Put("video_task", t.ID, t)
 		}
 	}
@@ -375,7 +391,7 @@ func (s *Service) dropUnsentClipsLocked(canvasID string) {
 // ---- finding the clips again --------------------------------------------------------------
 
 // ClipState is how a request stands. State is "waiting" (queued, being sent,
-// being made or being downloaded: Stage says which), "done" (ClipID is the
+// being made or being downloaded, or its prompt is being prepared: Stage says which), "done" (ClipID is the
 // finished clip), "failed" (clearly refused or failed; Error says why), "unknown"
 // (the result could not be learned even after the automatic resends), or "unsent"
 // (the request was never queued, for example when the program closed in
@@ -495,7 +511,7 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 				downloading = &list[i]
 			case "download_failed":
 				downloadFailed = &list[i]
-			case "queued", "submitting":
+			case "preparing", "queued", "submitting":
 				if running == nil || t.Attempt > running.Attempt {
 					running = &list[i]
 				}
@@ -508,7 +524,7 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 					running = &list[i]
 				}
 			}
-			if t.Status == "queued" || t.Status == "submitting" || t.Status == "polling" || t.Status == "downloading" {
+			if activeVideo(t.Status) {
 				st.Watching = true
 			}
 		}
@@ -530,6 +546,8 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 		case running != nil:
 			st.State = "waiting"
 			switch running.Status {
+			case "preparing":
+				st.Stage = "preparing"
 			case "queued":
 				st.Stage = "queued"
 			case "submitting":

@@ -189,30 +189,6 @@ func narrationLanguage(text string) string {
 	return ""
 }
 
-// clipNarrationLine has the 旁白 said aloud, word for word, as an off-screen
-// voiceover in the form of MiniMax's H3 prompt guide: a speaker with a stable
-// ID, the words in <d>[Language] …</d>, and closed lips on screen. A line break
-// in the 旁白 becomes a space; nothing else is changed.
-func clipNarrationLine(narration, voice string) string {
-	lang := narrationLanguage(narration)
-	who := "female"
-	if voice == voiceMale {
-		who = "male"
-	}
-	speaker := "A calm adult " + who + " narrator with a clear, steady voice (S1)"
-	tag := ""
-	switch lang {
-	case "zh":
-		speaker = "A calm adult " + who + " narrator speaking standard Mandarin with a clear, steady voice (S1)"
-		tag = "[Chinese] "
-	case "":
-	default:
-		tag = "[" + lang + "] "
-	}
-	words := strings.TrimSpace(strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(narration))
-	return speaker + " says in an off-screen voiceover: <d>" + tag + words + "</d> while every on-screen character's lips remain completely closed."
-}
-
 // clipRefKind says what one 参考图 of a clip is for.
 type clipRefKind int
 
@@ -221,69 +197,6 @@ const (
 	refCharacter                    // a 角色图 of the shot's script
 	refExtra                        // a 参考图 linked to the shot itself
 )
-
-// clipPrompt is the prompt of one clip in the full-reference form of MiniMax's
-// H3 prompt guide (github.com/MiniMax-AI/MiniMax-H3, h3-prompt-writing): six
-// sections in a fixed order, the 参考图 labelled <Picture N> in the order they
-// are sent, 角色图 as <Subject N>. 人物与画风 opens the description, the 画面说明
-// is [Shot 1], the 旁白 is an off-screen voiceover put in as it is (not
-// translated, not reworded), no text on screen and no background music (the
-// film adds its own).
-func clipPrompt(look, visual, narration, voice string, refs []clipRefKind) string {
-	var defs, keep, subjects []string
-	anchor := 0
-	for i, k := range refs {
-		pic := fmt.Sprintf("<Picture %d>", i+1)
-		switch k {
-		case refShot:
-			if anchor == 0 {
-				anchor = i + 1
-			}
-			defs = append(defs, pic+" is the composition anchor of [Shot 1]: its subjects, setting, framing, lighting and visual style.")
-			keep = append(keep, pic+" ([Shot 1] composition): fully_preserved - its subjects, setting, framing, lighting and visual style are kept.")
-		case refCharacter:
-			sub := fmt.Sprintf("<Subject %d>", len(subjects)+1)
-			subjects = append(subjects, sub)
-			defs = append(defs, sub+" is the character or subject shown in "+pic+", with the face, hair, body and clothing it has there.")
-			keep = append(keep, sub+" (appears in [Shot 1]): fully_preserved - its face, hair, body and clothing are kept.")
-		default:
-			defs = append(defs, pic+" is an additional reference for [Shot 1]: its subjects, setting and visual style.")
-			keep = append(keep, pic+" ([Shot 1] reference): partially_preserved - its subjects, setting and visual style guide the shot.")
-		}
-	}
-	summary := "[reference generation] One continuous shot"
-	opening := "[Shot 1]"
-	if anchor > 0 {
-		summary += fmt.Sprintf(" that develops from the composition of <Picture %d>", anchor)
-		opening += fmt.Sprintf(" The shot develops from the composition of <Picture %d>.", anchor)
-	}
-	switch len(subjects) {
-	case 0:
-	case 1:
-		summary += ", with " + subjects[0] + " keeping its appearance"
-	default:
-		summary += ", with " + strings.Join(subjects[:len(subjects)-1], ", ") + " and " + subjects[len(subjects)-1] + " keeping their appearance"
-	}
-	summary += ", while an off-screen narrator (S1) speaks the narration."
-	shot := opening
-	if v := strings.TrimSpace(visual); v != "" {
-		shot += " " + v
-	}
-	shot += " " + clipNarrationLine(narration, voice) + " No subtitles, captions, titles, watermarks or any other text appear anywhere on screen."
-	description := shot
-	if l := strings.TrimSpace(look); l != "" {
-		description = l + "\n" + shot
-	}
-	sections := []string{
-		"subject_definitions:\n" + strings.Join(defs, "\n"),
-		"summary:\n" + summary,
-		"retention_analysis:\n" + strings.Join(keep, "\n"),
-		"detailed_description:\n" + description,
-		"overall_soundscape:\nSoft natural ambience that fits the scene stays low beneath the narration.",
-		"non_diegetic_music:\nN/A",
-	}
-	return strings.Join(sections, "\n\n")
-}
 
 // ---- the 参考图 ---------------------------------------------------------------------
 
@@ -387,13 +300,18 @@ func compressReference(data []byte) ([]byte, error) {
 // videoBody is the JSON of POST /videos for a task, with its 参考图 already
 // shrunk (the order is the order of the task's References).
 func videoBody(t VideoTask, refs [][]byte) ([]byte, error) {
+	// A task made before 0.9.9 has no negative prompt of its own: it had this one.
+	negative := t.NegativePrompt
+	if negative == "" {
+		negative = clipNegativePrompt
+	}
 	body := map[string]any{
 		"model":           t.Model,
 		"prompt":          t.Prompt,
 		"seconds":         t.Seconds,
 		"resolution":      t.Resolution,
 		"ratio":           t.Ratio,
-		"negative_prompt": clipNegativePrompt,
+		"negative_prompt": negative,
 	}
 	if len(refs) > 0 {
 		list := make([]map[string]string, 0, len(refs))
@@ -411,20 +329,23 @@ func videoBody(t VideoTask, refs [][]byte) ([]byte, error) {
 type clipJob struct {
 	shot    CanvasCard
 	seconds int
-	prompt  string
-	refs    []string
-	cut     int
+	// input is what the prompt is made from and key its clipRewriteKey (the prompt
+	// itself does not exist yet: a 语言模型 writes it after the customer confirmed).
+	input clipPromptInput
+	key   string
+	refs  []string
+	cut   int
 }
 
 // planToken says what a plan consisted of (the line, and for every shot its
-// seconds, prompt and 参考图). The confirmation shows a plan; the request that
-// follows must carry its token, so the numbers the customer agreed to are the
+// seconds, rewrite key and 参考图). The confirmation shows a plan; the request
+// that follows must carry its token, so the numbers the customer agreed to are the
 // numbers that are sent.
 func planToken(line CanvasVideoLine, ratio string, jobs []clipJob) string {
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%s|%s|%s|%s|%s|%v|%v", line.ConnectionID, line.Model, line.Resolution, line.Voice, ratio, line.Priced, line.PerSecond)
 	for _, j := range jobs {
-		fmt.Fprintf(h, "\x00%s|%d|%s|%s", j.shot.ID, j.seconds, j.prompt, strings.Join(j.refs, ","))
+		fmt.Fprintf(h, "\x00%s|%d|%s|%s", j.shot.ID, j.seconds, j.key, strings.Join(j.refs, ","))
 	}
 	return fmt.Sprintf("%016x", h.Sum64())
 }

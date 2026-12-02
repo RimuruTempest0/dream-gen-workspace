@@ -1,7 +1,8 @@
 package core
 
 // The video queue (0.9.2). A clip request is stored as a "video_task" object and
-// goes through: queued (written, not sent), submitting (the POST is under way),
+// goes through: preparing (0.9.9: a 语言模型 writes its prompt, see clip_prepare.go;
+// nothing is sent and nothing can be billed), queued (written, not sent), submitting (the POST is under way),
 // polling (the provider accepted it and gave a task id), downloading, and then
 // succeeded, failed (clearly refused or failed: no automatic resend),
 // download_failed (the video is made, only the download failed) or unknown (the
@@ -42,17 +43,36 @@ import (
 type VideoTask struct {
 	ID string `json:"id"`
 	// RequestID is the request the shot card knows (the id of the first task).
-	RequestID    string   `json:"requestID"`
-	CanvasID     string   `json:"canvasID"`
-	CardID       string   `json:"cardID"`
-	ConnectionID string   `json:"connectionID"`
-	Model        string   `json:"model"`
-	Resolution   string   `json:"resolution"`
-	Ratio        string   `json:"ratio"`
-	Seconds      int      `json:"seconds"`
-	Prompt       string   `json:"prompt"`
-	References   []string `json:"references,omitempty"`
-	Status       string   `json:"status"`
+	RequestID    string `json:"requestID"`
+	CanvasID     string `json:"canvasID"`
+	CardID       string `json:"cardID"`
+	ConnectionID string `json:"connectionID"`
+	Model        string `json:"model"`
+	Resolution   string `json:"resolution"`
+	Ratio        string `json:"ratio"`
+	Seconds      int    `json:"seconds"`
+	// Prompt is what the 视频服务 gets as "prompt": empty while the task is
+	// "preparing", then the prompt a 语言模型 wrote (0.9.9, see clip_prepare.go);
+	// NegativePrompt goes with it ("" on a task made before 0.9.9: videoBody then
+	// takes the old constant).
+	Prompt         string `json:"prompt"`
+	NegativePrompt string `json:"negativePrompt,omitempty"`
+	// The record of how the prompt was made: RewriteKey is clipRewriteKey of what
+	// it was made from (the same key, the same prompt, so it can be used again),
+	// RewriteVersion the version of the rewrite instruction (clipRewriteVersion),
+	// RewriteConnection and RewriteModel the 语言模型 that wrote it (the name of the
+	// connection as the customer sees it), RewriteReused that the prompt of an
+	// earlier task with the same key was used and no model was asked.
+	RewriteKey        string `json:"rewriteKey,omitempty"`
+	RewriteVersion    string `json:"rewriteVersion,omitempty"`
+	RewriteConnection string `json:"rewriteConnection,omitempty"`
+	RewriteModel      string `json:"rewriteModel,omitempty"`
+	RewriteReused     bool   `json:"rewriteReused,omitempty"`
+	// PromptInput is what the prompt is to be made from, kept while the task is
+	// "preparing" (the canvas may change meanwhile; the customer confirmed this).
+	PromptInput *clipPromptInput `json:"promptInput,omitempty"`
+	References  []string         `json:"references,omitempty"`
+	Status      string           `json:"status"`
 	// Attempt is 0 for the request itself and 1 or 2 for an automatic resend.
 	Attempt  int    `json:"attempt"`
 	ResendOf string `json:"resendOf,omitempty"`
@@ -90,7 +110,7 @@ type VideoTask struct {
 // activeVideo says whether a task is still being worked on (download_failed waits
 // for the customer, so it is not).
 func activeVideo(status string) bool {
-	return status == "queued" || status == "submitting" || status == "polling" || status == "downloading"
+	return status == "preparing" || status == "queued" || status == "submitting" || status == "polling" || status == "downloading"
 }
 
 // startedVideo is a task that counts against the limit of requests under way.
@@ -161,7 +181,7 @@ func (s *Service) listVideoTasks(statuses ...string) ([]VideoTask, error) {
 
 // videoUsesConnectionLocked says whether an unfinished request uses the connection.
 func (s *Service) videoUsesConnectionLocked(id string) bool {
-	tasks, e := s.listVideoTasks("queued", "submitting", "polling", "downloading")
+	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "polling", "downloading")
 	if e != nil {
 		return false
 	}
@@ -176,7 +196,7 @@ func (s *Service) videoUsesConnectionLocked(id string) bool {
 // videoBusyLocked says whether any clip request is unfinished (the data folder
 // cannot be moved or replaced meanwhile).
 func (s *Service) videoBusyLocked() bool {
-	tasks, e := s.listVideoTasks("queued", "submitting", "polling", "downloading")
+	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "polling", "downloading")
 	if e != nil {
 		return false
 	}
@@ -189,10 +209,11 @@ func (s *Service) videoBusyLocked() bool {
 }
 
 // videoUnsentLocked counts the requests that would be lost if the program closed
-// now: queued ones (never sent) and ones being sent (the answer with the task id
-// would not be seen). Accepted ones are asked about again after a restart.
+// now: ones being prepared and queued ones (never sent) and ones being sent (the
+// answer with the task id would not be seen). Accepted ones are asked about again
+// after a restart.
 func (s *Service) videoUnsentLocked() int {
-	tasks, e := s.listVideoTasks("queued", "submitting")
+	tasks, e := s.listVideoTasks("preparing", "queued", "submitting")
 	if e != nil {
 		return 0
 	}
@@ -248,7 +269,7 @@ func (s *Service) videoPass() {
 		s.mu.Unlock()
 		return
 	}
-	tasks, e := s.listVideoTasks("queued", "submitting", "polling", "downloading")
+	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "polling", "downloading")
 	if e != nil {
 		s.mu.Unlock()
 		return
@@ -259,8 +280,15 @@ func (s *Service) videoPass() {
 		}
 		return tasks[i].ID < tasks[j].ID
 	})
-	started := 0
+	started, preparing := 0, 0
 	for _, t := range tasks {
+		// A task being prepared has its own limit: no money is at stake.
+		if t.Status == "preparing" {
+			if s.videoBusy[t.ID] {
+				preparing++
+			}
+			continue
+		}
 		// A queued task a goroutine has just taken is under way too, though it is
 		// not marked "submitting" yet.
 		if underWay(t) || (s.videoBusy[t.ID] && !t.Lost) {
@@ -282,6 +310,11 @@ func (s *Service) videoPass() {
 			continue
 		}
 		switch t.Status {
+		case "preparing":
+			if preparing < maxClipPreparing {
+				preparing++
+				run = append(run, job{t.ID, s.clipPrepare})
+			}
 		case "queued":
 			if started < maxVideoInflight && due(t.NotBefore) {
 				started++
@@ -444,14 +477,14 @@ func (s *Service) videoStopWatchingLocked(t *VideoTask, reason string) {
 // fails, free, and can be asked for again); the rest go on where they were
 // (accepted tasks are asked about again, never sent again).
 func (s *Service) recoverVideoTasks() error {
-	tasks, e := s.listVideoTasks("queued", "submitting", "download_failed", "polling")
+	tasks, e := s.listVideoTasks("preparing", "queued", "submitting", "download_failed", "polling")
 	if e != nil {
 		return e
 	}
 	for _, t := range tasks {
 		switch {
-		case t.Status == "queued":
-			t.Status, t.Error, t.FinishedAt, t.UpdatedAt = "failed", s.msg("video.err.notSentOnExit"), Now(), Now()
+		case t.Status == "preparing" || t.Status == "queued":
+			t.Status, t.Error, t.FinishedAt, t.UpdatedAt, t.PromptInput = "failed", s.msg("video.err.notSentOnExit"), Now(), Now(), nil
 			if e = s.store.Put("video_task", t.ID, t); e != nil {
 				return e
 			}

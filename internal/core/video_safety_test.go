@@ -424,7 +424,7 @@ func TestPlanTokenFollowsThePrice(t *testing.T) {
 	line := CanvasVideoLine{ConnectionID: "c", Model: "m", Resolution: "768p", Voice: "female", PerSecond: 0.064, Priced: true}
 	other := line
 	other.PerSecond = 0.07
-	jobs := []clipJob{{shot: CanvasCard{ID: "h1"}, seconds: 5, prompt: "p", refs: []string{"a"}}}
+	jobs := []clipJob{{shot: CanvasCard{ID: "h1"}, seconds: 5, key: "k", refs: []string{"a"}}}
 	if planToken(line, "9:16", jobs) == planToken(other, "9:16", jobs) {
 		t.Fatal("the token does not change with the price")
 	}

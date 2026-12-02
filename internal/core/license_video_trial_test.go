@@ -272,6 +272,7 @@ func TestVideoSubmitStopsWithoutPostWhenTrialExhausted(t *testing.T) {
 	if e := s.LoadLicense(c.dir); e != nil {
 		t.Fatal(e)
 	}
+	useClipLLM(t, s)
 	canvas, cardIDs, reqs := seedCanvasWithShots(t, s, 1)
 	plan, e := s.PlanClips(canvas.ID, cardIDs)
 	if e != nil {
@@ -280,6 +281,8 @@ func TestVideoSubmitStopsWithoutPostWhenTrialExhausted(t *testing.T) {
 	if _, e = s.GenerateClips(canvas.ID, reqs, plan.Token); e != nil {
 		t.Fatal(e)
 	}
+	// The prompt is prepared first (the queue is not running here), then the clip is queued.
+	s.clipPrepare(reqs[0].RequestID)
 	// Simulate another task already consuming the single trial clip before videoSubmit runs.
 	otherID := NewID()
 	_ = s.store.Put("video_task", otherID, VideoTask{

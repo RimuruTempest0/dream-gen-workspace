@@ -309,3 +309,19 @@ func TestGeneratedCanvasImagesJoinTheProgressRing(t *testing.T) {
 		t.Fatal("generated images are not in the ring:", p)
 	}
 }
+
+func TestCanvasProgressCountsAClipBeingPreparedAsUnderWay(t *testing.T) {
+	s := testService(t)
+	startRound(s)
+	seedClip(t, s, "c1", "preparing")
+	seedClip(t, s, "c2", "failed")
+	p := progress(t, s)
+	if p.State != "running" || p.Clips != (ProgressCount{Done: 1, Total: 2}) {
+		t.Fatal("a clip whose prompt is being prepared is not unfinished:", p)
+	}
+	// Once its prompt could not be had it is over like any failed clip.
+	seedClip(t, s, "c1", "failed")
+	if p = progress(t, s); p.State != "done" || p.Clips != (ProgressCount{Done: 2, Total: 2}) {
+		t.Fatal(p)
+	}
+}

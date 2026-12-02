@@ -239,8 +239,9 @@ func sanitizeBackup(st *Store, lang string) error {
 			continue
 		}
 		// A request that was under way is not continued from a copy (its key is gone too).
-		if v.Status == "queued" {
+		if v.Status == "queued" || v.Status == "preparing" {
 			// Never sent: nothing was charged, and it is not sent from a copy.
+			v.PromptInput = nil
 			v.Status, v.Error, v.FinishedAt = "failed", i18n.T(lang, "data.backup.videoQueued"), Now()
 			if e = st.Put("video_task", v.ID, v); e != nil {
 				return e

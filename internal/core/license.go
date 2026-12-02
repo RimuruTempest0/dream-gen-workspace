@@ -470,7 +470,7 @@ func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
 			}
 		case "submitting":
 			inFlight++
-		case "queued":
+		case "preparing", "queued":
 			queued++
 		}
 	}

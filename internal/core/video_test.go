@@ -158,6 +158,8 @@ func saveVideoService(t *testing.T, s *Service, base string) Connection {
 // and a reference image of its own), and a request recorded on every shot.
 func clipCanvas(t *testing.T, s *Service, shots int, conn Connection) (Canvas, []string) {
 	t.Helper()
+	// Clips are prepared by a 语言模型 before they are sent (see clip_prepare_test.go).
+	useClipLLM(t, s)
 	c := newCanvas(t, s, "片段")
 	character := importPNG(t, s, "角色.png", tinyPNG())
 	scene := importPNG(t, s, "场景.png", tinyPNG())
@@ -337,10 +339,12 @@ func TestClipRequestBodyPromptSecondsAndReferences(t *testing.T) {
 			en = p
 		}
 	}
-	if zp := zh["prompt"].(string); !strings.HasPrefix(zp, "subject_definitions:\n<Picture 1> is the composition anchor") || !strings.Contains(zp, "\n短发女孩，暖色调\n[Shot 1] The shot develops from the composition of <Picture 1>. 画面1，海边 A calm adult male narrator speaking standard Mandarin with a clear, steady voice (S1) says in an off-screen voiceover: <d>[Chinese] 第1句旁白。</d>") || zh["seconds"].(float64) != 5 {
+	// The prompt is what the 语言模型 wrote (the fake's own sentence is in it), with the
+	// narration word for word inside <d>.
+	if zp := zh["prompt"].(string); !strings.HasPrefix(zp, "subject_definitions:\n") || !strings.Contains(zp, "prepared by the fake language model") || !strings.Contains(zp, "<d>[Chinese] 第1句旁白。</d>") || zh["seconds"].(float64) != 5 {
 		t.Fatal("Chinese prompt:", zh["prompt"], zh["seconds"])
 	}
-	if !strings.Contains(en["prompt"].(string), "says in an off-screen voiceover: <d>[English] He said: \"it is fine\" and left.</d>") || en["seconds"].(float64) != 15 {
+	if !strings.Contains(en["prompt"].(string), "<d>[English] He said: \"it is fine\" and left.</d>") || en["seconds"].(float64) != 15 {
 		t.Fatal("English prompt:", en["prompt"], en["seconds"])
 	}
 	// Reference images: the shot's picture, the character image, then the shot's own reference (only the
@@ -437,7 +441,7 @@ func absDiff(a, b int) int {
 	return b - a
 }
 
-func TestClipSecondsPromptAndPriceRules(t *testing.T) {
+func TestClipSecondsAndNarrationLanguageRules(t *testing.T) {
 	for in, want := range map[int]int{1: 3, 2: 3, 3: 4, 10: 11, 14: 15, 15: 15} {
 		if got := clipSeconds(in); got != want {
 			t.Errorf("clipSeconds(%d) = %d, want %d", in, got, want)
@@ -447,57 +451,6 @@ func TestClipSecondsPromptAndPriceRules(t *testing.T) {
 		if got := narrationLanguage(text); got != want {
 			t.Errorf("narrationLanguage(%q) = %q, want %q", text, got, want)
 		}
-	}
-	// The narration goes in word for word inside <d> (a line break becomes a
-	// space, so the sections stay one to a line).
-	p := clipPrompt("", "海边", "第一行\n第二行“好”", "", []clipRefKind{refShot})
-	if !strings.Contains(p, "<d>[Chinese] 第一行 第二行“好”</d>") || !strings.Contains(p, "female narrator speaking standard Mandarin") || strings.Contains(p, "\n\n\n") {
-		t.Fatal(p)
-	}
-	if p := clipPrompt("look", "visual", "Bonjour à tous", voiceFemale, []clipRefKind{refShot}); !strings.Contains(p, "says in an off-screen voiceover: <d>Bonjour à tous</d>") {
-		t.Fatal(p)
-	}
-	if p := clipPrompt("look", "visual", "He left.", voiceMale, []clipRefKind{refShot}); !strings.Contains(p, "A calm adult male narrator with a clear, steady voice (S1) says in an off-screen voiceover: <d>[English] He left.</d>") {
-		t.Fatal(p)
-	}
-}
-
-// The clip prompt follows MiniMax's H3 full-reference format: six sections in
-// order, the 参考图 labelled in the order they are sent, the 旁白 as an off-screen
-// voiceover, no on-screen text and no background music (the film adds its own).
-func TestClipPromptH3Format(t *testing.T) {
-	p := clipPrompt("短发女孩，暖色调", "海边，镜头缓缓推进", "第1句旁白。", voiceFemale, []clipRefKind{refShot, refCharacter, refCharacter, refExtra})
-	want := `subject_definitions:
-<Picture 1> is the composition anchor of [Shot 1]: its subjects, setting, framing, lighting and visual style.
-<Subject 1> is the character or subject shown in <Picture 2>, with the face, hair, body and clothing it has there.
-<Subject 2> is the character or subject shown in <Picture 3>, with the face, hair, body and clothing it has there.
-<Picture 4> is an additional reference for [Shot 1]: its subjects, setting and visual style.
-
-summary:
-[reference generation] One continuous shot that develops from the composition of <Picture 1>, with <Subject 1> and <Subject 2> keeping their appearance, while an off-screen narrator (S1) speaks the narration.
-
-retention_analysis:
-<Picture 1> ([Shot 1] composition): fully_preserved - its subjects, setting, framing, lighting and visual style are kept.
-<Subject 1> (appears in [Shot 1]): fully_preserved - its face, hair, body and clothing are kept.
-<Subject 2> (appears in [Shot 1]): fully_preserved - its face, hair, body and clothing are kept.
-<Picture 4> ([Shot 1] reference): partially_preserved - its subjects, setting and visual style guide the shot.
-
-detailed_description:
-短发女孩，暖色调
-[Shot 1] The shot develops from the composition of <Picture 1>. 海边，镜头缓缓推进 A calm adult female narrator speaking standard Mandarin with a clear, steady voice (S1) says in an off-screen voiceover: <d>[Chinese] 第1句旁白。</d> while every on-screen character's lips remain completely closed. No subtitles, captions, titles, watermarks or any other text appear anywhere on screen.
-
-overall_soundscape:
-Soft natural ambience that fits the scene stays low beneath the narration.
-
-non_diegetic_music:
-N/A`
-	if p != want {
-		t.Fatalf("got:\n%s", p)
-	}
-	// Only the shot's own picture: no subjects, no "and".
-	p = clipPrompt("", "海边", "Hi.", voiceMale, []clipRefKind{refShot})
-	if strings.Contains(p, "<Subject") || !strings.Contains(p, "summary:\n[reference generation] One continuous shot that develops from the composition of <Picture 1>, while an off-screen narrator (S1) speaks the narration.") || !strings.HasPrefix(p, "subject_definitions:\n<Picture 1>") || !strings.Contains(p, "detailed_description:\n[Shot 1] The shot develops") {
-		t.Fatal(p)
 	}
 }
 
@@ -761,22 +714,23 @@ func TestOtherUnknownCasesAndClearFailures(t *testing.T) {
 	// again; 3: a 500 is a clear failure too; 4: the task itself fails.
 	posts := map[string]int{}
 	fake.mode = func(n int) string {
+		// The narration of the shot is in the prompt word for word.
 		prompt := fake.posts[n]["prompt"].(string)
 		key := ""
-		for _, k := range []string{"画面1", "画面2", "画面3", "画面4"} {
+		for _, k := range []string{"第1句旁白", "第2句旁白", "第3句旁白", "第4句旁白"} {
 			if strings.Contains(prompt, k) {
 				key = k
 			}
 		}
 		posts[key]++
 		switch key {
-		case "画面1":
+		case "第1句旁白":
 			if posts[key] == 1 {
 				return "noid"
 			}
-		case "画面2":
+		case "第2句旁白":
 			return "refuse"
-		case "画面3":
+		case "第3句旁白":
 			return "boom"
 		}
 		return ""
@@ -812,7 +766,7 @@ func TestOtherUnknownCasesAndClearFailures(t *testing.T) {
 			}
 		}
 	}
-	if posts["画面2"] != 1 || posts["画面3"] != 1 || posts["画面1"] != 2 {
+	if posts["第2句旁白"] != 1 || posts["第3句旁白"] != 1 || posts["第1句旁白"] != 2 {
 		t.Fatal("posts per shot:", posts)
 	}
 }
@@ -1153,6 +1107,19 @@ func TestHostedEditionWithVideoLine(t *testing.T) {
 	s.mu.Unlock()
 
 	c, reqIDs := clipCanvas(t, s, 1, conn)
+	// The hosted edition prepares the prompts with its own language model line.
+	s.mu.Lock()
+	var llm Connection
+	if e := s.store.Get("connection", useClipLLM(t, s).connID, &llm); e != nil {
+		s.mu.Unlock()
+		t.Fatal(e)
+	}
+	llm.Managed = "llm-1"
+	if e := s.store.Put("connection", llm.ID, llm); e != nil {
+		s.mu.Unlock()
+		t.Fatal(e)
+	}
+	s.mu.Unlock()
 	c.VideoConnectionID = ""
 	c.VideoModel = ""
 	c.VideoResolution = ""
@@ -1227,12 +1194,12 @@ func TestSaveClipFrameKeepsAJPEGInTheCanvasProject(t *testing.T) {
 }
 
 func TestDeletingACanvasFailsItsUnsentClipsOnly(t *testing.T) {
-	// The queue is not started: nothing is sent, so the request stays queued.
+	// The queue is not started: nothing is prepared or sent, so the request stays as it was made.
 	s := testService(t)
 	conn := saveVideoService(t, s, "http://127.0.0.1:1/v1")
 	c, requests := clipCanvas(t, s, 1, conn)
 	confirmAndGenerate(t, s, c, []string{"h1"}, requests)
-	if st := clipState(t, s, requests[0]); st.State != "waiting" || st.Stage != "queued" {
+	if st := clipState(t, s, requests[0]); st.State != "waiting" || st.Stage != "preparing" {
 		t.Fatal(st)
 	}
 	if e := s.DeleteConnection(conn.ID); e == nil {
@@ -1256,12 +1223,24 @@ func TestBackupDoesNotCarryOnClipRequestsUnderWay(t *testing.T) {
 	confirmAndGenerate(t, s, c, []string{"h1"}, requests)
 	backup := filepath.Join(t.TempDir(), "b.zip")
 	if e := s.CreateBackup(backup); e == nil {
-		// The live data is untouched: the request is still queued here.
-		if st := clipState(t, s, requests[0]); st.Stage != "queued" {
+		// The live data is untouched: the request is still having its prompt prepared here
+		// (the queue is not started, so it stays so).
+		if st := clipState(t, s, requests[0]); st.Stage != "preparing" {
 			t.Fatal(st)
 		}
 	} else {
 		t.Fatal(e)
+	}
+	// In the copy it was never sent: it is not prepared or sent from there either.
+	copyOf := testService(t)
+	if e := copyOf.RestoreBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	if st := clipState(t, copyOf, requests[0]); st.State != "failed" || !strings.Contains(st.Error, "还没发出") {
+		t.Fatal(st)
+	}
+	if task := latestTask(t, copyOf, requests[0]); task.PromptInput != nil {
+		t.Fatal("the copy keeps what the prompt was to be made from:", task.PromptInput)
 	}
 	// A restore or a move of the data folder waits for the requests under way.
 	if e := s.RestoreBackup(backup); e == nil {
