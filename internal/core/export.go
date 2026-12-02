@@ -3,7 +3,6 @@ package core
 import (
 	"archive/zip"
 	"errors"
-	"fmt"
 	"imageworkbench/internal/i18n"
 	"io"
 	"os"
@@ -20,60 +19,6 @@ func sortTasks(tasks []Task) {
 		}
 		return x.ID < y.ID
 	})
-}
-
-func (s *Service) ListRecentBatches(limit int) ([]RecentBatch, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	tasks, e := List[Task](s.store, "task")
-	if e != nil {
-		return nil, e
-	}
-	sortTasks(tasks)
-	batches := []RecentBatch{}
-	indexes := map[string]int{}
-	for _, t := range tasks {
-		// Smart-generation sets are shown and downloaded on their own page.
-		if t.AgentRunID != "" {
-			continue
-		}
-		id := t.BatchID
-		if id == "" {
-			id = t.ID
-		}
-		index, ok := indexes[id]
-		if !ok {
-			index = len(batches)
-			indexes[id] = index
-			batches = append(batches, RecentBatch{ID: id, CreatedAt: t.CreatedAt, Tasks: []Task{}})
-		}
-		b := &batches[index]
-		b.Total++
-		b.ImageCount += len(t.AssetIDs)
-		if t.Status == "succeeded" {
-			b.Completed++
-		}
-		if active(t.Status) {
-			b.Active++
-		}
-		if len(b.Tasks) < 6 {
-			b.Tasks = append(b.Tasks, cleanTask(t))
-		}
-	}
-	sort.Slice(batches, func(i, j int) bool {
-		x, y := batches[i].CreatedAt, batches[j].CreatedAt
-		if earlier(x, y) || earlier(y, x) {
-			return earlier(y, x)
-		}
-		return batches[i].ID > batches[j].ID
-	})
-	if limit < 1 || limit > 20 {
-		limit = 6
-	}
-	if len(batches) > limit {
-		batches = batches[:limit]
-	}
-	return batches, nil
 }
 
 func (s *Service) AssetForExport(id string) (Asset, error) {
@@ -141,11 +86,7 @@ func (s *Service) ExportBatch(batchID, path string) (int, error) {
 	if len(assets) == 0 {
 		return 0, s.fail("data.export.empty")
 	}
-	names := make([]string, len(assets))
-	for i, a := range assets {
-		names[i] = fmt.Sprintf("%03d%s", i+1, filepath.Ext(a.Path))
-	}
-	return len(assets), writeAssetZip(root, assets, names, path, s.Language())
+	return len(assets), writeAssetZip(root, assets, zipEntryNames(assets), path, s.Language())
 }
 
 // writeAssetZip stores local originals under the given entry names. A failure

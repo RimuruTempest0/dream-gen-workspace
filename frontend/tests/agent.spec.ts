@@ -997,7 +997,7 @@ test("refine a finished image keeps the previous version and stays off the workb
     page.getByText("已完成 12 / 12 个任务，可下载 12 张图片", { exact: true }),
   ).toBeVisible();
   await page.getByRole("link", { name: "专业模式", exact: true }).click();
-  await expect(page.getByText("第一张图片，从这里开始")).toBeVisible();
+  await expect(page.getByText("本次还没有生成图片")).toBeVisible();
   await page.getByRole("link", { name: "创作", exact: true }).click();
 });
 

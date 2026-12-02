@@ -156,13 +156,13 @@ func TestRefineRejectsNonAgentAndUnfinishedImages(t *testing.T) {
 	}
 }
 
-func TestWorkbenchRecentBatchesExcludeSmartGeneration(t *testing.T) {
+func TestWorkbenchRecentExcludesSmartGeneration(t *testing.T) {
 	s, _, _, _, _ := refineFixture(t)
 	plain := Task{ID: NewID(), BatchID: "plain", CreatedAt: Now(), UpdatedAt: Now(), Status: "succeeded", AssetIDs: []string{}, References: []string{}}
 	s.store.Put("task", plain.ID, plain)
-	batches, e := s.ListRecentBatches(6)
-	if e != nil || len(batches) != 1 || batches[0].ID != "plain" {
-		t.Fatal("smart generation batch shown on the workbench", batches, e)
+	recent, e := s.ListRecentSession(0, 20)
+	if e != nil || recent.Total != 1 || len(recent.Items) != 1 || recent.Items[0].ID != plain.ID {
+		t.Fatal("smart generation image shown on the workbench", recent, e)
 	}
 }
 

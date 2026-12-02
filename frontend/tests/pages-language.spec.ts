@@ -192,7 +192,7 @@ test("pro mode, history and works pages show no Chinese in en, vi, ja and ko", a
     await expect
       .poll(() => page.evaluate(() => document.documentElement.lang))
       .toBe(lang);
-    await expect(page.locator(".recent-batch").first()).toBeVisible();
+    await expect(page.locator(".recent-session")).toBeVisible();
     await expect(page.locator(".result-item img").first()).toBeVisible();
     await expectTranslated(lang, `${lang} pro`);
     // Whatever the language, the parameter boxes stay inside the left panel.

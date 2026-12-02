@@ -820,6 +820,16 @@ test("recent results: single download, whole ten-image set and cancelled export"
   await page.getByLabel("提示词", { exact: true }).fill("QA ten image set");
   await page.getByRole("spinbutton", { name: "每条生成张数" }).fill("10");
   const before = requests;
+  // 最近生成 is one block of this run; its download button holds every finished
+  // image of the run (the images made by the tests before this one included).
+  const latest = page.locator(".recent-session");
+  const finished = async () =>
+    (
+      (await page.evaluate(() =>
+        window.go!.main!.App!.ListRecentSession(0, 1),
+      )) as { downloadable: number }
+    ).downloadable;
+  const had = await finished();
   await page
     .getByRole("button", { name: "生成 10 张图片", exact: true })
     .click();
@@ -828,13 +838,20 @@ test("recent results: single download, whole ten-image set and cancelled export"
     .getByRole("button", { name: "继续", exact: true })
     .click();
   await expect.poll(() => requests, { timeout: 25000 }).toBe(before + 10);
-  const latest = page.locator(".recent-batch").first();
+  await expect.poll(finished, { timeout: 25000 }).toBe(had + 10);
+  const count = had + 10;
+  const shownImages = (
+    (await page.evaluate(() =>
+      window.go!.main!.App!.ListRecentSession(0, 20),
+    )) as { items: { assetIDs: string[] }[] }
+  ).items.reduce((n, t) => n + t.assetIDs.length, 0);
+  const zipButton = `下载已完成图片（${count} 张）`;
   await expect(
-    latest.getByRole("button", { name: "下载套图（10 张）", exact: true }),
+    latest.getByRole("button", { name: zipButton, exact: true }),
   ).toBeVisible({ timeout: 25000 });
   await expect(
     latest.getByRole("button", { name: "下载图片", exact: true }),
-  ).toHaveCount(6);
+  ).toHaveCount(shownImages);
   const output = fs.mkdtempSync(
     path.resolve(import.meta.dirname, "../../.tools/qa-download-"),
   );
@@ -843,11 +860,9 @@ test("recent results: single download, whole ten-image set and cancelled export"
       window.go!.main!.App!.ChooseExportPath;
     window.go!.main!.App!.ChooseExportPath = async () => "";
   });
-  await latest
-    .getByRole("button", { name: "下载套图（10 张）", exact: true })
-    .click();
+  await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(
-    latest.getByRole("button", { name: "下载套图（10 张）", exact: true }),
+    latest.getByRole("button", { name: zipButton, exact: true }),
   ).toBeEnabled();
   expect(fs.readdirSync(output)).toEqual([]);
   const single = path.join(output, "single.png");
@@ -864,26 +879,22 @@ test("recent results: single download, whole ten-image set and cancelled export"
   await page.evaluate((p) => {
     window.go!.main!.App!.ChooseExportPath = async () => p;
   }, set);
-  await latest
-    .getByRole("button", { name: "下载套图（10 张）", exact: true })
-    .click();
+  await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(
-    page.getByText("已保存套图 ZIP（10 张）", { exact: true }),
+    page.getByText(`已保存套图 ZIP（${count} 张）`, { exact: true }),
   ).toBeVisible();
   const zip = fs.readFileSync(set);
   let entries = 0;
   for (let i = 0; i < zip.length - 4; i++) {
     if (zip.readUInt32LE(i) === 0x02014b50) entries++;
   }
-  expect(entries).toBe(10);
+  expect(entries).toBe(count);
   expect(requests).toBe(before + 10);
   const invalid = path.join(output, "missing-folder", "set.zip");
   await page.evaluate((p) => {
     window.go!.main!.App!.ChooseExportPath = async () => p;
   }, invalid);
-  await latest
-    .getByRole("button", { name: "下载套图（10 张）", exact: true })
-    .click();
+  await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(page.getByText("操作未完成", { exact: true })).toBeVisible();
   expect(fs.existsSync(invalid)).toBe(false);
   await page.evaluate(() => {
@@ -1111,7 +1122,9 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
   expect(gatewayHits.gw524).toBe(1);
   expect(gatewayHits.gwok).toBe(2);
   await page.getByRole("link", { name: "专业模式", exact: true }).click();
-  const latest = page.locator(".recent-batch").first();
+  const latest = page
+    .locator(".recent-session .result-item")
+    .filter({ hasText: "gateway failover qa" });
   await expect(
     latest.getByText(/结果未知后自动重新生成 · 「QA 备用站」/),
   ).toBeVisible({
@@ -1637,7 +1650,7 @@ test("心境引导：引导模式、四步挑选、留空生成、概念合并�
     )
     .toBe("succeeded:painterly,succeeded:realistic");
   expect(requests).toBe(sent + 2);
-  const pair = page.locator(".recent-batch").first();
+  const pair = page.locator(".recent-session");
   await expect(pair.locator(".mood-tag", { hasText: "写实" })).toHaveCount(1);
   await expect(pair.locator(".mood-tag", { hasText: "写意" })).toHaveCount(1);
   await compare.click();
@@ -1662,10 +1675,7 @@ test("心境引导：引导模式、四步挑选、留空生成、概念合并�
     .toBe("succeeded:更安静:细雨 · 深夜 · 很远 · 拉一把");
   expect(edits).toBe(editsBefore + 1);
   await expect(
-    page
-      .locator(".recent-batch")
-      .first()
-      .locator(".mood-tag", { hasText: "更安静" }),
+    page.locator(".recent-session").locator(".mood-tag", { hasText: "更安静" }),
   ).toHaveCount(1);
 
   // 复用提示词 brings back the user's own words and the mood.

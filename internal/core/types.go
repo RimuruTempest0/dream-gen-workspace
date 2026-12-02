@@ -232,15 +232,6 @@ type Page struct {
 	Items []Task `json:"items"`
 	Total int    `json:"total"`
 }
-type RecentBatch struct {
-	ID         string `json:"id"`
-	CreatedAt  string `json:"createdAt"`
-	Total      int    `json:"total"`
-	Completed  int    `json:"completed"`
-	Active     int    `json:"active"`
-	ImageCount int    `json:"imageCount"`
-	Tasks      []Task `json:"tasks"`
-}
 type AssetPage struct {
 	Items []Asset `json:"items"`
 	Total int     `json:"total"`
