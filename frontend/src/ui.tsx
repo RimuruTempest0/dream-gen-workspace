@@ -6,7 +6,11 @@ import {
   type ComponentProps,
 } from "react";
 import { flushSync } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   App as AntApp,
   Button,
@@ -70,9 +74,20 @@ export function useLineNames(): (name: string) => string {
   return (name) => (hosted.has(name) ? lineName(name) : name);
 }
 // A saved image never changes, so refreshing after an action skips the images.
+// It also skips the relays' model lists: each is a GET /models over the network
+// (up to 30 s from a relay busy with images), and an action waits for this refresh
+// before its dialog closes or its button stops spinning. The lists are only marked
+// stale (see markModelListsStale) and load again the next time a picker opens.
 export const notImages = {
-  predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] !== "image",
+  predicate: (q: { queryKey: readonly unknown[] }) =>
+    q.queryKey[0] !== "image" && q.queryKey[0] !== "connection-models",
 };
+export function markModelListsStale(qc: QueryClient) {
+  void qc.invalidateQueries({
+    queryKey: ["connection-models"],
+    refetchType: "none",
+  });
+}
 
 // Runs at most once per wait, after a burst ends: progress events arrive in bursts
 // while images generate.
@@ -214,6 +229,7 @@ export function useActions() {
     setBusy(true);
     try {
       const out = await fn();
+      markModelListsStale(qc);
       await qc.invalidateQueries(notImages);
       notification.destroy(feedbackKey.current);
       if (success) notification.success({ message: success });
@@ -255,6 +271,7 @@ export function useActions() {
       onOk: async () => {
         try {
           await fn();
+          markModelListsStale(qc);
           await qc.invalidateQueries(notImages);
           notification.destroy(feedbackKey.current);
         } catch (e) {

@@ -312,6 +312,36 @@ test("an image waiting on the relay can be cancelled after confirming", async ()
   ).toHaveCount(0);
   expect(requests).toBe(4);
 });
+test("the confirmation closes once the image is sent, without waiting for the relay's model list", async () => {
+  await page.getByRole("link", { name: "专业模式", exact: true }).click();
+  await page.getByLabel("提示词", { exact: true }).fill("hang while sending");
+  await expect(
+    page.getByRole("combobox", { name: "模型", exact: true }),
+  ).toBeEnabled();
+  const sent = requests;
+  const lists = modelRequests;
+  await page.getByRole("button", { name: "生成图片", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  // A relay busy with images answers GET /models slowly (30 s in the field).
+  modelMode = "slow";
+  try {
+    await dialog.getByRole("button", { name: "继续", exact: true }).click();
+    // The image is sent at once; the dialog must not wait for any other query.
+    await expect(dialog).toBeHidden({ timeout: 1500 });
+    await expect.poll(() => requests).toBe(sent + 1);
+    // Sending an image does not change the relay's models: it is not asked again.
+    expect(modelRequests).toBe(lists);
+  } finally {
+    modelMode = "normal";
+    const id = await page.evaluate(async () => {
+      const r = (await window.go!.main!.App!.ListTasks("", 0, 1)) as {
+        items: { id: string }[];
+      };
+      return r.items[0].id;
+    });
+    await page.evaluate((id) => window.go!.main!.App!.CancelTask(id), id);
+  }
+});
 test("settings no longer offer a detail level for the smart page", async () => {
   await page.getByRole("link", { name: "系统", exact: true }).click();
   await expect(
