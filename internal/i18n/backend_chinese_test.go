@@ -140,6 +140,9 @@ var chineseAllowed = map[string]map[string]string{
 		"putBuiltinSkill":              "stored skill source code, translated by the interface",
 		"upgradeBuiltinSkills":         "stored skill source code, translated by the interface",
 	},
+	"clip_rewrite.go": {
+		"clipNegativePromptWithText": "negative prompt of the video requests (Chinese and English words)",
+	},
 	"video.go": {
 		"clipNegativePrompt": "negative prompt of the video requests (Chinese and English words)",
 	},
