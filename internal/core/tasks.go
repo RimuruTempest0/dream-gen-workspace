@@ -373,8 +373,8 @@ func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger 
 		return Task{}, e
 	}
 	t.ID = NewID()
-	t.CreatedAt = Now()
-	t.UpdatedAt = Now()
+	t.CreatedAt = nowAfter(t.CreatedAt)
+	t.UpdatedAt = t.CreatedAt
 	t.Status = "queued"
 	t.Error = ""
 	t.Results = nil

@@ -27,6 +27,18 @@ func attemptBefore(x, y Task) bool {
 	return earlier(x.CreatedAt, y.CreatedAt) || (!earlier(y.CreatedAt, x.CreatedAt) && y.RefinedFrom == x.ID)
 }
 
+// nowAfter is the time to date a new attempt of a slot whose previous attempt
+// was created at prev: now, or just after prev when the clock has not moved past
+// it (the Windows clock ticks coarsely, and a clock can be set back). The new
+// attempt then always sorts as the slot's current one.
+func nowAfter(prev string) string {
+	now := Now()
+	if p, e := time.Parse(time.RFC3339Nano, prev); e == nil && !earlier(prev, now) {
+		return p.Add(time.Microsecond).UTC().Format(storedTime)
+	}
+	return now
+}
+
 // sortNewestFirst orders tasks newest attempt first, so the first task of a
 // slot is its current attempt. Tasks of the same moment keep their order.
 func sortNewestFirst(tasks []Task) {

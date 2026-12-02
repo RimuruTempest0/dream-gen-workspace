@@ -10,11 +10,41 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // suiteTask is one slot of a 套图 as it is stored after a batch went wrong.
 func suiteTask(c Connection, runID, slot, status string) Task {
 	return Task{ID: NewID(), BatchID: "batch-" + runID, AgentRunID: runID, PlanItemID: slot, CreatedAt: Now(), UpdatedAt: Now(), Status: status, Prompt: "p", Model: "m", Size: "1024x1024", Connection: c, References: []string{}, AssetIDs: []string{}}
+}
+
+// A retry is the slot's current attempt even when the clock has not moved past
+// the attempt it replaces (Windows clocks tick coarsely; a clock can be set back):
+// here the failed attempt is dated a minute ahead of now.
+func TestRetryIsTheCurrentAttemptWhenTheClockHasNotMoved(t *testing.T) {
+	s := testService(t)
+	var c Connection
+	s.store.Get("connection", saveConnection(t, s, "http://127.0.0.1:9").ID, &c)
+	runID := NewID()
+	ahead := time.Now().UTC().Add(time.Minute).Format(storedTime)
+	tasks := []Task{}
+	for i, status := range []string{"failed", "unknown", "failed", "unknown"} {
+		task := suiteTask(c, runID, fmt.Sprintf("slot-%d", i+1), status)
+		task.CreatedAt, task.UpdatedAt = ahead, ahead
+		tasks = append(tasks, task)
+	}
+	if _, e := s.store.Submit("suite", "batch-"+runID, tasks); e != nil {
+		t.Fatal(e)
+	}
+	if n, e := s.RetryFailedAgentImages(runID); e != nil || n != 4 {
+		t.Fatal("bulk retry count", n, e)
+	}
+	current, _ := s.GetAgentTasks(runID)
+	for _, task := range current {
+		if task.Status != "queued" {
+			t.Fatal("the old attempt is still the current one", task.PlanItemID, task.Status)
+		}
+	}
 }
 
 // One confirmed click completes the whole set: failed, paused and 结果未知
