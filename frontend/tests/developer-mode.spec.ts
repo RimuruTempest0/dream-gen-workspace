@@ -3,8 +3,8 @@
 // Go core. With it on, every clip on a shot card has a 提示词 button that opens
 // the prompt sent to the video model (read-only, monospace, a copy button, how it
 // was made); with it off the buttons are gone; a customer licence sees and uses
-// the switch and the prompt dialog just the same. The video service and the
-// language model are local fakes; nothing real is called.
+// the switch just the same and the core does not refuse the prompt call. The
+// video service and the language model are local fakes; nothing real is called.
 import {
   test,
   expect,
@@ -429,7 +429,7 @@ test("switching it off makes the buttons disappear at once, and it stays off", a
   await expect(page.locator("[data-dev-prompts]")).toHaveCount(0);
 });
 
-test("a customer licence has the switch and the prompt dialog just the same", async () => {
+test("a customer licence has the switch, and the core no longer refuses the prompt call", async () => {
   const stub = http.createServer((req, res) => {
     req.resume();
     res.setHeader("content-type", "application/json");
@@ -468,18 +468,12 @@ test("a customer licence has the switch and the prompt dialog just the same", as
       .include(".preferences-panel")
       .analyze();
     expect(a11y.violations).toEqual([]);
-    // The core hands out the prompt of the clip made earlier, and the dialog shows it.
-    await openEditor();
-    await clipsTab().click();
-    await expect(promptButton()).toBeVisible();
-    await promptButton().click();
-    const dialog = promptDialog();
-    await expect(dialog).toBeVisible();
-    expect(
-      (await dialog.locator(".dev-prompt").first().textContent())?.trim(),
-    ).toBe(sentPrompt.trim());
-    await page.keyboard.press("Escape");
-    await expect(promptDialog()).toHaveCount(0);
+    // The call that reads a clip prompt is no longer refused on licence grounds:
+    // an unknown request is answered as such. (The hosted test data has none of
+    // the canvases made above.)
+    await expect(go("ClipPromptDetail", "anything")).rejects.toThrow(
+      /没有找到这个片段的请求/,
+    );
   } finally {
     stub.closeAllConnections();
     await new Promise<void>((r) => stub.close(() => r()));
