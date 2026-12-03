@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/base64"
 	"errors"
 	"sort"
 	"strings"
@@ -536,5 +537,51 @@ func TestSaveCanvasGroupCard(t *testing.T) {
 		if _, e = s.SaveCanvas(bad); e == nil {
 			t.Fatalf("expected error for link involving group: %+v", link)
 		}
+	}
+}
+
+func TestImportCanvasImage(t *testing.T) {
+	s := testService(t)
+	c := newCanvas(t, s, "剪贴板画布")
+	pngB64 := base64.StdEncoding.EncodeToString(tinyPNG())
+
+	// 1. Valid raw base64 PNG imports as a reference asset into the canvas's ProjectID.
+	a, e := s.ImportCanvasImage(c.ID, "paste.png", pngB64)
+	if e != nil {
+		t.Fatalf("valid ImportCanvasImage failed: %v", e)
+	}
+	if a.Kind != "reference" || a.ProjectID != c.ProjectID || a.Name != "paste.png" {
+		t.Fatalf("unexpected asset metadata: %+v (want project %s)", a, c.ProjectID)
+	}
+	if page, pe := s.ListAssets(c.ProjectID, 0, 10); pe != nil || page.Total != 1 || page.Items[0].ID != a.ID {
+		t.Fatalf("asset not listed under canvas project: %+v, err=%v", page, pe)
+	}
+	if _, re := s.ReadAsset(a.ID, false); re != nil {
+		t.Fatalf("ReadAsset failed: %v", re)
+	}
+
+	// 2. Data URL prefix is also accepted.
+	a2, e := s.ImportCanvasImage(c.ID, "", "data:image/png;base64,"+pngB64)
+	if e != nil || a2.ProjectID != c.ProjectID || a2.Name == "" {
+		t.Fatalf("data URL ImportCanvasImage failed: a2=%+v, err=%v", a2, e)
+	}
+
+	// 3. Corrupt / invalid base64 or non-image bytes are rejected.
+	if _, e = s.ImportCanvasImage(c.ID, "bad.png", "not-valid-base64!!!"); e == nil {
+		t.Fatal("expected error for invalid base64")
+	}
+	if _, e = s.ImportCanvasImage(c.ID, "bad.png", base64.StdEncoding.EncodeToString([]byte("not an image"))); e == nil {
+		t.Fatal("expected error for corrupt image bytes")
+	}
+
+	// 4. Oversized payload is rejected.
+	oversized := strings.Repeat("A", MaxImageBytes*4/3+32)
+	if _, e = s.ImportCanvasImage(c.ID, "huge.png", oversized); e == nil {
+		t.Fatal("expected error for oversized image data")
+	}
+
+	// 5. Missing canvas returns [canvas-missing].
+	if _, e = s.ImportCanvasImage("no-such-canvas", "paste.png", pngB64); e == nil || !errors.Is(e, ErrCanvasMissing) || !strings.HasPrefix(e.Error(), CanvasMissingMarker) {
+		t.Fatalf("expected [canvas-missing] error, got: %v", e)
 	}
 }

@@ -430,7 +430,13 @@
     "canvas.clips.trialQuota": "本次消耗 {clips} 个试用片段，当前剩余 {left} 个。",
     "canvas.clips.trialNotEnough": "本次需要 {clips} 个片段，但试用仅剩 {left} 个。",
     "canvas.clips.trialDisabled": "试用期不含视频片段额度，激活后可用。",
-    "canvas.clips.trialActivateLink": "前往输入激活码"
+    "canvas.clips.trialActivateLink": "前往输入激活码",
+    "canvas.clipboard.cannotCopyDependent": "镜头和成片依赖文字稿，不能单独复制",
+    "canvas.clipboard.copiedSkipped": "已复制选中的可复制卡片，跳过 {count} 张不可单独复制的镜头/成片",
+    "canvas.clipboard.copied": "已复制 {count} 张卡片",
+    "canvas.clipboard.textTooLong": "剪贴板文字共 {length} 字，超过文字稿 {max} 字上限，未截断粘贴",
+    "canvas.clipboard.imageFailed": "无法从剪贴板导入图片",
+    "canvas.clipboard.imagePasted": "已从剪贴板粘贴图片"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -863,7 +869,13 @@
     "canvas.clips.trialQuota": "This uses {clips} trial clip(s); {left} left.",
     "canvas.clips.trialNotEnough": "This needs {clips} clip(s), but only {left} trial clip(s) left.",
     "canvas.clips.trialDisabled": "The trial includes no video clips; activate to use video generation.",
-    "canvas.clips.trialActivateLink": "Enter activation code"
+    "canvas.clips.trialActivateLink": "Enter activation code",
+    "canvas.clipboard.cannotCopyDependent": "Shots and films belong to a script and cannot be copied on their own",
+    "canvas.clipboard.copiedSkipped": "Copied the selected cards; skipped {count} shot/film card(s) that cannot be copied alone",
+    "canvas.clipboard.copied": "Copied {count} card(s)",
+    "canvas.clipboard.textTooLong": "Clipboard text is {length} characters, exceeding the {max}-character script limit",
+    "canvas.clipboard.imageFailed": "Could not import image from clipboard",
+    "canvas.clipboard.imagePasted": "Pasted image from clipboard"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1296,7 +1308,13 @@
     "canvas.clips.trialQuota": "Lần này dùng {clips} clip dùng thử, hiện còn {left} clip.",
     "canvas.clips.trialNotEnough": "Lần này cần {clips} clip nhưng bản dùng thử chỉ còn {left} clip.",
     "canvas.clips.trialDisabled": "Bản dùng thử không gồm clip video; hãy kích hoạt để dùng.",
-    "canvas.clips.trialActivateLink": "Nhập mã kích hoạt"
+    "canvas.clips.trialActivateLink": "Nhập mã kích hoạt",
+    "canvas.clipboard.cannotCopyDependent": "Cảnh và phim hoàn chỉnh gắn với kịch bản, không thể sao chép riêng",
+    "canvas.clipboard.copiedSkipped": "Đã sao chép các thẻ hợp lệ, bỏ qua {count} thẻ cảnh/phim không thể sao chép riêng",
+    "canvas.clipboard.copied": "Đã sao chép {count} thẻ",
+    "canvas.clipboard.textTooLong": "Văn bản trong bảng tạm dài {length} ký tự, vượt giới hạn {max} ký tự của kịch bản",
+    "canvas.clipboard.imageFailed": "Không thể nhập ảnh từ bảng tạm",
+    "canvas.clipboard.imagePasted": "Đã dán ảnh từ bảng tạm"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -1729,7 +1747,13 @@
     "canvas.clips.trialQuota": "今回は試用クリップを {clips} 本使います（残り {left} 本）。",
     "canvas.clips.trialNotEnough": "今回は {clips} 本必要ですが、試用残りは {left} 本です。",
     "canvas.clips.trialDisabled": "試用版には動画クリップ枠がありません。アクティベート後に使えます。",
-    "canvas.clips.trialActivateLink": "アクティベーションコードを入力"
+    "canvas.clips.trialActivateLink": "アクティベーションコードを入力",
+    "canvas.clipboard.cannotCopyDependent": "ショットと完成動画は原稿に紐づくため、単独ではコピーできません",
+    "canvas.clipboard.copiedSkipped": "コピー可能なカードをコピーしました（単独コピー不可のショット/完成動画 {count} 枚をスキップ）",
+    "canvas.clipboard.copied": "{count} 枚のカードをコピーしました",
+    "canvas.clipboard.textTooLong": "クリップボードのテキストは {length} 文字で、原稿の上限（{max} 文字）を超えています",
+    "canvas.clipboard.imageFailed": "クリップボードから画像を読み込めませんでした",
+    "canvas.clipboard.imagePasted": "クリップボードから画像を貼り付けました"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -2162,6 +2186,12 @@
     "canvas.clips.trialQuota": "이번에 체험 클립 {clips}개를 사용합니다(남은 수량 {left}개).",
     "canvas.clips.trialNotEnough": "이번에 {clips}개가 필요하지만 남은 체험 클립은 {left}개입니다.",
     "canvas.clips.trialDisabled": "체험판에는 동영상 클립 한도가 없습니다. 활성화 후 사용할 수 있습니다.",
-    "canvas.clips.trialActivateLink": "활성화 코드 입력하러 가기"
+    "canvas.clips.trialActivateLink": "활성화 코드 입력하러 가기",
+    "canvas.clipboard.cannotCopyDependent": "샷과 완성 영상은 대본에 속하므로 단독으로 복사할 수 없습니다",
+    "canvas.clipboard.copiedSkipped": "복사 가능한 카드를 복사했습니다(단독 복사가 안 되는 샷/완성 영상 {count}장 건너뜀)",
+    "canvas.clipboard.copied": "카드 {count}장을 복사했습니다",
+    "canvas.clipboard.textTooLong": "클립보드 텍스트가 {length}자로 대본 상한({max}자)을 초과했습니다",
+    "canvas.clipboard.imageFailed": "클립보드에서 이미지를 가져오지 못했습니다",
+    "canvas.clipboard.imagePasted": "클립보드에서 이미지를 붙여넣었습니다"
   }
 }
