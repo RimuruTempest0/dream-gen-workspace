@@ -10,6 +10,7 @@
 // undo step.
 import {
   memo,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -19,6 +20,7 @@ import { Link } from "react-router-dom";
 import { Button, Dropdown, Tag, Tooltip } from "antd";
 import {
   CheckOutlined,
+  DownOutlined,
   EditOutlined,
   EllipsisOutlined,
   FileTextOutlined,
@@ -57,6 +59,7 @@ import {
 } from "./script";
 import { needsPick, type MainAction, type NextStep } from "./nextStep";
 import { modelTabPath } from "../modelConnections";
+import type { FrameKind } from "./frame";
 
 export type Field = "text" | "look" | "visual" | "title";
 
@@ -82,7 +85,12 @@ export type CardOps = {
   chooseClip: (id: string, clipID: string) => void;
   redownload: (requestID: string) => void;
   dismissClip: (id: string, requestID: string) => void;
-  lastFrame: (id: string, clipID: string) => void;
+  captureFrame: (
+    id: string,
+    clipID: string,
+    kind: FrameKind,
+    video?: HTMLVideoElement | null,
+  ) => void;
   // 成片 (0.9.3)
   makeFilm: (scriptID: string) => void;
   filmSet: (id: string, patch: FilmPatch) => void;
@@ -118,6 +126,7 @@ export function Player({
   tab,
   className = "doc-clip-video",
   buttonClass = "doc-clip-play",
+  onVideoChange,
 }: {
   src: string;
   play: string;
@@ -125,11 +134,15 @@ export function Player({
   tab: number;
   className?: string;
   buttonClass?: string;
+  onVideoChange?: (video: HTMLVideoElement | null, ready: boolean) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   // Another video is shown: back to the button.
-  useEffect(() => setLoaded(false), [src]);
+  useEffect(() => {
+    setLoaded(false);
+    onVideoChange?.(null, false);
+  }, [src, onVideoChange]);
   useEffect(() => {
     if (!loaded) return;
     // The button that was pressed is gone: the keyboard goes to the player.
@@ -139,8 +152,9 @@ export function Player({
   useEffect(
     () => () => {
       if (playing === video.current) playing = null;
+      onVideoChange?.(null, false);
     },
-    [],
+    [onVideoChange],
   );
   if (!loaded)
     return (
@@ -156,6 +170,12 @@ export function Player({
         <span>{play}</span>
       </button>
     );
+  const reportReady = (el: HTMLVideoElement) => {
+    onVideoChange?.(
+      el,
+      el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0,
+    );
+  };
   return (
     <div
       className={className}
@@ -171,6 +191,11 @@ export function Player({
         preload="metadata"
         tabIndex={tab}
         aria-label={label}
+        onLoadedData={(e) => reportReady(e.currentTarget)}
+        onCanPlay={(e) => reportReady(e.currentTarget)}
+        onSeeked={(e) => reportReady(e.currentTarget)}
+        onEmptied={() => onVideoChange?.(null, false)}
+        onError={() => onVideoChange?.(null, false)}
         onPlay={(e) => {
           if (playing && playing !== e.currentTarget) playing.pause();
           playing = e.currentTarget;
@@ -191,10 +216,12 @@ function ClipPlayer({
   clipID,
   n,
   tab,
+  onVideoChange,
 }: {
   clipID: string;
   n: number;
   tab: number;
+  onVideoChange?: (video: HTMLVideoElement | null, ready: boolean) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -203,6 +230,7 @@ function ClipPlayer({
       play={t("canvas.clip.play", { n })}
       label={t("canvas.clip.player", { n })}
       tab={tab}
+      onVideoChange={onVideoChange}
     />
   );
 }
@@ -755,7 +783,6 @@ export const ShotDoc = memo(function ShotDoc({
   tier,
   ratio,
   clipStates,
-  hasNext,
   framing,
   slot,
   ops,
@@ -777,6 +804,17 @@ export const ShotDoc = memo(function ShotDoc({
   // The card shows the candidate images, or the clips; it opens on the clips when it has some.
   const [view, setView] = useState<"images" | "clips">(
     clips.length > 0 || clipRequests.length > 0 ? "clips" : "images",
+  );
+  const [playerVideo, setPlayerVideo] = useState<HTMLVideoElement | null>(null);
+  const [playerReady, setPlayerReady] = useState(false);
+  const [frameMenuOpen, setFrameMenuOpen] = useState(false);
+  const frameButton = useRef<HTMLButtonElement>(null);
+  const handleVideoChange = useCallback(
+    (video: HTMLVideoElement | null, ready: boolean) => {
+      setPlayerVideo(video);
+      setPlayerReady(ready);
+    },
+    [],
   );
   // A clip being asked for brings the card to the clips (also for "all shots").
   const clipsWaiting = clipWaiting.length > 0;
@@ -920,6 +958,7 @@ export const ShotDoc = memo(function ShotDoc({
                   clipID={chosenClip}
                   n={clips.indexOf(chosenClip) + 1}
                   tab={tab}
+                  onVideoChange={handleVideoChange}
                 />
               ) : (
                 <div className="doc-clip-empty">
@@ -1209,22 +1248,87 @@ export const ShotDoc = memo(function ShotDoc({
                 ? t("canvas.clip.makeMore")
                 : t("canvas.clip.make")}
             </Button>
-            <Button
-              size="small"
-              disabled={!chosenClip || !hasNext || framing || splitting}
-              loading={framing}
-              title={
-                !chosenClip
-                  ? t("canvas.clip.lastFrameNoClip")
-                  : !hasNext
-                    ? t("canvas.clip.lastFrameNoNext")
-                    : undefined
-              }
-              tabIndex={tab}
-              onClick={() => ops.lastFrame(card.id, chosenClip)}
+            <Dropdown
+              trigger={["click"]}
+              placement="topRight"
+              open={frameMenuOpen && !!chosenClip && !framing && !splitting}
+              onOpenChange={(open) => {
+                if (!chosenClip || framing || splitting) return;
+                setFrameMenuOpen(open);
+              }}
+              autoFocus
+              menu={{
+                items: [
+                  { key: "last", label: t("canvas.clip.frameLast") },
+                  { key: "first", label: t("canvas.clip.frameFirst") },
+                  {
+                    key: "current",
+                    disabled: !playerReady,
+                    label: playerReady ? (
+                      t("canvas.clip.frameCurrent")
+                    ) : (
+                      <Tooltip
+                        title={t("canvas.clip.frameCurrentHint")}
+                        placement="right"
+                      >
+                        <span
+                          className="doc-frame-disabled-item"
+                          title={t("canvas.clip.frameCurrentHint")}
+                        >
+                          {t("canvas.clip.frameCurrent")}
+                          <span className="doc-frame-hint">
+                            {t("canvas.clip.frameCurrentHint")}
+                          </span>
+                        </span>
+                      </Tooltip>
+                    ),
+                  },
+                ],
+                onClick: ({ key }) => {
+                  setFrameMenuOpen(false);
+                  frameButton.current?.focus({ preventScroll: true });
+                  ops.captureFrame(
+                    card.id,
+                    chosenClip,
+                    key as FrameKind,
+                    playerVideo,
+                  );
+                },
+              }}
+              popupRender={(menu) => (
+                <div data-nodrag onPointerDown={(e) => e.stopPropagation()}>
+                  {menu}
+                </div>
+              )}
             >
-              {t("canvas.clip.lastFrame")}
-            </Button>
+              <Button
+                ref={frameButton}
+                size="small"
+                disabled={!chosenClip || framing || splitting}
+                loading={framing}
+                title={
+                  !chosenClip ? t("canvas.clip.lastFrameNoClip") : undefined
+                }
+                aria-haspopup="menu"
+                aria-expanded={frameMenuOpen}
+                tabIndex={tab}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "ArrowDown" &&
+                    !frameMenuOpen &&
+                    chosenClip &&
+                    !framing &&
+                    !splitting
+                  ) {
+                    e.preventDefault();
+                    setFrameMenuOpen(true);
+                  }
+                }}
+              >
+                {t("canvas.clip.captureFrame")}
+                <DownOutlined className="canvas-add-caret" aria-hidden="true" />
+              </Button>
+            </Dropdown>
           </div>
         )}
       </footer>

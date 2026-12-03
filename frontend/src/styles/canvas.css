@@ -1079,6 +1079,16 @@
   gap: 6px;
   margin-left: auto;
 }
+.doc-frame-disabled-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.doc-frame-hint {
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.8;
+}
 /* The foot of a 文字稿 card (0.9.6): the progress on a line of its own, then how
    many shots and the main button with 更多. */
 .doc-next {

@@ -713,7 +713,8 @@ test("a clip is chosen, kept in one undo step, and still chosen after the canvas
 test("the last frame becomes a reference image of the next shot in one undo step", async () => {
   const first = shotCards().first();
   const cardsBefore = (await stored()).cards.length;
-  await first.getByRole("button", { name: "截最后一帧" }).click();
+  await first.getByRole("button", { name: "截帧" }).click();
+  await page.getByRole("menuitem", { name: "截最后一帧" }).click();
   await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(1, {
     timeout: 20000,
   });
@@ -748,10 +749,10 @@ test("the last frame becomes a reference image of the next shot in one undo step
   await page.getByRole("button", { name: "重做" }).click();
   await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(1);
   await saved();
-  // The last shot has no next one.
+  // The last shot has no clip yet.
   const last = shotCards().nth(2);
   await clipsTab(last).click();
-  await expect(last.getByRole("button", { name: "截最后一帧" })).toBeDisabled();
+  await expect(last.getByRole("button", { name: "截帧" })).toBeDisabled();
   // The next clip of shot 2 takes the picture along as a reference.
   const second2 = shotCards().nth(1);
   const before = posts.length;
@@ -764,6 +765,76 @@ test("the last frame becomes a reference image of the next shot in one undo step
   await expect(second2.locator(".doc-clip-chip")).toHaveCount(2, {
     timeout: 20000,
   });
+});
+
+test("three-mode frame capture: first frame, current frame with disabled hint, and independent cards", async () => {
+  const first = shotCards().first();
+  const linksBefore = (await stored()).links.length;
+  const nonDocBefore = await page.locator(".canvas-card:not(.is-doc)").count();
+
+  // Player not expanded yet: "截当前画面" is disabled with hint.
+  await first.getByRole("button", { name: "截帧" }).click();
+  const currentDisabled = page.getByRole("menuitem", { name: /截当前画面/ });
+  await expect(currentDisabled).toBeVisible();
+  await expect(currentDisabled).toHaveAttribute("aria-disabled", "true");
+  await expect(currentDisabled).toContainText("先点开片段并暂停到想要的画面");
+
+  // Capture first frame: creates an independent image card with no new link, undoable in one step.
+  await page.getByRole("menuitem", { name: "截首帧" }).click();
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(
+    nonDocBefore + 1,
+    { timeout: 20000 },
+  );
+  await saved();
+  const docAfterFirst = await stored();
+  expect(docAfterFirst.links).toHaveLength(linksBefore);
+  const firstFrameCard = docAfterFirst.cards
+    .filter((c) => c.kind === "image")
+    .at(-1)!;
+  const firstAsset = await go<{ name: string }>(
+    "GetExportAsset",
+    firstFrameCard.assetID,
+  );
+  expect(firstAsset.name).toContain("首帧");
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(
+    nonDocBefore,
+  );
+  await saved();
+
+  // Expand player, wait for decoded frame, pause, and capture current frame.
+  await first.getByRole("button", { name: /播放片段/ }).click();
+  const video = first.locator("video");
+  await expect(video).toBeVisible();
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
+    .toBeGreaterThanOrEqual(2);
+  await video.evaluate((v: HTMLVideoElement) => v.pause());
+
+  await first.getByRole("button", { name: "截帧" }).click();
+  const currentEnabled = page.getByRole("menuitem", { name: "截当前画面" });
+  await expect(currentEnabled).not.toHaveAttribute("aria-disabled", "true");
+  await currentEnabled.click();
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(
+    nonDocBefore + 1,
+    { timeout: 20000 },
+  );
+  await saved();
+  const docAfterCurrent = await stored();
+  expect(docAfterCurrent.links).toHaveLength(linksBefore);
+  const currentFrameCard = docAfterCurrent.cards
+    .filter((c) => c.kind === "image")
+    .at(-1)!;
+  const currentAsset = await go<{ name: string }>(
+    "GetExportAsset",
+    currentFrameCard.assetID,
+  );
+  expect(currentAsset.name).toContain("画面");
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(
+    nonDocBefore,
+  );
+  await saved();
 });
 
 test("a refused request is shown with its reason and can be retried after a new confirmation", async () => {
@@ -958,12 +1029,29 @@ test("both appearances and the five languages, with the accessibility check", as
     expect(results.violations, mode).toEqual([]);
   }
   await go("SetAppearance", "dark");
-  const want: Record<string, { clips: string; make: string }> = {
-    en: { clips: "Clips", make: "Make another" },
-    vi: { clips: "Clip", make: "Tạo thêm một clip" },
-    ja: { clips: "クリップ", make: "もう 1 つ作る" },
-    ko: { clips: "클립", make: "하나 더 만들기" },
-  };
+  const want: Record<string, { clips: string; make: string; capture: string }> =
+    {
+      en: {
+        clips: "Clips",
+        make: "Make another",
+        capture: "Capture frame",
+      },
+      vi: {
+        clips: "Clip",
+        make: "Tạo thêm một clip",
+        capture: "Chụp khung hình",
+      },
+      ja: {
+        clips: "クリップ",
+        make: "もう 1 つ作る",
+        capture: "フレーム切り出し",
+      },
+      ko: {
+        clips: "클립",
+        make: "하나 더 만들기",
+        capture: "프레임 캡처",
+      },
+    };
   const han = /[一-鿿]/;
   for (const [lang, w] of Object.entries(want)) {
     await go("SetInterfaceLanguage", lang);
@@ -975,6 +1063,16 @@ test("both appearances and the five languages, with the accessibility check", as
     await expect(
       shotCards().first().getByRole("button", { name: w.make }),
     ).toBeVisible();
+    const capBtn = shotCards().first().getByRole("button", { name: w.capture });
+    await expect(capBtn).toBeVisible();
+    await capBtn.click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    const menuText = await menu.innerText();
+    expect(menuText).not.toMatch(/canvas\.|\{[a-z]+\}/);
+    if (lang !== "ja") expect(menuText, lang).not.toMatch(han);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
     const chrome = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
@@ -1052,6 +1150,25 @@ test("leaving the canvas while a clip is made keeps it: it is found again and pu
   await saved();
   expect((await storedShot(3)).clips).toHaveLength(1);
   expect((await storedShot(3)).clipRequests).toBeUndefined();
+
+  // The last shot (with no next shot) can still capture frames as independent image cards.
+  const thirdShot = shotCards().nth(2);
+  const linksBefore = (await stored()).links.length;
+  const nonDocBefore = await page.locator(".canvas-card:not(.is-doc)").count();
+  await expect(thirdShot.getByRole("button", { name: "截帧" })).toBeEnabled();
+  await thirdShot.getByRole("button", { name: "截帧" }).click();
+  await page.getByRole("menuitem", { name: "截最后一帧" }).click();
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(
+    nonDocBefore + 1,
+    { timeout: 20000 },
+  );
+  await saved();
+  expect((await stored()).links).toHaveLength(linksBefore);
+  await page.getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-card:not(.is-doc)")).toHaveCount(
+    nonDocBefore,
+  );
+  await saved();
 });
 
 test("no errors or warnings were logged while all of this was used", async () => {

@@ -7,6 +7,7 @@ import {
   MAX_CLIPS,
   UnsentTracker,
   addClipsCounted,
+  addFrameCard,
   addLastFrame,
   chosenClipOf,
   clipCount,
@@ -15,17 +16,19 @@ import {
   mergeClipRequests,
   nextShotOf,
   pendingClipRequests,
+  placeFrameCard,
   recordClipRequests,
   resolutionsFor,
   shotSize,
   shotsHoldingClips,
   shotsMakingClips,
+  shouldAutoLinkFrame,
   stillMakingClip,
   yuan,
   type MergeGuard,
 } from "../src/canvas/script";
 import { commit, mapAll, startHistory, undo } from "../src/canvas/history";
-import { lastFrameTime } from "../src/canvas/frame";
+import { firstFrameTime, lastFrameTime } from "../src/canvas/frame";
 
 const shot = (i: number, extra: Partial<CanvasShotCard> = {}) =>
   ({
@@ -276,6 +279,73 @@ test("the frame is taken just before the end, whatever the frame rate", () => {
   // A clip too short to have a frame before its end is taken at the start.
   expect(lastFrameTime(0.01)).toBe(0);
   expect(lastFrameTime(0)).toBe(0);
+});
+
+test("first frame time lands at the start while seeking past zero when long enough", () => {
+  expect(firstFrameTime(5)).toBeCloseTo(0.001, 6);
+  expect(firstFrameTime(5)).toBeLessThan(1 / 60);
+  expect(firstFrameTime(0.01)).toBe(0);
+  expect(firstFrameTime(0)).toBe(0);
+});
+
+test("only last frame with a next shot auto-links as reference", () => {
+  expect(shouldAutoLinkFrame("last", true)).toBe(true);
+  expect(shouldAutoLinkFrame("last", false)).toBe(false);
+  expect(shouldAutoLinkFrame("first", true)).toBe(false);
+  expect(shouldAutoLinkFrame("first", false)).toBe(false);
+  expect(shouldAutoLinkFrame("current", true)).toBe(false);
+  expect(shouldAutoLinkFrame("current", false)).toBe(false);
+});
+
+test("addFrameCard places independent cards for first, current, and last-without-next in one undo step", () => {
+  const doc = {
+    cards: [shot(1), shot(2), shot(3)] as CanvasCard[],
+    links: [],
+  };
+  const frame = { id: "f1", assetID: "a1", x: 0, y: -300, w: 90, h: 160 };
+
+  const lastWithNext = addFrameCard(doc, "h1", "last", frame, "l1");
+  expect(lastWithNext?.to?.id).toBe("h2");
+  expect(lastWithNext?.doc.links).toEqual([
+    { id: "l1", from: "f1", to: "h2", role: "reference" },
+  ]);
+
+  for (const [shotID, kind] of [
+    ["h3", "last"],
+    ["h1", "first"],
+    ["h1", "current"],
+  ] as const) {
+    const res = addFrameCard(doc, shotID, kind, frame, "l1");
+    expect(res).not.toBeNull();
+    expect(res?.to).toBeUndefined();
+    expect(res?.doc.cards).toHaveLength(4);
+    expect(res?.doc.links).toEqual([]);
+    const h0 = startHistory(doc);
+    const h1 = commit(h0, res!.doc);
+    expect(undo(h1).present).toBe(doc);
+  }
+});
+
+test("placeFrameCard avoids overlapping shots and existing cards", () => {
+  const s1 = shot(1, { x: 0, y: 0, w: 340, h: 600 });
+  const s2 = shot(2, { x: 364, y: 0, w: 340, h: 600 });
+  const size = { w: 180, h: 320 };
+  const overlaps = (
+    a: { x: number; y: number; w: number; h: number },
+    b: { x: number; y: number; w: number; h: number },
+  ) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+  // Independent card on last shot s2 goes beside s2 without overlapping it.
+  const spotLast = placeFrameCard(s2, undefined, "last", size, [s1, s2]);
+  const rLast = { ...spotLast, ...size };
+  expect(overlaps(rLast, s1)).toBe(false);
+  expect(overlaps(rLast, s2)).toBe(false);
+
+  // Independent card on s1 (which has s2 on its right) avoids both s1 and s2.
+  const spotFirst = placeFrameCard(s1, s2, "first", size, [s1, s2]);
+  const rFirst = { ...spotFirst, ...size };
+  expect(overlaps(rFirst, s1)).toBe(false);
+  expect(overlaps(rFirst, s2)).toBe(false);
 });
 
 test("a line offers the 清晰度 it makes", () => {

@@ -510,8 +510,8 @@ export function SaveCanvas(arg1) {
   return window['go']['main']['App']['SaveCanvas'](arg1);
 }
 
-export function SaveClipFrame(arg1, arg2, arg3) {
-  return window['go']['main']['App']['SaveClipFrame'](arg1, arg2, arg3);
+export function SaveClipFrame(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SaveClipFrame'](arg1, arg2, arg3, arg4);
 }
 
 export function SaveConnection(arg1) {

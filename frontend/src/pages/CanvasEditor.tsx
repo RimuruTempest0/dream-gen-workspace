@@ -151,7 +151,7 @@ import {
   MAX_SCRIPTS,
   UnsentTracker,
   addFilm,
-  addLastFrame,
+  addFrameCard,
   addLinks,
   applySplit,
   candidateCount,
@@ -183,6 +183,7 @@ import {
   pendingClipRequests,
   pendingFilms,
   pendingRequests,
+  placeFrameCard,
   recordClipRequests,
   safeExportFilename,
   recordRequests,
@@ -232,7 +233,11 @@ import type { SlotInfo } from "../canvas/LinkSlot";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
 import { CanvasTourLayer, useCanvasTour } from "../canvas/CanvasTour";
 import { TOUR_BUBBLE, revealView } from "../canvas/tour";
-import { captureLastFrame } from "../canvas/frame";
+import {
+  captureClipFrame,
+  captureVideoFrame,
+  type FrameKind,
+} from "../canvas/frame";
 
 const NO_ASSETS = new Set<string>();
 const NO_IDS: string[] = [];
@@ -2297,45 +2302,46 @@ function Editor({
     },
     [apply],
   );
-  // The last frame of a clip: cut out here, kept as an image of the project, put
-  // on the canvas and linked to the next shot as its 参考图 (one undo step).
-  const lastFrame = useCallback(
-    async (id: string, clipID: string) => {
+  // A frame of a clip: cut out here, kept as an image of the project, put on
+  // the canvas and (only for last frame with a next shot) linked as 参考图 (one undo step).
+  const captureFrame = useCallback(
+    async (
+      id: string,
+      clipID: string,
+      kind: FrameKind,
+      video?: HTMLVideoElement | null,
+    ) => {
       const shot = hist.current.present.cards.find((c) => c.id === id);
       if (!shot || shot.kind !== "shot" || !clipID) return;
-      const next = nextShotOf(hist.current.present.cards, shot);
-      if (!next) {
-        notification.warning({ message: t("canvas.clip.lastFrameNoNext") });
-        return;
-      }
       if (framing.has(id)) return;
       setFraming((old) => new Set(old).add(id));
       try {
-        const data = await captureLastFrame(clipID);
+        const data =
+          kind === "current"
+            ? (() => {
+                if (!video) throw new Error("not_ready");
+                return captureVideoFrame(video);
+              })()
+            : await captureClipFrame(clipID, kind);
         const asset = await call<Asset>(
           "SaveClipFrame",
           initial.id,
           shot.order,
           data,
+          kind,
         );
         const d = hist.current.present;
-        const target = nextShotOf(d.cards, shot);
-        if (!target) {
-          notification.warning({ message: t("canvas.clip.lastFrameNoNext") });
-          return;
-        }
+        const currentShot = d.cards.find((c) => c.id === id);
+        if (!currentShot || currentShot.kind !== "shot") return;
+        const target = nextShotOf(d.cards, currentShot);
         const long = newCardLongSide(view.current.k);
         const size = cardSize(asset.width, asset.height, long);
-        const [spot] = placeCards(
-          [size],
-          { x: target.x + target.w / 2, y: target.y - size.h / 2 - 32 },
-          d.cards,
-          size.w * 2,
-        );
+        const spot = placeFrameCard(currentShot, target, kind, size, d.cards);
         const cardID = crypto.randomUUID();
-        const res = addLastFrame(
+        const res = addFrameCard(
           d,
           id,
+          kind,
           {
             id: cardID,
             assetID: asset.id,
@@ -2349,10 +2355,14 @@ function Editor({
         if (!res) return warnCardsMax();
         change(res.doc);
         select(new Set([cardID]));
-        setAnnouncement(t("canvas.clip.lastFrameDone", { n: res.to.order }));
+        setAnnouncement(
+          res.to
+            ? t("canvas.clip.lastFrameDone", { n: res.to.order })
+            : t("canvas.clip.frameDone"),
+        );
       } catch (e) {
         notification.error({
-          message: t("canvas.clip.lastFrameFailed"),
+          message: t("canvas.clip.frameFailed"),
           description: canvasErrorText(e),
         });
       } finally {
@@ -2660,7 +2670,8 @@ function Editor({
     chooseClip,
     redownload,
     dismissClip,
-    lastFrame: (id, clipID) => void lastFrame(id, clipID),
+    captureFrame: (id, clipID, kind, video) =>
+      void captureFrame(id, clipID, kind, video),
     makeFilm,
     filmSet,
     filmStart: (id) => void filmStart(id),
@@ -2690,7 +2701,7 @@ function Editor({
       chooseClip: (...a) => handlers.current.chooseClip(...a),
       redownload: (...a) => handlers.current.redownload(...a),
       dismissClip: (...a) => handlers.current.dismissClip(...a),
-      lastFrame: (...a) => handlers.current.lastFrame(...a),
+      captureFrame: (...a) => handlers.current.captureFrame(...a),
       makeFilm: (...a) => handlers.current.makeFilm(...a),
       filmSet: (...a) => handlers.current.filmSet(...a),
       filmStart: (...a) => handlers.current.filmStart(...a),
