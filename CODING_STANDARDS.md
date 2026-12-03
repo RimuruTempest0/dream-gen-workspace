@@ -16,6 +16,10 @@ Judgement-call invariants enforced during `/code-review`. Mechanical checks live
 - **ASS injection safety**: escape user text with `assText` before prepending ASS override tags (`{\fad(...)}`) or inserting `\N` line breaks.
 - **Audio loudness**: run `loudnorm` on the narration stream before splitting for `sidechaincompress` and mixing background music (`amix`), followed by `alimiter` with `level=disabled`.
 
+## Frontend Queries
+
+- **Network-bound queries stay out of action refreshes**: a query whose Go handler does network I/O (e.g. `ListConnectionModels` → GET /models, up to 30 s) is never awaited by an action's refresh. Actions call `markModelListsStale(qc)` and refresh with `notImages` (both in `frontend/src/ui.tsx`); the list loads the next time a picker opens. Give any new network-bound query key the same exclusion in `notImages`.
+
 ## Packaging, Privacy & Localization
 
 - **Sample URLs**: use `https://example.com/v1` in user-facing strings, guides, and code comments that enter shipping artifacts; never embed real relay hosts or keys (`packcheck` rejects them).
