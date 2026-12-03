@@ -1,5 +1,5 @@
 // Pure coordinate mapping and visibility helpers for the canvas minimap.
-import type { Rect, Size, View } from "./geometry";
+import { boundsOf, type Rect, type Size, type View } from "./geometry";
 
 export const MINIMAP_WIDTH = 184;
 export const MINIMAP_HEIGHT = 120;
@@ -36,29 +36,13 @@ export function computeMinimapBounds(
   stageSize: Size,
 ): Rect {
   const vp = viewportWorldRect(view, stageSize);
-  const hasStage = vp.w > 0 && vp.h > 0;
-
-  let minX = hasStage ? vp.x : Infinity;
-  let minY = hasStage ? vp.y : Infinity;
-  let maxX = hasStage ? vp.x + vp.w : -Infinity;
-  let maxY = hasStage ? vp.y + vp.h : -Infinity;
-
-  for (const card of cards) {
-    if (card.x < minX) minX = card.x;
-    if (card.y < minY) minY = card.y;
-    if (card.x + card.w > maxX) maxX = card.x + card.w;
-    if (card.y + card.h > maxY) maxY = card.y + card.h;
-  }
-
-  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-    return { x: 0, y: 0, w: 1, h: 1 };
-  }
-
+  const b = boundsOf(vp.w > 0 && vp.h > 0 ? [vp, ...cards] : cards);
+  if (!b) return { x: 0, y: 0, w: 1, h: 1 };
   return {
-    x: minX,
-    y: minY,
-    w: Math.max(1, maxX - minX),
-    h: Math.max(1, maxY - minY),
+    x: b.x,
+    y: b.y,
+    w: Math.max(1, b.w),
+    h: Math.max(1, b.h),
   };
 }
 

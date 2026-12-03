@@ -103,3 +103,20 @@ export function resolvePointerShortcut({
   if (lower === "v") return "select";
   return null;
 }
+
+/**
+ * Returns true when any React modal flag is active or any `.ant-modal-wrap`
+ * element is visible in the DOM (Ant Design keeps closed modals mounted with
+ * `display: none` unless `destroyOnHidden` is set).
+ */
+export function isCanvasModalOpen(
+  reactOpen: boolean,
+  modalWraps: Iterable<Element>,
+  getDisplay: (el: Element) => string = (el) => getComputedStyle(el).display,
+): boolean {
+  if (reactOpen) return true;
+  for (const el of modalWraps) {
+    if (getDisplay(el) !== "none") return true;
+  }
+  return false;
+}

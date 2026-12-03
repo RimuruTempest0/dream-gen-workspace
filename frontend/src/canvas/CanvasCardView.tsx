@@ -49,8 +49,6 @@ export type ShotInfo = {
   ratio: string;
   /** Only the states of this shot's own clip requests. */
   clipStates: Map<string, ClipState>;
-  /** The script has a shot after this one. */
-  hasNext: boolean;
   /** A last frame of this shot is being cut out. */
   framing: boolean;
   slot: SlotInfo;
@@ -191,7 +189,6 @@ export const CanvasCardView = memo(function CanvasCardView({
           states={shot.states}
           ratio={shot.ratio}
           clipStates={shot.clipStates}
-          hasNext={shot.hasNext}
           framing={shot.framing}
           slot={shot.slot}
         />

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  isCanvasModalOpen,
   resolveBlankPointerAction,
   resolvePointerShortcut,
   toolbarLayout,
@@ -153,4 +154,17 @@ test("resolvePointerShortcut maps H and V only when unmodified and not editing o
       modalOpen: true,
     }),
   ).toBeNull();
+});
+
+test("isCanvasModalOpen ignores hidden Ant Design modal wrappers left in DOM", () => {
+  const hiddenWrap = { display: "none" } as unknown as Element;
+  const visibleWrap = { display: "block" } as unknown as Element;
+  const getDisplay = (el: Element) =>
+    (el as unknown as { display: string }).display;
+
+  expect(isCanvasModalOpen(false, [hiddenWrap], getDisplay)).toBe(false);
+  expect(isCanvasModalOpen(false, [hiddenWrap, visibleWrap], getDisplay)).toBe(
+    true,
+  );
+  expect(isCanvasModalOpen(true, [hiddenWrap], getDisplay)).toBe(true);
 });

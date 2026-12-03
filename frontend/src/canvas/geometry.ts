@@ -209,7 +209,7 @@ export function intersects(a: Rect, b: Rect) {
   );
 }
 
-export function boundsOf(rects: Rect[]): Rect | null {
+export function boundsOf(rects: readonly Rect[]): Rect | null {
   if (!rects.length) return null;
   let x0 = Infinity,
     y0 = Infinity,

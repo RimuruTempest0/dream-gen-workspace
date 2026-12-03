@@ -179,6 +179,38 @@ test("single image selection bar shows generate, copy, delete and opens Generate
   await page.keyboard.press("Escape");
   await expect(page.locator(".ant-modal-wrap")).toBeHidden();
   await expect(bar).toBeVisible();
+
+  // Regression: dragging a card hides the selection bar until pointer up.
+  const card = page.locator('[data-card="img-1"]');
+  const box = await card.boundingBox();
+  if (!box) throw new Error("img-1 boundingBox missing");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    box.x + box.width / 2 + 24,
+    box.y + box.height / 2 + 12,
+  );
+  await expect(bar).toBeHidden();
+  await page.mouse.up();
+  await expect(bar).toBeVisible();
+
+  // Regression: closing Settings modal (which leaves hidden .ant-modal-wrap in DOM)
+  // must not permanently block H/V shortcuts.
+  await page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: "生成设置" })
+    .click();
+  await expect(page.locator(".ant-modal-wrap:visible")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
+  await page.keyboard.press("v");
+  await expect(
+    page.locator(".canvas-toolbar .canvas-mode-btn").first(),
+  ).toHaveAttribute("data-pointer-mode", "select");
+  await page.keyboard.press("h");
+  await expect(
+    page.locator(".canvas-toolbar .canvas-mode-btn").first(),
+  ).toHaveAttribute("data-pointer-mode", "hand");
 });
 
 test("1 image + 1 script shows link toggle in floating selection bar and not in bottom toolbar", async () => {

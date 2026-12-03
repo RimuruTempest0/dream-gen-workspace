@@ -1,6 +1,6 @@
 // Pure geometry & state helpers for canvas groups (0.9.11).
 import type { CanvasCard, CanvasGroupCard, CanvasLink } from "../api";
-import { MAX_CARD, type Corner, type Rect } from "./geometry";
+import { boundsOf, MAX_CARD, type Corner, type Rect } from "./geometry";
 
 export const GROUP_TITLE_MAX = 80;
 export const GROUP_TITLE_H = 36;
@@ -46,23 +46,13 @@ export function boundsForGroup(
   pad = GROUP_PAD,
   titleH = GROUP_TITLE_H,
 ): Rect | null {
-  const nonGroup = cards.filter((c) => !isGroupCard(c));
-  if (nonGroup.length === 0) return null;
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const c of nonGroup) {
-    if (c.x < minX) minX = c.x;
-    if (c.y < minY) minY = c.y;
-    if (c.x + c.w > maxX) maxX = c.x + c.w;
-    if (c.y + c.h > maxY) maxY = c.y + c.h;
-  }
+  const b = boundsOf(cards.filter((c) => !isGroupCard(c)));
+  if (!b) return null;
   return {
-    x: minX - pad,
-    y: minY - pad - titleH,
-    w: maxX - minX + pad * 2,
-    h: maxY - minY + pad * 2 + titleH,
+    x: b.x - pad,
+    y: b.y - pad - titleH,
+    w: b.w + pad * 2,
+    h: b.h + pad * 2 + titleH,
   };
 }
 

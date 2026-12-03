@@ -147,6 +147,7 @@ import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
 import {
+  isCanvasModalOpen,
   resolveBlankPointerAction,
   resolvePointerShortcut,
   toolbarLayout,
@@ -890,6 +891,7 @@ function Editor({
     picker: false,
     conflict: false,
     asking: false,
+    settings: false,
   });
   const nudged = useRef({ at: 0, key: "" });
   const wantFocus = useRef("");
@@ -929,6 +931,7 @@ function Editor({
     picker: picker || slotTarget !== null || genDialog !== null,
     conflict,
     asking,
+    settings: settings !== null,
   };
   const narrow = size.w > 0 && size.w <= NARROW;
 
@@ -3198,6 +3201,13 @@ function Editor({
   useEffect(() => {
     const typing = (el: Element | null) =>
       !!el?.closest("input, textarea, select, [contenteditable='true']");
+    const hasOpenModal = () => {
+      const l = live.current;
+      return isCanvasModalOpen(
+        l.picker || l.conflict || l.asking || l.settings,
+        document.querySelectorAll(".ant-modal-wrap"),
+      );
+    };
     const mine = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
       const l = live.current;
@@ -3210,13 +3220,14 @@ function Editor({
       const target = e.target as Element;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const modalOpen = hasOpenModal();
       const nextPointerMode = resolvePointerShortcut({
         key,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey,
         altKey: e.altKey,
         editing: false,
-        modalOpen: !!document.querySelector(".ant-modal-wrap"),
+        modalOpen,
       });
       if (nextPointerMode) {
         e.preventDefault();
@@ -3274,18 +3285,12 @@ function Editor({
         key === "c" &&
         !e.shiftKey &&
         !e.altKey &&
-        !document.querySelector(".ant-modal-wrap") &&
+        !modalOpen &&
         live.current.selected.size > 0
       ) {
         e.preventDefault();
         copySelected();
-      } else if (
-        mod &&
-        key === "g" &&
-        !e.shiftKey &&
-        !e.altKey &&
-        !document.querySelector(".ant-modal-wrap")
-      ) {
+      } else if (mod && key === "g" && !e.shiftKey && !e.altKey && !modalOpen) {
         e.preventDefault();
         createGroup();
       } else if (key.startsWith("Arrow") && !target.closest("button, a")) {
@@ -3359,9 +3364,7 @@ function Editor({
       setPanMode(false);
     };
     const onPaste = (e: ClipboardEvent) => {
-      const l = live.current;
-      if (l.picker || l.conflict || l.asking) return;
-      if (document.querySelector(".ant-modal-wrap")) return;
+      if (hasOpenModal()) return;
       const target = (e.target as Element | null) ?? document.activeElement;
       if (!target || typing(target)) return;
       if (target !== document.body && !root.current?.contains(target)) return;
@@ -3628,7 +3631,7 @@ function Editor({
     }
     gesture.current = g;
     el.setPointerCapture(e.pointerId);
-    setGesturing(g.kind === "drag" ? "" : g.kind);
+    setGesturing(g.kind);
   }
 
   // An image dragged alone over a script or shot says what letting go with Alt
@@ -4015,7 +4018,6 @@ function Editor({
           c.clipRequests,
           clipStates,
         ),
-        hasNext: !!nextShotOf(cards, c),
         framing: framing.has(c.id),
         slot: slotInfo(c.id),
       });

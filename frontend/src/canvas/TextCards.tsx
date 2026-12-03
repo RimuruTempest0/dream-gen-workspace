@@ -761,9 +761,7 @@ export type ShotProps = {
   ratio: string;
   /** The state of this shot's clip requests, by request id. */
   clipStates: Map<string, ClipState>;
-  /** The script has a shot after this one (a last frame can go to it). */
-  hasNext: boolean;
-  /** A last frame of this shot is being cut out now. */
+  /** A last frame of this shot is being cut out. */
   framing: boolean;
   /** Its 参考图 slot. */
   slot: SlotInfo;

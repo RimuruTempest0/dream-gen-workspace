@@ -2,7 +2,7 @@
 import type { CanvasCard, CanvasLink } from "../api";
 import type { MessageKey } from "../i18n";
 import { isCopyableCard } from "./clipboard";
-import type { Rect, Size, View } from "./geometry";
+import { boundsOf, type Rect, type Size, type View } from "./geometry";
 import { linkBetween } from "./script";
 
 export type SelectionBarActionId =
@@ -46,6 +46,12 @@ const DELETE_ACTION: SelectionBarAction = {
   labelKey: "canvas.selectionBar.delete",
   icon: "delete",
   danger: true,
+};
+
+const GROUP_ACTION: SelectionBarAction = {
+  id: "group",
+  labelKey: "canvas.selectionBar.group",
+  icon: "group",
 };
 
 const COPY_ACTION: SelectionBarAction = {
@@ -115,6 +121,8 @@ export function deriveSelectionBarActions(
           icon: linked ? "unlink" : "link",
           active: linked,
         },
+        GROUP_ACTION,
+        COPY_ACTION,
         DELETE_ACTION,
       ];
     }
@@ -123,11 +131,7 @@ export function deriveSelectionBarActions(
   const actions: SelectionBarAction[] = [];
   const hasGroup = selectedCards.some((c) => c.kind === "group");
   if (!hasGroup) {
-    actions.push({
-      id: "group",
-      labelKey: "canvas.selectionBar.group",
-      icon: "group",
-    });
+    actions.push(GROUP_ACTION);
   }
   if (selectedCards.some(isCopyableCard)) {
     actions.push(COPY_ACTION);
@@ -153,7 +157,8 @@ export function computeSelectionBarPosition(
   barSize: Size,
   options?: { gap?: number; margin?: number; topSafe?: number },
 ): SelectionBarPosition | null {
-  if (cards.length === 0 || stageSize.w <= 0 || stageSize.h <= 0) {
+  const b = boundsOf(cards);
+  if (!b || stageSize.w <= 0 || stageSize.h <= 0) {
     return null;
   }
 
@@ -162,21 +167,10 @@ export function computeSelectionBarPosition(
   const topSafe = options?.topSafe ?? margin;
   const k = view.k > 0 ? view.k : 1;
 
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const c of cards) {
-    if (c.x < minX) minX = c.x;
-    if (c.y < minY) minY = c.y;
-    if (c.x + c.w > maxX) maxX = c.x + c.w;
-    if (c.y + c.h > maxY) maxY = c.y + c.h;
-  }
-
-  const left = minX * k + view.x;
-  const top = minY * k + view.y;
-  const right = maxX * k + view.x;
-  const bottom = maxY * k + view.y;
+  const left = b.x * k + view.x;
+  const top = b.y * k + view.y;
+  const right = (b.x + b.w) * k + view.x;
+  const bottom = (b.y + b.h) * k + view.y;
   const centerX = (left + right) / 2;
 
   const x = clamp(
@@ -194,14 +188,6 @@ export function computeSelectionBarPosition(
       x,
       y: clamp(aboveY, topSafe, maxYStage),
       placement: "above",
-    };
-  }
-
-  if (belowY <= maxYStage) {
-    return {
-      x,
-      y: clamp(belowY, topSafe, maxYStage),
-      placement: "below",
     };
   }
 

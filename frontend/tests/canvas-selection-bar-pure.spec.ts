@@ -86,12 +86,17 @@ test("deriveSelectionBarActions for single image offers generate, copy, delete",
   expect(actions[2].danger).toBe(true);
 });
 
-test("deriveSelectionBarActions for 1 image + 1 script toggles character link", () => {
+test("deriveSelectionBarActions for 1 image + 1 script toggles character link and includes group and copy", () => {
   const c1 = img("i1");
   const c2 = script("s1");
 
   const unlinked = deriveSelectionBarActions([c1, c2], []);
-  expect(unlinked.map((a) => a.id)).toEqual(["link", "delete"]);
+  expect(unlinked.map((a) => a.id)).toEqual([
+    "link",
+    "group",
+    "copy",
+    "delete",
+  ]);
   expect(unlinked[0].labelKey).toBe("canvas.link.character");
   expect(unlinked[0].icon).toBe("link");
   expect(unlinked[0].active).toBe(false);
@@ -100,24 +105,30 @@ test("deriveSelectionBarActions for 1 image + 1 script toggles character link", 
     { id: "l1", from: "i1", to: "s1", role: "character" },
   ];
   const linked = deriveSelectionBarActions([c1, c2], links);
-  expect(linked.map((a) => a.id)).toEqual(["link", "delete"]);
+  expect(linked.map((a) => a.id)).toEqual(["link", "group", "copy", "delete"]);
   expect(linked[0].labelKey).toBe("canvas.link.remove");
   expect(linked[0].icon).toBe("unlink");
   expect(linked[0].active).toBe(true);
 });
 
-test("deriveSelectionBarActions for 1 image + 1 shot toggles reference link", () => {
+test("deriveSelectionBarActions for 1 image + 1 shot toggles reference link and includes group and copy", () => {
   const c1 = img("i1");
   const c2 = shot("sh1");
 
   const unlinked = deriveSelectionBarActions([c1, c2], []);
-  expect(unlinked.map((a) => a.id)).toEqual(["link", "delete"]);
+  expect(unlinked.map((a) => a.id)).toEqual([
+    "link",
+    "group",
+    "copy",
+    "delete",
+  ]);
   expect(unlinked[0].labelKey).toBe("canvas.link.reference");
 
   const links: CanvasLink[] = [
     { id: "l1", from: "i1", to: "sh1", role: "reference" },
   ];
   const linked = deriveSelectionBarActions([c1, c2], links);
+  expect(linked.map((a) => a.id)).toEqual(["link", "group", "copy", "delete"]);
   expect(linked[0].labelKey).toBe("canvas.link.remove");
   expect(linked[0].icon).toBe("unlink");
 });

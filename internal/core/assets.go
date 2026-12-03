@@ -137,16 +137,27 @@ func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id 
 	}
 	return a, nil
 }
-func (s *Service) ImportImage(name, data string) (Asset, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) decodeBase64Image(data string) ([]byte, error) {
+	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
+		data = data[i+1:]
+	}
 	if len(data) > MaxImageBytes*4/3+16 {
-		return Asset{}, s.fail("app.image.tooLarge")
+		return nil, s.fail("app.image.tooLarge")
 	}
 	b, e := base64.StdEncoding.DecodeString(data)
 	if e != nil {
-		return Asset{}, s.fail("data.image.unreadable")
+		return nil, s.fail("data.image.unreadable")
 	}
+	return b, nil
+}
+
+func (s *Service) ImportImage(name, data string) (Asset, error) {
+	b, e := s.decodeBase64Image(data)
+	if e != nil {
+		return Asset{}, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.saveImage(b, name, "reference", "", "", "")
 }
 
@@ -154,15 +165,9 @@ func (s *Service) ImportImage(name, data string) (Asset, error) {
 // reference asset under the canvas's own project, returning [canvas-missing]
 // when the canvas no longer exists.
 func (s *Service) ImportCanvasImage(canvasID, name, data string) (Asset, error) {
-	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
-		data = data[i+1:]
-	}
-	if len(data) > MaxImageBytes*4/3+16 {
-		return Asset{}, s.fail("app.image.tooLarge")
-	}
-	b, e := base64.StdEncoding.DecodeString(data)
+	b, e := s.decodeBase64Image(data)
 	if e != nil {
-		return Asset{}, s.fail("data.image.unreadable")
+		return Asset{}, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
