@@ -8,7 +8,7 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 
 ## Iteration Speed & Wails Bindings
 
-- **Fast targeted Go tests**: `go test ./internal/core/...` takes ~79s (dominated by FFmpeg film integration tests). During active edits, run `go test ./internal/core -run '<Pattern>'` and reserve full `scripts\check.ps1` for wave merges and final verification.
+- **Fast targeted Go tests**: `go test ./internal/core/...` takes ~79s (dominated by FFmpeg film integration tests). During active edits, run `go test ./internal/core -run '<Pattern>'` or `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -FrontendOnly` (for frontend-only tickets, skipping `internal/core` slow tests while still running i18n and root guard tests). Reserve full `scripts\check.ps1` for wave merges, Go changes, and final verification.
 - **Wails TypeScript models**: after adding or renaming fields on exported Go structs (such as `LicenseStatus`), run `.tools\bin\wails.exe generate module` (~2 s) and commit the regenerated `frontend/wailsjs`; `scripts\check.ps1` fails when the committed bindings differ from the generated ones.
 
 ## Local Toolchains

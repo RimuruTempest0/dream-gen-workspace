@@ -25,8 +25,10 @@ test("toolbarLayout shifts left to avoid ZoomControls on narrow stages", () => {
     zoomWidth: 210,
   });
   expect(layout.mode).toBe("left");
-  expect(layout.left).toBe(16);
-  expect(layout.maxWidth).toBe(446); // 700 - 16 - 210 - 12 - 16
+  if (layout.mode === "left") {
+    expect(layout.left).toBe(16);
+    expect(layout.maxWidth).toBe(446); // 700 - 16 - 210 - 12 - 16
+  }
   expect(layout.compact).toBe(false);
 });
 
@@ -37,7 +39,9 @@ test("toolbarLayout enables compact mode when available width is smaller than to
     zoomWidth: 210,
   });
   expect(layout.mode).toBe("left");
-  expect(layout.maxWidth).toBe(366);
+  if (layout.mode === "left") {
+    expect(layout.maxWidth).toBe(366);
+  }
   expect(layout.compact).toBe(true);
 });
 

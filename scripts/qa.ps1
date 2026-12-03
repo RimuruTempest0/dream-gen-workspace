@@ -19,7 +19,8 @@ param(
     [string]$Grep = '',
     [string]$Owner = '',
     [int]$WaitMinutes = 60,
-    [switch]$KeepResults
+    [switch]$KeepResults,
+    [switch]$AllowAnyDesktop
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
@@ -27,6 +28,37 @@ Assert-IWCheckout 'qa.ps1'
 $projectRoot = $script:IWProjectRoot
 $toolRoot = $script:IWToolRoot
 Set-Location $projectRoot
+
+if (-not $AllowAnyDesktop) {
+    if (-not ('IWDesktopProbe' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class IWDesktopProbe {
+    [DllImport("user32.dll")] static extern IntPtr GetProcessWindowStation();
+    [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint dwThreadId);
+    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetUserObjectInformation(IntPtr hObj, int nIndex, StringBuilder pvInfo, uint nLength, out uint lpnLengthNeeded);
+    static string NameOf(IntPtr h) {
+        if (h == IntPtr.Zero) return "";
+        uint need = 0;
+        var sb = new StringBuilder(256);
+        GetUserObjectInformation(h, 2, sb, (uint)sb.Capacity * 2, out need);
+        return sb.ToString();
+    }
+    public static string Current() {
+        return NameOf(GetProcessWindowStation()) + "\\" + NameOf(GetThreadDesktop(GetCurrentThreadId()));
+    }
+}
+"@
+    }
+    $desktopName = [IWDesktopProbe]::Current()
+    if ($desktopName -and ($desktopName -ine 'WinSta0\Default')) {
+        throw "Desktop QA requires an interactive WinSta0\Default desktop (current desktop: $desktopName; WebView2 fails with 80070578 on sandboxed secondary desktops). Pass -AllowAnyDesktop to override."
+    }
+}
 
 # --- the lock -------------------------------------------------------------------------------
 $lockDir = Join-Path $toolRoot '.tools\desktop-qa.lock'

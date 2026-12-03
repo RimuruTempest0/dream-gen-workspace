@@ -24,7 +24,7 @@ const script = (id: string, x = 300, y = 0, w = 320, h = 240): CanvasCard => ({
   h,
   text: "hello",
   look: "",
-  pace: "medium",
+  pace: "moderate",
   shotCount: 3,
 });
 
@@ -44,8 +44,9 @@ const shot = (
   h,
   scriptID,
   order: 1,
-  prompt: "p",
-  camera: "c",
+  narration: "n",
+  visual: "v",
+  seconds: 5,
 });
 
 const film = (

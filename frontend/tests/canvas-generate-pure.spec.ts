@@ -205,7 +205,10 @@ test("a picture that arrives becomes a card in the next place, the others keep w
 test("when all are there the request is over", () => {
   const g = gen("g1", 2);
   const r = merge([g], [state("g1", "done", ["a1", "a2"])]);
-  expect(r.made.map((c) => c.assetID)).toEqual(["a1", "a2"]);
+  expect(r.made.map((c) => (c.kind === "image" ? c.assetID : ""))).toEqual([
+    "a1",
+    "a2",
+  ]);
   expect(r.generations).toEqual([]);
   expect(pendingGenerationIds(r.generations)).toEqual([]);
 });

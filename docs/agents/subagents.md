@@ -10,6 +10,7 @@ For the orchestrator that spawns implementer / merger subagents, and for a subag
 - Remove it after the merge with `scripts\new-worktree.ps1 -Branch <ticket-branch> -Remove`; it unlinks the junctions with `rmdir` first.
 - Untracked material is not in a worktree: `.scratch/` tickets, `.local/`, session scratchpad notes. Pass absolute paths to it.
 - Give each subagent a QA owner name (its ticket number) for `scripts\qa.ps1 -Owner`.
+- Probe `scripts\qa.ps1` once before dispatching a wave (`qa.ps1` fails fast before `vite build` when not on `WinSta0\Default`); if the session runs in a non-interactive desktop (`80070578`), instruct implementer subagents to skip `qa.ps1` and note the pending interactive-desktop run in the final handoff.
 
 ## Subagent in a worktree
 

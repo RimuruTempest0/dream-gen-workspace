@@ -1,3 +1,6 @@
+param(
+    [switch]$FrontendOnly
+)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
 Assert-IWCheckout 'check.ps1'
@@ -74,6 +77,12 @@ if (Test-Path -LiteralPath $wailsExe) {
     }
 } else {
     Write-Warning "Wails bindings check skipped: $wailsExe not found"
+}
+
+if ($FrontendOnly) {
+    Invoke-Checked 'Go test (i18n and root guards)' { go test ./internal/i18n/... . }
+    Write-Output 'FrontendOnly check passed (skipped internal/core slow tests).'
+    exit 0
 }
 
 Invoke-Checked 'Go build' { go build ./... }

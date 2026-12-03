@@ -19,6 +19,7 @@ Judgement-call invariants enforced during `/code-review`. Mechanical checks live
 ## Frontend Queries
 
 - **Network-bound queries stay out of action refreshes**: a query whose Go handler does network I/O (e.g. `ListConnectionModels` → GET /models, up to 30 s) is never awaited by an action's refresh. Actions call `markModelListsStale(qc)` and refresh with `notImages` (both in `frontend/src/ui.tsx`); the list loads the next time a picker opens. Give any new network-bound query key the same exclusion in `notImages`.
+- **Modal visibility checks**: an Ant Design `<Modal>` without `destroyOnHidden` leaves a hidden `.ant-modal-wrap` in the DOM after closing; check modal state through a visibility-aware helper (such as `isCanvasModalOpen`), never bare `document.querySelector(".ant-modal-wrap")`.
 
 ## Packaging, Privacy & Localization
 
