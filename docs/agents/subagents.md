@@ -14,11 +14,11 @@ For the orchestrator that spawns implementer / merger subagents, and for a subag
 ## Subagent in a worktree
 
 - **One plain command per Bash call.** The worktree guard refuses compound commands: heredocs, `cd <dir> && git ...`, `git -C <dir>`, `export PATH=...`, chained `sed -i`. Make file changes with Read + Edit / Write. Put longer scripts in a file and run that file.
-- **Long commands run in the background** (`run_in_background: true`): `scripts\check.ps1`, `scripts\qa.ps1`, `go test ./...`. Wait for the completion notice; `sleep`/`Start-Sleep` polling is blocked.
+- **Long commands run in the background** (`run_in_background: true`): `scripts\check.ps1`, `scripts\qa.ps1`, `go test ./...`. The completion notice re-invokes you, so one start and one wait is the whole loop (`sleep`, `Start-Sleep` and `Monitor` polling are not needed).
 - **Desktop QA only through `scripts\qa.ps1`.** It waits for the machine-wide QA lock, builds `frontend\dist`, starts and stops the QA app, and restores `docs/ui-test-results.json` and `docs/*.png` after a subset run.
 - **Go** comes from `scripts\env.ps1` (`. .\scripts\env.ps1` first in each PowerShell call).
 - **Before reporting done:**
-  1. No background task of yours is still running.
+  1. List your background tasks and stop every one still running.
   2. The integration branch tip is merged into your branch.
   3. `scripts\check.ps1` is green.
   4. Your work is committed with explicit paths (`git add -- <paths>`).
