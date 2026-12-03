@@ -20,7 +20,8 @@ param(
     [string]$Owner = '',
     [int]$WaitMinutes = 60,
     [switch]$KeepResults,
-    [switch]$AllowAnyDesktop
+    [switch]$AllowAnyDesktop,
+    [switch]$PreflightOnly
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
@@ -58,6 +59,13 @@ public static class IWDesktopProbe {
     if ($desktopName -and ($desktopName -ine 'WinSta0\Default')) {
         throw "Desktop QA requires an interactive WinSta0\Default desktop (current desktop: $desktopName; WebView2 fails with 80070578 on sandboxed secondary desktops). Pass -AllowAnyDesktop to override."
     }
+    if ($PreflightOnly) {
+        Write-Output "Desktop QA preflight OK ($desktopName)."
+        exit 0
+    }
+} elseif ($PreflightOnly) {
+    Write-Output 'Desktop QA preflight skipped (-AllowAnyDesktop).'
+    exit 0
 }
 
 # --- the lock -------------------------------------------------------------------------------

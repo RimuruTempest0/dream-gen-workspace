@@ -1,16 +1,17 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
+
+const tsconfig = JSON.parse(
+  readFileSync(new URL("./tsconfig.unit.json", import.meta.url), "utf8"),
+) as { include?: string[] };
+
+const testMatch = (tsconfig.include ?? [])
+  .filter((entry) => entry.startsWith("tests/"))
+  .map((entry) => entry.slice("tests/".length));
 
 export default defineConfig({
   testDir: "tests",
-  testMatch: [
-    "**/*-pure.spec.ts",
-    "canvas-geometry.spec.ts",
-    "canvas-next-step.spec.ts",
-    "canvas-saver.spec.ts",
-    "canvas-script.spec.ts",
-    "canvas-tips.spec.ts",
-    "canvas-tour.spec.ts",
-  ],
+  testMatch,
   workers: 1,
   fullyParallel: false,
   reporter: [["list"]],

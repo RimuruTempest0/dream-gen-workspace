@@ -2,7 +2,7 @@
   "extends": "./tsconfig.json",
   "include": [
     "src",
-    "tests/*-pure.spec.ts",
+    "tests/**/*-pure.spec.ts",
     "tests/canvas-geometry.spec.ts",
     "tests/canvas-next-step.spec.ts",
     "tests/canvas-saver.spec.ts",
