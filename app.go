@@ -191,6 +191,9 @@ func (a *App) ListAssets(project string, offset, limit int) (core.AssetPage, err
 func (a *App) ImportImage(name, data string) (core.Asset, error) {
 	return a.service.ImportImage(name, data)
 }
+func (a *App) ImportCanvasImage(canvasID, name, data string) (core.Asset, error) {
+	return a.service.ImportCanvasImage(canvasID, name, data)
+}
 func (a *App) ReadAsset(id string, thumbnail bool) (string, error) {
 	return a.service.ReadAsset(id, thumbnail)
 }

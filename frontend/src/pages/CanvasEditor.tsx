@@ -122,6 +122,13 @@ import {
   resolveGroupAction,
 } from "../canvas/group";
 import {
+  buildCopyPayload,
+  classifyPasteInput,
+  pasteCanvasPayload,
+  pasteTextAsScript,
+  type ClipboardPayload,
+} from "../canvas/clipboard";
+import {
   amend,
   commit,
   mapAll,
@@ -1169,6 +1176,33 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
+  const clipboardRef = useRef<ClipboardPayload | null>(null);
+
+  const copySelected = useCallback(() => {
+    const d = hist.current.present;
+    const res = buildCopyPayload(d.cards, d.links, live.current.selected);
+    if (res.kind === "empty") return;
+    if (res.kind === "refused") {
+      notification.warning({
+        message: t("canvas.clipboard.cannotCopyDependent"),
+      });
+      return;
+    }
+    clipboardRef.current = res.payload;
+    navigator.clipboard?.writeText?.(res.payload.marker).catch(() => {});
+    if (res.skippedCount > 0) {
+      notification.info({
+        message: t("canvas.clipboard.copiedSkipped", {
+          count: res.skippedCount,
+        }),
+      });
+    } else {
+      setAnnouncement(
+        t("canvas.clipboard.copied", { count: res.payload.cards.length }),
+      );
+    }
+  }, [notification, t]);
+
   /** New image cards for works, placed around the middle of the view. */
   const imageCardsFor = useCallback(
     (assets: Asset[], existing: CanvasCard[]): CanvasCard[] => {
@@ -1212,6 +1246,93 @@ function Editor({
       select(new Set(added.map((c) => c.id)));
     },
     [change, select, warnCardsMax, imageCardsFor],
+  );
+
+  const pasteFromPayload = useCallback(
+    (payload: ClipboardPayload) => {
+      const res = pasteCanvasPayload(hist.current.present, payload, () =>
+        crypto.randomUUID(),
+      );
+      if (!res.ok) {
+        if (res.reason === "cards-max") warnCardsMax();
+        else if (res.reason === "scripts-max") {
+          notification.warning({
+            message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
+          });
+        }
+        return;
+      }
+      clipboardRef.current = { ...payload, pasteCount: res.nextPasteCount };
+      change(res.doc);
+      select(new Set(res.addedIds));
+    },
+    [change, notification, select, t, warnCardsMax],
+  );
+
+  const pastePlainText = useCallback(
+    (text: string) => {
+      const d = hist.current.present;
+      const v = view.current;
+      const area = live.current.size;
+      const mid = centerOf(v, area);
+      const [spot] = placeCards([SCRIPT_SIZE], mid, d.cards, SCRIPT_SIZE.w * 2);
+      const res = pasteTextAsScript(d, text, spot, () => crypto.randomUUID());
+      if (!res.ok) {
+        if (res.reason === "text-too-long") {
+          notification.warning({
+            message: t("canvas.clipboard.textTooLong", {
+              length: res.length,
+              max: res.max,
+            }),
+          });
+        } else if (res.reason === "scripts-max") {
+          notification.warning({
+            message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
+          });
+        } else if (res.reason === "cards-max") {
+          warnCardsMax();
+        }
+        return;
+      }
+      change(res.doc);
+      select(new Set([res.addedId]));
+    },
+    [change, notification, select, t, warnCardsMax],
+  );
+
+  const pasteImageFile = useCallback(
+    async (file: File) => {
+      if (hist.current.present.cards.length + 1 > MAX_CARDS) {
+        warnCardsMax();
+        return;
+      }
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            typeof reader.result === "string"
+              ? resolve(reader.result)
+              : reject(new Error("unreadable"));
+          reader.onerror = () =>
+            reject(reader.error ?? new Error("unreadable"));
+          reader.readAsDataURL(file);
+        });
+        const asset = await call<Asset>(
+          "ImportCanvasImage",
+          initial.id,
+          file.name || "clipboard.png",
+          dataUrl,
+        );
+        addAssets([asset]);
+        setAnnouncement(t("canvas.clipboard.imagePasted"));
+      } catch (e) {
+        notification.error({
+          message: t("canvas.clipboard.imageFailed"),
+          description: e instanceof Error ? e.message : String(e),
+        });
+      }
+    },
+    [addAssets, initial.id, notification, t, warnCardsMax],
   );
   // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
   const pickLink = useCallback((id: string) => setSlotTarget(id), []);
@@ -3060,6 +3181,16 @@ function Editor({
         select(new Set(live.current.doc.cards.map((c) => c.id)));
       } else if (
         mod &&
+        key === "c" &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !document.querySelector(".ant-modal-wrap") &&
+        live.current.selected.size > 0
+      ) {
+        e.preventDefault();
+        copySelected();
+      } else if (
+        mod &&
         key === "g" &&
         !e.shiftKey &&
         !e.altKey &&
@@ -3137,18 +3268,68 @@ function Editor({
       space.current = false;
       setPanMode(false);
     };
+    const onPaste = (e: ClipboardEvent) => {
+      const l = live.current;
+      if (l.picker || l.conflict || l.asking) return;
+      if (document.querySelector(".ant-modal-wrap")) return;
+      const target = (e.target as Element | null) ?? document.activeElement;
+      if (!target || typing(target)) return;
+      if (target !== document.body && !root.current?.contains(target)) return;
+
+      const dt = e.clipboardData;
+      if (!dt) return;
+      let imageFile: File | null = null;
+      if (dt.items) {
+        for (const item of Array.from(dt.items)) {
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            imageFile = item.getAsFile();
+            if (imageFile) break;
+          }
+        }
+      }
+      if (!imageFile && dt.files) {
+        for (const file of Array.from(dt.files)) {
+          if (file.type.startsWith("image/")) {
+            imageFile = file;
+            break;
+          }
+        }
+      }
+      const text = dt.getData("text/plain") ?? "";
+      const kind = classifyPasteInput({
+        hasImage: !!imageFile,
+        text,
+        memoryPayload: clipboardRef.current,
+      });
+      if (kind === "image" && imageFile) {
+        e.preventDefault();
+        void pasteImageFile(imageFile);
+      } else if (kind === "canvas" && clipboardRef.current) {
+        e.preventDefault();
+        pasteFromPayload(clipboardRef.current);
+      } else if (kind === "text") {
+        e.preventDefault();
+        pastePlainText(text);
+      }
+    };
     document.addEventListener("keydown", onDown);
     document.addEventListener("keyup", onUp);
+    document.addEventListener("paste", onPaste);
     window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("keydown", onDown);
       document.removeEventListener("keyup", onUp);
+      document.removeEventListener("paste", onPaste);
       window.removeEventListener("blur", onBlur);
     };
   }, [
     doUndo,
     doRedo,
     createGroup,
+    copySelected,
+    pasteFromPayload,
+    pastePlainText,
+    pasteImageFile,
     removeSelected,
     select,
     zoomIn,

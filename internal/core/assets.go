@@ -149,6 +149,33 @@ func (s *Service) ImportImage(name, data string) (Asset, error) {
 	}
 	return s.saveImage(b, name, "reference", "", "", "")
 }
+
+// ImportCanvasImage decodes a clipboard or dropped image and stores it as a
+// reference asset under the canvas's own project, returning [canvas-missing]
+// when the canvas no longer exists.
+func (s *Service) ImportCanvasImage(canvasID, name, data string) (Asset, error) {
+	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
+		data = data[i+1:]
+	}
+	if len(data) > MaxImageBytes*4/3+16 {
+		return Asset{}, s.fail("app.image.tooLarge")
+	}
+	b, e := base64.StdEncoding.DecodeString(data)
+	if e != nil {
+		return Asset{}, s.fail("data.image.unreadable")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, e := s.loadCanvas(canvasID)
+	if e != nil {
+		return Asset{}, e
+	}
+	base := strings.TrimSpace(filepath.Base(name))
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		base = "clipboard.png"
+	}
+	return s.saveImage(b, base, "reference", "", c.ProjectID, "")
+}
 func (s *Service) ReadAsset(id string, thumbnail bool) (string, error) {
 	s.mu.Lock()
 	var a Asset

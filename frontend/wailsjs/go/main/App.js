@@ -310,6 +310,10 @@ export function ImportAgentFiles() {
   return window['go']['main']['App']['ImportAgentFiles']();
 }
 
+export function ImportCanvasImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ImportCanvasImage'](arg1, arg2, arg3);
+}
+
 export function ImportCustomerFile(arg1) {
   return window['go']['main']['App']['ImportCustomerFile'](arg1);
 }

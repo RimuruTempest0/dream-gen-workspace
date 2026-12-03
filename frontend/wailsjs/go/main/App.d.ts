@@ -156,6 +156,8 @@ export function ImageConcurrency():Promise<number>;
 
 export function ImportAgentFiles():Promise<Array<core.Asset>>;
 
+export function ImportCanvasImage(arg1:string,arg2:string,arg3:string):Promise<core.Asset>;
+
 export function ImportCustomerFile(arg1:string):Promise<core.LicenseStatus>;
 
 export function ImportFiles():Promise<Array<core.Asset>>;
