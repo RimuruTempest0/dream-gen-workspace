@@ -9,7 +9,7 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ## Iteration Speed & Wails Bindings
 
 - **Fast targeted Go tests**: `go test ./internal/core/...` takes ~79s (dominated by FFmpeg film integration tests). During active edits, run `go test ./internal/core -run '<Pattern>'` and reserve full `scripts\check.ps1` for wave merges and final verification.
-- **Wails TypeScript models**: after adding or renaming fields on exported Go structs (such as `LicenseStatus`), run a Wails build/bind check and commit the regenerated `frontend/wailsjs/go/models.ts`.
+- **Wails TypeScript models**: after adding or renaming fields on exported Go structs (such as `LicenseStatus`), run `.tools\bin\wails.exe generate module` (~2 s) and commit the regenerated `frontend/wailsjs`; `scripts\check.ps1` fails when the committed bindings differ from the generated ones.
 
 ## Local Toolchains
 
@@ -23,11 +23,15 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 
 - **PowerShell 5.1**: chain commands with `;` (not `&&`).
 - **Code search**: use `git grep` (`rg` is not installed on `PATH`).
-- **Worktrees**: create and remove them with `scripts\new-worktree.ps1` (branches from the integration branch and links `.tools` and `frontend\node_modules`); see `docs/agents/subagents.md`. `scripts\check.ps1` and `scripts\qa.ps1` run inside worktrees.
+- **Worktrees**: create and remove them with `scripts\new-worktree.ps1` (branches from the integration branch and links `.tools` and `frontend\node_modules`); see `docs/agents/subagents.md`. `scripts\check.ps1` and `scripts\qa.ps1` run inside worktrees: start each from its own checkout's directory (they stop and name the right path when the current directory belongs to another checkout).
 - **Line endings**: `.gitattributes` checks text out as LF (`.ps1`/`.bat`/`.cmd` as CRLF). The pre-commit hook (`scripts/hooks/pre-commit`, installed as `.git/hooks/pre-commit`) checks gofmt and prettier on the staged files.
 - **Verification discipline**: never dismiss a failing `scripts\check.ps1` test as "pre-existing" without reproducing it on the base branch or inspecting the failing assertion. When renaming `agent.stage.*` or error strings, check legacy matchers in `internal/core/llm_monitor.go` (`legacyWaitingStages`) and `frontend/src/ui.tsx`.
 - **Go formatting**: run `gofmt -w <changed-files>` only; avoid `go fmt ./...`, which rewrites line endings on unrelated files.
 - **Python**: run script files only (`python -I script.py`); passing code via stdin (`python -`) hangs in interactive mode.
+
+## Logs & Tasks of a Data Folder
+
+`powershell -ExecutionPolicy Bypass -File scripts\logs.ps1 -Since 14:30 [-DataDir <folder>]` prints `app_logs` rows since that time plus the latest tasks and video tasks from a temp copy of `app.db` (default folder: the `canvas` local profile's data). Use it instead of opening a live database.
 
 ## Frontend Unit Tests vs. Desktop QA
 
