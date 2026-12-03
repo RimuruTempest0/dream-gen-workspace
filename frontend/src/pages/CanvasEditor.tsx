@@ -137,6 +137,8 @@ import {
   type SaveState,
 } from "../canvas/useCanvasSaver";
 import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
+import { Minimap } from "../canvas/CanvasMinimap";
+import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
 import {
   resolveBlankPointerAction,
   resolvePointerShortcut,
@@ -433,6 +435,26 @@ function PaletteIcon() {
   );
 }
 
+function MinimapIcon() {
+  return (
+    <span className="anticon" aria-hidden="true">
+      <svg
+        width="1em"
+        height="1em"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="2" y="3" width="12" height="10" rx="1.6" />
+        <rect x="4.5" y="5.5" width="4.5" height="3.5" rx="0.6" />
+      </svg>
+    </span>
+  );
+}
+
 const SaveStatus = memo(function SaveStatus({
   state,
   onRetry,
@@ -535,6 +557,8 @@ const ZoomControls = memo(function ZoomControls({
   wrapRef,
   percent,
   help,
+  minimapCollapsed,
+  onToggleMinimap,
   onOut,
   onIn,
   onFit,
@@ -543,12 +567,17 @@ const ZoomControls = memo(function ZoomControls({
   wrapRef?: React.Ref<HTMLDivElement>;
   percent: number;
   help: ReactNode;
+  minimapCollapsed: boolean;
+  onToggleMinimap: () => void;
   onOut: () => void;
   onIn: () => void;
   onFit: () => void;
   onReset: () => void;
 }) {
   const { t } = useI18n();
+  const minimapLabel = t(
+    minimapCollapsed ? "canvas.minimap.show" : "canvas.minimap.hide",
+  );
   return (
     <div
       ref={wrapRef}
@@ -589,6 +618,18 @@ const ZoomControls = memo(function ZoomControls({
           icon={<ExpandOutlined aria-hidden="true" />}
           aria-label={t("canvas.zoom.fit")}
           onClick={onFit}
+        />
+      </Tooltip>
+      <Tooltip title={minimapLabel}>
+        <Button
+          type="text"
+          className={
+            "canvas-minimap-toggle" + (!minimapCollapsed ? " is-active" : "")
+          }
+          icon={<MinimapIcon />}
+          aria-label={minimapLabel}
+          aria-pressed={!minimapCollapsed}
+          onClick={onToggleMinimap}
         />
       </Tooltip>
       {help}
@@ -1276,6 +1317,24 @@ function Editor({
   };
   const toolbarRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLDivElement>(null);
+  const [minimapCollapsed, setMinimapCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(MINIMAP_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleMinimap = useCallback(() => {
+    setMinimapCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(MINIMAP_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage errors in restricted environments.
+      }
+      return next;
+    });
+  }, []);
   const [barWidths, setBarWidths] = useState({ toolbar: 0, zoom: 0 });
   useLayoutEffect(() => {
     const tb = toolbarRef.current;
@@ -4261,10 +4320,20 @@ function Editor({
             />
           </Tooltip>
         </div>
+        <Minimap
+          cards={cards}
+          view={shown}
+          stageSize={size}
+          collapsed={minimapCollapsed}
+          onPanTo={moveView}
+          onPanEnd={armSettle}
+        />
         <ZoomControls
           wrapRef={zoomRef}
           percent={percent}
           help={help}
+          minimapCollapsed={minimapCollapsed}
+          onToggleMinimap={toggleMinimap}
           onOut={zoomOut}
           onIn={zoomIn}
           onFit={zoomFit}

@@ -500,6 +500,45 @@
   min-width: 34px;
   padding-inline: 8px;
 }
+.canvas-minimap-toggle.is-active {
+  background: var(--soft);
+  color: var(--text);
+}
+.canvas-minimap {
+  position: absolute;
+  right: 16px;
+  bottom: 64px;
+  z-index: 4;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--overlay);
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  overflow: hidden;
+}
+.canvas-minimap-svg {
+  display: block;
+}
+.canvas-minimap-card.is-group {
+  fill: var(--group-fill);
+  stroke: var(--group-border);
+  stroke-width: 1;
+}
+.canvas-minimap-card.is-image {
+  fill: var(--muted);
+  fill-opacity: 0.55;
+}
+.canvas-minimap-card.is-doc {
+  fill: var(--muted);
+  fill-opacity: 0.3;
+}
+.canvas-minimap-viewport {
+  fill: transparent;
+  stroke: var(--primary);
+  stroke-width: 1.5;
+}
 /* Bottom centered floating pill toolbar (0.9.11). */
 .canvas-toolbar {
   position: absolute;
@@ -753,8 +792,19 @@
   .canvas-card,
   .canvas-toolbar,
   .canvas-zoom,
+  .canvas-minimap,
   .canvas-tip {
     border-color: CanvasText;
+  }
+  .canvas-minimap-viewport {
+    stroke: Highlight;
+  }
+  .canvas-minimap-card.is-group {
+    stroke: CanvasText;
+  }
+  .canvas-minimap-card.is-image,
+  .canvas-minimap-card.is-doc {
+    fill: CanvasText;
   }
   .canvas-card:hover:not(.is-selected) {
     outline: 2px solid Highlight;
