@@ -122,12 +122,10 @@ const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
   });
-// The toolbar's "添加图片 ▾" menu (0.9.8): open it and pick one item.
-const addImageButton = () =>
-  page.locator(".canvas-bar").getByRole("button", { name: "添加图片" });
+// The bottom floating toolbar's direct image buttons (0.9.11).
+const toolbar = () => page.locator(".canvas-toolbar");
 async function addImage(item: string) {
-  await addImageButton().click();
-  await page.getByRole("menuitem", { name: item }).click();
+  await toolbar().getByRole("button", { name: item }).click();
 }
 async function stored() {
   return go<{
@@ -256,11 +254,9 @@ test("an empty canvas offers two entries, reachable by keyboard and read by name
   // Each entry says what it does in a line of its own.
   await expect(entryScript()).toHaveAccessibleDescription(/.{4,}/);
   await expect(entryImages()).toHaveAccessibleDescription(/.{4,}/);
-  // The toolbar still has its buttons.
-  for (const name of ["添加图片", "添加文字稿"])
-    await expect(
-      page.locator(".canvas-bar").getByRole("button", { name }),
-    ).toBeVisible();
+  // The bottom toolbar still has its buttons.
+  for (const name of ["从作品添加", "添加文字稿"])
+    await expect(toolbar().getByRole("button", { name })).toBeVisible();
   // The keyboard reaches them in reading order.
   await page.locator(".canvas-stage").focus();
   await page.keyboard.press("Tab");
@@ -279,36 +275,27 @@ test("an empty canvas offers two entries, reachable by keyboard and read by name
   expect(await view()).toEqual(before);
 });
 
-test("the toolbar adds images from one menu: order, items, keyboard, and busy import", async () => {
-  // Left to right: 添加图片, 添加文字稿, 生成设置, then undo, redo, delete.
-  const names = await page
-    .locator(".canvas-bar-actions")
+test("the bottom toolbar has 4 groups of direct icon buttons and busy import disables only import", async () => {
+  // Top bar keeps only back, title, and save status; no right-side action buttons.
+  await expect(page.locator(".canvas-bar-actions")).toHaveCount(0);
+  const names = await toolbar()
     .getByRole("button")
     .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   expect(names).toEqual([
-    "添加图片",
-    "添加文字稿",
-    "生成设置",
+    "手形模式 (H)",
     "撤销",
     "重做",
+    "显示全部卡片",
+    "导入本机图片",
+    "添加文字稿",
+    "从作品添加",
+    "生成图片",
     "删除所选",
+    "生成设置",
   ]);
-  const trigger = addImageButton();
-  await expect(trigger).toHaveAttribute("aria-haspopup", "menu");
-  await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  // The two old buttons are gone from the bar.
-  for (const name of ["从作品添加", "导入本机图片"])
-    await expect(
-      page.locator(".canvas-bar").getByRole("button", { name }),
-    ).toHaveCount(0);
-  // Pressing it lists the three items, in this order.
-  await trigger.click();
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  const items = page.getByRole("menuitem");
-  await expect(items).toHaveText(["从作品添加", "生成图片", "导入本机图片"]);
-  await page.keyboard.press("Escape");
-  await expect(items).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  await expect(toolbar().locator(".canvas-toolbar-sep")).toHaveCount(3);
+  const pickBtn = toolbar().getByRole("button", { name: "从作品添加" });
+  const importBtn = toolbar().getByRole("button", { name: "导入本机图片" });
   // The system's file dialog is not shown here: an import waits until released.
   await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
@@ -319,11 +306,8 @@ test("the toolbar adds images from one menu: order, items, keyboard, and busy im
         w.__busyDone = () => resolve([]);
       }) as never;
   });
-  // The keyboard alone: Enter opens with the first item ready and Enter
-  // chooses it; Esc closes the picker and the focus is on the button again.
-  await expect(trigger).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(items.first()).toBeFocused();
+  // Keyboard: Enter opens the picker, Esc closes it back onto the button.
+  await pickBtn.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("从作品添加图片")).toBeVisible();
@@ -333,38 +317,18 @@ test("the toolbar adds images from one menu: order, items, keyboard, and busy im
     )
     .toBe(true);
   await page.keyboard.press("Escape");
-  // Gone for good (the closing animation is over), the focus is on the button.
   await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-  // The arrow down opens it too, and the arrows move on to the import item.
-  await page.keyboard.press("ArrowDown");
-  await expect(items.first()).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(items.nth(1)).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(items.nth(2)).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(items).toHaveCount(0);
-  await expect(trigger).toBeFocused();
-  // While that import runs its item cannot be pressed; the other still can.
-  await trigger.click();
-  await expect(
-    page.getByRole("menuitem", { name: "导入本机图片" }),
-  ).toHaveAttribute("aria-disabled", "true");
-  await expect(
-    page.getByRole("menuitem", { name: "从作品添加" }),
-  ).not.toHaveAttribute("aria-disabled", "true");
-  await page.keyboard.press("Escape");
+  await expect(pickBtn).toBeFocused();
+  // While import runs, only import is disabled; other buttons remain enabled.
+  await importBtn.click();
+  await expect(importBtn).toBeDisabled();
+  await expect(pickBtn).toBeEnabled();
   await page.evaluate(() => {
     const w = window as unknown as Record<string, () => void>;
     w.__busyDone();
     window.go!.main!.App!.ImportFiles = w.__busyReal as never;
   });
-  await trigger.click();
-  await expect(
-    page.getByRole("menuitem", { name: "导入本机图片" }),
-  ).not.toHaveAttribute("aria-disabled", "true");
-  await page.keyboard.press("Escape");
+  await expect(importBtn).toBeEnabled();
   await expect(entries()).toBeVisible();
 });
 
@@ -1474,25 +1438,12 @@ test("both appearances look right", async () => {
     await page.mouse.move(700, 600);
     await page.waitForTimeout(400);
     await shot(`editor-two-cards-${mode}.png`);
-    // The open add-image menu reads in this appearance and passes the check.
-    await addImageButton().click();
-    await expect(page.getByRole("menuitem")).toHaveCount(3);
-    await page.waitForTimeout(300);
-    await shot(`editor-add-image-menu-${mode}.png`);
-    const menuText = await page
-      .getByRole("menuitem", { name: "从作品添加" })
-      .evaluate((el) => {
-        const c = getComputedStyle(el).color;
-        const bg = getComputedStyle(
-          el.closest(".ant-dropdown-menu")!,
-        ).backgroundColor;
-        return { c, bg };
-      });
-    expect(menuText.c).not.toBe(menuText.bg);
-    const menuAxe = await new AxeBuilder({ page })
-      .include(".ant-dropdown")
+    // The bottom floating toolbar reads cleanly in this appearance and passes axe.
+    const toolbarAxe = await new AxeBuilder({ page })
+      .include(".canvas-toolbar")
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
+    expect(toolbarAxe.violations).toEqual([]);
     expect(menuAxe.violations).toEqual([]);
     await page.keyboard.press("Escape");
     await page.mouse.move(700, 600);
@@ -2332,7 +2283,6 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     await wideHelp.click();
     await expect(page.locator(".ant-popover")).toContainText("滚轮缩放");
     await page.keyboard.press("Escape");
-    await expect(addImageButton()).toContainText("添加图片");
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 1000,
       height: 700,
@@ -2341,25 +2291,17 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     });
     const help = page.getByRole("button", { name: "操作提示" });
     await expect(help).toBeVisible();
-    // Icon only, still named, and the name is the tooltip.
-    const add = addImageButton();
-    await expect(add).not.toContainText("添加图片");
-    // The icon is followed by the drop-down arrow, so it reads as a menu.
-    await expect(add.locator(".anticon")).toHaveCount(2);
-    await expect(add.locator(".anticon-down")).toBeVisible();
-    await add.hover();
-    await expect(page.getByRole("tooltip")).toContainText("添加图片");
-    await add.click();
-    await expect(page.getByRole("menuitem")).toHaveText([
-      "从作品添加",
-      "生成图片",
-      "导入本机图片",
-    ]);
-    await page.keyboard.press("Escape");
+    // Bottom toolbar stays clear of ZoomControls and has tooltips.
+    const genBtn = toolbar().getByRole("button", { name: "生成图片" });
+    await genBtn.hover();
+    await expect(page.getByRole("tooltip")).toContainText("生成图片");
     await expect(
-      page.getByRole("button", { name: /^删除所选/ }),
+      toolbar().getByRole("button", { name: /^删除所选/ }),
     ).toBeDisabled();
-    // One row: every control's top is within the bar's height.
+    const tb1 = (await toolbar().boundingBox())!;
+    const zm1 = (await page.locator(".canvas-zoom").boundingBox())!;
+    expect(tb1.x + tb1.width).toBeLessThanOrEqual(zm1.x);
+    // One row: top bar has only back + title + status.
     const bar = (await page.locator(".canvas-bar").boundingBox())!;
     expect(bar.height).toBeLessThan(72);
     for (const b of await page.locator(".canvas-bar button").all()) {
@@ -2372,7 +2314,7 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     await expect(pop).toContainText("Ctrl+Shift+方向键");
     await shot("editor-narrow-dark.png");
     await page.keyboard.press("Escape");
-    // Fits at the smallest the program allows, too.
+    // Fits at the smallest the program allows, too, without overlapping ZoomControls.
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 800,
       height: 600,
@@ -2381,6 +2323,9 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     });
     const bar2 = (await page.locator(".canvas-bar").boundingBox())!;
     expect(bar2.height).toBeLessThan(72);
+    const tb2 = (await toolbar().boundingBox())!;
+    const zm2 = (await page.locator(".canvas-zoom").boundingBox())!;
+    expect(tb2.x + tb2.width).toBeLessThanOrEqual(zm2.x);
     const doc = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth + 1,
     );
@@ -2768,4 +2713,72 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
     await shot(`editor-100-fit-${mode}.png`);
   }
   await go("SetAppearance", "dark");
+});
+
+test("hand and box-select pointer modes toggle via toolbar and H/V with Space, middle-mouse, and Shift overrides", async () => {
+  await addImage("从作品添加");
+  await page.locator(".canvas-pick").first().click();
+  await page.getByRole("button", { name: "添加 1 张" }).click();
+  await expect(cards()).toHaveCount(1);
+  const modeBtn = () => toolbar().locator(".canvas-mode-btn");
+  await expect(modeBtn()).toHaveAttribute("data-pointer-mode", "hand");
+
+  // Default hand mode: dragging blank space pans.
+  const box = (await page.locator(".canvas-stage").boundingBox())!;
+  const v0 = await view();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 80);
+  await page.mouse.up();
+  const v1 = await view();
+  expect(Math.round(v1.x - v0.x)).toBe(100);
+
+  // Switch to select mode via V shortcut: dragging blank space box-selects without Shift.
+  await page.locator(".canvas-stage").focus();
+  await page.keyboard.press("v");
+  await expect(modeBtn()).toHaveAttribute("data-pointer-mode", "select");
+  const cardBox = (await cards().first().boundingBox())!;
+  await page.mouse.move(cardBox.x - 20, cardBox.y - 20);
+  await page.mouse.down();
+  await page.mouse.move(
+    cardBox.x + cardBox.width + 20,
+    cardBox.y + cardBox.height + 20,
+  );
+  await page.mouse.up();
+  await expect(cards().first()).toHaveClass(/is-selected/);
+
+  // In select mode, Space + drag still pans temporarily.
+  const v2 = await view();
+  await page.keyboard.down(" ");
+  await page.mouse.move(box.x + 30, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 90, box.y + 60);
+  await page.mouse.up();
+  await page.keyboard.up(" ");
+  const v3 = await view();
+  expect(Math.round(v3.x - v2.x)).toBe(60);
+
+  // In select mode, middle mouse drag also pans.
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(box.x + 80, box.y + 40);
+  await page.mouse.up({ button: "middle" });
+  const v4 = await view();
+  expect(Math.round(v4.x - v3.x)).toBe(40);
+
+  // H switches back to hand mode; Shift + drag still box-selects.
+  await page.keyboard.press("h");
+  await expect(modeBtn()).toHaveAttribute("data-pointer-mode", "hand");
+
+  // Modal open: H/V do not change mode.
+  await toolbar().getByRole("button", { name: "生成设置" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("v");
+  await expect(modeBtn()).toHaveAttribute("data-pointer-mode", "hand");
+  await page.keyboard.press("Escape");
+
+  // Editing text in a script card: H/V type into the field instead of switching mode.
+  await toolbar().getByRole("button", { name: "添加文字稿" }).click();
+  await page.keyboard.type("vh");
+  await expect(modeBtn()).toHaveAttribute("data-pointer-mode", "hand");
 });

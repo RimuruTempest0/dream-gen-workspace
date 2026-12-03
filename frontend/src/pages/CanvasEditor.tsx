@@ -32,7 +32,6 @@ import {
   App as AntApp,
   Alert,
   Button,
-  Dropdown,
   Modal,
   Popover,
   Select,
@@ -44,7 +43,6 @@ import {
   CheckOutlined,
   DeleteOutlined,
   DisconnectOutlined,
-  DownOutlined,
   ExpandOutlined,
   FileAddOutlined,
   LinkOutlined,
@@ -53,7 +51,6 @@ import {
   PictureOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
-  SettingOutlined,
   ThunderboltOutlined,
   UploadOutlined,
   WarningOutlined,
@@ -130,6 +127,12 @@ import {
   type SaveState,
 } from "../canvas/useCanvasSaver";
 import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
+import {
+  resolveBlankPointerAction,
+  resolvePointerShortcut,
+  toolbarLayout,
+  type PointerMode,
+} from "../canvas/toolbar";
 import {
   CanvasCardView,
   type FilmInfo,
@@ -349,6 +352,72 @@ function TurnArrow({ redo }: { redo?: boolean }) {
   );
 }
 
+/** Hand (pan) pointer mode icon. */
+function HandIcon() {
+  return (
+    <span className="anticon canvas-icon" role="img" aria-hidden="true">
+      <svg
+        viewBox="0 0 16 16"
+        width="1em"
+        height="1em"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M6.2 7.5V3.1a.9.9 0 0 1 1.8 0v3.4" />
+        <path d="M8 6.5V2.4a.9.9 0 0 1 1.8 0v4.3" />
+        <path d="M9.8 6.7V3.3a.9.9 0 0 1 1.8 0v4.8" />
+        <path d="M11.6 7.7V5.1a.9.9 0 0 1 1.8 0v4.5c0 2.7-1.9 4.5-4.4 4.5-1.9 0-3.3-.9-4.3-2.5L3 8.9a.9.9 0 0 1 1.5-.9L6.2 10V7.5Z" />
+      </svg>
+    </span>
+  );
+}
+
+/** Box-select pointer mode icon. */
+function SelectPointerIcon() {
+  return (
+    <span className="anticon canvas-icon" role="img" aria-hidden="true">
+      <svg
+        viewBox="0 0 16 16"
+        width="1em"
+        height="1em"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3.2 2.2 12.6 7.5l-4.2 1.1-1.9 4-3.3-10.4Z" />
+      </svg>
+    </span>
+  );
+}
+
+/** Palette icon for generation settings. */
+function PaletteIcon() {
+  return (
+    <span className="anticon canvas-icon" role="img" aria-hidden="true">
+      <svg
+        viewBox="0 0 16 16"
+        width="1em"
+        height="1em"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M8 2a6 6 0 1 0 0 12c1.1 0 1.8-.6 1.8-1.5 0-.5-.2-.9-.5-1.2-.3-.3-.1-.8.4-.8h1.3A3 3 0 0 0 14 7.5C14 4.4 11.3 2 8 2Z" />
+        <circle cx="5.2" cy="7.2" r=".7" fill="currentColor" stroke="none" />
+        <circle cx="7.4" cy="4.9" r=".7" fill="currentColor" stroke="none" />
+        <circle cx="10.4" cy="5.6" r=".7" fill="currentColor" stroke="none" />
+      </svg>
+    </span>
+  );
+}
+
 const SaveStatus = memo(function SaveStatus({
   state,
   onRetry,
@@ -448,6 +517,7 @@ function SelectionAnnouncement({
 }
 
 const ZoomControls = memo(function ZoomControls({
+  wrapRef,
   percent,
   help,
   onOut,
@@ -455,6 +525,7 @@ const ZoomControls = memo(function ZoomControls({
   onFit,
   onReset,
 }: {
+  wrapRef?: React.Ref<HTMLDivElement>;
   percent: number;
   help: ReactNode;
   onOut: () => void;
@@ -465,6 +536,7 @@ const ZoomControls = memo(function ZoomControls({
   const { t } = useI18n();
   return (
     <div
+      ref={wrapRef}
       className="canvas-zoom"
       role="group"
       aria-label={t("canvas.zoom.group")}
@@ -514,6 +586,7 @@ function Shortcuts({ className }: { className?: string }) {
   const { t } = useI18n();
   return (
     <ul className={className} aria-label={t("canvas.hint.label")}>
+      <li>{t("canvas.hint.mode")}</li>
       <li>{t("canvas.hint.zoom")}</li>
       <li>{t("canvas.hint.pan")}</li>
       <li>{t("canvas.hint.box")}</li>
@@ -584,6 +657,8 @@ type Gesture =
       wy: number;
       last: Pt;
       base: Set<string>;
+      moved: boolean;
+      clearOnClick: boolean;
     };
 
 const same = (a: Set<string>, b: Set<string>) =>
@@ -622,6 +697,9 @@ function Editor({
   // Zoom at rest: cards pick their image size from it, not from the zoom in motion.
   const [rest, setRest] = useState(view.current.k);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [pointerMode, setPointerMode] = useState<PointerMode>("hand");
+  const pointerModeRef = useRef<PointerMode>("hand");
+  pointerModeRef.current = pointerMode;
   const [panMode, setPanMode] = useState(false);
   const [gesturing, setGesturing] = useState<
     "" | "pan" | "drag" | "resize" | "box"
@@ -1180,41 +1258,28 @@ function Editor({
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
     if (assets?.length) addAssets(assets);
   };
-  // The toolbar's 添加图片 menu, top to bottom. Another way of getting a picture
-  // onto the canvas is one more entry here.
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const addButton = useRef<HTMLButtonElement>(null);
-  const addImageItems: {
-    key: string;
-    icon: ReactNode;
-    label: string;
-    disabled?: boolean;
-    run: () => void;
-  }[] = [
-    {
-      key: "works",
-      icon: <PictureOutlined aria-hidden="true" />,
-      label: t("canvas.add"),
-      run: () => setPicker(true),
-    },
-    {
-      key: "generate",
-      icon: <ThunderboltOutlined aria-hidden="true" />,
-      label: t("canvas.generateImage"),
-      run: () => void openGenerate(),
-    },
-    {
-      key: "import",
-      icon: actions.busy ? (
-        <LoadingOutlined aria-hidden="true" />
-      ) : (
-        <UploadOutlined aria-hidden="true" />
-      ),
-      label: t("canvas.import"),
-      disabled: actions.busy,
-      run: () => void importLocal(),
-    },
-  ];
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<HTMLDivElement>(null);
+  const [barWidths, setBarWidths] = useState({ toolbar: 0, zoom: 0 });
+  useLayoutEffect(() => {
+    const tb = toolbarRef.current;
+    const zm = zoomRef.current;
+    if (!tb && !zm) return;
+    const measure = () => {
+      const toolbar = tb ? Math.ceil(tb.getBoundingClientRect().width) : 0;
+      const zoom = zm ? Math.ceil(zm.getBoundingClientRect().width) : 0;
+      setBarWidths((prev) =>
+        prev.toolbar === toolbar && prev.zoom === zoom
+          ? prev
+          : { toolbar, zoom },
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (tb) ro.observe(tb);
+    if (zm) ro.observe(zm);
+    return () => ro.disconnect();
+  }, []);
 
   // ---- 文字稿 and 镜头: editing ----
   /** The shots of a script that is being split again are about to be replaced. */
@@ -2849,6 +2914,19 @@ function Editor({
       const target = e.target as Element;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const nextPointerMode = resolvePointerShortcut({
+        key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        editing: false,
+        modalOpen: !!document.querySelector(".ant-modal-wrap"),
+      });
+      if (nextPointerMode) {
+        e.preventDefault();
+        setPointerMode(nextPointerMode);
+        return;
+      }
       const onCard = target.closest<HTMLElement>("[data-card]");
       if (key === "Enter" && onCard && !target.closest("button, a")) {
         // On a 文字稿 or 镜头 card Enter edits its text (Space selects it).
@@ -3143,23 +3221,35 @@ function Editor({
         toggleOff,
         only,
       };
-    } else if (e.shiftKey) {
-      g = {
-        kind: "box",
-        ...origin,
-        wx: w.x,
-        wy: w.y,
-        base: new Set(live.current.selected),
-      };
     } else {
-      g = {
-        kind: "pan",
-        ...origin,
-        wx: w.x,
-        wy: w.y,
-        moved: false,
-        clearOnClick: true,
-      };
+      const blank = resolveBlankPointerAction({
+        pointerMode: pointerModeRef.current,
+        shiftKey: e.shiftKey,
+        spaceHeld: space.current,
+        middleButton: e.button === 1,
+      });
+      if (blank.kind === "box") {
+        g = {
+          kind: "box",
+          ...origin,
+          wx: w.x,
+          wy: w.y,
+          base: blank.replaceSelection
+            ? new Set()
+            : new Set(live.current.selected),
+          moved: false,
+          clearOnClick: blank.replaceSelection,
+        };
+      } else {
+        g = {
+          kind: "pan",
+          ...origin,
+          wx: w.x,
+          wy: w.y,
+          moved: false,
+          clearOnClick: true,
+        };
+      }
     }
     gesture.current = g;
     el.setPointerCapture(e.pointerId);
@@ -3238,6 +3328,8 @@ function Editor({
         if (base) el.style.setProperty("--s", String(g.now.w / base));
       }
     } else if (g.kind === "box") {
+      if (!g.moved && slow) return;
+      g.moved = true;
       const from = screenOf({ x: g.wx, y: g.wy });
       const r = rectFrom(from, p);
       const b = boxEl.current;
@@ -3343,6 +3435,13 @@ function Editor({
       }
     } else if (g.kind === "box") {
       if (boxEl.current) boxEl.current.hidden = true;
+      if (
+        !g.moved &&
+        g.clearOnClick &&
+        !cancelled &&
+        live.current.selected.size
+      )
+        select(new Set());
     }
   }
 
@@ -3635,15 +3734,27 @@ function Editor({
 
   const stageClass =
     "canvas-stage" +
+    (pointerMode === "select" ? " is-select-mode" : "") +
     (panMode ? " is-space" : "") +
     (gesturing === "pan" ? " is-panning" : "");
   const removeLabel = selected.size
     ? t("canvas.removeCards", { count: selected.size })
     : t("canvas.remove");
-  // Narrow: the buttons keep only their icons (the label is the tooltip and the
-  // accessible name). The shortcuts are always behind the "?" button.
-  const label = (text: string) => (narrow ? undefined : text);
-  const tip = (text: string) => (narrow ? text : undefined);
+  const bottomLayout = toolbarLayout({
+    stageWidth: size.w,
+    toolbarWidth: barWidths.toolbar,
+    zoomWidth: barWidths.zoom,
+  });
+  const toolbarStyle: CSSProperties | undefined =
+    bottomLayout.mode === "left"
+      ? {
+          left: bottomLayout.left,
+          transform: "none",
+          maxWidth: bottomLayout.maxWidth,
+        }
+      : undefined;
+  const toolbarClass =
+    "canvas-toolbar" + (bottomLayout.compact ? " is-compact" : "");
   // The same element until the width class or the language changes, so the
   // memoised zoom controls are not drawn again for every frame of a pan.
   const help = useMemo(
@@ -3695,131 +3806,6 @@ function Editor({
             {saver.name}
           </h1>
           <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
-        </div>
-        <div className="canvas-bar-actions">
-          <Tooltip title={tip(t("canvas.addImage"))}>
-            <Dropdown
-              trigger={["click"]}
-              placement="bottomLeft"
-              open={addMenuOpen}
-              onOpenChange={setAddMenuOpen}
-              // Enter or Space opens it with the first item ready, then the
-              // arrows move and Enter chooses; Esc closes it back on the button.
-              autoFocus
-              menu={{
-                items: addImageItems.map((item) => ({
-                  key: item.key,
-                  icon: item.icon,
-                  label: item.label,
-                  disabled: item.disabled,
-                })),
-                onClick: ({ key }) => {
-                  setAddMenuOpen(false);
-                  const item = addImageItems.find((i) => i.key === key);
-                  // The keyboard stays on the button (a dialog the item opens
-                  // gives it back there when it closes). Not inside this key
-                  // press: the Enter that chose the item would then press the
-                  // button too and open the menu again.
-                  window.setTimeout(() => {
-                    addButton.current?.focus({ preventScroll: true });
-                    item?.run();
-                  }, 0);
-                },
-              }}
-            >
-              <Button
-                ref={addButton}
-                icon={<PictureOutlined aria-hidden="true" />}
-                aria-label={t("canvas.addImage")}
-                aria-haspopup="menu"
-                aria-expanded={addMenuOpen}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown" && !addMenuOpen) {
-                    e.preventDefault();
-                    setAddMenuOpen(true);
-                  }
-                }}
-              >
-                {label(t("canvas.addImage"))}
-                <DownOutlined className="canvas-add-caret" aria-hidden="true" />
-              </Button>
-            </Dropdown>
-          </Tooltip>
-          <Tooltip title={tip(t("canvas.addScript"))}>
-            <Button
-              icon={<FileAddOutlined aria-hidden="true" />}
-              aria-label={t("canvas.addScript")}
-              data-onboarding="add-script"
-              onClick={() => addScript()}
-            >
-              {label(t("canvas.addScript"))}
-            </Button>
-          </Tooltip>
-          <Tooltip title={tip(t("canvas.imageSettings"))}>
-            <Button
-              icon={<SettingOutlined aria-hidden="true" />}
-              aria-label={t("canvas.imageSettings")}
-              onClick={() => void openSettings()}
-            >
-              {label(t("canvas.imageSettings"))}
-            </Button>
-          </Tooltip>
-          <span className="canvas-bar-sep" aria-hidden="true" />
-          <Tooltip title={t("canvas.undo")}>
-            <Button
-              type="text"
-              icon={<TurnArrow />}
-              aria-label={t("canvas.undo")}
-              disabled={!steps.undo}
-              onClick={doUndo}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.redo")}>
-            <Button
-              type="text"
-              icon={<TurnArrow redo />}
-              aria-label={t("canvas.redo")}
-              disabled={!steps.redo}
-              onClick={doRedo}
-            />
-          </Tooltip>
-          {linkSpec && (
-            <Tooltip title={tip(linkText(linkSpec.role, !!linkNow))}>
-              <Button
-                type="text"
-                icon={
-                  linkNow ? (
-                    <DisconnectOutlined aria-hidden="true" />
-                  ) : (
-                    <LinkOutlined aria-hidden="true" />
-                  )
-                }
-                aria-label={linkText(linkSpec.role, !!linkNow)}
-                onClick={toggleLink}
-              >
-                {label(linkText(linkSpec.role, !!linkNow))}
-              </Button>
-            </Tooltip>
-          )}
-          <Tooltip
-            title={
-              narrow
-                ? `${removeLabel} - ${t("canvas.removeNote")}`
-                : t("canvas.removeNote")
-            }
-          >
-            <Button
-              danger
-              type="text"
-              className="canvas-remove"
-              icon={<DeleteOutlined aria-hidden="true" />}
-              aria-label={removeLabel}
-              disabled={!selected.size}
-              onClick={removeSelected}
-            >
-              {label(removeLabel)}
-            </Button>
-          </Tooltip>
         </div>
       </header>
       {pollError && (
@@ -4023,7 +4009,145 @@ function Editor({
             </div>
           )}
         </div>
+        <div
+          ref={toolbarRef}
+          className={toolbarClass}
+          style={toolbarStyle}
+          role="toolbar"
+          aria-label={t("canvas.toolbar.label")}
+        >
+          <Tooltip
+            title={t(
+              pointerMode === "hand"
+                ? "canvas.mode.handHint"
+                : "canvas.mode.selectHint",
+            )}
+          >
+            <Button
+              type="text"
+              className="canvas-mode-btn is-active"
+              data-pointer-mode={pointerMode}
+              icon={
+                pointerMode === "hand" ? <HandIcon /> : <SelectPointerIcon />
+              }
+              aria-label={t(
+                pointerMode === "hand"
+                  ? "canvas.mode.hand"
+                  : "canvas.mode.select",
+              )}
+              aria-pressed={pointerMode === "select"}
+              onClick={() =>
+                setPointerMode((m) => (m === "hand" ? "select" : "hand"))
+              }
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.undo.tip")}>
+            <Button
+              type="text"
+              icon={<TurnArrow />}
+              aria-label={t("canvas.undo")}
+              disabled={!steps.undo}
+              onClick={doUndo}
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.redo.tip")}>
+            <Button
+              type="text"
+              icon={<TurnArrow redo />}
+              aria-label={t("canvas.redo")}
+              disabled={!steps.redo}
+              onClick={doRedo}
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.zoom.fitTip")}>
+            <Button
+              type="text"
+              icon={<ExpandOutlined aria-hidden="true" />}
+              aria-label={t("canvas.zoom.fit")}
+              onClick={zoomFit}
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.import")}>
+            <Button
+              type="text"
+              icon={
+                actions.busy ? (
+                  <LoadingOutlined aria-hidden="true" />
+                ) : (
+                  <UploadOutlined aria-hidden="true" />
+                )
+              }
+              aria-label={t("canvas.import")}
+              disabled={actions.busy}
+              onClick={() => void importLocal()}
+            />
+          </Tooltip>
+          <span className="canvas-toolbar-sep" aria-hidden="true" />
+          <Tooltip title={t("canvas.addScript")}>
+            <Button
+              type="text"
+              icon={<FileAddOutlined aria-hidden="true" />}
+              aria-label={t("canvas.addScript")}
+              data-onboarding="add-script"
+              onClick={() => addScript()}
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.add")}>
+            <Button
+              type="text"
+              icon={<PictureOutlined aria-hidden="true" />}
+              aria-label={t("canvas.add")}
+              onClick={() => setPicker(true)}
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.generateImage")}>
+            <Button
+              type="text"
+              icon={<ThunderboltOutlined aria-hidden="true" />}
+              aria-label={t("canvas.generateImage")}
+              onClick={() => void openGenerate()}
+            />
+          </Tooltip>
+          <span className="canvas-toolbar-sep" aria-hidden="true" />
+          {linkSpec && (
+            <Tooltip title={linkText(linkSpec.role, !!linkNow)}>
+              <Button
+                type="text"
+                icon={
+                  linkNow ? (
+                    <DisconnectOutlined aria-hidden="true" />
+                  ) : (
+                    <LinkOutlined aria-hidden="true" />
+                  )
+                }
+                aria-label={linkText(linkSpec.role, !!linkNow)}
+                onClick={toggleLink}
+              />
+            </Tooltip>
+          )}
+          <Tooltip title={`${removeLabel} - ${t("canvas.removeNote")}`}>
+            <Button
+              danger
+              type="text"
+              className="canvas-remove"
+              icon={<DeleteOutlined aria-hidden="true" />}
+              aria-label={removeLabel}
+              disabled={!selected.size}
+              onClick={removeSelected}
+            />
+          </Tooltip>
+          <span className="canvas-toolbar-sep" aria-hidden="true" />
+          <Tooltip title={t("canvas.imageSettings")}>
+            <Button
+              type="text"
+              icon={<PaletteIcon />}
+              aria-label={t("canvas.imageSettings")}
+              onClick={() => void openSettings()}
+            />
+          </Tooltip>
+        </div>
         <ZoomControls
+          wrapRef={zoomRef}
           percent={percent}
           help={help}
           onOut={zoomOut}

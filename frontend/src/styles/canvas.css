@@ -203,6 +203,10 @@
 .canvas-stage:focus-visible {
   outline-offset: -4px;
 }
+.canvas-stage.is-select-mode:not(.is-space):not(.is-panning),
+.canvas-stage.is-select-mode:not(.is-space):not(.is-panning) * {
+  cursor: crosshair;
+}
 .canvas-stage.is-space,
 .canvas-stage.is-space * {
   cursor: grab;
@@ -452,6 +456,72 @@
   min-width: 34px;
   padding-inline: 8px;
 }
+/* Bottom centered floating pill toolbar (0.9.11). */
+.canvas-toolbar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--overlay);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  transform: translateX(-50%);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+.canvas-toolbar .ant-btn {
+  flex: 0 0 auto;
+  min-width: 34px;
+  height: 34px;
+  padding-inline: 8px;
+  border-radius: 999px;
+}
+.canvas-toolbar.is-compact {
+  gap: 1px;
+  padding: 3px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.canvas-toolbar.is-compact .ant-btn {
+  min-width: 28px;
+  height: 30px;
+  padding-inline: 5px;
+}
+.canvas-toolbar-sep {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 1px;
+  margin: 6px 4px;
+  background: var(--border);
+}
+.canvas-toolbar .canvas-mode-btn.is-active {
+  background: var(--soft);
+  color: var(--text);
+}
+.canvas-toolbar .canvas-mode-btn[data-pointer-mode="select"],
+.canvas-toolbar .canvas-mode-btn[data-pointer-mode="select"]:hover {
+  background: var(--primary);
+  color: var(--background);
+}
+.canvas-toolbar .canvas-remove.ant-btn:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 38%, transparent);
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-toolbar,
+  .canvas-toolbar .ant-btn {
+    transition: none;
+  }
+}
 /* One-time tips (0.9.6): a small bubble that never takes the pointer. */
 .canvas-tip-layer {
   position: absolute;
@@ -637,6 +707,7 @@
     outline-color: Highlight;
   }
   .canvas-card,
+  .canvas-toolbar,
   .canvas-zoom,
   .canvas-tip {
     border-color: CanvasText;

@@ -978,7 +978,7 @@ test("both appearances and the five languages, with the accessibility check", as
     const chrome = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          ".canvas-bar-actions *, .canvas-status *, .doc-head *, .doc-label *, .doc-foot *, .doc-clip-play, .doc-clip-chip",
+          ".canvas-toolbar *, .canvas-status *, .doc-head *, .doc-label *, .doc-foot *, .doc-clip-play, .doc-clip-chip",
         ),
       ]
         .filter((e) => e.children.length === 0)

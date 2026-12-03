@@ -71,13 +71,9 @@ const saved = () =>
 const imageCards = () => page.locator(".canvas-card:not(.is-doc)");
 const slots = () => page.locator(".canvas-slot");
 const dialog = () => page.getByRole("dialog");
-const bar = () => page.locator(".canvas-bar");
-async function openMenu() {
-  await bar().getByRole("button", { name: "添加图片" }).click();
-}
+const toolbar = () => page.locator(".canvas-toolbar");
 async function openGenerate() {
-  await openMenu();
-  await page.getByRole("menuitem", { name: "生成图片" }).click();
+  await toolbar().getByRole("button", { name: "生成图片" }).click();
   await expect(dialog()).toBeVisible();
 }
 async function openEditor() {
@@ -216,11 +212,8 @@ test.afterAll(async () => {
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
-test("生成图片 is the second item of the menu and opens a window with the defaults", async () => {
-  await openMenu();
-  const items = page.getByRole("menuitem");
-  await expect(items).toHaveText(["从作品添加", "生成图片", "导入本机图片"]);
-  await page.getByRole("menuitem", { name: "生成图片" }).click();
+test("生成图片 is a direct button in the bottom toolbar and opens a window with the defaults", async () => {
+  await toolbar().getByRole("button", { name: "生成图片" }).click();
   await expect(dialog()).toBeVisible();
   await expect(dialog()).toContainText("生成图片");
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
@@ -253,7 +246,9 @@ test("生成图片 is the second item of the menu and opens a window with the de
   await page.keyboard.press("Escape");
   await expect(dialog()).toBeHidden();
   // The keyboard is back on the button, and nothing was asked or written.
-  await expect(bar().getByRole("button", { name: "添加图片" })).toBeFocused();
+  await expect(
+    toolbar().getByRole("button", { name: "生成图片" }),
+  ).toBeFocused();
   expect(imageRequests).toHaveLength(0);
   await saved();
   expect((await stored()).generations ?? []).toHaveLength(0);
