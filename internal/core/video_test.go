@@ -1176,19 +1176,36 @@ func TestSaveClipFrameKeepsAJPEGInTheCanvasProject(t *testing.T) {
 	}
 	var b bytes.Buffer
 	jpeg.Encode(&b, img, nil)
-	a, e := s.SaveClipFrame(c.ID, 2, "data:image/jpeg;base64,"+base64.StdEncoding.EncodeToString(b.Bytes()))
+	encoded := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
+	// Empty kind defaults to "last" for backwards compatibility.
+	a, e := s.SaveClipFrame(c.ID, 2, encoded, "")
 	if e != nil || a.ProjectID != c.ProjectID || a.Width != 90 || a.Height != 160 || !strings.Contains(a.Name, "2") || !strings.HasSuffix(a.Name, ".jpg") {
 		t.Fatalf("%+v %v", a, e)
 	}
 	if r := getMedia(s, "GET", "/media/"+a.ID+"?size=full"); r.Code != 200 {
 		t.Fatal(r.Code)
 	}
+	aLast, e := s.SaveClipFrame(c.ID, 2, encoded, "last")
+	if e != nil || aLast.Name != a.Name {
+		t.Fatalf("explicit last should match empty kind: %+v vs %+v, err=%v", aLast, a, e)
+	}
+	aFirst, e := s.SaveClipFrame(c.ID, 2, encoded, "first")
+	if e != nil || aFirst.ProjectID != c.ProjectID || !strings.Contains(aFirst.Name, "2") || !strings.HasSuffix(aFirst.Name, ".jpg") || aFirst.Name == aLast.Name {
+		t.Fatalf("first frame asset: %+v %v", aFirst, e)
+	}
+	aCurrent, e := s.SaveClipFrame(c.ID, 2, encoded, "current")
+	if e != nil || aCurrent.ProjectID != c.ProjectID || !strings.Contains(aCurrent.Name, "2") || !strings.HasSuffix(aCurrent.Name, ".jpg") || aCurrent.Name == aLast.Name || aCurrent.Name == aFirst.Name {
+		t.Fatalf("current frame asset: %+v %v", aCurrent, e)
+	}
+	if _, e = s.SaveClipFrame(c.ID, 2, encoded, "middle"); e == nil {
+		t.Fatal("unknown frame kind was accepted")
+	}
 	for name, data := range map[string]string{"empty": "", "not base64": "@@@", "not an image": base64.StdEncoding.EncodeToString([]byte("hello")), "png": base64.StdEncoding.EncodeToString(tinyPNG())} {
-		if _, e = s.SaveClipFrame(c.ID, 1, data); e == nil {
+		if _, e = s.SaveClipFrame(c.ID, 1, data, "last"); e == nil {
 			t.Error(name, "was kept")
 		}
 	}
-	if _, e = s.SaveClipFrame("nowhere", 1, base64.StdEncoding.EncodeToString(b.Bytes())); e == nil {
+	if _, e = s.SaveClipFrame("nowhere", 1, base64.StdEncoding.EncodeToString(b.Bytes()), "first"); e == nil {
 		t.Fatal("a frame of a missing canvas was kept")
 	}
 }

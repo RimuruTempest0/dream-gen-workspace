@@ -13,6 +13,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { placeCards, type Rect } from "./geometry";
+import type { FrameKind } from "./frame";
 
 export const SCRIPT_MAX = 3000;
 export const LOOK_MAX = 1000;
@@ -1195,6 +1196,82 @@ export function nextShotOf(cards: CanvasCard[], shot: CanvasShotCard) {
   return shotsOf(cards, shot.scriptID).find((c) => c.order === shot.order + 1);
 }
 
+/** Only the last frame of a shot with a following shot auto-links as a reference. */
+export function shouldAutoLinkFrame(kind: FrameKind, hasNext: boolean) {
+  return kind === "last" && hasNext;
+}
+
+/** Desired center for a captured frame card before collision avoidance. */
+export function frameCardCenter(
+  shot: CanvasShotCard,
+  next: CanvasShotCard | undefined,
+  kind: FrameKind,
+  size: { w: number; h: number },
+): { x: number; y: number } {
+  if (shouldAutoLinkFrame(kind, Boolean(next)) && next) {
+    return { x: next.x + next.w / 2, y: next.y - size.h / 2 - 32 };
+  }
+  return {
+    x: shot.x + shot.w + SHOT_GAP + size.w / 2,
+    y: shot.y + size.h / 2,
+  };
+}
+
+/** Place a captured frame card near the next shot (when auto-linked) or beside this shot. */
+export function placeFrameCard(
+  shot: CanvasShotCard,
+  next: CanvasShotCard | undefined,
+  kind: FrameKind,
+  size: { w: number; h: number },
+  existing: Rect[],
+): { x: number; y: number } {
+  const center = frameCardCenter(shot, next, kind, size);
+  return placeCards([size], center, existing, size.w * 2)[0];
+}
+
+/**
+ * The document with a picture cut out of a clip put on the canvas: linked as a
+ * 参考图 to the next shot when kind is "last" and a next shot exists, otherwise
+ * placed as an independent image card. Always one step in the undo history.
+ */
+export function addFrameCard(
+  doc: Doc,
+  shotID: string,
+  kind: FrameKind,
+  card: {
+    id: string;
+    assetID: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  },
+  linkID: string,
+): { doc: Doc; to?: CanvasShotCard } | null {
+  const shot = doc.cards.find((c) => c.id === shotID);
+  if (!shot || shot.kind !== "shot") return null;
+  if (doc.cards.length + 1 > MAX_CARDS) return null;
+  const next = nextShotOf(doc.cards, shot);
+  if (shouldAutoLinkFrame(kind, Boolean(next)) && next) {
+    return {
+      to: next,
+      doc: {
+        cards: [...doc.cards, { ...card, kind: "image" }],
+        links: [
+          ...doc.links,
+          { id: linkID, from: card.id, to: next.id, role: "reference" },
+        ],
+      },
+    };
+  }
+  return {
+    doc: {
+      cards: [...doc.cards, { ...card, kind: "image" }],
+      links: doc.links,
+    },
+  };
+}
+
 /**
  * The document with a picture cut out of a clip put on the canvas, linked as a
  * 参考图 to the next shot: one image card and one link, so one step in the undo
@@ -1213,20 +1290,9 @@ export function addLastFrame(
   },
   linkID: string,
 ): { doc: Doc; to: CanvasShotCard } | null {
-  const shot = doc.cards.find((c) => c.id === shotID);
-  if (!shot || shot.kind !== "shot") return null;
-  const to = nextShotOf(doc.cards, shot);
-  if (!to || doc.cards.length + 1 > MAX_CARDS) return null;
-  return {
-    to,
-    doc: {
-      cards: [...doc.cards, { ...card, kind: "image" }],
-      links: [
-        ...doc.links,
-        { id: linkID, from: card.id, to: to.id, role: "reference" },
-      ],
-    },
-  };
+  const res = addFrameCard(doc, shotID, "last", card, linkID);
+  if (!res?.to) return null;
+  return { doc: res.doc, to: res.to };
 }
 
 /** Yuan as an estimate shows them: two decimals, three for a few fen ("1.28", "0.064"). */

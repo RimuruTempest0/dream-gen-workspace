@@ -256,7 +256,7 @@ export function RevealFilm(arg1:string):Promise<void>;
 
 export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
 
-export function SaveClipFrame(arg1:string,arg2:number,arg3:string):Promise<core.Asset>;
+export function SaveClipFrame(arg1:string,arg2:number,arg3:string,arg4:string):Promise<core.Asset>;
 
 export function SaveConnection(arg1:core.ConnectionInput):Promise<core.Connection>;
 

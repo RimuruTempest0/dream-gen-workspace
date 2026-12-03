@@ -437,8 +437,8 @@ func (a *App) CanvasClipStates(requestIDs []string) ([]core.ClipState, error) {
 func (a *App) RetryClipDownload(requestID string) error {
 	return a.service.RetryClipDownload(requestID)
 }
-func (a *App) SaveClipFrame(canvasID string, order int, data string) (core.Asset, error) {
-	return a.service.SaveClipFrame(canvasID, order, data)
+func (a *App) SaveClipFrame(canvasID string, order int, data string, kind string) (core.Asset, error) {
+	return a.service.SaveClipFrame(canvasID, order, data, kind)
 }
 
 // 开发者模式 (0.9.9; see internal/core/developer_mode.go): the switch and the prompt

@@ -576,10 +576,22 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 // maxFrameBytes bounds a last frame sent by the page (a JPEG of one video frame).
 const maxFrameBytes = 8 << 20
 
-// SaveClipFrame keeps a picture the page cut out of a clip (its last frame) as an
-// image of the canvas's project, and returns it. data is the JPEG as base64 (a
-// data: address is accepted); order is the number of the shot it comes from.
-func (s *Service) SaveClipFrame(canvasID string, order int, data string) (Asset, error) {
+// SaveClipFrame keeps a picture the page cut out of a clip ("first", "current",
+// or "last"; empty defaults to "last") as an image of the canvas's project, and
+// returns it. data is the JPEG as base64 (a data: address is accepted); order is
+// the number of the shot it comes from.
+func (s *Service) SaveClipFrame(canvasID string, order int, data string, kind string) (Asset, error) {
+	var nameKey string
+	switch kind {
+	case "", "last":
+		nameKey = "canvas.clips.frameName"
+	case "first":
+		nameKey = "canvas.clips.frameNameFirst"
+	case "current":
+		nameKey = "canvas.clips.frameNameCurrent"
+	default:
+		return Asset{}, s.fail("canvas.clips.frameBad")
+	}
 	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
 		data = data[i+1:]
 	}
@@ -603,6 +615,6 @@ func (s *Service) SaveClipFrame(canvasID string, order int, data string) (Asset,
 	if e != nil {
 		return Asset{}, e
 	}
-	name := filepath.Base(s.msg("canvas.clips.frameName", "n", order)) + ".jpg"
+	name := filepath.Base(s.msg(nameKey, "n", order)) + ".jpg"
 	return s.saveImage(b, name, "reference", "", c.ProjectID, "")
 }
