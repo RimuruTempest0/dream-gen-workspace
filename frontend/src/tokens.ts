@@ -38,6 +38,9 @@ export const colors = {
   moonShade: "transparent",
   // Floating buttons over an image (works wall, previews).
   overlay: "rgb(22 19 15 / 82%)",
+  // Canvas group frames: neutral, restrained, below cards.
+  groupFill: "rgb(239 232 218 / 4%)",
+  groupBorder: "rgb(239 232 218 / 18%)",
 };
 export type Palette = typeof colors;
 // 0.8.3: 明, paper and ink. The mirror of the dark wall: ink is the text and
@@ -70,6 +73,8 @@ export const lightColors: Palette = {
   moonLit: "#FFFDF8",
   moonShade: "#1F1B16",
   overlay: "rgb(250 247 241 / 86%)",
+  groupFill: "rgb(31 27 22 / 4%)",
+  groupBorder: "rgb(31 27 22 / 18%)",
 };
 export type Mode = "light" | "dark";
 export const palettes: Record<Mode, Palette> = {

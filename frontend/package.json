@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b && tsc -p tsconfig.unit.json",
-    "test:unit": "playwright test tests/canvas-clips-pure.spec.ts tests/canvas-film-pure.spec.ts tests/canvas-generate-pure.spec.ts tests/canvas-geometry.spec.ts tests/canvas-next-step.spec.ts tests/canvas-progress-pure.spec.ts tests/canvas-saver.spec.ts tests/canvas-script.spec.ts tests/canvas-tips.spec.ts tests/canvas-toolbar-pure.spec.ts tests/canvas-tour.spec.ts tests/canvas-zoom-pure.spec.ts tests/license-video-trial-pure.spec.ts tests/model-connections-pure.spec.ts --reporter=list",
+    "test:unit": "playwright test tests/canvas-clips-pure.spec.ts tests/canvas-film-pure.spec.ts tests/canvas-generate-pure.spec.ts tests/canvas-geometry.spec.ts tests/canvas-group-pure.spec.ts tests/canvas-next-step.spec.ts tests/canvas-progress-pure.spec.ts tests/canvas-saver.spec.ts tests/canvas-script.spec.ts tests/canvas-tips.spec.ts tests/canvas-toolbar-pure.spec.ts tests/canvas-tour.spec.ts tests/canvas-zoom-pure.spec.ts tests/license-video-trial-pure.spec.ts tests/model-connections-pure.spec.ts --reporter=list",
     "test:e2e": "playwright test"
   },
   "dependencies": {

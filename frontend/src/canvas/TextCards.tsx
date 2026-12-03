@@ -93,6 +93,8 @@ export type CardOps = {
   ) => void;
   // 成片 (0.9.3)
   makeFilm: (scriptID: string) => void;
+  // 分组 (0.9.11)
+  commitGroupTitle: (id: string, title: string) => void;
   filmSet: (id: string, patch: FilmPatch) => void;
   filmStart: (id: string) => void;
   filmCancel: (filmID: string) => void;

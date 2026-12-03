@@ -3,10 +3,17 @@
 // change (its place, selection or the size of image it needs). Dragging and
 // resizing write the card's style straight to the element (see CanvasEditor) and
 // commit once at the end.
-import { memo, type CSSProperties } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "../i18n";
-import type { CanvasCard, ClipState, FilmState, ShotImageState } from "../api";
+import type {
+  CanvasCard,
+  CanvasGroupCard,
+  ClipState,
+  FilmState,
+  ShotImageState,
+} from "../api";
 import type { Corner, Tier } from "./geometry";
+import { GROUP_TITLE_MAX } from "./group";
 import { CanvasImage } from "./CanvasImage";
 import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
@@ -118,9 +125,14 @@ export const CanvasCardView = memo(function CanvasCardView({
           })
         : card.kind === "film"
           ? t("canvas.card.labelFilm", { script: film?.scriptNo ?? 0 })
-          : t("canvas.card.label", { n });
+          : card.kind === "group"
+            ? t("canvas.card.labelGroup", {
+                name: card.title || t("canvas.group.untitled"),
+              })
+            : t("canvas.card.label", { n });
   const label = name + (selected ? `, ${t("canvas.card.selected")}` : "");
-  const text = card.kind !== "image";
+  const isGroup = card.kind === "group";
+  const text = card.kind !== "image" && !isGroup;
   const base = designWidth(card.kind);
   const style: CSSProperties & Record<string, string | number> = {
     transform: `translate(${card.x}px, ${card.y}px)`,
@@ -136,10 +148,11 @@ export const CanvasCardView = memo(function CanvasCardView({
       ref={(el) => register(card.id, el)}
       className={
         "canvas-card" +
-        (text ? ` is-doc is-${card.kind}` : "") +
+        (isGroup ? " is-group" : text ? ` is-doc is-${card.kind}` : "") +
         (selected ? " is-selected" : "")
       }
       data-card={card.id}
+      data-group={isGroup ? card.id : undefined}
       data-base={text ? base : undefined}
       role="group"
       aria-label={label}
@@ -148,6 +161,9 @@ export const CanvasCardView = memo(function CanvasCardView({
     >
       {card.kind === "image" && (
         <CanvasImage assetID={card.assetID} tier={tier} />
+      )}
+      {card.kind === "group" && (
+        <GroupDoc card={card} editing={editing === "title"} ops={ops} />
       )}
       {card.kind === "script" && script && (
         <ScriptDoc
@@ -205,3 +221,77 @@ export const CanvasCardView = memo(function CanvasCardView({
     </div>
   );
 });
+
+function GroupDoc({
+  card,
+  editing,
+  ops,
+}: {
+  card: CanvasGroupCard;
+  editing: boolean;
+  ops: CardOps;
+}) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState(card.title ?? "");
+  const cancelledRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    cancelledRef.current = false;
+    setDraft(card.title ?? "");
+    const el = inputRef.current;
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.select();
+    }
+  }, [editing, card.title]);
+
+  const commit = () => {
+    if (cancelledRef.current) return;
+    ops.commitGroupTitle(card.id, draft);
+    ops.endEdit(card.id, "title", false);
+  };
+
+  const cancel = () => {
+    cancelledRef.current = true;
+    setDraft(card.title ?? "");
+    ops.endEdit(card.id, "title", true);
+  };
+
+  return (
+    <div className="canvas-group-titlebar" data-field="title">
+      {editing ? (
+        <input
+          ref={inputRef}
+          className="canvas-group-input"
+          data-nodrag
+          type="text"
+          value={draft}
+          maxLength={GROUP_TITLE_MAX}
+          placeholder={t("canvas.group.titlePlaceholder")}
+          aria-label={t("canvas.group.titlePlaceholder")}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              commit();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              cancel();
+            }
+          }}
+        />
+      ) : (
+        <span
+          className={"canvas-group-title" + (!card.title ? " is-untitled" : "")}
+        >
+          {card.title || t("canvas.group.untitled")}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -23,6 +23,9 @@ const (
 	cardScript = "script"
 	cardShot   = "shot"
 	cardFilm   = "film"
+	cardGroup  = "group"
+
+	maxGroupTitleRunes = 80
 
 	maxScriptCards    = 5
 	maxShotsPerScript = 30
@@ -388,8 +391,8 @@ func (s *Service) checkCanvas(c *Canvas) error {
 // checkCardFields checks what is particular to one kind of card: its own fields
 // are in range and the fields of the other kinds are empty.
 func (s *Service) checkCardFields(card CanvasCard) error {
-	isImage, isScript, isShot, isFilm := card.Kind == cardImage, card.Kind == cardScript, card.Kind == cardShot, card.Kind == cardFilm
-	if !isImage && !isScript && !isShot && !isFilm {
+	isImage, isScript, isShot, isFilm, isGroup := card.Kind == cardImage, card.Kind == cardScript, card.Kind == cardShot, card.Kind == cardFilm, card.Kind == cardGroup
+	if !isImage && !isScript && !isShot && !isFilm && !isGroup {
 		return s.fail("canvas.card.kind")
 	}
 	foreign := (!isImage && card.AssetID != "") ||
@@ -397,7 +400,8 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		(!isShot && !isFilm && card.ScriptID != "") ||
 		(!isShot && (card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
 			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0)) ||
-		(!isFilm && (card.Title != "" || card.Transition != "" || card.Subtitles != "" || card.MusicID != "" || card.MusicName != "" || card.MusicVolume != nil || len(card.Films) > 0 || card.ChosenFilm != ""))
+		(!isFilm && !isGroup && card.Title != "") ||
+		(!isFilm && (card.Transition != "" || card.Subtitles != "" || card.MusicID != "" || card.MusicName != "" || card.MusicVolume != nil || len(card.Films) > 0 || card.ChosenFilm != ""))
 	if foreign {
 		return s.fail("canvas.card.fields")
 	}
@@ -475,6 +479,10 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		}
 	case isFilm:
 		return s.checkFilmFields(card)
+	case isGroup:
+		if runes(card.Title) > maxGroupTitleRunes || strings.ContainsFunc(card.Title, unicode.IsControl) {
+			return s.fail("canvas.group.title", "max", maxGroupTitleRunes)
+		}
 	}
 	return nil
 }

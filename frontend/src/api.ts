@@ -250,11 +250,18 @@ export type CanvasFilmCard = CanvasCardBase & {
   films?: string[];
   chosenFilm?: string;
 };
+// 分组 (0.9.11): a named region on the canvas that moves non-group cards whose
+// centers lie inside it.
+export type CanvasGroupCard = CanvasCardBase & {
+  kind: "group";
+  title?: string;
+};
 export type CanvasCard =
   | CanvasImageCard
   | CanvasScriptCard
   | CanvasShotCard
-  | CanvasFilmCard;
+  | CanvasFilmCard
+  | CanvasGroupCard;
 // The result of cutting a script into shots (internal/core/canvas_script.go).
 export type SplitShot = {
   narration: string;

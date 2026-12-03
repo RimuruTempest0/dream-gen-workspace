@@ -45,6 +45,7 @@ import {
   DisconnectOutlined,
   ExpandOutlined,
   FileAddOutlined,
+  GroupOutlined,
   LinkOutlined,
   LoadingOutlined,
   MinusOutlined,
@@ -63,6 +64,7 @@ import {
   type Canvas,
   type CanvasCard,
   type CanvasGeneration,
+  type CanvasGroupCard,
   type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
@@ -111,6 +113,14 @@ import {
   type Tier,
   type View,
 } from "../canvas/geometry";
+import {
+  GROUP_DEFAULT_SIZE,
+  isGroupCard,
+  membersOfGroup,
+  normalizeGroupTitle,
+  resizeGroupFromCorner,
+  resolveGroupAction,
+} from "../canvas/group";
 import {
   amend,
   commit,
@@ -653,6 +663,7 @@ type Gesture =
       // Pointer to corner, in canvas units: the card does not jump to the pointer.
       grab: Pt;
       began: boolean;
+      free: boolean;
     }
   | {
       kind: "box";
@@ -1333,6 +1344,67 @@ function Editor({
     // Escape puts the keyboard back on the card; clicking elsewhere does not.
     if (escape) cardEls.current.get(id)?.focus({ preventScroll: true });
   }, []);
+  const commitGroupTitle = useCallback(
+    (id: string, raw: string) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isGroupCard(card)) return;
+      const title = normalizeGroupTitle(raw);
+      if ((card.title ?? "") === title) return;
+      change({
+        ...d,
+        cards: d.cards.map((c) => {
+          if (c.id !== id || !isGroupCard(c)) return c;
+          if (!title) {
+            const { title: _old, ...rest } = c;
+            return rest;
+          }
+          return { ...c, title };
+        }),
+      });
+    },
+    [change],
+  );
+  const createGroup = useCallback(() => {
+    const d = hist.current.present;
+    if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
+    const action = resolveGroupAction(d.cards, live.current.selected);
+    if (action.kind === "only-groups") {
+      notification.info({
+        message: t("canvas.group.noNesting"),
+        duration: 3,
+      });
+      return;
+    }
+    let rect: Rect;
+    if (action.kind === "empty") {
+      const mid = centerOf(view.current, live.current.size);
+      const [spot] = placeCards(
+        [GROUP_DEFAULT_SIZE],
+        mid,
+        d.cards,
+        GROUP_DEFAULT_SIZE.w * 2,
+      );
+      rect = {
+        x: spot.x,
+        y: spot.y,
+        w: GROUP_DEFAULT_SIZE.w,
+        h: GROUP_DEFAULT_SIZE.h,
+      };
+    } else {
+      rect = action.rect;
+    }
+    const card: CanvasGroupCard = {
+      id: crypto.randomUUID(),
+      kind: "group",
+      x: rect.x,
+      y: rect.y,
+      w: rect.w,
+      h: rect.h,
+    };
+    change({ ...d, cards: [...d.cards, card] });
+    select(new Set([card.id]));
+  }, [change, notification, select, t, warnCardsMax]);
   const choose = useCallback(
     (id: string, assetID: string) => {
       const d = hist.current.present;
@@ -2683,6 +2755,7 @@ function Editor({
     filmDismiss,
     pickLink,
     unlink: unlinkSlot,
+    commitGroupTitle,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -2713,6 +2786,7 @@ function Editor({
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
       pickLink: (...a) => handlers.current.pickLink(...a),
       unlink: (...a) => handlers.current.unlink(...a),
+      commitGroupTitle: (...a) => handlers.current.commitGroupTitle(...a),
     }),
     [],
   );
@@ -2951,7 +3025,7 @@ function Editor({
               card.id,
               card.kind === "script"
                 ? "text"
-                : card.kind === "film"
+                : card.kind === "film" || card.kind === "group"
                   ? "title"
                   : "visual",
             );
@@ -2984,6 +3058,15 @@ function Editor({
       } else if (mod && key === "a") {
         e.preventDefault();
         select(new Set(live.current.doc.cards.map((c) => c.id)));
+      } else if (
+        mod &&
+        key === "g" &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !document.querySelector(".ant-modal-wrap")
+      ) {
+        e.preventDefault();
+        createGroup();
       } else if (key.startsWith("Arrow") && !target.closest("button, a")) {
         const dir: Direction =
           key === "ArrowLeft"
@@ -3065,6 +3148,7 @@ function Editor({
   }, [
     doUndo,
     doRedo,
+    createGroup,
     removeSelected,
     select,
     zoomIn,
@@ -3203,6 +3287,7 @@ function Editor({
         now: start,
         grab: { x: at.x - w.x, y: at.y - w.y },
         began: false,
+        free: isGroupCard(card),
       };
     } else if (cardEl) {
       const id = cardEl.dataset.card!;
@@ -3216,8 +3301,16 @@ function Editor({
       else only = id;
       if (sel !== live.current.selected) select(sel);
       const starts = new Map<string, Pt>();
-      for (const c of live.current.doc.cards)
-        if (sel.has(c.id)) starts.set(c.id, { x: c.x, y: c.y });
+      for (const c of live.current.doc.cards) {
+        if (!sel.has(c.id)) continue;
+        starts.set(c.id, { x: c.x, y: c.y });
+        // Snapshot non-group cards whose centers are inside the group at drag start.
+        if (isGroupCard(c)) {
+          for (const m of membersOfGroup(live.current.doc.cards, c)) {
+            if (!starts.has(m.id)) starts.set(m.id, { x: m.x, y: m.y });
+          }
+        }
+      }
       g = {
         kind: "drag",
         ...origin,
@@ -3323,12 +3416,10 @@ function Editor({
       if (!g.began && slow) return;
       g.began = true;
       const w = world(p);
-      g.now = resizeFromCorner(
-        g.start,
-        g.corner,
-        { x: w.x + g.grab.x, y: w.y + g.grab.y },
-        true,
-      );
+      const targetPt = { x: w.x + g.grab.x, y: w.y + g.grab.y };
+      g.now = g.free
+        ? resizeGroupFromCorner(g.start, g.corner, targetPt)
+        : resizeFromCorner(g.start, g.corner, targetPt, true);
       const el = cardEls.current.get(g.id);
       if (el) {
         el.style.transform = `translate(${g.now.x}px, ${g.now.y}px)`;
@@ -3604,7 +3695,9 @@ function Editor({
     cache.set(id, next);
     return next;
   };
-  const visible = inView.map(({ c, n }) => {
+  const visibleGroups: ReactNode[] = [];
+  const visibleCards: ReactNode[] = [];
+  for (const { c, n } of inView) {
     let script: ScriptInfo | undefined;
     let shot: ShotInfo | undefined;
     let film: FilmInfo | undefined;
@@ -3682,7 +3775,7 @@ function Editor({
         hasFFmpeg,
       });
     }
-    return (
+    const node = (
       <CanvasCardView
         key={c.id}
         card={c}
@@ -3699,7 +3792,9 @@ function Editor({
         film={film}
       />
     );
-  });
+    if (isGroupCard(c)) visibleGroups.push(node);
+    else visibleCards.push(node);
+  }
   const onCanvas = useMemo(
     () =>
       new Set(cards.flatMap((c) => (c.kind === "image" ? [c.assetID] : []))),
@@ -3880,6 +3975,7 @@ function Editor({
           onDragStart={(e) => e.preventDefault()}
         >
           <div ref={layer} className="canvas-layer" style={layerStyle}>
+            {visibleGroups}
             <svg className="canvas-links" aria-hidden="true">
               {doc.links.map((l) => {
                 const a = cardAt.get(l.from);
@@ -3914,7 +4010,7 @@ function Editor({
                 );
               })}
             </svg>
-            {visible}
+            {visibleCards}
             {/* The places kept for pictures that are being made: not cards (they
                 cannot be selected or linked); a press goes through to the canvas. */}
             {generations.flatMap((g) => {
@@ -4117,6 +4213,14 @@ function Editor({
               icon={<ThunderboltOutlined aria-hidden="true" />}
               aria-label={t("canvas.generateImage")}
               onClick={() => void openGenerate()}
+            />
+          </Tooltip>
+          <Tooltip title={t("canvas.addGroup")}>
+            <Button
+              type="text"
+              icon={<GroupOutlined aria-hidden="true" />}
+              aria-label={t("canvas.addGroup")}
+              onClick={() => createGroup()}
             />
           </Tooltip>
           <span className="canvas-toolbar-sep" aria-hidden="true" />

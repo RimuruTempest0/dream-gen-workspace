@@ -449,3 +449,92 @@ func TestMissingCanvasErrorsCarryTheMarker(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveCanvasGroupCard(t *testing.T) {
+	s := testService(t)
+	steppedClock(s)
+	c := newCanvas(t, s, "分组画布")
+	a := importPNG(t, s, "a.png", tinyPNG())
+	sc := scriptCard("s1", "文字稿")
+	sh := shotCard("sh1", "s1", 1)
+	img := imageCard("img1", a.ID)
+
+	// Valid group card (empty title and 80-rune title) saves and reads back.
+	gEmpty := CanvasCard{ID: "g1", Kind: "group", X: -40, Y: -60, W: 500, H: 400}
+	gNamed := CanvasCard{ID: "g2", Kind: "group", X: 600, Y: 0, W: 320, H: 240, Title: strings.Repeat("组", 80)}
+	doc := c
+	doc.Cards = []CanvasCard{gEmpty, gNamed, img, sc, sh}
+	saved, e := s.SaveCanvas(doc)
+	if e != nil || len(saved.Cards) != 5 {
+		t.Fatalf("save valid group failed: %v", e)
+	}
+	got, e := s.GetCanvas(c.ID)
+	if e != nil || got.Cards[0].Kind != "group" || got.Cards[1].Title != gNamed.Title {
+		t.Fatalf("get group mismatch: %v %+v", e, got.Cards)
+	}
+
+	// Modifying group title or size advances UpdatedAt.
+	renamed := saved
+	renamed.Cards = append([]CanvasCard(nil), saved.Cards...)
+	renamed.Cards[0].Title = "角色参考"
+	afterRename, e := s.SaveCanvas(renamed)
+	if e != nil || !earlier(saved.UpdatedAt, afterRename.UpdatedAt) {
+		t.Fatalf("renaming group did not advance UpdatedAt: %v", e)
+	}
+	resized := afterRename
+	resized.Cards = append([]CanvasCard(nil), afterRename.Cards...)
+	resized.Cards[0].W = 620
+	afterResize, e := s.SaveCanvas(resized)
+	if e != nil || !earlier(afterRename.UpdatedAt, afterResize.UpdatedAt) {
+		t.Fatalf("resizing group did not advance UpdatedAt: %v", e)
+	}
+
+	// Title > 80 runes or containing control characters is rejected.
+	for _, badTitle := range []string{strings.Repeat("组", 81), "第一行\n第二行"} {
+		bad := afterResize
+		bad.Cards = append([]CanvasCard(nil), afterResize.Cards...)
+		bad.Cards[0].Title = badTitle
+		if _, e = s.SaveCanvas(bad); e == nil {
+			t.Fatalf("expected error for bad group title %q", badTitle)
+		}
+	}
+
+	// Group card filling other kinds' fields is rejected.
+	for _, mutate := range []func(*CanvasCard){
+		func(g *CanvasCard) { g.AssetID = a.ID },
+		func(g *CanvasCard) { g.Text = "hi" },
+		func(g *CanvasCard) { g.ScriptID = "s1" },
+		func(g *CanvasCard) { g.Transition = "fade" },
+	} {
+		bad := afterResize
+		bad.Cards = append([]CanvasCard(nil), afterResize.Cards...)
+		mutate(&bad.Cards[0])
+		if _, e = s.SaveCanvas(bad); e == nil {
+			t.Fatal("expected error for group card with foreign field")
+		}
+	}
+
+	// Non-group cards (image, script, shot) filling Title are rejected.
+	for _, idx := range []int{2, 3, 4} {
+		bad := afterResize
+		bad.Cards = append([]CanvasCard(nil), afterResize.Cards...)
+		bad.Cards[idx].Title = "不应该有标题"
+		if _, e = s.SaveCanvas(bad); e == nil {
+			t.Fatalf("expected error for %s card with Title", bad.Cards[idx].Kind)
+		}
+	}
+
+	// Links with a group card as From or To are rejected.
+	for _, link := range []CanvasLink{
+		{ID: "l1", From: "g1", To: "s1", Role: "character"},
+		{ID: "l2", From: "g1", To: "sh1", Role: "reference"},
+		{ID: "l3", From: "img1", To: "g1", Role: "reference"},
+		{ID: "l4", From: "img1", To: "g1", Role: "character"},
+	} {
+		bad := afterResize
+		bad.Links = []CanvasLink{link}
+		if _, e = s.SaveCanvas(bad); e == nil {
+			t.Fatalf("expected error for link involving group: %+v", link)
+		}
+	}
+}

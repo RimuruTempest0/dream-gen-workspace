@@ -109,7 +109,8 @@
     "canvas.film.music": "背景音乐的记录不对",
     "canvas.film.volume": "背景音乐的音量要在 0 到 100 之间",
     "canvas.film.lists": "一张成片卡片最多保留 {max} 个成片，编号不能重复",
-    "canvas.film.chosen": "挑中的成片必须是卡片上的成片之一"
+    "canvas.film.chosen": "挑中的成片必须是卡片上的成片之一",
+    "canvas.group.title": "分组名称最多 {max} 个字符，且只能是一行"
   },
   "en": {
     "canvas.name.empty": "Enter a canvas name",
@@ -221,7 +222,8 @@
     "canvas.film.music": "The background music record is not valid.",
     "canvas.film.volume": "The background music volume must be between 0 and 100.",
     "canvas.film.lists": "A card keeps at most {max} final videos, each only once.",
-    "canvas.film.chosen": "The chosen final video must be one of those on the card."
+    "canvas.film.chosen": "The chosen final video must be one of those on the card.",
+    "canvas.group.title": "A group title can be at most {max} characters on one line"
   },
   "vi": {
     "canvas.name.empty": "Hãy nhập tên canvas",
@@ -333,7 +335,8 @@
     "canvas.film.music": "Bản ghi nhạc nền không hợp lệ.",
     "canvas.film.volume": "Âm lượng nhạc nền phải từ 0 đến 100.",
     "canvas.film.lists": "Mỗi thẻ giữ tối đa {max} video hoàn chỉnh, không trùng lặp.",
-    "canvas.film.chosen": "Video hoàn chỉnh được chọn phải là một trong các video trên thẻ."
+    "canvas.film.chosen": "Video hoàn chỉnh được chọn phải là một trong các video trên thẻ.",
+    "canvas.group.title": "Tên nhóm tối đa {max} ký tự trên một dòng"
   },
   "ja": {
     "canvas.name.empty": "キャンバスの名前を入力してください",
@@ -445,7 +448,8 @@
     "canvas.film.music": "背景音楽の記録が正しくありません。",
     "canvas.film.volume": "背景音楽の音量は 0 から 100 の間にしてください。",
     "canvas.film.lists": "1 枚のカードに残せる完成動画は最大 {max} 本で、重複はできません。",
-    "canvas.film.chosen": "選んだ完成動画はカード上のものでなければなりません。"
+    "canvas.film.chosen": "選んだ完成動画はカード上のものでなければなりません。",
+    "canvas.group.title": "グループ名は 1 行で {max} 文字までです"
   },
   "ko": {
     "canvas.name.empty": "캔버스 이름을 입력하세요",
@@ -557,6 +561,7 @@
     "canvas.film.music": "배경 음악 기록이 올바르지 않습니다.",
     "canvas.film.volume": "배경 음악 볼륨은 0에서 100 사이여야 합니다.",
     "canvas.film.lists": "카드 하나에는 완성 영상을 최대 {max}개까지 두며 중복할 수 없습니다.",
-    "canvas.film.chosen": "선택한 완성 영상은 카드에 있는 것 중 하나여야 합니다."
+    "canvas.film.chosen": "선택한 완성 영상은 카드에 있는 것 중 하나여야 합니다.",
+    "canvas.group.title": "그룹 이름은 한 줄로 최대 {max}자까지 입력할 수 있습니다"
   }
 }
