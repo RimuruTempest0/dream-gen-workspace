@@ -436,7 +436,13 @@
     "canvas.clipboard.copied": "已复制 {count} 张卡片",
     "canvas.clipboard.textTooLong": "剪贴板文字共 {length} 字，超过文字稿 {max} 字上限，未截断粘贴",
     "canvas.clipboard.imageFailed": "无法从剪贴板导入图片",
-    "canvas.clipboard.imagePasted": "已从剪贴板粘贴图片"
+    "canvas.clipboard.imagePasted": "已从剪贴板粘贴图片",
+    "canvas.selectionBar.label": "选中卡片操作",
+    "canvas.selectionBar.copy": "复制",
+    "canvas.selectionBar.delete": "删除",
+    "canvas.selectionBar.rename": "重命名",
+    "canvas.selectionBar.ungroup": "解散分组",
+    "canvas.selectionBar.group": "打组"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -875,7 +881,13 @@
     "canvas.clipboard.copied": "Copied {count} card(s)",
     "canvas.clipboard.textTooLong": "Clipboard text is {length} characters, exceeding the {max}-character script limit",
     "canvas.clipboard.imageFailed": "Could not import image from clipboard",
-    "canvas.clipboard.imagePasted": "Pasted image from clipboard"
+    "canvas.clipboard.imagePasted": "Pasted image from clipboard",
+    "canvas.selectionBar.label": "Selection actions",
+    "canvas.selectionBar.copy": "Copy",
+    "canvas.selectionBar.delete": "Delete",
+    "canvas.selectionBar.rename": "Rename",
+    "canvas.selectionBar.ungroup": "Ungroup",
+    "canvas.selectionBar.group": "Group"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1314,7 +1326,13 @@
     "canvas.clipboard.copied": "Đã sao chép {count} thẻ",
     "canvas.clipboard.textTooLong": "Văn bản trong bảng tạm dài {length} ký tự, vượt giới hạn {max} ký tự của kịch bản",
     "canvas.clipboard.imageFailed": "Không thể nhập ảnh từ bảng tạm",
-    "canvas.clipboard.imagePasted": "Đã dán ảnh từ bảng tạm"
+    "canvas.clipboard.imagePasted": "Đã dán ảnh từ bảng tạm",
+    "canvas.selectionBar.label": "Thao tác vùng chọn",
+    "canvas.selectionBar.copy": "Sao chép",
+    "canvas.selectionBar.delete": "Xóa",
+    "canvas.selectionBar.rename": "Đổi tên",
+    "canvas.selectionBar.ungroup": "Bỏ nhóm",
+    "canvas.selectionBar.group": "Nhóm"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -1753,7 +1771,13 @@
     "canvas.clipboard.copied": "{count} 枚のカードをコピーしました",
     "canvas.clipboard.textTooLong": "クリップボードのテキストは {length} 文字で、原稿の上限（{max} 文字）を超えています",
     "canvas.clipboard.imageFailed": "クリップボードから画像を読み込めませんでした",
-    "canvas.clipboard.imagePasted": "クリップボードから画像を貼り付けました"
+    "canvas.clipboard.imagePasted": "クリップボードから画像を貼り付けました",
+    "canvas.selectionBar.label": "選択中の操作",
+    "canvas.selectionBar.copy": "コピー",
+    "canvas.selectionBar.delete": "削除",
+    "canvas.selectionBar.rename": "名前を変更",
+    "canvas.selectionBar.ungroup": "グループ解除",
+    "canvas.selectionBar.group": "グループ化"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -2192,6 +2216,12 @@
     "canvas.clipboard.copied": "카드 {count}장을 복사했습니다",
     "canvas.clipboard.textTooLong": "클립보드 텍스트가 {length}자로 대본 상한({max}자)을 초과했습니다",
     "canvas.clipboard.imageFailed": "클립보드에서 이미지를 가져오지 못했습니다",
-    "canvas.clipboard.imagePasted": "클립보드에서 이미지를 붙여넣었습니다"
+    "canvas.clipboard.imagePasted": "클립보드에서 이미지를 붙여넣었습니다",
+    "canvas.selectionBar.label": "선택 항목 작업",
+    "canvas.selectionBar.copy": "복사",
+    "canvas.selectionBar.delete": "삭제",
+    "canvas.selectionBar.rename": "이름 바꾸기",
+    "canvas.selectionBar.ungroup": "그룹 해제",
+    "canvas.selectionBar.group": "그룹화"
   }
 }

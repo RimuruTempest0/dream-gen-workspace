@@ -42,11 +42,9 @@ import {
   ArrowLeftOutlined,
   CheckOutlined,
   DeleteOutlined,
-  DisconnectOutlined,
   ExpandOutlined,
   FileAddOutlined,
   GroupOutlined,
-  LinkOutlined,
   LoadingOutlined,
   MinusOutlined,
   PictureOutlined,
@@ -128,6 +126,8 @@ import {
   pasteTextAsScript,
   type ClipboardPayload,
 } from "../canvas/clipboard";
+import { SelectionBar } from "../canvas/CanvasSelectionBar";
+import type { SelectionBarActionId } from "../canvas/selectionBar";
 import {
   amend,
   commit,
@@ -768,6 +768,7 @@ function Editor({
   const [gesturing, setGesturing] = useState<
     "" | "pan" | "drag" | "resize" | "box"
   >("");
+  const [viewportMoving, setViewportMoving] = useState(false);
   const [picker, setPicker] = useState(false);
   // 生成图片: the window (with the assets of the image cards that were selected
   // when it opened) and the requests under way, which are kept with the canvas but
@@ -964,11 +965,12 @@ function Editor({
   // ---- viewport: one frame, one state update ----
   /** The zoom is on the move: the image sizes wait until it has rested. */
   const armSettle = useCallback(() => {
+    setViewportMoving(true);
     window.clearTimeout(settle.current);
-    settle.current = window.setTimeout(
-      () => setRest(view.current.k),
-      SETTLE_MS,
-    );
+    settle.current = window.setTimeout(() => {
+      setViewportMoving(false);
+      setRest(view.current.k);
+    }, SETTLE_MS);
   }, []);
   const showView = useCallback(() => {
     if (!frame.current)
@@ -3066,15 +3068,7 @@ function Editor({
           l.role === linkSpec.role,
       )
     : undefined;
-  const linkText = (role: string, exists: boolean) =>
-    exists
-      ? t("canvas.link.remove")
-      : t(
-          role === "character"
-            ? "canvas.link.character"
-            : "canvas.link.reference",
-        );
-  const toggleLink = () => {
+  const toggleLink = useCallback(() => {
     if (!linkSpec) return;
     const d = hist.current.present;
     change({
@@ -3083,7 +3077,44 @@ function Editor({
         ? d.links.filter((l) => l.id !== linkNow.id)
         : [...d.links, { id: crypto.randomUUID(), ...linkSpec }],
     });
-  };
+  }, [change, linkNow, linkSpec]);
+
+  const handleSelectionBarAction = useCallback(
+    (actionId: SelectionBarActionId) => {
+      switch (actionId) {
+        case "generate":
+          void openGenerate();
+          break;
+        case "link":
+          toggleLink();
+          break;
+        case "rename": {
+          const group = selectedCards.find((c) => c.kind === "group");
+          if (group) startEdit(group.id, "title");
+          break;
+        }
+        case "ungroup":
+        case "delete":
+          removeSelected();
+          break;
+        case "group":
+          createGroup();
+          break;
+        case "copy":
+          copySelected();
+          break;
+      }
+    },
+    [
+      copySelected,
+      createGroup,
+      openGenerate,
+      removeSelected,
+      selectedCards,
+      startEdit,
+      toggleLink,
+    ],
+  );
 
   const cutLink = (id: string) => change(unlink(hist.current.present, id));
 
@@ -4356,6 +4387,24 @@ function Editor({
             </div>
           )}
         </div>
+        <SelectionBar
+          selectedCards={selectedCards}
+          links={doc.links}
+          view={shown}
+          stageSize={size}
+          hidden={
+            gesturing !== "" ||
+            viewportMoving ||
+            editing !== null ||
+            settings !== null ||
+            genDialog !== null ||
+            picker ||
+            !!openSlot ||
+            conflict ||
+            asking
+          }
+          onAction={handleSelectionBarAction}
+        />
         <div
           ref={toolbarRef}
           className={toolbarClass}
@@ -4464,22 +4513,6 @@ function Editor({
             />
           </Tooltip>
           <span className="canvas-toolbar-sep" aria-hidden="true" />
-          {linkSpec && (
-            <Tooltip title={linkText(linkSpec.role, !!linkNow)}>
-              <Button
-                type="text"
-                icon={
-                  linkNow ? (
-                    <DisconnectOutlined aria-hidden="true" />
-                  ) : (
-                    <LinkOutlined aria-hidden="true" />
-                  )
-                }
-                aria-label={linkText(linkSpec.role, !!linkNow)}
-                onClick={toggleLink}
-              />
-            </Tooltip>
-          )}
           <Tooltip title={`${removeLabel} - ${t("canvas.removeNote")}`}>
             <Button
               danger

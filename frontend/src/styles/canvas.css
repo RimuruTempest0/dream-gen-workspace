@@ -605,6 +605,40 @@
     transition: none;
   }
 }
+/* Contextual floating selection bar above/below selected cards (0.9.11). */
+.canvas-selection-bar {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--overlay);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+.canvas-selection-bar .ant-btn {
+  flex: 0 0 auto;
+  min-width: 32px;
+  height: 32px;
+  padding-inline: 8px;
+  border-radius: 999px;
+}
+.canvas-selection-bar .ant-btn.is-active {
+  background: var(--soft);
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-selection-bar,
+  .canvas-selection-bar .ant-btn {
+    transition: none;
+  }
+}
 /* One-time tips (0.9.6): a small bubble that never takes the pointer. */
 .canvas-tip-layer {
   position: absolute;
@@ -791,6 +825,7 @@
   }
   .canvas-card,
   .canvas-toolbar,
+  .canvas-selection-bar,
   .canvas-zoom,
   .canvas-minimap,
   .canvas-tip {
