@@ -22,7 +22,7 @@ function Assert-IWCheckout([string]$ScriptName) {
     $top = [IO.Path]::GetFullPath(([string]$top).Trim()).TrimEnd('\')
     $own = [IO.Path]::GetFullPath($script:IWProjectRoot).TrimEnd('\')
     if ($top -ne $own) {
-        throw "$ScriptName at $own\scripts would run against the checkout at $top (current directory). Run $top\scripts\$ScriptName instead."
+        throw "$own\scripts\$ScriptName works on $own, but the current directory belongs to $top. Run $top\scripts\$ScriptName instead."
     }
 }
 
