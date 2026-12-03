@@ -13,6 +13,19 @@ if (Test-Path -LiteralPath $gitMarker -PathType Leaf) {
     }
 }
 
+# Scripts that act on the checkout they live in (check.ps1, qa.ps1) call this first: a worktree's
+# script run from another checkout's directory would test that checkout's files with this one's tools.
+function Assert-IWCheckout([string]$ScriptName) {
+    $top = $null
+    try { $top = @(& git rev-parse --show-toplevel 2>$null)[0] } catch {}
+    if ($LASTEXITCODE -ne 0 -or -not $top) { return }
+    $top = [IO.Path]::GetFullPath(([string]$top).Trim()).TrimEnd('\')
+    $own = [IO.Path]::GetFullPath($script:IWProjectRoot).TrimEnd('\')
+    if ($top -ne $own) {
+        throw "$ScriptName at $own\scripts would run against the checkout at $top (current directory). Run $top\scripts\$ScriptName instead."
+    }
+}
+
 $env:CGO_ENABLED = '1'
 if (Test-Path -LiteralPath (Join-Path $script:IWToolRoot '.tools\gopath')) {
     $env:GOPATH = Join-Path $script:IWToolRoot '.tools\gopath'

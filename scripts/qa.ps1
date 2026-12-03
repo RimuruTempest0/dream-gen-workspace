@@ -23,6 +23,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
+Assert-IWCheckout 'qa.ps1'
 $projectRoot = $script:IWProjectRoot
 $toolRoot = $script:IWToolRoot
 Set-Location $projectRoot

@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'env.ps1')
+Assert-IWCheckout 'check.ps1'
 $projectRoot = $script:IWProjectRoot
 Set-Location $projectRoot
 
@@ -45,6 +46,34 @@ try {
     if ($linkedModules -and (Test-Path -LiteralPath $frontendModules)) {
         cmd /c rmdir "$frontendModules" | Out-Null
     }
+}
+
+function Get-FileHashes([string]$Dir) {
+    $root = (Resolve-Path -LiteralPath $Dir).Path
+    $hashes = @{}
+    Get-ChildItem -LiteralPath $root -Recurse -File | ForEach-Object {
+        $hashes[$_.FullName.Substring($root.Length)] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+    }
+    return $hashes
+}
+
+# The committed frontend\wailsjs must equal what Wails generates from the Go bindings (~2 s).
+$wailsExe = Join-Path $script:IWToolRoot '.tools\bin\wails.exe'
+if (Test-Path -LiteralPath $wailsExe) {
+    Invoke-Checked 'Wails bindings are current' {
+        $bindingsDir = Join-Path $projectRoot 'frontend\wailsjs'
+        $before = Get-FileHashes $bindingsDir
+        & $wailsExe generate module | Out-Null
+        if ($LASTEXITCODE -ne 0) { return }
+        $after = Get-FileHashes $bindingsDir
+        $changed = @(@($before.Keys) + @($after.Keys) | Sort-Object -Unique | Where-Object { $before[$_] -ne $after[$_] })
+        if ($changed.Count -gt 0) {
+            Write-Output ('Regenerated and updated: ' + ($changed -join ', ') + '. Commit the regenerated frontend/wailsjs.')
+            $global:LASTEXITCODE = 1
+        }
+    }
+} else {
+    Write-Warning "Wails bindings check skipped: $wailsExe not found"
 }
 
 Invoke-Checked 'Go build' { go build ./... }
