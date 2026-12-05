@@ -318,6 +318,15 @@ test("the other two choices go to the model as their own rule", async () => {
   ).toEqual(["compact", "relaxed"]);
 });
 
+// A tooltip fading in or out under the pointer has colours between the two;
+// the accessibility check is run when none is showing.
+async function noTooltip() {
+  await page.mouse.move(2, 2);
+  await expect(
+    page.locator(".ant-tooltip:not(.ant-tooltip-hidden)"),
+  ).toHaveCount(0);
+}
+
 test("both appearances and the five languages, with the accessibility check", async () => {
   // A script nobody has split, so the choice and the estimate can be seen.
   await addScript(SENTENCE.repeat(12));
@@ -327,6 +336,7 @@ test("both appearances and the five languages, with the accessibility check", as
     await go("SetAppearance", mode);
     await reopen();
     await expect(estimate(await free())).toBeVisible();
+    await noTooltip();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
@@ -376,6 +386,7 @@ test("both appearances and the five languages, with the accessibility check", as
     const text = await pace(n).innerText();
     if (lang !== "ja") expect(text, lang).not.toMatch(han);
     expect(text).not.toMatch(/canvas\.|\{[a-z]+\}/);
+    await noTooltip();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
