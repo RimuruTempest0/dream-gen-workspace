@@ -804,6 +804,9 @@ function Editor({
     asking: false,
     settings: false,
   });
+  // 生成设置 and 生成图片 open after a wait (the canvas is saved, the program is
+  // asked): until the window is drawn the keys are not the cards'.
+  const opening = useRef(false);
   const nudged = useRef({ at: 0, key: "" });
   const wantFocus = useRef("");
   const focusRef = useRef(focusId);
@@ -2106,11 +2109,13 @@ function Editor({
   );
   /** Ask again for a request that did not come: the window starts with what it asked. */
   const retryGeneration = useCallback(async (g: CanvasGeneration) => {
+    opening.current = true;
     await saverRef.current.flush();
     setGenDialog({ selected: g.references ?? [], again: g });
   }, []);
   /** Open the window: the selected image cards are the 参考图 it starts with. */
   const openGenerate = useCallback(async () => {
+    opening.current = true;
     // The canvas's 生成设置 are read from the saved canvas.
     await saverRef.current.flush();
     const assets: string[] = [];
@@ -2917,6 +2922,7 @@ function Editor({
     });
   };
   const openSettings = async () => {
+    opening.current = true;
     let resolved: CanvasImageLine | null = null;
     let video: CanvasVideoLine | null = null;
     try {
@@ -3116,9 +3122,16 @@ function Editor({
     }
   });
 
+  // Once a window is drawn its own state takes over from the flag.
   useEffect(() => {
-    const typing = (el: Element | null) =>
-      !!el?.closest("input, textarea, select, [contenteditable='true']");
+    opening.current = false;
+  }, [genDialog, settings]);
+
+  useEffect(() => {
+    // A target that is no element (the document, the window) is not typing.
+    const typing = (el: EventTarget | null) =>
+      el instanceof Element &&
+      !!el.closest("input, textarea, select, [contenteditable='true']");
     const hasOpenModal = () => {
       const l = live.current;
       return isCanvasModalOpen(
@@ -3128,8 +3141,9 @@ function Editor({
     };
     const mine = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
-      const l = live.current;
-      if (l.picker || l.conflict || l.asking) return false;
+      // While a window opens the focus is still on the button that opened it:
+      // the keys are the window's, not the cards' behind it.
+      if (opening.current || hasOpenModal()) return false;
       if (!target || typing(target)) return false;
       return target === document.body || !!root.current?.contains(target);
     };
@@ -3138,14 +3152,13 @@ function Editor({
       const target = e.target as Element;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const modalOpen = hasOpenModal();
       const nextPointerMode = resolvePointerShortcut({
         key,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey,
         altKey: e.altKey,
         editing: false,
-        modalOpen,
+        modalOpen: false,
       });
       if (nextPointerMode) {
         e.preventDefault();
@@ -3203,12 +3216,11 @@ function Editor({
         key === "c" &&
         !e.shiftKey &&
         !e.altKey &&
-        !modalOpen &&
         live.current.selected.size > 0
       ) {
         e.preventDefault();
         copySelected();
-      } else if (mod && key === "g" && !e.shiftKey && !e.altKey && !modalOpen) {
+      } else if (mod && key === "g" && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         createGroup();
       } else if (key.startsWith("Arrow") && !target.closest("button, a")) {
@@ -3283,8 +3295,8 @@ function Editor({
     };
     const onPaste = (e: ClipboardEvent) => {
       if (hasOpenModal()) return;
-      const target = (e.target as Element | null) ?? document.activeElement;
-      if (!target || typing(target)) return;
+      const target = e.target ?? document.activeElement;
+      if (!(target instanceof Element) || typing(target)) return;
       if (target !== document.body && !root.current?.contains(target)) return;
 
       const dt = e.clipboardData;

@@ -272,6 +272,27 @@ test("delete shows with a selection, takes the cards away, and one undo brings t
   await page.keyboard.press("Escape");
 });
 
+test("keys pressed right after a window starts to open do not reach the cards behind it", async () => {
+  for (const name of ["生成设置", "生成图片"]) {
+    await cards().first().click();
+    await expect(cards().first()).toHaveClass(/is-selected/);
+    const before = await cards().first().boundingBox();
+    // No wait: the window animates open while the focus is still on the button.
+    await toolbar().getByRole("button", { name }).click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Delete");
+    await page.keyboard.press("Control+z");
+    await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(1);
+    await expect(cards()).toHaveCount(2);
+    await expect(cards().first()).toHaveClass(/is-selected/);
+    expect(await cards().first().boundingBox()).toEqual(before);
+    await page.locator(".ant-modal-wrap:visible .ant-modal-close").click();
+    await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  }
+});
+
 test("the keyboard reaches every button in order and Space or Enter presses it", async () => {
   const names = (await layout()).filter((n) => n !== "|");
   const buttons = toolbar().getByRole("button");
