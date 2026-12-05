@@ -124,6 +124,12 @@ test.beforeAll(async () => {
   });
   await go("SetInterfaceLanguage", "zh-CN");
   await go("SetAppearance", "dark");
+  // Load the page afresh at the start page: the spec before this one may have
+  // left it on a canvas, and a hash change away from an open canvas editor is
+  // a blocked navigation the router warns about (it is no way for a customer
+  // to leave). It also brings the saved language and appearance in.
+  await page.goto("http://wails.localhost/");
+  await page.waitForFunction(() => !!window.go?.main?.App);
   assets = await seed(2);
   const made = await go<{ id: string }>("CreateCanvas", "工具栏 QA");
   canvasID = made.id;

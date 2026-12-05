@@ -83,6 +83,10 @@ test.beforeAll(async () => {
   page.on("pageerror", (e) => problems.push(String(e)));
   await go("SetInterfaceLanguage", "zh-CN");
   await go("SetAppearance", "dark");
+  // The saved language and appearance reach the page on a reload; the spec
+  // before this one may have left it in another language.
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
   assets = await seed(3);
   const created = await go<Stored>("CreateCanvas", "分组 QA");
   canvasID = created.id;
