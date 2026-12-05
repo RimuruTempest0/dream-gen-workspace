@@ -290,6 +290,7 @@ test("the bottom toolbar has 4 groups of direct icon buttons and busy import dis
     "添加文字稿",
     "从作品添加",
     "生成图片",
+    "新建分组 (Ctrl+G)",
     "删除所选",
     "生成设置",
   ]);
@@ -652,7 +653,10 @@ test("the wheel zooms around the cursor within 10% to 400%", async () => {
   await page.getByRole("button", { name: "缩小" }).click();
   await page.getByRole("button", { name: "缩小" }).click();
   await expect(page.locator(".canvas-zoom-level")).toHaveText("80%");
-  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
   await expect.poll(async () => (await view()).k).toBeLessThanOrEqual(1);
   for (let i = 0; i < 4; i++) {
     const b = (await cards().nth(i).boundingBox())!;
@@ -960,7 +964,10 @@ test("dragging the background or holding Space pans; Shift + drag selects a box"
   await page.mouse.up({ button: "middle" });
   await expect.poll(async () => (await view()).x).toBeCloseTo(mid.x + 30, 0);
   // Box selection with Shift.
-  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
   const stage = (await page.locator(".canvas-stage").boundingBox())!;
   await page.keyboard.down("Shift");
   await drag(
@@ -1137,8 +1144,12 @@ test("changes are saved on their own, with the viewport, and survive a reload", 
     expect(server.cards[i].w).toBeCloseTo(domCards[i].w, 0);
   }
   // Pan and zoom are saved too.
-  await page.mouse.move(600, 500);
+  // A click on the blank stage lets go of the selection, so its floating bar is
+  // not under the wheel (the bar does not zoom).
+  await page.mouse.click(330, 760);
   await page.mouse.wheel(0, -200);
+  // The wheel glides to its target; a drag begun before it lands would end it.
+  await expect.poll(async () => (await view()).k).toBeGreaterThan(v.k + 0.05);
   await drag({ x: 330, y: 760 }, { x: -70, y: -30 });
   await saved();
   const v2 = await view();
@@ -1321,25 +1332,25 @@ test("every text is in the language chosen, in the list and in the editor", asyn
   > = {
     en: {
       new: "New canvas",
-      add: "Add image",
+      add: "Add from works",
       items: ["Add from works", "Generate image", "Import from this computer"],
       count: /2 cards/,
     },
     vi: {
       new: "Tạo canvas mới",
-      add: "Thêm ảnh",
+      add: "Thêm từ tác phẩm",
       items: ["Thêm từ tác phẩm", "Tạo ảnh", "Nhập ảnh từ máy"],
       count: /2 thẻ/,
     },
     ja: {
       new: "新しいキャンバス",
-      add: "画像を追加",
+      add: "作品から追加",
       items: ["作品から追加", "画像を生成", "このパソコンから読み込む"],
       count: /カード 2 枚/,
     },
     ko: {
       new: "새 캔버스",
-      add: "이미지 추가",
+      add: "작품에서 추가",
       items: ["작품에서 추가", "이미지 생성", "이 컴퓨터에서 가져오기"],
       count: /카드 2장/,
     },
@@ -1366,11 +1377,9 @@ test("every text is in the language chosen, in the list and in the editor", asyn
     expect(text).not.toMatch(marker);
     // Only the canvas name (data) may be Chinese.
     expect(text.replace(/第二块/g, "")).not.toMatch(han(lang));
-    // The add-image menu has its items in this language too.
-    await page.getByRole("button", { name: want.add }).click();
-    await expect(page.getByRole("menuitem")).toHaveText(want.items);
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    // The toolbar buttons that add images have their names in this language too.
+    for (const name of want.items)
+      await expect(toolbar().getByRole("button", { name })).toBeVisible();
     await expect(page.locator(".canvas-stage")).toHaveAttribute(
       "aria-label",
       /.+/,
@@ -1433,7 +1442,10 @@ test("both appearances look right", async () => {
       .toBe(mode);
     await expect(page.locator(".canvas-stage")).toBeVisible();
     await expect(cards()).toHaveCount(2);
-    await page.getByRole("button", { name: "显示全部卡片" }).click();
+    await page
+      .getByRole("group", { name: "缩放" })
+      .getByRole("button", { name: "显示全部卡片" })
+      .click();
     await page.locator(".canvas-card").first().click();
     await page.mouse.move(700, 600);
     await page.waitForTimeout(400);
@@ -1444,7 +1456,6 @@ test("both appearances look right", async () => {
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
     expect(toolbarAxe.violations).toEqual([]);
-    expect(menuAxe.violations).toEqual([]);
     await page.keyboard.press("Escape");
     await page.mouse.move(700, 600);
     const dot = await page.locator(".canvas-stage").evaluate((el) => ({
@@ -1535,7 +1546,12 @@ async function emptyPoint() {
         const x = r.left + r.width * fx;
         const y = r.top + r.height * fy;
         const el = document.elementFromPoint(x, y);
-        if (el && !el.closest("[data-card], button, .canvas-zoom"))
+        if (
+          el &&
+          !el.closest(
+            "[data-card], button, .canvas-zoom, .canvas-minimap, .canvas-toolbar, .canvas-selection-bar",
+          )
+        )
           return { x, y };
       }
     return null;
@@ -1777,7 +1793,7 @@ test("switching the language inside the editor changes every text without a relo
   );
   await expect(page.getByRole("button", { name: "Zoom in" })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Fit all cards" }),
+    page.locator(".canvas-zoom").getByRole("button", { name: "Fit all cards" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(cards().first()).toHaveAttribute(
@@ -1892,7 +1908,10 @@ test("the keyboard reaches the cards: Tab, Enter or Space, arrows, Ctrl + arrows
     await page.locator('[data-card][tabindex="0"]').getAttribute("data-card"),
   ).toBe("k2");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "缩小" })).toBeFocused();
+  // The next stop is the bottom toolbar (it follows the cards in the page).
+  await expect(
+    page.locator(".canvas-toolbar").getByRole("button").first(),
+  ).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(c2).toBeFocused();
   // Ctrl + arrows walk even with a selection.
@@ -2414,7 +2433,10 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
     await expect(page.locator(".canvas-status")).toHaveText("已保存");
   };
   await make("一百张", grid(300, 40), { x: 40, y: 40, k: 0.4 });
-  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
   // Let the first images arrive.
   await page.waitForFunction(
     () =>
@@ -2602,7 +2624,10 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
       wheel(step, 60),
     ),
   );
-  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
   await page.getByRole("button", { name: "回到 100%" }).click();
   results.push(
     await measure("pan at 100% (90 moves)", (step) =>
@@ -2622,7 +2647,10 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
   const cdpSession = await browser.contexts()[0].newCDPSession(page);
   await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   try {
-    await page.getByRole("button", { name: "显示全部卡片" }).click();
+    await page
+      .getByRole("group", { name: "缩放" })
+      .getByRole("button", { name: "显示全部卡片" })
+      .click();
     slow.push(
       await measure("all 100 in view, CPU 4x slower (pan, 90 moves)", (step) =>
         panFrom(step, mid, 90, (i) => ({
@@ -2700,7 +2728,10 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(page.locator(".canvas-stage")).toBeVisible();
-    await page.getByRole("button", { name: "显示全部卡片" }).click();
+    await page
+      .getByRole("group", { name: "缩放" })
+      .getByRole("button", { name: "显示全部卡片" })
+      .click();
     await page.mouse.move(mid.x, mid.y + 200);
     await page.waitForFunction(
       () =>
@@ -2716,6 +2747,10 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
 });
 
 test("hand and box-select pointer modes toggle via toolbar and H/V with Space, middle-mouse, and Shift overrides", async () => {
+  // The test before this one left a canvas of 100 cards open: start on an empty one.
+  const made = await go<{ id: string }>("CreateCanvas", "指针模式");
+  canvasID = made.id;
+  await openEditor();
   await addImage("从作品添加");
   await page.locator(".canvas-pick").first().click();
   await page.getByRole("button", { name: "添加 1 张" }).click();
