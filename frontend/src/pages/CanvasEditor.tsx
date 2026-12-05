@@ -41,16 +41,13 @@ import {
 import {
   ArrowLeftOutlined,
   CheckOutlined,
-  DeleteOutlined,
   ExpandOutlined,
   FileAddOutlined,
-  GroupOutlined,
   LoadingOutlined,
   MinusOutlined,
   PictureOutlined,
   PlusOutlined,
   QuestionCircleOutlined,
-  ThunderboltOutlined,
   UploadOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
@@ -127,6 +124,7 @@ import {
   type ClipboardPayload,
 } from "../canvas/clipboard";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
+import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
 import {
   amend,
@@ -354,94 +352,6 @@ export function CanvasEditor() {
 
 // ---- small parts that must not re-render while the view moves -----------------
 // They read the language through useI18n, so a switch renders them again.
-
-/** Undo and redo: the same curved arrow, pointing the other way. */
-function TurnArrow({ redo }: { redo?: boolean }) {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={redo ? { transform: "scaleX(-1)" } : undefined}
-      >
-        <path d="M5.8 2.6 2.6 5.8l3.2 3.2" />
-        <path d="M2.8 5.8h6.4a3.8 3.8 0 0 1 0 7.6H5.4" />
-      </svg>
-    </span>
-  );
-}
-
-/** Hand (pan) pointer mode icon. */
-function HandIcon() {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M6.2 7.5V3.1a.9.9 0 0 1 1.8 0v3.4" />
-        <path d="M8 6.5V2.4a.9.9 0 0 1 1.8 0v4.3" />
-        <path d="M9.8 6.7V3.3a.9.9 0 0 1 1.8 0v4.8" />
-        <path d="M11.6 7.7V5.1a.9.9 0 0 1 1.8 0v4.5c0 2.7-1.9 4.5-4.4 4.5-1.9 0-3.3-.9-4.3-2.5L3 8.9a.9.9 0 0 1 1.5-.9L6.2 10V7.5Z" />
-      </svg>
-    </span>
-  );
-}
-
-/** Box-select pointer mode icon. */
-function SelectPointerIcon() {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M3.2 2.2 12.6 7.5l-4.2 1.1-1.9 4-3.3-10.4Z" />
-      </svg>
-    </span>
-  );
-}
-
-/** Palette icon for generation settings. */
-function PaletteIcon() {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M8 2a6 6 0 1 0 0 12c1.1 0 1.8-.6 1.8-1.5 0-.5-.2-.9-.5-1.2-.3-.3-.1-.8.4-.8h1.3A3 3 0 0 0 14 7.5C14 4.4 11.3 2 8 2Z" />
-        <circle cx="5.2" cy="7.2" r=".7" fill="currentColor" stroke="none" />
-        <circle cx="7.4" cy="4.9" r=".7" fill="currentColor" stroke="none" />
-        <circle cx="10.4" cy="5.6" r=".7" fill="currentColor" stroke="none" />
-      </svg>
-    </span>
-  );
-}
 
 function MinimapIcon() {
   return (
@@ -4116,9 +4026,6 @@ function Editor({
     (pointerMode === "select" ? " is-select-mode" : "") +
     (panMode ? " is-space" : "") +
     (gesturing === "pan" ? " is-panning" : "");
-  const removeLabel = selected.size
-    ? t("canvas.removeCards", { count: selected.size })
-    : t("canvas.remove");
   const bottomLayout = toolbarLayout({
     stageWidth: size.w,
     toolbarWidth: barWidths.toolbar,
@@ -4407,135 +4314,29 @@ function Editor({
           }
           onAction={handleSelectionBarAction}
         />
-        <div
-          ref={toolbarRef}
+        <CanvasToolbar
+          rootRef={toolbarRef}
           className={toolbarClass}
           style={toolbarStyle}
-          role="toolbar"
-          aria-label={t("canvas.toolbar.label")}
-        >
-          <Tooltip
-            title={t(
-              pointerMode === "hand"
-                ? "canvas.mode.handHint"
-                : "canvas.mode.selectHint",
-            )}
-          >
-            <Button
-              type="text"
-              className="canvas-mode-btn is-active"
-              data-pointer-mode={pointerMode}
-              icon={
-                pointerMode === "hand" ? <HandIcon /> : <SelectPointerIcon />
-              }
-              aria-label={t(
-                pointerMode === "hand"
-                  ? "canvas.mode.hand"
-                  : "canvas.mode.select",
-              )}
-              aria-pressed={pointerMode === "select"}
-              onClick={() =>
-                setPointerMode((m) => (m === "hand" ? "select" : "hand"))
-              }
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.undo.tip")}>
-            <Button
-              type="text"
-              icon={<TurnArrow />}
-              aria-label={t("canvas.undo")}
-              disabled={!steps.undo}
-              onClick={doUndo}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.redo.tip")}>
-            <Button
-              type="text"
-              icon={<TurnArrow redo />}
-              aria-label={t("canvas.redo")}
-              disabled={!steps.redo}
-              onClick={doRedo}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.zoom.fitTip")}>
-            <Button
-              type="text"
-              icon={<ExpandOutlined aria-hidden="true" />}
-              aria-label={t("canvas.zoom.fit")}
-              onClick={zoomFit}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.import")}>
-            <Button
-              type="text"
-              icon={
-                actions.busy ? (
-                  <LoadingOutlined aria-hidden="true" />
-                ) : (
-                  <UploadOutlined aria-hidden="true" />
-                )
-              }
-              aria-label={t("canvas.import")}
-              disabled={actions.busy}
-              onClick={() => void importLocal()}
-            />
-          </Tooltip>
-          <span className="canvas-toolbar-sep" aria-hidden="true" />
-          <Tooltip title={t("canvas.addScript")}>
-            <Button
-              type="text"
-              icon={<FileAddOutlined aria-hidden="true" />}
-              aria-label={t("canvas.addScript")}
-              data-onboarding="add-script"
-              onClick={() => addScript()}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.add")}>
-            <Button
-              type="text"
-              icon={<PictureOutlined aria-hidden="true" />}
-              aria-label={t("canvas.add")}
-              onClick={() => setPicker(true)}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.generateImage")}>
-            <Button
-              type="text"
-              icon={<ThunderboltOutlined aria-hidden="true" />}
-              aria-label={t("canvas.generateImage")}
-              onClick={() => void openGenerate()}
-            />
-          </Tooltip>
-          <Tooltip title={t("canvas.addGroup")}>
-            <Button
-              type="text"
-              icon={<GroupOutlined aria-hidden="true" />}
-              aria-label={t("canvas.addGroup")}
-              onClick={() => createGroup()}
-            />
-          </Tooltip>
-          <span className="canvas-toolbar-sep" aria-hidden="true" />
-          <Tooltip title={`${removeLabel} - ${t("canvas.removeNote")}`}>
-            <Button
-              danger
-              type="text"
-              className="canvas-remove"
-              icon={<DeleteOutlined aria-hidden="true" />}
-              aria-label={removeLabel}
-              disabled={!selected.size}
-              onClick={removeSelected}
-            />
-          </Tooltip>
-          <span className="canvas-toolbar-sep" aria-hidden="true" />
-          <Tooltip title={t("canvas.imageSettings")}>
-            <Button
-              type="text"
-              icon={<PaletteIcon />}
-              aria-label={t("canvas.imageSettings")}
-              onClick={() => void openSettings()}
-            />
-          </Tooltip>
-        </div>
+          pointerMode={pointerMode}
+          onTogglePointerMode={() =>
+            setPointerMode((m) => (m === "hand" ? "select" : "hand"))
+          }
+          canUndo={!!steps.undo}
+          canRedo={!!steps.redo}
+          onUndo={doUndo}
+          onRedo={doRedo}
+          onFit={zoomFit}
+          busy={actions.busy}
+          onImport={() => void importLocal()}
+          onAddScript={() => addScript()}
+          onPick={() => setPicker(true)}
+          onGenerate={() => void openGenerate()}
+          onGroup={() => createGroup()}
+          selectedCount={selected.size}
+          onRemove={removeSelected}
+          onSettings={() => void openSettings()}
+        />
         <Minimap
           cards={cards}
           view={shown}
