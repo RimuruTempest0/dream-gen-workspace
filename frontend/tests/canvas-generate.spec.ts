@@ -628,30 +628,23 @@ test("the places and the window read right in five languages and both appearance
       .analyze();
     expect(results.violations, `places ${mode}`).toEqual([]);
   }
-  const labels: Record<
-    string,
-    { menu: string; title: string; ok: string; slot: string }
-  > = {
+  const labels: Record<string, { title: string; ok: string; slot: string }> = {
     en: {
-      menu: "Add image",
       title: "Generate image",
       ok: "Generate 2",
       slot: "Generating",
     },
     vi: {
-      menu: "Thêm ảnh",
       title: "Tạo ảnh",
       ok: "Tạo 2 ảnh",
       slot: "Đang tạo",
     },
     ja: {
-      menu: "画像を追加",
       title: "画像を生成",
       ok: "2 枚生成",
       slot: "生成中",
     },
     ko: {
-      menu: "이미지 추가",
       title: "이미지 생성",
       ok: "2장 생성",
       slot: "생성 중",
@@ -662,8 +655,7 @@ test("the places and the window read right in five languages and both appearance
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(slots().first()).toContainText(want.slot);
-    await bar().getByRole("button", { name: want.menu }).click();
-    await page.getByRole("menuitem").nth(1).click();
+    await toolbar().getByRole("button", { name: want.title }).click();
     await expect(dialog()).toContainText(want.title);
     await expect(dialog().getByRole("button", { name: want.ok })).toBeVisible();
     await page.waitForTimeout(500); // the window has finished opening
