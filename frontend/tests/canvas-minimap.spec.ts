@@ -239,6 +239,8 @@ test("supports five languages, light/dark modes, and passes axe accessibility", 
   await openCanvas();
   for (const [lang, label] of Object.entries(expected)) {
     await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await page.locator(".canvas-stage").waitFor();
     await expect(page.locator(".canvas-minimap")).toHaveAttribute(
       "aria-label",
       label,
@@ -248,6 +250,8 @@ test("supports five languages, light/dark modes, and passes axe accessibility", 
 
   for (const mode of ["light", "dark"] as const) {
     await go("SetAppearance", mode);
+    await page.reload();
+    await page.locator(".canvas-stage").waitFor();
     await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
     const axe = await new AxeBuilder({ page })
       .include(".canvas-minimap")
