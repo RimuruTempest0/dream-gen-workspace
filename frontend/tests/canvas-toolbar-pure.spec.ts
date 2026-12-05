@@ -3,46 +3,154 @@ import {
   isCanvasModalOpen,
   resolveBlankPointerAction,
   resolvePointerShortcut,
+  toolbarItems,
   toolbarLayout,
+  type ToolbarButtonId,
+  type ToolbarItem,
+  type ToolbarState,
 } from "../src/canvas/toolbar";
 
-test("toolbarLayout centers when there is plenty of room", () => {
-  const layout = toolbarLayout({
-    stageWidth: 1200,
-    toolbarWidth: 420,
-    zoomWidth: 210,
-  });
-  expect(layout.mode).toBe("centered");
-  expect(layout.compact).toBe(false);
+const IDLE: ToolbarState = {
+  mode: "hand",
+  canUndo: false,
+  canRedo: false,
+  selectedCount: 0,
+  deletableCount: 0,
+  canGroup: true,
+  busy: false,
+};
+
+/** The item list as one word per entry: the id of a button, "|" for a separator. */
+function shape(items: ToolbarItem[]) {
+  return items.map((i) => (i.kind === "separator" ? "|" : i.id));
+}
+function button(items: ToolbarItem[], id: ToolbarButtonId) {
+  const found = items.find((i) => i.kind === "button" && i.id === id);
+  if (!found || found.kind !== "button") throw new Error("no button " + id);
+  return found;
+}
+
+test("toolbarItems lists the groups in their fixed order", () => {
+  expect(shape(toolbarItems(IDLE))).toEqual([
+    "mode",
+    "undo",
+    "redo",
+    "focus",
+    "import",
+    "|",
+    "addScript",
+    "pick",
+    "generate",
+    "group",
+    "|",
+    "settings",
+  ]);
 });
 
-test("toolbarLayout shifts left to avoid ZoomControls on narrow stages", () => {
-  // Stage 700, zoom 210 + margin 16 => zoomLeft = 474.
-  // Centered 420 => right edge = 350 + 210 = 560 > 474 - 12 (462).
-  const layout = toolbarLayout({
-    stageWidth: 700,
-    toolbarWidth: 420,
-    zoomWidth: 210,
-  });
-  expect(layout.mode).toBe("left");
-  if (layout.mode === "left") {
-    expect(layout.left).toBe(16);
-    expect(layout.maxWidth).toBe(446); // 700 - 16 - 210 - 12 - 16
-  }
-  expect(layout.compact).toBe(false);
+test("toolbarItems has no fit-all button (the zoom controls keep it)", () => {
+  const all = toolbarItems({ ...IDLE, selectedCount: 2, deletableCount: 2 });
+  expect(shape(all)).not.toContain("fit");
 });
 
-test("toolbarLayout enables compact mode when available width is smaller than toolbarWidth", () => {
+test("toolbarItems makes focus available only with a selection", () => {
+  expect(button(toolbarItems(IDLE), "focus").enabled).toBe(false);
+  expect(
+    button(toolbarItems({ ...IDLE, selectedCount: 1 }), "focus").enabled,
+  ).toBe(true);
+});
+
+test("toolbarItems adds a separator and the delete button only for deletable selected cards", () => {
+  expect(shape(toolbarItems(IDLE))).not.toContain("delete");
+  // Cards are selected but none of them can be deleted: no delete button.
+  expect(
+    shape(toolbarItems({ ...IDLE, selectedCount: 2, deletableCount: 0 })),
+  ).not.toContain("delete");
+  const items = toolbarItems({ ...IDLE, selectedCount: 2, deletableCount: 1 });
+  expect(shape(items).slice(-3)).toEqual(["settings", "|", "delete"]);
+  const del = button(items, "delete");
+  expect(del.danger).toBe(true);
+  expect(del.enabled).toBe(true);
+});
+
+test("toolbarItems follows the undo and redo history", () => {
+  const idle = toolbarItems(IDLE);
+  expect(button(idle, "undo").enabled).toBe(false);
+  expect(button(idle, "redo").enabled).toBe(false);
+  const undoOnly = toolbarItems({ ...IDLE, canUndo: true });
+  expect(button(undoOnly, "undo").enabled).toBe(true);
+  expect(button(undoOnly, "redo").enabled).toBe(false);
+  const redoOnly = toolbarItems({ ...IDLE, canRedo: true });
+  expect(button(redoOnly, "undo").enabled).toBe(false);
+  expect(button(redoOnly, "redo").enabled).toBe(true);
+});
+
+test("toolbarItems shows the pointer mode as a pressed toggle that offers the other mode key", () => {
+  const hand = button(toolbarItems(IDLE), "mode");
+  expect(hand.pressed).toBe(false);
+  expect(hand.shortcut).toBe("V");
+  const select = button(toolbarItems({ ...IDLE, mode: "select" }), "mode");
+  expect(select.pressed).toBe(true);
+  expect(select.shortcut).toBe("H");
+  expect(button(toolbarItems(IDLE), "undo").pressed).toBeUndefined();
+});
+
+test("toolbarItems carries the keyboard shortcut shown in the tooltip", () => {
+  const items = toolbarItems({ ...IDLE, selectedCount: 1, deletableCount: 1 });
+  expect(button(items, "undo").shortcut).toBe("Ctrl+Z");
+  expect(button(items, "redo").shortcut).toBe("Ctrl+Y");
+  expect(button(items, "group").shortcut).toBe("Ctrl+G");
+  expect(button(items, "delete").shortcut).toBe("Delete");
+  expect(button(items, "generate").shortcut).toBeUndefined();
+  expect(button(items, "settings").shortcut).toBeUndefined();
+});
+
+test("toolbarItems disables import while a transfer is busy and group when it cannot be made", () => {
+  const items = toolbarItems({ ...IDLE, busy: true, canGroup: false });
+  expect(button(items, "import").enabled).toBe(false);
+  expect(button(items, "group").enabled).toBe(false);
+  expect(button(toolbarItems(IDLE), "import").enabled).toBe(true);
+  expect(button(toolbarItems(IDLE), "group").enabled).toBe(true);
+});
+
+// The zoom controls sit bottom right: 210 wide, 16 from the edge, 12 apart.
+test("toolbarLayout centers on the stage when there is plenty of room", () => {
+  expect(
+    toolbarLayout({ stageWidth: 1200, contentWidth: 450, zoomWidth: 210 }),
+  ).toEqual({ left: 375, width: 450, scrolls: false });
+});
+
+test("toolbarLayout centers in the free space left of the zoom controls when the stage center is too close", () => {
+  // Free space is 16..562; centered on the stage the bar would end at 625.
+  const layout = toolbarLayout({
+    stageWidth: 800,
+    contentWidth: 450,
+    zoomWidth: 210,
+  });
+  expect(layout).toEqual({ left: 64, width: 450, scrolls: false });
+  expect((layout?.left ?? 0) + (layout?.width ?? 0)).toBeLessThanOrEqual(
+    800 - 16 - 210 - 12,
+  );
+});
+
+test("toolbarLayout shrinks to the free width and scrolls when the content does not fit", () => {
   const layout = toolbarLayout({
     stageWidth: 620,
-    toolbarWidth: 420,
+    contentWidth: 450,
     zoomWidth: 210,
   });
-  expect(layout.mode).toBe("left");
-  if (layout.mode === "left") {
-    expect(layout.maxWidth).toBe(366);
-  }
-  expect(layout.compact).toBe(true);
+  expect(layout).toEqual({ left: 16, width: 366, scrolls: true });
+  expect((layout?.left ?? 0) + (layout?.width ?? 0)).toBeLessThanOrEqual(
+    620 - 16 - 210 - 12,
+  );
+});
+
+test("toolbarLayout gives no layout before the stage and the bar are measured", () => {
+  expect(
+    toolbarLayout({ stageWidth: 0, contentWidth: 450, zoomWidth: 210 }),
+  ).toBeNull();
+  expect(
+    toolbarLayout({ stageWidth: 800, contentWidth: 0, zoomWidth: 210 }),
+  ).toBeNull();
 });
 
 test("resolveBlankPointerAction defaults to pan in hand mode and box in select mode", () => {

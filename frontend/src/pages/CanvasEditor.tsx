@@ -85,6 +85,7 @@ import {
   cardSize,
   centerOf,
   fitView,
+  focusView,
   gridStyle,
   intersects,
   isPinch,
@@ -148,8 +149,8 @@ import {
   isCanvasModalOpen,
   resolveBlankPointerAction,
   resolvePointerShortcut,
-  toolbarLayout,
   type PointerMode,
+  type ToolbarButtonId,
 } from "../canvas/toolbar";
 import {
   CanvasCardView,
@@ -1351,7 +1352,6 @@ function Editor({
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
     if (assets?.length) addAssets(assets);
   };
-  const toolbarRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLDivElement>(null);
   const [minimapCollapsed, setMinimapCollapsed] = useState<boolean>(() => {
     try {
@@ -1371,24 +1371,17 @@ function Editor({
       return next;
     });
   }, []);
-  const [barWidths, setBarWidths] = useState({ toolbar: 0, zoom: 0 });
+  const [zoomWidth, setZoomWidth] = useState(0);
   useLayoutEffect(() => {
-    const tb = toolbarRef.current;
     const zm = zoomRef.current;
-    if (!tb && !zm) return;
+    if (!zm) return;
     const measure = () => {
-      const toolbar = tb ? Math.ceil(tb.getBoundingClientRect().width) : 0;
-      const zoom = zm ? Math.ceil(zm.getBoundingClientRect().width) : 0;
-      setBarWidths((prev) =>
-        prev.toolbar === toolbar && prev.zoom === zoom
-          ? prev
-          : { toolbar, zoom },
-      );
+      const w = Math.ceil(zm.getBoundingClientRect().width);
+      setZoomWidth((prev) => (prev === w ? prev : w));
     };
     measure();
     const ro = new ResizeObserver(measure);
-    if (tb) ro.observe(tb);
-    if (zm) ro.observe(zm);
+    ro.observe(zm);
     return () => ro.disconnect();
   }, []);
 
@@ -3052,6 +3045,21 @@ function Editor({
     [glideTo],
   );
 
+  // The toolbar's focus button: the selected cards to the middle of the window.
+  const focusSelected = useCallback(
+    () =>
+      glideTo(
+        focusView(
+          view.current,
+          hist.current.present.cards.filter((c) =>
+            live.current.selected.has(c.id),
+          ),
+          live.current.size,
+        ),
+      ),
+    [glideTo],
+  );
+
   // ---- 新手指引 ----
   // "用示例文字试试": the sample text goes into the followed 文字稿 as one undo
   // step (the field is not being edited by then: pressing the button left it).
@@ -4021,26 +4029,38 @@ function Editor({
     nav("/canvas");
   };
 
+  const handleToolbarAction = (id: ToolbarButtonId) => {
+    switch (id) {
+      case "mode":
+        setPointerMode((m) => (m === "hand" ? "select" : "hand"));
+        return;
+      case "undo":
+        return doUndo();
+      case "redo":
+        return doRedo();
+      case "focus":
+        return focusSelected();
+      case "import":
+        return void importLocal();
+      case "addScript":
+        return addScript();
+      case "pick":
+        return setPicker(true);
+      case "generate":
+        return void openGenerate();
+      case "group":
+        return createGroup();
+      case "settings":
+        return void openSettings();
+      case "delete":
+        return removeSelected();
+    }
+  };
   const stageClass =
     "canvas-stage" +
     (pointerMode === "select" ? " is-select-mode" : "") +
     (panMode ? " is-space" : "") +
     (gesturing === "pan" ? " is-panning" : "");
-  const bottomLayout = toolbarLayout({
-    stageWidth: size.w,
-    toolbarWidth: barWidths.toolbar,
-    zoomWidth: barWidths.zoom,
-  });
-  const toolbarStyle: CSSProperties | undefined =
-    bottomLayout.mode === "left"
-      ? {
-          left: bottomLayout.left,
-          transform: "none",
-          maxWidth: bottomLayout.maxWidth,
-        }
-      : undefined;
-  const toolbarClass =
-    "canvas-toolbar" + (bottomLayout.compact ? " is-compact" : "");
   // The same element until the width class or the language changes, so the
   // memoised zoom controls are not drawn again for every frame of a pan.
   const help = useMemo(
@@ -4315,27 +4335,16 @@ function Editor({
           onAction={handleSelectionBarAction}
         />
         <CanvasToolbar
-          rootRef={toolbarRef}
-          className={toolbarClass}
-          style={toolbarStyle}
           pointerMode={pointerMode}
-          onTogglePointerMode={() =>
-            setPointerMode((m) => (m === "hand" ? "select" : "hand"))
-          }
           canUndo={!!steps.undo}
           canRedo={!!steps.redo}
-          onUndo={doUndo}
-          onRedo={doRedo}
-          onFit={zoomFit}
-          busy={actions.busy}
-          onImport={() => void importLocal()}
-          onAddScript={() => addScript()}
-          onPick={() => setPicker(true)}
-          onGenerate={() => void openGenerate()}
-          onGroup={() => createGroup()}
           selectedCount={selected.size}
-          onRemove={removeSelected}
-          onSettings={() => void openSettings()}
+          deletableCount={selected.size}
+          canGroup
+          busy={actions.busy}
+          stageWidth={size.w}
+          zoomWidth={zoomWidth}
+          onAction={handleToolbarAction}
         />
         <Minimap
           cards={cards}

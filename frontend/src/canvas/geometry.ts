@@ -243,6 +243,27 @@ export function fitView(rects: Rect[], size: Size, padding = 72): View {
   };
 }
 
+/**
+ * The viewport that brings the rects to the middle of the window: the zoom
+ * stays as it is, unless the rects would not fit then (the zoom a fit gives).
+ * No rects: the view stays.
+ */
+export function focusView(
+  view: View,
+  rects: Rect[],
+  size: Size,
+  padding = 72,
+): View {
+  const b = boundsOf(rects);
+  if (!b) return view;
+  const k = Math.min(view.k, fitView(rects, size, padding).k);
+  return {
+    x: size.w / 2 - (b.x + b.w / 2) * k,
+    y: size.h / 2 - (b.y + b.h / 2) * k,
+    k,
+  };
+}
+
 /** The world point at the centre of the viewport. */
 export function centerOf(view: View, size: Size) {
   return {

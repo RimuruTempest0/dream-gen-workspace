@@ -10,6 +10,7 @@ import {
   cardSize,
   centerOf,
   fitView,
+  focusView,
   intersects,
   neighbourInDirection,
   newCardLongSide,
@@ -101,6 +102,33 @@ test("showing all cards fits them with room, never above 100%", () => {
   expect(screenOf(one, { x: 60, y: 60 })).toEqual({ x: 500, y: 300 });
   // Nothing to fit: the origin in the middle at 100%.
   expect(fitView([], size)).toEqual({ x: 500, y: 300, k: 1 });
+});
+
+test("focusing cards puts them in the middle and keeps the zoom when they fit", () => {
+  const size = { w: 1000, h: 600 };
+  const card: Rect = { x: 3000, y: -2000, w: 200, h: 100 };
+  const v = focusView({ x: 0, y: 0, k: 0.5 }, [card], size);
+  expect(v.k).toBe(0.5);
+  expect(screenOf(v, { x: 3100, y: -1950 })).toEqual({ x: 500, y: 300 });
+  // A view that is already there stays.
+  expect(focusView(v, [card], size)).toEqual(v);
+});
+
+test("focusing cards that do not fit at the current zoom zooms out to show them", () => {
+  const size = { w: 1000, h: 600 };
+  const cards: Rect[] = [
+    { x: 0, y: 0, w: 400, h: 300 },
+    { x: 2000, y: 1000, w: 400, h: 300 },
+  ];
+  const v = focusView({ x: 0, y: 0, k: 2 }, cards, size);
+  expect(v.k).toBe(fitView(cards, size).k);
+  expect(v.k).toBeLessThan(1);
+  // Nothing to focus: the view stays.
+  expect(focusView({ x: 5, y: 6, k: 2 }, [], size)).toEqual({
+    x: 5,
+    y: 6,
+    k: 2,
+  });
 });
 
 test("the image size follows the card's size on screen", () => {

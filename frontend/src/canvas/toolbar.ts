@@ -1,45 +1,135 @@
-// Pure helpers for the bottom floating canvas toolbar layout and pointer mode.
+// Pure helpers for the bottom floating canvas toolbar (its items and layout)
+// and the pointer mode.
 
 export type PointerMode = "hand" | "select";
 
+export type ToolbarButtonId =
+  | "mode"
+  | "undo"
+  | "redo"
+  | "focus"
+  | "import"
+  | "addScript"
+  | "pick"
+  | "generate"
+  | "group"
+  | "settings"
+  | "delete";
+
+export type ToolbarState = {
+  mode: PointerMode;
+  canUndo: boolean;
+  canRedo: boolean;
+  selectedCount: number;
+  /** How many of the selected cards a delete would take. */
+  deletableCount: number;
+  canGroup: boolean;
+  /** An import or another transfer is under way. */
+  busy: boolean;
+};
+
+export type ToolbarItem =
+  | {
+      kind: "button";
+      id: ToolbarButtonId;
+      enabled: boolean;
+      /** Set for the toggle only: true while box select is on. */
+      pressed?: boolean;
+      danger?: boolean;
+      /** The key shown (faint) after the name in the tooltip. */
+      shortcut?: string;
+    }
+  | { kind: "separator"; id: string };
+
+/**
+ * The buttons and separators of the bottom toolbar, in the order they are
+ * drawn: mode, history, focus and import; then what to add; then settings; and
+ * the delete button last, only while there is something to delete.
+ */
+export function toolbarItems(state: ToolbarState): ToolbarItem[] {
+  const button = (
+    id: ToolbarButtonId,
+    enabled = true,
+    extra: Partial<Extract<ToolbarItem, { kind: "button" }>> = {},
+  ): ToolbarItem => ({ kind: "button", id, enabled, ...extra });
+  const separator = (id: string): ToolbarItem => ({ kind: "separator", id });
+  const items: ToolbarItem[] = [
+    button("mode", true, {
+      pressed: state.mode === "select",
+      // The key that switches to the other mode.
+      shortcut: state.mode === "hand" ? "V" : "H",
+    }),
+    button("undo", state.canUndo, { shortcut: "Ctrl+Z" }),
+    button("redo", state.canRedo, { shortcut: "Ctrl+Y" }),
+    button("focus", state.selectedCount > 0),
+    button("import", !state.busy),
+    separator("add"),
+    button("addScript"),
+    button("pick"),
+    button("generate"),
+    button("group", state.canGroup, { shortcut: "Ctrl+G" }),
+    separator("settings"),
+    button("settings"),
+  ];
+  if (state.deletableCount > 0) {
+    items.push(
+      separator("delete"),
+      button("delete", true, { danger: true, shortcut: "Delete" }),
+    );
+  }
+  return items;
+}
+
 export type ToolbarLayoutInput = {
   stageWidth: number;
-  toolbarWidth: number;
+  /** The width all the buttons need on one row (borders included). */
+  contentWidth: number;
+  /** The zoom controls in the bottom right corner. */
   zoomWidth: number;
   margin?: number;
   gap?: number;
 };
 
-export type ToolbarLayout =
-  | { mode: "centered"; compact: false }
-  | { mode: "left"; left: number; maxWidth: number; compact: boolean };
+export type ToolbarLayout = {
+  left: number;
+  width: number;
+  /** The buttons do not all fit: the bar scrolls sideways. */
+  scrolls: boolean;
+};
 
 /**
- * Computes whether the bottom floating toolbar can sit centered or must shift
- * left to stay clear of the bottom-right ZoomControls.
+ * Places the bar: centered on the stage when that leaves the zoom controls
+ * clear; else centered in the free space to their left; and when even that is
+ * too narrow, as wide as the free space, scrolling sideways. Null until the
+ * stage and the bar have been measured.
  */
 export function toolbarLayout({
   stageWidth,
-  toolbarWidth,
+  contentWidth,
   zoomWidth,
   margin = 16,
   gap = 12,
-}: ToolbarLayoutInput): ToolbarLayout {
-  if (stageWidth <= 0 || toolbarWidth <= 0) {
-    return { mode: "centered", compact: false };
+}: ToolbarLayoutInput): ToolbarLayout | null {
+  if (stageWidth <= 0 || contentWidth <= 0) return null;
+  const freeLeft = margin;
+  const freeRight = stageWidth - margin - zoomWidth - gap;
+  const freeWidth = Math.max(0, Math.floor(freeRight - freeLeft));
+  const widest = Math.floor(2 * (freeRight - stageWidth / 2));
+  if (contentWidth <= widest) {
+    return {
+      left: Math.round((stageWidth - contentWidth) / 2),
+      width: contentWidth,
+      scrolls: false,
+    };
   }
-  const zoomLeft = stageWidth - margin - zoomWidth;
-  const centeredRight = (stageWidth + toolbarWidth) / 2;
-  if (centeredRight <= zoomLeft - gap) {
-    return { mode: "centered", compact: false };
+  if (contentWidth <= freeWidth) {
+    return {
+      left: Math.round(freeLeft + (freeWidth - contentWidth) / 2),
+      width: contentWidth,
+      scrolls: false,
+    };
   }
-  const maxWidth = Math.max(0, Math.floor(zoomLeft - gap - margin));
-  return {
-    mode: "left",
-    left: margin,
-    maxWidth,
-    compact: toolbarWidth > maxWidth,
-  };
+  return { left: freeLeft, width: freeWidth, scrolls: true };
 }
 
 export type BlankPointerInput = {

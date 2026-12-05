@@ -41,6 +41,14 @@ export const colors = {
   // Canvas group frames: neutral, restrained, below cards.
   groupFill: "rgb(239 232 218 / 4%)",
   groupBorder: "rgb(239 232 218 / 18%)",
+  // The bottom toolbar of the canvas: a frosted pill, icon-only buttons.
+  toolbarPanel: "rgb(31 29 26 / 96%)",
+  toolbarBorder: "#44403C",
+  toolbarItem: "#D6D3D1",
+  toolbarHover: "#292524",
+  toolbarActiveBg: "#3A3631",
+  toolbarActiveText: "#F5F5F4",
+  toolbarShadow: "0 18px 45px rgb(0 0 0 / 32%)",
 };
 export type Palette = typeof colors;
 // 0.8.3: 明, paper and ink. The mirror of the dark wall: ink is the text and
@@ -75,6 +83,13 @@ export const lightColors: Palette = {
   overlay: "rgb(250 247 241 / 86%)",
   groupFill: "rgb(31 27 22 / 4%)",
   groupBorder: "rgb(31 27 22 / 18%)",
+  toolbarPanel: "rgb(251 250 247 / 96%)",
+  toolbarBorder: "#D6D3CA",
+  toolbarItem: "#57534E",
+  toolbarHover: "#E7E5DF",
+  toolbarActiveBg: "#E7E5DF",
+  toolbarActiveText: "#292524",
+  toolbarShadow: "0 16px 40px rgb(28 25 23 / 12%)",
 };
 export type Mode = "light" | "dark";
 export const palettes: Record<Mode, Palette> = {

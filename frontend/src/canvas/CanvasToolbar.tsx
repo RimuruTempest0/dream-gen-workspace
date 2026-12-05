@@ -1,277 +1,222 @@
-// The bottom floating toolbar of the canvas editor: it only draws what the page
-// hands it and calls back; no canvas state lives here.
-import type { CSSProperties, Ref } from "react";
-import { Button, Tooltip } from "antd";
+// The bottom floating toolbar of the canvas editor (0.9.12): a frosted pill of
+// icon-only buttons in groups. It only draws what the page hands it and calls
+// back; the items and where the bar sits come from the pure helpers in
+// `toolbar.ts`, no canvas state lives here.
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { Tooltip } from "antd";
 import {
-  DeleteOutlined,
-  ExpandOutlined,
-  FileAddOutlined,
-  GroupOutlined,
-  LoadingOutlined,
-  PictureOutlined,
-  ThunderboltOutlined,
-  UploadOutlined,
-} from "@ant-design/icons";
-import { t } from "../i18n";
-import type { PointerMode } from "./toolbar";
-
-/** Undo and redo: the same curved arrow, pointing the other way. */
-function TurnArrow({ redo }: { redo?: boolean }) {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        style={redo ? { transform: "scaleX(-1)" } : undefined}
-      >
-        <path d="M5.8 2.6 2.6 5.8l3.2 3.2" />
-        <path d="M2.8 5.8h6.4a3.8 3.8 0 0 1 0 7.6H5.4" />
-      </svg>
-    </span>
-  );
-}
-
-/** Hand (pan) pointer mode icon. */
-function HandIcon() {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M6.2 7.5V3.1a.9.9 0 0 1 1.8 0v3.4" />
-        <path d="M8 6.5V2.4a.9.9 0 0 1 1.8 0v4.3" />
-        <path d="M9.8 6.7V3.3a.9.9 0 0 1 1.8 0v4.8" />
-        <path d="M11.6 7.7V5.1a.9.9 0 0 1 1.8 0v4.5c0 2.7-1.9 4.5-4.4 4.5-1.9 0-3.3-.9-4.3-2.5L3 8.9a.9.9 0 0 1 1.5-.9L6.2 10V7.5Z" />
-      </svg>
-    </span>
-  );
-}
-
-/** Box-select pointer mode icon. */
-function SelectPointerIcon() {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M3.2 2.2 12.6 7.5l-4.2 1.1-1.9 4-3.3-10.4Z" />
-      </svg>
-    </span>
-  );
-}
-
-/** Palette icon for generation settings. */
-function PaletteIcon() {
-  return (
-    <span className="anticon canvas-icon" role="img" aria-hidden="true">
-      <svg
-        viewBox="0 0 16 16"
-        width="1em"
-        height="1em"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M8 2a6 6 0 1 0 0 12c1.1 0 1.8-.6 1.8-1.5 0-.5-.2-.9-.5-1.2-.3-.3-.1-.8.4-.8h1.3A3 3 0 0 0 14 7.5C14 4.4 11.3 2 8 2Z" />
-        <circle cx="5.2" cy="7.2" r=".7" fill="currentColor" stroke="none" />
-        <circle cx="7.4" cy="4.9" r=".7" fill="currentColor" stroke="none" />
-        <circle cx="10.4" cy="5.6" r=".7" fill="currentColor" stroke="none" />
-      </svg>
-    </span>
-  );
-}
+  Group,
+  Hand,
+  Image as ImageIcon,
+  LoaderCircle,
+  LocateFixed,
+  MousePointer2,
+  Redo2,
+  Settings2,
+  Sparkles,
+  Trash2,
+  Type,
+  Undo2,
+  Upload,
+  type LucideIcon,
+} from "lucide-react";
+import { t, type MessageKey } from "../i18n";
+import {
+  toolbarItems,
+  toolbarLayout,
+  type PointerMode,
+  type ToolbarButtonId,
+  type ToolbarItem,
+} from "./toolbar";
 
 export type CanvasToolbarProps = {
-  rootRef: Ref<HTMLDivElement>;
-  className: string;
-  style?: CSSProperties;
   pointerMode: PointerMode;
-  onTogglePointerMode: () => void;
   canUndo: boolean;
   canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onFit: () => void;
-  busy: boolean;
-  onImport: () => void;
-  onAddScript: () => void;
-  onPick: () => void;
-  onGenerate: () => void;
-  onGroup: () => void;
+  /** Cards selected on the canvas; the delete button names how many. */
   selectedCount: number;
-  onRemove: () => void;
-  onSettings: () => void;
+  /** Selected cards a delete would take; the button shows when it is above 0. */
+  deletableCount: number;
+  canGroup: boolean;
+  busy: boolean;
+  /** The width of the stage, and of the zoom controls the bar keeps clear of. */
+  stageWidth: number;
+  zoomWidth: number;
+  onAction: (id: ToolbarButtonId) => void;
 };
 
+type ButtonView = {
+  icon: LucideIcon;
+  /** The name in the tooltip (no shortcut); the screen reader name is `label`. */
+  name: MessageKey;
+};
+
+const VIEWS: Record<ToolbarButtonId, ButtonView> = {
+  mode: { icon: Hand, name: "canvas.toolbar.hand" },
+  undo: { icon: Undo2, name: "canvas.undo" },
+  redo: { icon: Redo2, name: "canvas.redo" },
+  focus: { icon: LocateFixed, name: "canvas.toolbar.focus" },
+  import: { icon: Upload, name: "canvas.import" },
+  addScript: { icon: Type, name: "canvas.addScript" },
+  pick: { icon: ImageIcon, name: "canvas.add" },
+  generate: { icon: Sparkles, name: "canvas.generateImage" },
+  group: { icon: Group, name: "canvas.addGroup" },
+  settings: { icon: Settings2, name: "canvas.imageSettings" },
+  delete: { icon: Trash2, name: "canvas.remove" },
+};
+
+/** "Ctrl+Z" as aria-keyshortcuts wants it. */
+function ariaKey(shortcut: string) {
+  return shortcut.replace("Ctrl", "Control");
+}
+
 export function CanvasToolbar({
-  rootRef,
-  className,
-  style,
   pointerMode,
-  onTogglePointerMode,
   canUndo,
   canRedo,
-  onUndo,
-  onRedo,
-  onFit,
-  busy,
-  onImport,
-  onAddScript,
-  onPick,
-  onGenerate,
-  onGroup,
   selectedCount,
-  onRemove,
-  onSettings,
+  deletableCount,
+  canGroup,
+  busy,
+  stageWidth,
+  zoomWidth,
+  onAction,
 }: CanvasToolbarProps) {
-  const removeLabel = selectedCount
-    ? t("canvas.removeCards", { count: selectedCount })
-    : t("canvas.remove");
+  const items = useMemo(
+    () =>
+      toolbarItems({
+        mode: pointerMode,
+        canUndo,
+        canRedo,
+        selectedCount,
+        deletableCount,
+        canGroup,
+        busy,
+      }),
+    [
+      pointerMode,
+      canUndo,
+      canRedo,
+      selectedCount,
+      deletableCount,
+      canGroup,
+      busy,
+    ],
+  );
+
+  // The width all the buttons need on one row, measured from the track inside
+  // the bar (the bar itself may be held narrower and scroll).
+  const trackRef = useRef<HTMLDivElement>(null);
+  const [contentWidth, setContentWidth] = useState(0);
+  useLayoutEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const measure = () => {
+      // Plus the 1px border on both sides of the bar.
+      const w = Math.ceil(track.getBoundingClientRect().width) + 2;
+      setContentWidth((prev) => (prev === w ? prev : w));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(track);
+    return () => ro.disconnect();
+  }, []);
+
+  const layout = toolbarLayout({ stageWidth, contentWidth, zoomWidth });
+  const style: CSSProperties | undefined = layout
+    ? { left: layout.left, width: layout.width, transform: "none" }
+    : undefined;
+  const className = "canvas-toolbar" + (layout?.scrolls ? " is-scrolling" : "");
+
+  const render = (item: ToolbarItem): ReactNode => {
+    if (item.kind === "separator")
+      return (
+        <span
+          key={item.id}
+          className="canvas-toolbar-sep"
+          role="separator"
+          aria-orientation="vertical"
+        />
+      );
+    const view = VIEWS[item.id];
+    const select = item.id === "mode" && pointerMode === "select";
+    const Icon =
+      item.id === "mode" && select
+        ? MousePointer2
+        : item.id === "import" && busy
+          ? LoaderCircle
+          : view.icon;
+    // The tooltip of the mode button names the mode a click switches to.
+    const name = t(
+      item.id === "mode" && select ? "canvas.toolbar.select" : view.name,
+    );
+    const label =
+      item.id === "mode"
+        ? t(select ? "canvas.mode.select" : "canvas.mode.hand")
+        : item.id === "delete" && selectedCount > 0
+          ? t("canvas.removeCards", { count: selectedCount })
+          : name;
+    const tip = (
+      <>
+        {item.id === "mode"
+          ? t(select ? "canvas.toolbar.hand" : "canvas.toolbar.select")
+          : name}
+        {item.shortcut ? (
+          <span className="canvas-toolbar-key">{item.shortcut}</span>
+        ) : null}
+      </>
+    );
+    const classes = ["canvas-toolbar-btn"];
+    if (item.id === "mode") classes.push("canvas-mode-btn");
+    if (item.id === "delete") classes.push("canvas-remove");
+    if (item.danger) classes.push("is-danger");
+    if (item.pressed) classes.push("is-pressed");
+    if (item.id === "import" && busy) classes.push("is-busy");
+    return (
+      <Tooltip
+        key={item.id}
+        title={tip}
+        placement="top"
+        mouseEnterDelay={0.2}
+        mouseLeaveDelay={0}
+      >
+        {/* aria-disabled, not disabled: a disabled button gets no pointer
+            events, so its tooltip could not show. */}
+        <button
+          type="button"
+          className={classes.join(" ")}
+          aria-label={label}
+          aria-disabled={item.enabled ? undefined : true}
+          aria-pressed={item.pressed}
+          aria-keyshortcuts={
+            item.shortcut && item.id !== "mode"
+              ? ariaKey(item.shortcut)
+              : undefined
+          }
+          data-pointer-mode={item.id === "mode" ? pointerMode : undefined}
+          data-onboarding={item.id === "addScript" ? "add-script" : undefined}
+          onClick={() => {
+            if (item.enabled) onAction(item.id);
+          }}
+        >
+          <Icon size={16} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    );
+  };
+
   return (
     <div
-      ref={rootRef}
       className={className}
       style={style}
       role="toolbar"
       aria-label={t("canvas.toolbar.label")}
+      data-nodrag
     >
-      <Tooltip
-        title={t(
-          pointerMode === "hand"
-            ? "canvas.mode.handHint"
-            : "canvas.mode.selectHint",
-        )}
-      >
-        <Button
-          type="text"
-          className="canvas-mode-btn is-active"
-          data-pointer-mode={pointerMode}
-          icon={pointerMode === "hand" ? <HandIcon /> : <SelectPointerIcon />}
-          aria-label={t(
-            pointerMode === "hand" ? "canvas.mode.hand" : "canvas.mode.select",
-          )}
-          aria-pressed={pointerMode === "select"}
-          onClick={onTogglePointerMode}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.undo.tip")}>
-        <Button
-          type="text"
-          icon={<TurnArrow />}
-          aria-label={t("canvas.undo")}
-          disabled={!canUndo}
-          onClick={onUndo}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.redo.tip")}>
-        <Button
-          type="text"
-          icon={<TurnArrow redo />}
-          aria-label={t("canvas.redo")}
-          disabled={!canRedo}
-          onClick={onRedo}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.zoom.fitTip")}>
-        <Button
-          type="text"
-          icon={<ExpandOutlined aria-hidden="true" />}
-          aria-label={t("canvas.zoom.fit")}
-          onClick={onFit}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.import")}>
-        <Button
-          type="text"
-          icon={
-            busy ? (
-              <LoadingOutlined aria-hidden="true" />
-            ) : (
-              <UploadOutlined aria-hidden="true" />
-            )
-          }
-          aria-label={t("canvas.import")}
-          disabled={busy}
-          onClick={onImport}
-        />
-      </Tooltip>
-      <span className="canvas-toolbar-sep" aria-hidden="true" />
-      <Tooltip title={t("canvas.addScript")}>
-        <Button
-          type="text"
-          icon={<FileAddOutlined aria-hidden="true" />}
-          aria-label={t("canvas.addScript")}
-          data-onboarding="add-script"
-          onClick={onAddScript}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.add")}>
-        <Button
-          type="text"
-          icon={<PictureOutlined aria-hidden="true" />}
-          aria-label={t("canvas.add")}
-          onClick={onPick}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.generateImage")}>
-        <Button
-          type="text"
-          icon={<ThunderboltOutlined aria-hidden="true" />}
-          aria-label={t("canvas.generateImage")}
-          onClick={onGenerate}
-        />
-      </Tooltip>
-      <Tooltip title={t("canvas.addGroup")}>
-        <Button
-          type="text"
-          icon={<GroupOutlined aria-hidden="true" />}
-          aria-label={t("canvas.addGroup")}
-          onClick={onGroup}
-        />
-      </Tooltip>
-      <span className="canvas-toolbar-sep" aria-hidden="true" />
-      <Tooltip title={`${removeLabel} - ${t("canvas.removeNote")}`}>
-        <Button
-          danger
-          type="text"
-          className="canvas-remove"
-          icon={<DeleteOutlined aria-hidden="true" />}
-          aria-label={removeLabel}
-          disabled={!selectedCount}
-          onClick={onRemove}
-        />
-      </Tooltip>
-      <span className="canvas-toolbar-sep" aria-hidden="true" />
-      <Tooltip title={t("canvas.imageSettings")}>
-        <Button
-          type="text"
-          icon={<PaletteIcon />}
-          aria-label={t("canvas.imageSettings")}
-          onClick={onSettings}
-        />
-      </Tooltip>
+      <div ref={trackRef} className="canvas-toolbar-track">
+        {items.map(render)}
+      </div>
     </div>
   );
 }

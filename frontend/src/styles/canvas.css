@@ -543,8 +543,115 @@
   stroke: var(--primary);
   stroke-width: 1.5;
 }
-/* Bottom centered floating pill toolbar & contextual selection bar (0.9.11). */
-.canvas-toolbar,
+/* Bottom floating toolbar (0.9.12): a frosted pill of icon-only buttons in
+   groups, 56 high, kept clear of the zoom controls (see toolbarLayout). */
+.canvas-toolbar {
+  position: absolute;
+  z-index: 4;
+  bottom: 20px;
+  left: 50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  height: 56px;
+  overflow: auto hidden;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 14px;
+  background: var(--toolbarPanel);
+  color: var(--toolbarItem);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--toolbarShadow);
+  transform: translateX(-50%);
+}
+.canvas-toolbar::-webkit-scrollbar {
+  height: 4px;
+}
+.canvas-toolbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.canvas-toolbar::-webkit-scrollbar-button {
+  display: none;
+}
+.canvas-toolbar::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--toolbarItem) 45%, transparent);
+}
+.canvas-toolbar-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: max-content;
+  height: 100%;
+  padding: 0 8px;
+}
+.canvas-toolbar-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--toolbarItem);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+.canvas-toolbar-btn:hover {
+  background: var(--toolbarHover);
+}
+.canvas-toolbar-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* The mode button always shows its mode as a pressed toggle; box select
+   (aria-pressed) also takes the active text colour. */
+.canvas-toolbar-btn.canvas-mode-btn {
+  background: var(--toolbarActiveBg);
+}
+.canvas-toolbar-btn.is-pressed {
+  color: var(--toolbarActiveText);
+}
+.canvas-toolbar-btn.is-danger {
+  color: var(--danger);
+}
+.canvas-toolbar-btn[aria-disabled="true"] {
+  background: transparent;
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.canvas-toolbar-btn.canvas-mode-btn[aria-disabled="true"] {
+  background: var(--toolbarActiveBg);
+}
+.canvas-toolbar-btn.is-busy svg {
+  animation: canvas-toolbar-spin 1s linear infinite;
+}
+@keyframes canvas-toolbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.canvas-toolbar-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: var(--toolbarBorder);
+}
+/* In the tooltip: the shortcut after the name, fainter. */
+.canvas-toolbar-key {
+  margin-inline-start: 8px;
+  opacity: 0.6;
+}
+/* The contextual bar over the selection (0.9.11). */
 .canvas-selection-bar {
   position: absolute;
   z-index: 4;
@@ -561,53 +668,10 @@
     background-color var(--motion-instant) var(--ease-out),
     border-color var(--motion-instant) var(--ease-out);
 }
-.canvas-toolbar .ant-btn,
 .canvas-selection-bar .ant-btn {
   flex: 0 0 auto;
   padding-inline: 8px;
   border-radius: 999px;
-}
-.canvas-toolbar {
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.canvas-toolbar .ant-btn {
-  min-width: 34px;
-  height: 34px;
-}
-.canvas-toolbar.is-compact {
-  gap: 1px;
-  padding: 3px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.canvas-toolbar.is-compact .ant-btn {
-  min-width: 28px;
-  height: 30px;
-  padding-inline: 5px;
-}
-.canvas-toolbar-sep {
-  flex: 0 0 auto;
-  align-self: stretch;
-  width: 1px;
-  margin: 6px 4px;
-  background: var(--border);
-}
-.canvas-toolbar .canvas-mode-btn.is-active {
-  background: var(--soft);
-  color: var(--text);
-}
-.canvas-toolbar .canvas-mode-btn[data-pointer-mode="select"],
-.canvas-toolbar .canvas-mode-btn[data-pointer-mode="select"]:hover {
-  background: var(--primary);
-  color: var(--background);
-}
-.canvas-toolbar .canvas-remove.ant-btn:disabled {
-  border-color: transparent;
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 38%, transparent);
-  cursor: not-allowed;
 }
 .canvas-selection-bar .ant-btn {
   min-width: 32px;
@@ -618,11 +682,13 @@
   color: var(--text);
 }
 @media (prefers-reduced-motion: reduce) {
-  .canvas-toolbar,
-  .canvas-toolbar .ant-btn,
+  .canvas-toolbar-btn,
   .canvas-selection-bar,
   .canvas-selection-bar .ant-btn {
     transition-duration: 120ms;
+  }
+  .canvas-toolbar-btn.is-busy svg {
+    animation: none;
   }
 }
 /* One-time tips (0.9.6): a small bubble that never takes the pointer. */
