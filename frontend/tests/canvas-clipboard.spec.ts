@@ -77,9 +77,11 @@ type Stored = {
 async function openCanvasWithCards(cards: Record<string, unknown>[]) {
   const doc = await go<Stored>("GetCanvas", canvasID);
   await go("SaveCanvas", { ...doc, cards, links: [] });
-  await page.goto(`http://127.0.0.1:9223/#/canvas/${canvasID}`);
+  await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  // Same address as before is no navigation: load the saved document afresh.
+  await page.reload();
   await page.waitForLoadState("networkidle");
-  await expect(page.locator("[data-testid='canvas-surface']")).toBeVisible({
+  await expect(page.locator(".canvas-stage")).toBeVisible({
     timeout: 10000,
   });
 }
@@ -93,7 +95,7 @@ async function dispatchPasteText(text: string) {
       bubbles: true,
       cancelable: true,
     });
-    document.dispatchEvent(ev);
+    document.body.dispatchEvent(ev);
   }, text);
 }
 
@@ -112,7 +114,7 @@ async function dispatchPastePng() {
       bubbles: true,
       cancelable: true,
     });
-    document.dispatchEvent(ev);
+    document.body.dispatchEvent(ev);
   });
 }
 
@@ -123,7 +125,7 @@ test.beforeAll(async () => {
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(`console.error: ${m.text()}`);
   });
-  await page.goto("http://127.0.0.1:9223/");
+  await page.goto("http://wails.localhost/");
   await page.waitForLoadState("networkidle");
   const created = await go<Stored>("CreateCanvas", "剪贴板 QA");
   canvasID = created.id;
@@ -167,7 +169,7 @@ test("Ctrl+C and paste copies image, stripped script, and group with members; sh
       h: 200,
       text: "旧稿正文",
       look: "胶片感",
-      splitAt: "old-fp",
+      splitAt: "12:0a1b2c3d",
       splitJob: "old-job",
       shotGot: 2,
     },
@@ -194,7 +196,7 @@ test("Ctrl+C and paste copies image, stripped script, and group with members; sh
   });
 
   // Select group and copy + paste
-  await page.locator("[data-card='g1']").click();
+  await page.locator("[data-card='g1'] .canvas-group-titlebar").click();
   await page.keyboard.press("Control+c");
   const markerText = await page.evaluate(
     () => navigator.clipboard?.readText?.().catch(() => "") ?? "",
@@ -233,7 +235,7 @@ test("system clipboard paste image imports into canvas project and paste text cr
   await expect(page.locator("[data-card]")).toHaveCount(2);
 
   // Editing inside textarea does not trigger canvas paste
-  const scriptCard = page.locator("[data-card][data-kind='script']").first();
+  const scriptCard = page.locator(".canvas-card.is-script").first();
   await scriptCard.dblclick();
   const textarea = scriptCard.locator("textarea");
   if (await textarea.isVisible()) {
@@ -259,7 +261,7 @@ test("5 languages, light/dark modes, and accessibility pass", async () => {
   for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
     await go("SetInterfaceLanguage", lang);
     await page.reload();
-    await expect(page.locator("[data-testid='canvas-surface']")).toBeVisible({
+    await expect(page.locator(".canvas-stage")).toBeVisible({
       timeout: 10000,
     });
     const text = await page.locator("body").innerText();
@@ -269,8 +271,10 @@ test("5 languages, light/dark modes, and accessibility pass", async () => {
 
   for (const mode of ["light", "dark"] as const) {
     await go("SetAppearance", mode);
+    await page.reload();
+    await page.locator(".canvas-stage").waitFor();
     const results = await new AxeBuilder({ page })
-      .include("[data-testid='canvas-surface']")
+      .include(".canvas-stage")
       .analyze();
     expect(results.violations).toEqual([]);
   }
