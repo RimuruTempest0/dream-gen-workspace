@@ -69,6 +69,16 @@ type Stored = {
   links: Array<{ id: string; from: string; to: string; role: string }>;
 };
 
+// A dialog takes the keyboard when it has opened (after its animation); Esc pressed
+// earlier goes to the page behind it.
+async function modalHasKeyboard() {
+  await expect
+    .poll(() =>
+      page.evaluate(() => !!document.activeElement?.closest(".ant-modal-wrap")),
+    )
+    .toBe(true);
+}
+
 async function openSeededCanvas() {
   const created = await go<{ id: string; revision: number }>(
     "CreateCanvas",
@@ -79,7 +89,8 @@ async function openSeededCanvas() {
     id: canvasID,
     name: "SelectionBar QA",
     revision: created.revision,
-    view: { x: 120, y: 120, k: 1 },
+    ratio: "16:9",
+    viewport: { x: 120, y: 120, k: 1 },
     cards: [
       {
         id: "img-1",
@@ -108,7 +119,7 @@ async function openSeededCanvas() {
         h: 220,
         text: "Test script",
         look: "",
-        pace: "medium",
+        pace: "moderate",
         shotCount: 2,
       },
       {
@@ -176,6 +187,7 @@ test("single image selection bar shows generate, copy, delete and opens Generate
   await bar.getByRole("button", { name: "生成图片" }).click();
   await expect(page.locator(".ant-modal-wrap")).toBeVisible();
   await expect(bar).toBeHidden();
+  await modalHasKeyboard();
   await page.keyboard.press("Escape");
   await expect(page.locator(".ant-modal-wrap")).toBeHidden();
   await expect(bar).toBeVisible();
@@ -201,6 +213,7 @@ test("single image selection bar shows generate, copy, delete and opens Generate
     .getByRole("button", { name: "生成设置" })
     .click();
   await expect(page.locator(".ant-modal-wrap:visible")).toBeVisible();
+  await modalHasKeyboard();
   await page.keyboard.press("Escape");
   await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
   await page.keyboard.press("v");
@@ -215,7 +228,9 @@ test("single image selection bar shows generate, copy, delete and opens Generate
 
 test("1 image + 1 script shows link toggle in floating selection bar and not in bottom toolbar", async () => {
   await page.locator('[data-card="img-1"]').click();
-  await page.locator('[data-card="script-1"]').click({ modifiers: ["Shift"] });
+  await page
+    .locator('[data-card="script-1"] .doc-head')
+    .click({ modifiers: ["Shift"] });
 
   const bar = page.locator(".canvas-selection-bar");
   const toolbar = page.locator(".canvas-toolbar");
@@ -231,7 +246,7 @@ test("1 image + 1 script shows link toggle in floating selection bar and not in 
 });
 
 test("single group offers rename and ungroup without deleting inner cards", async () => {
-  await page.locator('[data-card="group-1"]').click();
+  await page.locator('[data-card="group-1"] .canvas-group-titlebar').click();
   const bar = page.locator(".canvas-selection-bar");
   await expect(bar.getByRole("button", { name: "重命名" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "解散分组" })).toBeVisible();
@@ -275,12 +290,19 @@ test("selection bar supports 5 languages, light/dark modes, and passes axe-core"
   ] as const;
 
   for (const lang of langs) {
+    // The saved setting reaches the page on a reload.
     await go("SetInterfaceLanguage", lang.code);
+    await page.reload();
+    await page.locator(".canvas-stage").waitFor();
+    await page.locator('[data-card="img-1"]').click();
     await expect(bar.getByRole("button", { name: lang.copy })).toBeVisible();
   }
 
   for (const mode of ["light", "dark"] as const) {
     await go("SetAppearance", mode);
+    await page.reload();
+    await page.locator(".canvas-stage").waitFor();
+    await page.locator('[data-card="img-1"]').click();
     const axe = await new AxeBuilder({ page })
       .include(".canvas-selection-bar")
       .analyze();
