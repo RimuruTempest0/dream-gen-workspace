@@ -1,0 +1,490 @@
+// 画布 (0.9.12) desktop QA: the bottom toolbar made after infinite-canvas: the
+// order of its buttons and separators, tooltips with shortcuts in five
+// languages, the mode toggle (button and H / V), focus on the selection, the
+// delete button that only shows with a selection (and is undone), a narrow
+// window that scrolls the bar sideways without touching the zoom controls, the
+// onboarding target, light / dark looks and accessibility.
+import fs from "node:fs";
+import path from "node:path";
+import {
+  test,
+  expect,
+  chromium,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+test.describe.configure({ mode: "serial" });
+
+const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
+const shots = process.env.CANVAS_SHOTS;
+let browser: Browser;
+let page: Page;
+let canvasID = "";
+let assets: { id: string }[] = [];
+const problems: string[] = [];
+
+async function go<T>(name: string, ...args: unknown[]): Promise<T> {
+  return page.evaluate(
+    async ({ name, args }) => window.go!.main!.App![name](...args),
+    { name, args },
+  ) as Promise<T>;
+}
+async function shot(name: string) {
+  if (!shots) return;
+  fs.mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, name) });
+}
+async function seed(count: number) {
+  return page.evaluate(async (count) => {
+    const out: { id: string }[] = [];
+    for (let i = 0; i < count; i++) {
+      const n = i + 1;
+      const c = new OffscreenCanvas(300, 200);
+      const g = c.getContext("2d")!;
+      g.fillStyle = `hsl(${(n * 83) % 360} 50% 45%)`;
+      g.fillRect(0, 0, 300, 200);
+      const blob = await c.convertToBlob({ type: "image/png" });
+      const b64: string = await new Promise((r) => {
+        const fr = new FileReader();
+        fr.onload = () => r(String(fr.result).split(",")[1]);
+        fr.readAsDataURL(blob);
+      });
+      const asset = await window.go!.main!.App!.ImportImage(
+        `toolbar-qa-${n}.png`,
+        b64,
+      );
+      out.push({ id: (asset as { id: string }).id });
+    }
+    return out;
+  }, count);
+}
+
+const toolbar = () => page.locator(".canvas-toolbar");
+const cards = () => page.locator(".canvas-card");
+const zoomBox = () => page.locator(".canvas-zoom").boundingBox();
+async function openCanvas() {
+  await page.evaluate((id) => {
+    window.location.hash = `#/canvas/${id}`;
+  }, canvasID);
+  await page.locator(".canvas-stage").waitFor();
+  await expect(cards()).toHaveCount(2);
+}
+async function reload() {
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await page.locator(".canvas-stage").waitFor();
+  await expect(cards()).toHaveCount(2);
+}
+/** The bar as one list: a button's name, "|" for a separator. */
+async function layout() {
+  return page
+    .locator(".canvas-toolbar-track")
+    .evaluate((track) =>
+      [...track.children].map((el) =>
+        el.getAttribute("role") === "separator"
+          ? "|"
+          : el.getAttribute("aria-label"),
+      ),
+    );
+}
+async function view() {
+  return page.evaluate(() => {
+    const m = new DOMMatrix(
+      getComputedStyle(document.querySelector(".canvas-layer")!).transform,
+    );
+    return { x: m.e, y: m.f, k: m.a };
+  });
+}
+/** Hover a button and read the tooltip it shows: its name and its shortcut. */
+async function tip(button: Locator, name: string) {
+  await page.mouse.move(2, 2);
+  await button.hover();
+  const t = page
+    .locator(".ant-tooltip:not(.ant-tooltip-hidden)")
+    .filter({ hasText: name });
+  await expect(t).toBeVisible();
+  const key = t.locator(".canvas-toolbar-key");
+  return {
+    text: (await t.innerText()).trim(),
+    key: (await key.count()) ? (await key.innerText()).trim() : "",
+  };
+}
+
+test.beforeAll(async () => {
+  browser = await chromium.connectOverCDP(cdp);
+  page = browser.contexts()[0].pages()[0];
+  page.on("pageerror", (e) => problems.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning") problems.push(m.text());
+  });
+  await go("SetInterfaceLanguage", "zh-CN");
+  await go("SetAppearance", "dark");
+  assets = await seed(2);
+  const made = await go<{ id: string }>("CreateCanvas", "工具栏 QA");
+  canvasID = made.id;
+  const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...base,
+    cards: [
+      [0, 0],
+      [320, 0],
+    ].map(([x, y], i) => ({
+      id: `t${i}`,
+      kind: "image",
+      x,
+      y,
+      w: 240,
+      h: 180,
+      assetID: assets[i].id,
+    })),
+    viewport: { x: 200, y: 160, k: 1 },
+  });
+  await openCanvas();
+});
+
+test.afterAll(async () => {
+  if (canvasID) await go("DeleteCanvas", canvasID).catch(() => {});
+  await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
+  await go("SetAppearance", "system").catch(() => {});
+  await browser?.close();
+  expect(problems).toEqual([]);
+});
+
+test("the buttons come in three groups, and delete shows only with a selection", async () => {
+  expect(await layout()).toEqual([
+    "手形模式 (H)",
+    "撤销",
+    "重做",
+    "居中聚焦",
+    "导入本机图片",
+    "|",
+    "添加文字稿",
+    "从作品添加",
+    "生成图片",
+    "新建分组",
+    "|",
+    "生成设置",
+  ]);
+  await cards().first().click();
+  expect(await layout()).toEqual([
+    "手形模式 (H)",
+    "撤销",
+    "重做",
+    "居中聚焦",
+    "导入本机图片",
+    "|",
+    "添加文字稿",
+    "从作品添加",
+    "生成图片",
+    "新建分组",
+    "|",
+    "生成设置",
+    "|",
+    "删除所选（1）",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(toolbar().locator(".canvas-remove")).toHaveCount(0);
+});
+
+test("the onboarding points at 添加文字稿 in the bar", async () => {
+  const target = page.locator('[data-onboarding="add-script"]');
+  await expect(target).toHaveCount(1);
+  await expect(target).toHaveAccessibleName("添加文字稿");
+  expect(await target.evaluate((el) => !!el.closest(".canvas-toolbar"))).toBe(
+    true,
+  );
+});
+
+test("the mode button and H / V switch between hand and box select", async () => {
+  const mode = toolbar().locator(".canvas-mode-btn");
+  await expect(mode).toHaveAttribute("data-pointer-mode", "hand");
+  await expect(mode).toHaveAttribute("aria-pressed", "false");
+  await expect(mode).toHaveAccessibleName("手形模式 (H)");
+  await mode.click();
+  await expect(mode).toHaveAttribute("data-pointer-mode", "select");
+  await expect(mode).toHaveAttribute("aria-pressed", "true");
+  await expect(mode).toHaveAccessibleName("框选模式 (V)");
+  await page.locator(".canvas-stage").focus();
+  await page.keyboard.press("h");
+  await expect(mode).toHaveAttribute("data-pointer-mode", "hand");
+  await page.keyboard.press("v");
+  await expect(mode).toHaveAttribute("data-pointer-mode", "select");
+  await expect(mode).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("h");
+  await expect(mode).toHaveAttribute("data-pointer-mode", "hand");
+});
+
+test("focus is off without a selection and moves the view to the selected card", async () => {
+  const focus = toolbar().getByRole("button", { name: "居中聚焦" });
+  await expect(focus).toBeDisabled();
+  await expect(focus).toHaveCSS("opacity", "0.4");
+  const before = await view();
+  await focus.click({ force: true });
+  expect(await view()).toEqual(before);
+
+  // Select the first card, then carry the view far away from it with Space.
+  await cards().first().click();
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  await expect(focus).toBeEnabled();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.keyboard.down(" ");
+  await page.mouse.move(stage.x + 200, stage.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + 700, stage.y + 100, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.up(" ");
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  const moved = await view();
+  expect(moved.x).not.toBe(before.x);
+
+  await focus.click();
+  const middle = async () => {
+    const b = (await cards().first().boundingBox())!;
+    return {
+      x: b.x + b.width / 2 - (stage.x + stage.width / 2),
+      y: b.y + b.height / 2 - (stage.y + stage.height / 2),
+    };
+  };
+  await expect
+    .poll(async () => {
+      const d = await middle();
+      return Math.abs(d.x) < 2 && Math.abs(d.y) < 2;
+    })
+    .toBe(true);
+  // The zoom stays: the card fits.
+  expect((await view()).k).toBe(before.k);
+  await page.keyboard.press("Escape");
+});
+
+test("delete shows with a selection, takes the cards away, and one undo brings them back", async () => {
+  await cards().first().click();
+  const del = toolbar().getByRole("button", { name: /^删除所选/ });
+  await expect(del).toBeVisible();
+  await expect(del).toHaveCSS("opacity", "1");
+  await del.click();
+  await expect(cards()).toHaveCount(1);
+  await expect(del).toHaveCount(0);
+  await toolbar().getByRole("button", { name: "撤销" }).click();
+  await expect(cards()).toHaveCount(2);
+  await page.keyboard.press("Escape");
+});
+
+test("the keyboard reaches every button in order and Space or Enter presses it", async () => {
+  const names = (await layout()).filter((n) => n !== "|");
+  const buttons = toolbar().getByRole("button");
+  await expect(buttons).toHaveCount(names.length);
+  await buttons.first().focus();
+  const seen: string[] = [];
+  for (let i = 0; i < names.length; i++) {
+    seen.push(
+      await page.evaluate(
+        () => document.activeElement?.getAttribute("aria-label") ?? "",
+      ),
+    );
+    await page.keyboard.press("Tab");
+  }
+  // A button that cannot be used now is still reached (its tooltip says why).
+  expect(seen).toEqual(names);
+  // Space presses the mode button, Enter the group button.
+  const mode = toolbar().locator(".canvas-mode-btn");
+  await mode.focus();
+  await page.keyboard.press("Space");
+  await expect(mode).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Enter");
+  await expect(mode).toHaveAttribute("aria-pressed", "false");
+  const group = toolbar().getByRole("button", { name: "新建分组" });
+  await group.focus();
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".canvas-card.is-group")).toHaveCount(1);
+  await toolbar().getByRole("button", { name: "撤销" }).click();
+  await expect(page.locator(".canvas-card.is-group")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+});
+
+test("tooltips name the button and show its shortcut, in five languages", async () => {
+  const langs = [
+    {
+      lang: "zh-CN",
+      undo: "撤销",
+      group: "新建分组",
+      mode: "框选模式",
+      focus: "居中聚焦",
+      del: "删除所选",
+    },
+    {
+      lang: "en",
+      undo: "Undo",
+      group: "New group",
+      mode: "Select mode",
+      focus: "Center on selection",
+      del: "Delete selected",
+    },
+    {
+      lang: "vi",
+      undo: "Hoàn tác",
+      group: "Nhóm mới",
+      mode: "Chế độ chọn khung",
+      focus: "Căn giữa mục đã chọn",
+      del: "Xóa mục đã chọn",
+    },
+    {
+      lang: "ja",
+      undo: "元に戻す",
+      group: "新規グループ",
+      mode: "選択モード",
+      focus: "選択を中央に表示",
+      del: "選択を削除",
+    },
+    {
+      lang: "ko",
+      undo: "실행 취소",
+      group: "새 그룹",
+      mode: "선택 모드",
+      focus: "선택 항목 가운데로",
+      del: "선택 삭제",
+    },
+  ];
+  for (const l of langs) {
+    await go("SetInterfaceLanguage", l.lang);
+    await reload();
+    const bar = toolbar();
+    // The undo button cannot be used yet and still tells what it is.
+    const undo = await tip(bar.locator("button").nth(1), l.undo);
+    expect(undo).toEqual({ text: `${l.undo}Ctrl+Z`, key: "Ctrl+Z" });
+    const group = await tip(bar.locator(".canvas-toolbar-btn").nth(8), l.group);
+    expect(group.key).toBe("Ctrl+G");
+    // In hand mode the button offers box select, whose key is V.
+    const mode = await tip(bar.locator(".canvas-mode-btn"), l.mode);
+    expect(mode.key).toBe("V");
+    // No shortcut for focus: the name alone.
+    const focus = await tip(bar.locator("button").nth(3), l.focus);
+    expect(focus.key).toBe("");
+    await cards().first().click();
+    const del = await tip(bar.locator(".canvas-remove"), l.del);
+    expect(del.key).toBe("Delete");
+    await page.keyboard.press("Escape");
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await reload();
+});
+
+test("the bar looks as specified in dark and light, and passes axe", async () => {
+  for (const mode of ["dark", "light"] as const) {
+    await go("SetAppearance", mode);
+    await reload();
+    await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+    const look = await page.evaluate(() => {
+      const bar = document.querySelector(".canvas-toolbar")!;
+      const stage = document.querySelector(".canvas-stage")!;
+      const b = bar.getBoundingClientRect();
+      const s = stage.getBoundingClientRect();
+      const cs = getComputedStyle(bar);
+      const btn = bar
+        .querySelector(".canvas-toolbar-btn")!
+        .getBoundingClientRect();
+      const sep = bar
+        .querySelector(".canvas-toolbar-sep")!
+        .getBoundingClientRect();
+      const icon = bar.querySelector("svg")!.getBoundingClientRect();
+      return {
+        h: b.height,
+        radius: cs.borderTopLeftRadius,
+        bottom: Math.round(s.bottom - b.bottom),
+        centre: Math.round(b.left + b.width / 2 - (s.left + s.width / 2)),
+        blur: cs.backdropFilter,
+        bg: cs.backgroundColor,
+        shadow: cs.boxShadow,
+        btn: [btn.width, btn.height],
+        sep: [sep.width, sep.height],
+        icon: [icon.width, icon.height],
+      };
+    });
+    expect(look.h).toBe(56);
+    expect(look.radius).toBe("14px");
+    expect(look.bottom).toBe(20);
+    expect(Math.abs(look.centre)).toBeLessThanOrEqual(1);
+    expect(look.blur).toContain("blur");
+    expect(look.shadow).not.toBe("none");
+    expect(look.btn).toEqual([32, 32]);
+    expect(look.sep).toEqual([1, 24]);
+    expect(look.icon).toEqual([16, 16]);
+    // Dark panel in the dark appearance, light panel in the light one.
+    const [r, g, b] = (look.bg.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = (r + g + b) / 3;
+    if (mode === "dark") expect(lum).toBeLessThan(80);
+    else expect(lum).toBeGreaterThan(200);
+    await cards().first().click();
+    await page.mouse.move(700, 600);
+    await page.waitForTimeout(400);
+    await shot(`toolbar-${mode}.png`);
+    const axe = await new AxeBuilder({ page })
+      .include(".canvas-toolbar")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    await page.keyboard.press("Escape");
+  }
+  await go("SetAppearance", "dark");
+  await reload();
+});
+
+test("a narrow window keeps the bar centred as long as it can, then scrolls it sideways clear of the zoom controls", async () => {
+  const session = await browser.contexts()[0].newCDPSession(page);
+  const resize = (width: number, height: number) =>
+    session.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+  try {
+    await resize(1400, 800);
+    await expect
+      .poll(async () => {
+        const bar = (await toolbar().boundingBox())!;
+        const stage = (await page.locator(".canvas-stage").boundingBox())!;
+        return Math.abs(bar.x + bar.width / 2 - (stage.x + stage.width / 2));
+      })
+      .toBeLessThanOrEqual(1);
+    expect(
+      await toolbar().evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+
+    // The smallest window the program allows.
+    await resize(800, 600);
+    await expect
+      .poll(() =>
+        toolbar().evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+      )
+      .toBe(true);
+    const narrow = (await toolbar().boundingBox())!;
+    const zoom = (await zoomBox())!;
+    const stage = (await page.locator(".canvas-stage").boundingBox())!;
+    expect(narrow.x).toBeGreaterThanOrEqual(stage.x);
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(zoom.x);
+    // The buttons keep their size and the bar scrolls instead.
+    const sizes = await toolbar()
+      .locator(".canvas-toolbar-btn")
+      .evaluateAll((els) =>
+        els.map((e) => Math.round(e.getBoundingClientRect().width)),
+      );
+    expect(sizes.every((w) => w === 32)).toBe(true);
+    // The last button is reached by scrolling.
+    await toolbar().evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    const last = (await toolbar()
+      .getByRole("button", { name: "生成设置" })
+      .boundingBox())!;
+    expect(last.x + last.width).toBeLessThanOrEqual(narrow.x + narrow.width);
+    expect(await zoomBox()).toEqual(zoom);
+    await shot("toolbar-narrow.png");
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+  }
+});

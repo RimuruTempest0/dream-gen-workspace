@@ -134,7 +134,7 @@ test("toolbar button creates empty group and Ctrl+G wraps selected cards", async
   await openCanvas();
 
   // 1. Click "新建分组" with nothing selected -> creates empty group
-  await page.getByRole("button", { name: "新建分组 (Ctrl+G)" }).click();
+  await page.getByRole("button", { name: "新建分组" }).click();
   await expect(page.locator(".canvas-card.is-group")).toHaveCount(1);
 
   // Undo removes empty group
@@ -266,11 +266,11 @@ test("resizing group detaches card when center falls outside and deleting group 
 
 test("five languages, light/dark themes, and accessibility", async () => {
   const locales = [
-    { lang: "en", addGroup: "New group (Ctrl+G)" },
-    { lang: "vi", addGroup: "Nhóm mới (Ctrl+G)" },
-    { lang: "ja", addGroup: "新規グループ (Ctrl+G)" },
-    { lang: "ko", addGroup: "새 그룹 (Ctrl+G)" },
-    { lang: "zh-CN", addGroup: "新建分组 (Ctrl+G)" },
+    { lang: "en", addGroup: "New group" },
+    { lang: "vi", addGroup: "Nhóm mới" },
+    { lang: "ja", addGroup: "新規グループ" },
+    { lang: "ko", addGroup: "새 그룹" },
+    { lang: "zh-CN", addGroup: "新建分组 " },
   ];
   for (const { lang, addGroup } of locales) {
     await go("SetInterfaceLanguage", lang);

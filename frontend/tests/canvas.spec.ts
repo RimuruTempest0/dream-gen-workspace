@@ -275,26 +275,26 @@ test("an empty canvas offers two entries, reachable by keyboard and read by name
   expect(await view()).toEqual(before);
 });
 
-test("the bottom toolbar has 4 groups of direct icon buttons and busy import disables only import", async () => {
+test("the bottom toolbar has 3 groups of direct icon buttons and busy import disables only import", async () => {
   // Top bar keeps only back, title, and save status; no right-side action buttons.
   await expect(page.locator(".canvas-bar-actions")).toHaveCount(0);
   const names = await toolbar()
     .getByRole("button")
     .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  // No fit-all here (the zoom controls keep it) and no delete without a selection.
   expect(names).toEqual([
     "手形模式 (H)",
     "撤销",
     "重做",
-    "显示全部卡片",
+    "居中聚焦",
     "导入本机图片",
     "添加文字稿",
     "从作品添加",
     "生成图片",
-    "新建分组 (Ctrl+G)",
-    "删除所选",
+    "新建分组",
     "生成设置",
   ]);
-  await expect(toolbar().locator(".canvas-toolbar-sep")).toHaveCount(3);
+  await expect(toolbar().locator(".canvas-toolbar-sep")).toHaveCount(2);
   const pickBtn = toolbar().getByRole("button", { name: "从作品添加" });
   const importBtn = toolbar().getByRole("button", { name: "导入本机图片" });
   // The system's file dialog is not shown here: an import waits until released.
@@ -2316,10 +2316,10 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     await expect(page.getByRole("tooltip")).toContainText("生成图片");
     await expect(
       toolbar().getByRole("button", { name: /^删除所选/ }),
-    ).toBeDisabled();
+    ).toHaveCount(0);
     const tb1 = (await toolbar().boundingBox())!;
     const zm1 = (await page.locator(".canvas-zoom").boundingBox())!;
-    expect(tb1.x + tb1.width).toBeLessThanOrEqual(zm1.x);
+    expect(tb1.x + tb1.width).toBeLessThanOrEqual(zm1.x - 12);
     // One row: top bar has only back + title + status.
     const bar = (await page.locator(".canvas-bar").boundingBox())!;
     expect(bar.height).toBeLessThan(72);
@@ -2344,7 +2344,7 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     expect(bar2.height).toBeLessThan(72);
     const tb2 = (await toolbar().boundingBox())!;
     const zm2 = (await page.locator(".canvas-zoom").boundingBox())!;
-    expect(tb2.x + tb2.width).toBeLessThanOrEqual(zm2.x);
+    expect(tb2.x + tb2.width).toBeLessThanOrEqual(zm2.x - 12);
     const doc = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth + 1,
     );
@@ -2360,35 +2360,43 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
   await expect(page.getByRole("button", { name: "操作提示" })).toBeVisible();
 });
 
-test("undo and redo look different, and a disabled delete reads as disabled in both appearances", async () => {
+test("undo and redo look different, a disabled button reads as disabled, and delete shows only with a selection, in both appearances", async () => {
   await keyboardCanvas("外观");
   const undoIcon = page.getByRole("button", { name: "撤销" }).locator("svg");
   const redoIcon = page.getByRole("button", { name: "重做" }).locator("svg");
   const tf = (l: Locator) => l.evaluate((el) => getComputedStyle(el).transform);
-  // The same arrow, mirrored: one has the transform, the other none.
+  // Two different arrows: neither is drawn with a transform.
+  const path = (l: Locator) => l.evaluate((el) => el.innerHTML);
+  expect(await path(undoIcon)).not.toBe(await path(redoIcon));
   expect(await tf(undoIcon)).toBe("none");
-  expect(await tf(redoIcon)).not.toBe("none");
-  const del = page.getByRole("button", { name: "删除所选" });
-  await expect(del).toBeDisabled();
+  const undo = page.getByRole("button", { name: "撤销" });
+  const del = page.getByRole("button", { name: /^删除所选/ });
+  await expect(undo).toBeDisabled();
+  await expect(del).toHaveCount(0);
   for (const mode of ["dark", "light"] as const) {
     await go("SetAppearance", mode);
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
-    await expect(del).toBeDisabled();
+    await expect(undo).toBeDisabled();
+    await expect(del).toHaveCount(0);
     const style = async (l: Locator) =>
       l.evaluate((el) => {
         const c = getComputedStyle(el);
         return { color: c.color, cursor: c.cursor, opacity: c.opacity };
       });
-    const off = await style(del);
+    const off = await style(undo);
     expect(off.cursor).toBe("not-allowed");
-    // Not the red of an enabled delete, and clearly dimmer than the title.
+    expect(off.opacity).toBe("0.4");
+    // The delete button that appears is red, not the colour of the others.
     await cards().first().click();
-    const on = await style(page.getByRole("button", { name: /^删除所选/ }));
-    expect(off.color).not.toBe(on.color);
+    await expect(del).toBeVisible();
+    const on = await style(del);
+    expect(on.opacity).toBe("1");
+    expect(on.color).not.toBe(off.color);
     const title = await style(page.locator(".canvas-title"));
     expect(off.color).not.toBe(title.color);
     await page.keyboard.press("Escape");
+    await expect(del).toHaveCount(0);
     await shot(`editor-toolbar-${mode}.png`);
   }
   await go("SetAppearance", "dark");
