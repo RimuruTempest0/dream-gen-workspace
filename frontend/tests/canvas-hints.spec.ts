@@ -70,7 +70,12 @@ async function emptyPoint() {
         const x = r.left + r.width * fx;
         const y = r.top + r.height * fy;
         const el = document.elementFromPoint(x, y);
-        if (el && !el.closest("[data-card], button, .canvas-zoom"))
+        if (
+          el &&
+          !el.closest(
+            "[data-card], button, .canvas-zoom, .canvas-minimap, .canvas-toolbar, .canvas-selection-bar",
+          )
+        )
           return { x, y };
       }
     return null;
@@ -130,13 +135,14 @@ test("no hint list stays on the canvas; the ? is at the bottom right and opens t
     "move",
     "edit",
     "delete",
+    "mode",
   ] as const)
     await expect(
       pop.locator(".canvas-hint-list li", {
         hasText: text("zh-CN", `canvas.hint.${key}`),
       }),
     ).toHaveCount(1);
-  await expect(pop.locator(".canvas-hint-list li")).toHaveCount(7);
+  await expect(pop.locator(".canvas-hint-list li")).toHaveCount(8);
   await page.keyboard.press("Escape");
 });
 
