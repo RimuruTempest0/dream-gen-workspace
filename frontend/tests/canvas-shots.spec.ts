@@ -67,6 +67,12 @@ async function addImage(item: string) {
     .getByRole("button", { name: item })
     .click();
 }
+// 显示全部卡片 in the zoom group (the toolbar has no such button).
+const fitAll = () =>
+  page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -522,10 +528,7 @@ test("Alt-dragging an image onto a script or shot links it and the image goes ba
     .getByRole("dialog")
     .getByRole("button", { name: /^添加 1 张/ })
     .click();
-  await page
-    .getByRole("group", { name: "缩放" })
-    .getByRole("button", { name: "显示全部卡片" })
-    .click();
+  await fitAll();
   const image = page.locator(".canvas-card:not(.is-doc)").last();
   const imageID = (await image.getAttribute("data-card"))!;
   const shot3 = shotCards().nth(2);
@@ -841,10 +844,7 @@ test("long texts stay inside their cards", async () => {
     .fill("很长的画面说明".repeat(120));
   await page.keyboard.press("Escape");
   await expect(scriptCard()).toContainText("2999 / 3000");
-  await page
-    .getByRole("group", { name: "缩放" })
-    .getByRole("button", { name: "显示全部卡片" })
-    .click();
+  await fitAll();
   for (const sel of [".canvas-card.is-script", ".canvas-card.is-shot"]) {
     const bad = await page.locator(sel).evaluateAll((els) =>
       els.flatMap((el) => {

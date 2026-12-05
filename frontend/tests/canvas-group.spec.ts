@@ -270,7 +270,7 @@ test("five languages, light/dark themes, and accessibility", async () => {
     { lang: "vi", addGroup: "Nhóm mới" },
     { lang: "ja", addGroup: "新規グループ" },
     { lang: "ko", addGroup: "새 그룹" },
-    { lang: "zh-CN", addGroup: "新建分组 " },
+    { lang: "zh-CN", addGroup: "新建分组" },
   ];
   for (const { lang, addGroup } of locales) {
     await go("SetInterfaceLanguage", lang);
