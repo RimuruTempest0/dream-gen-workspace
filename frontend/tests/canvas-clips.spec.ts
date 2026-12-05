@@ -313,9 +313,7 @@ test("before any clip the card says so, and a shot without a picture cannot star
   await clipsTab(first).click();
   await expect(first).toContainText("还没有片段");
   await expect(first.getByRole("button", { name: "生成片段" })).toBeEnabled();
-  await expect(
-    first.getByRole("button", { name: "截最后一帧" }),
-  ).toBeDisabled();
+  await expect(first.getByRole("button", { name: "截帧" })).toBeDisabled();
   const third = shotCards().nth(2);
   await clipsTab(third).click();
   await expect(third.getByRole("button", { name: "生成片段" })).toBeDisabled();
