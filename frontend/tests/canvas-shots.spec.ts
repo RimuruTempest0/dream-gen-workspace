@@ -60,13 +60,12 @@ async function fromMore(name: string) {
   await scriptCard().getByRole("button", { name: "更多" }).click();
   await page.getByRole("menuitem", { name }).click();
 }
-// The toolbar's "添加图片 ▾" menu (0.9.8): open it and pick one item.
+// The bottom toolbar's direct image buttons (0.9.11): "从作品添加", "生成图片", "导入本机图片".
 async function addImage(item: string) {
   await page
-    .locator(".canvas-bar")
-    .getByRole("button", { name: "添加图片" })
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: item })
     .click();
-  await page.getByRole("menuitem", { name: item }).click();
 }
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
@@ -523,7 +522,10 @@ test("Alt-dragging an image onto a script or shot links it and the image goes ba
     .getByRole("dialog")
     .getByRole("button", { name: /^添加 1 张/ })
     .click();
-  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
   const image = page.locator(".canvas-card:not(.is-doc)").last();
   const imageID = (await image.getAttribute("data-card"))!;
   const shot3 = shotCards().nth(2);
@@ -839,7 +841,10 @@ test("long texts stay inside their cards", async () => {
     .fill("很长的画面说明".repeat(120));
   await page.keyboard.press("Escape");
   await expect(scriptCard()).toContainText("2999 / 3000");
-  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
   for (const sel of [".canvas-card.is-script", ".canvas-card.is-shot"]) {
     const bad = await page.locator(sel).evaluateAll((els) =>
       els.flatMap((el) => {
