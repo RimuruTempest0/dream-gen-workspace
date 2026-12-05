@@ -16,7 +16,6 @@ const IDLE: ToolbarState = {
   canRedo: false,
   selectedCount: 0,
   deletableCount: 0,
-  canGroup: true,
   busy: false,
 };
 
@@ -104,12 +103,18 @@ test("toolbarItems carries the keyboard shortcut shown in the tooltip", () => {
   expect(button(items, "settings").shortcut).toBeUndefined();
 });
 
-test("toolbarItems disables import while a transfer is busy and group when it cannot be made", () => {
-  const items = toolbarItems({ ...IDLE, busy: true, canGroup: false });
+test("toolbarItems disables import (and marks it busy) while a transfer is under way", () => {
+  const items = toolbarItems({ ...IDLE, busy: true });
   expect(button(items, "import").enabled).toBe(false);
-  expect(button(items, "group").enabled).toBe(false);
+  expect(button(items, "import").busy).toBe(true);
+  expect(button(items, "group").enabled).toBe(true);
   expect(button(toolbarItems(IDLE), "import").enabled).toBe(true);
-  expect(button(toolbarItems(IDLE), "group").enabled).toBe(true);
+  expect(button(toolbarItems(IDLE), "import").busy).toBeFalsy();
+});
+
+test("toolbarItems tells the delete button how many cards it takes", () => {
+  const items = toolbarItems({ ...IDLE, selectedCount: 3, deletableCount: 3 });
+  expect(button(items, "delete").count).toBe(3);
 });
 
 // The zoom controls sit bottom right: 210 wide, 16 from the edge, 12 apart.

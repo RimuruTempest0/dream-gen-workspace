@@ -23,23 +23,26 @@ export type ToolbarState = {
   selectedCount: number;
   /** How many of the selected cards a delete would take. */
   deletableCount: number;
-  canGroup: boolean;
   /** An import or another transfer is under way. */
   busy: boolean;
 };
 
-export type ToolbarItem =
-  | {
-      kind: "button";
-      id: ToolbarButtonId;
-      enabled: boolean;
-      /** Set for the toggle only: true while box select is on. */
-      pressed?: boolean;
-      danger?: boolean;
-      /** The key shown (faint) after the name in the tooltip. */
-      shortcut?: string;
-    }
-  | { kind: "separator"; id: string };
+export type ToolbarButton = {
+  kind: "button";
+  id: ToolbarButtonId;
+  enabled: boolean;
+  /** Set for the toggle only: true while box select is on. */
+  pressed?: boolean;
+  danger?: boolean;
+  /** The import button while a transfer is under way: it shows it. */
+  busy?: boolean;
+  /** The delete button: how many cards it takes. */
+  count?: number;
+  /** The key shown (faint) after the name in the tooltip. */
+  shortcut?: string;
+};
+
+export type ToolbarItem = ToolbarButton | { kind: "separator"; id: string };
 
 /**
  * The buttons and separators of the bottom toolbar, in the order they are
@@ -50,7 +53,7 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
   const button = (
     id: ToolbarButtonId,
     enabled = true,
-    extra: Partial<Extract<ToolbarItem, { kind: "button" }>> = {},
+    extra: Partial<ToolbarButton> = {},
   ): ToolbarItem => ({ kind: "button", id, enabled, ...extra });
   const separator = (id: string): ToolbarItem => ({ kind: "separator", id });
   const items: ToolbarItem[] = [
@@ -62,19 +65,23 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     button("undo", state.canUndo, { shortcut: "Ctrl+Z" }),
     button("redo", state.canRedo, { shortcut: "Ctrl+Y" }),
     button("focus", state.selectedCount > 0),
-    button("import", !state.busy),
+    button("import", !state.busy, { busy: state.busy }),
     separator("add"),
     button("addScript"),
     button("pick"),
     button("generate"),
-    button("group", state.canGroup, { shortcut: "Ctrl+G" }),
+    button("group", true, { shortcut: "Ctrl+G" }),
     separator("settings"),
     button("settings"),
   ];
   if (state.deletableCount > 0) {
     items.push(
       separator("delete"),
-      button("delete", true, { danger: true, shortcut: "Delete" }),
+      button("delete", true, {
+        danger: true,
+        count: state.deletableCount,
+        shortcut: "Delete",
+      }),
     );
   }
   return items;

@@ -617,6 +617,14 @@
 .canvas-toolbar-btn.canvas-mode-btn {
   background: var(--toolbarActiveBg);
 }
+/* Its resting colour is already the hover colour of the others: lift it. */
+.canvas-toolbar-btn.canvas-mode-btn:hover {
+  background: color-mix(
+    in srgb,
+    var(--toolbarActiveBg),
+    var(--toolbarItem) 18%
+  );
+}
 .canvas-toolbar-btn.is-pressed {
   color: var(--toolbarActiveText);
 }
@@ -650,6 +658,12 @@
 .canvas-toolbar-key {
   margin-inline-start: 8px;
   opacity: 0.6;
+}
+/* A second line in the tooltip: what the button does beyond its name. */
+.canvas-toolbar-note {
+  margin-top: 2px;
+  opacity: 0.7;
+  font-size: 12px;
 }
 /* The contextual bar over the selection (0.9.11). */
 .canvas-selection-bar {
@@ -689,6 +703,20 @@
   }
   .canvas-toolbar-btn.is-busy svg {
     animation: none;
+  }
+}
+/* Opacity does not show in forced colors: a button that cannot be used now is
+   drawn in the disabled text colour, and the pressed toggle is highlighted. */
+@media (forced-colors: active) {
+  .canvas-toolbar-btn {
+    color: ButtonText;
+  }
+  .canvas-toolbar-btn[aria-disabled="true"] {
+    color: GrayText;
+    opacity: 1;
+  }
+  .canvas-toolbar-btn.is-pressed {
+    outline: 1px solid Highlight;
   }
 }
 /* One-time tips (0.9.6): a small bubble that never takes the pointer. */

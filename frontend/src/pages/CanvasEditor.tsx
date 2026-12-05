@@ -126,6 +126,7 @@ import {
 } from "../canvas/clipboard";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
+import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
 import {
   amend,
@@ -1374,19 +1375,7 @@ function Editor({
       return next;
     });
   }, []);
-  const [zoomWidth, setZoomWidth] = useState(0);
-  useLayoutEffect(() => {
-    const zm = zoomRef.current;
-    if (!zm) return;
-    const measure = () => {
-      const w = Math.ceil(zm.getBoundingClientRect().width);
-      setZoomWidth((prev) => (prev === w ? prev : w));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(zm);
-    return () => ro.disconnect();
-  }, []);
+  const zoomWidth = useElementWidth(zoomRef);
 
   // ---- 文字稿 and 镜头: editing ----
   /** The shots of a script that is being split again are about to be replaced. */
@@ -4352,7 +4341,6 @@ function Editor({
           canRedo={!!steps.redo}
           selectedCount={selected.size}
           deletableCount={selected.size}
-          canGroup
           busy={actions.busy}
           stageWidth={size.w}
           zoomWidth={zoomWidth}

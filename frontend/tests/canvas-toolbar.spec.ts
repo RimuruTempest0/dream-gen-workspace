@@ -107,9 +107,11 @@ async function tip(button: Locator, name: string) {
     .filter({ hasText: name });
   await expect(t).toBeVisible();
   const key = t.locator(".canvas-toolbar-key");
+  const note = t.locator(".canvas-toolbar-note");
   return {
     text: (await t.innerText()).trim(),
     key: (await key.count()) ? (await key.innerText()).trim() : "",
+    note: (await note.count()) ? (await note.innerText()).trim() : "",
   };
 }
 
@@ -155,7 +157,7 @@ test.afterAll(async () => {
 
 test("the buttons come in three groups, and delete shows only with a selection", async () => {
   expect(await layout()).toEqual([
-    "手形模式 (H)",
+    "框选模式",
     "撤销",
     "重做",
     "居中聚焦",
@@ -170,7 +172,7 @@ test("the buttons come in three groups, and delete shows only with a selection",
   ]);
   await cards().first().click();
   expect(await layout()).toEqual([
-    "手形模式 (H)",
+    "框选模式",
     "撤销",
     "重做",
     "居中聚焦",
@@ -202,11 +204,26 @@ test("the mode button and H / V switch between hand and box select", async () =>
   const mode = toolbar().locator(".canvas-mode-btn");
   await expect(mode).toHaveAttribute("data-pointer-mode", "hand");
   await expect(mode).toHaveAttribute("aria-pressed", "false");
-  await expect(mode).toHaveAccessibleName("手形模式 (H)");
+  // A toggle: the name stays, aria-pressed says whether box select is on.
+  await expect(mode).toHaveAccessibleName("框选模式");
+  // It answers the pointer like the other buttons.
+  const background = () =>
+    mode.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.mouse.move(2, 2);
+  const rest = await background();
+  await mode.hover();
+  await expect.poll(background).not.toBe(rest);
   await mode.click();
   await expect(mode).toHaveAttribute("data-pointer-mode", "select");
   await expect(mode).toHaveAttribute("aria-pressed", "true");
-  await expect(mode).toHaveAccessibleName("框选模式 (V)");
+  await expect(mode).toHaveAccessibleName("框选模式");
+  // The tooltip names what a click does now, with its key.
+  expect(await tip(mode, "手形模式")).toEqual({
+    text: "手形模式H",
+    key: "H",
+    note: "",
+  });
+  await page.mouse.move(2, 2);
   await page.locator(".canvas-stage").focus();
   await page.keyboard.press("h");
   await expect(mode).toHaveAttribute("data-pointer-mode", "hand");
@@ -293,6 +310,69 @@ test("keys pressed right after a window starts to open do not reach the cards be
   }
 });
 
+test("新建分组 with two cards selected wraps them, and one undo takes the group away", async () => {
+  await cards().first().click();
+  await cards()
+    .nth(1)
+    .click({ modifiers: ["Shift"] });
+  await toolbar().getByRole("button", { name: "新建分组" }).click();
+  const group = page.locator(".canvas-card.is-group");
+  await expect(group).toHaveCount(1);
+  const box = (await group.boundingBox())!;
+  for (const id of ["t0", "t1"]) {
+    const b = (await page.locator(`[data-card="${id}"]`).boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(box.x);
+    expect(b.y).toBeGreaterThanOrEqual(box.y);
+    expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width);
+    expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height);
+  }
+  await toolbar().getByRole("button", { name: "撤销" }).click();
+  await expect(group).toHaveCount(0);
+  await expect(cards()).toHaveCount(2);
+  await page.keyboard.press("Escape");
+});
+
+test("从作品添加 and 生成图片 open their windows, 导入本机图片 asks the program for files", async () => {
+  const bar = toolbar();
+  const close = async () => {
+    await page.locator(".ant-modal-wrap:visible .ant-modal-close").click();
+    await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
+  };
+  await bar.getByRole("button", { name: "从作品添加" }).click();
+  await expect(page.getByRole("dialog")).toContainText("从作品添加图片");
+  await close();
+  await bar.getByRole("button", { name: "生成图片" }).click();
+  await expect(page.getByRole("dialog")).toContainText("生成图片");
+  await close();
+  // The system's file dialog is not shown here: the call is counted instead.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const app = window.go!.main!.App!;
+    w.__importCalls = 0;
+    w.__importReal = app.ImportFiles;
+    app.ImportFiles = (async () => {
+      (w.__importCalls as number)++;
+      return [];
+    }) as never;
+  });
+  try {
+    await bar.getByRole("button", { name: "导入本机图片" }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as { __importCalls: number }).__importCalls,
+        ),
+      )
+      .toBe(1);
+    await expect(cards()).toHaveCount(2);
+  } finally {
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>;
+      window.go!.main!.App!.ImportFiles = w.__importReal as never;
+    });
+  }
+});
+
 test("the keyboard reaches every button in order and Space or Enter presses it", async () => {
   const names = (await layout()).filter((n) => n !== "|");
   const buttons = toolbar().getByRole("button");
@@ -335,6 +415,7 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       mode: "框选模式",
       focus: "居中聚焦",
       del: "删除所选",
+      note: "只从画布上拿掉，图片仍在作品里",
     },
     {
       lang: "en",
@@ -343,6 +424,7 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       mode: "Select mode",
       focus: "Center on selection",
       del: "Delete selected",
+      note: "Only removes them from the canvas; the images stay in your works",
     },
     {
       lang: "vi",
@@ -351,6 +433,7 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       mode: "Chế độ chọn khung",
       focus: "Căn giữa mục đã chọn",
       del: "Xóa mục đã chọn",
+      note: "Chỉ gỡ khỏi canvas, ảnh vẫn nằm trong tác phẩm",
     },
     {
       lang: "ja",
@@ -359,6 +442,7 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       mode: "選択モード",
       focus: "選択を中央に表示",
       del: "選択を削除",
+      note: "キャンバスから外すだけで、画像は作品に残ります",
     },
     {
       lang: "ko",
@@ -367,6 +451,7 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       mode: "선택 모드",
       focus: "선택 항목 가운데로",
       del: "선택 삭제",
+      note: "캔버스에서만 빼며 이미지는 작품에 남습니다",
     },
   ];
   for (const l of langs) {
@@ -374,19 +459,23 @@ test("tooltips name the button and show its shortcut, in five languages", async 
     await reload();
     const bar = toolbar();
     // The undo button cannot be used yet and still tells what it is.
-    const undo = await tip(bar.locator("button").nth(1), l.undo);
-    expect(undo).toEqual({ text: `${l.undo}Ctrl+Z`, key: "Ctrl+Z" });
-    const group = await tip(bar.locator(".canvas-toolbar-btn").nth(8), l.group);
+    const named = (name: string) =>
+      bar.getByRole("button", { name, exact: true });
+    const undo = await tip(named(l.undo), l.undo);
+    expect(undo).toEqual({ text: `${l.undo}Ctrl+Z`, key: "Ctrl+Z", note: "" });
+    const group = await tip(named(l.group), l.group);
     expect(group.key).toBe("Ctrl+G");
     // In hand mode the button offers box select, whose key is V.
     const mode = await tip(bar.locator(".canvas-mode-btn"), l.mode);
     expect(mode.key).toBe("V");
     // No shortcut for focus: the name alone.
-    const focus = await tip(bar.locator("button").nth(3), l.focus);
+    const focus = await tip(named(l.focus), l.focus);
     expect(focus.key).toBe("");
     await cards().first().click();
     const del = await tip(bar.locator(".canvas-remove"), l.del);
     expect(del.key).toBe("Delete");
+    // The second, muted line says the images stay in the works.
+    expect(del.note).toBe(l.note);
     await page.keyboard.press("Escape");
   }
   await go("SetInterfaceLanguage", "zh-CN");
@@ -451,6 +540,29 @@ test("the bar looks as specified in dark and light, and passes axe", async () =>
   }
   await go("SetAppearance", "dark");
   await reload();
+});
+
+test("in forced colors a button that cannot be used is drawn in the disabled colour", async () => {
+  await page.emulateMedia({ forcedColors: "active" });
+  try {
+    const colour = (name: string) =>
+      toolbar()
+        .getByRole("button", { name, exact: true })
+        .evaluate((el) => getComputedStyle(el).color);
+    // Undo has nothing to undo; 添加文字稿 can always be used.
+    await expect(
+      toolbar().getByRole("button", { name: "撤销" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    // The colour and the opacity change over a moment.
+    const enabled = await colour("添加文字稿");
+    await expect.poll(() => colour("撤销")).not.toBe(enabled);
+    await expect(toolbar().getByRole("button", { name: "撤销" })).toHaveCSS(
+      "opacity",
+      "1",
+    );
+  } finally {
+    await page.emulateMedia({ forcedColors: "none" });
+  }
 });
 
 test("a narrow window keeps the bar centred as long as it can, then scrolls it sideways clear of the zoom controls", async () => {

@@ -124,6 +124,12 @@ const saved = () =>
   });
 // The bottom floating toolbar's direct image buttons (0.9.11).
 const toolbar = () => page.locator(".canvas-toolbar");
+// 显示全部卡片 in the zoom group (the toolbar has no such button).
+const fitAll = () =>
+  page
+    .getByRole("group", { name: "缩放" })
+    .getByRole("button", { name: "显示全部卡片" })
+    .click();
 async function addImage(item: string) {
   await toolbar().getByRole("button", { name: item }).click();
 }
@@ -283,7 +289,7 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
     .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   // No fit-all here (the zoom controls keep it) and no delete without a selection.
   expect(names).toEqual([
-    "手形模式 (H)",
+    "框选模式",
     "撤销",
     "重做",
     "居中聚焦",
@@ -653,10 +659,7 @@ test("the wheel zooms around the cursor within 10% to 400%", async () => {
   await page.getByRole("button", { name: "缩小" }).click();
   await page.getByRole("button", { name: "缩小" }).click();
   await expect(page.locator(".canvas-zoom-level")).toHaveText("80%");
-  await page
-    .getByRole("group", { name: "缩放" })
-    .getByRole("button", { name: "显示全部卡片" })
-    .click();
+  await fitAll();
   await expect.poll(async () => (await view()).k).toBeLessThanOrEqual(1);
   for (let i = 0; i < 4; i++) {
     const b = (await cards().nth(i).boundingBox())!;
@@ -964,10 +967,7 @@ test("dragging the background or holding Space pans; Shift + drag selects a box"
   await page.mouse.up({ button: "middle" });
   await expect.poll(async () => (await view()).x).toBeCloseTo(mid.x + 30, 0);
   // Box selection with Shift.
-  await page
-    .getByRole("group", { name: "缩放" })
-    .getByRole("button", { name: "显示全部卡片" })
-    .click();
+  await fitAll();
   const stage = (await page.locator(".canvas-stage").boundingBox())!;
   await page.keyboard.down("Shift");
   await drag(
@@ -1442,10 +1442,7 @@ test("both appearances look right", async () => {
       .toBe(mode);
     await expect(page.locator(".canvas-stage")).toBeVisible();
     await expect(cards()).toHaveCount(2);
-    await page
-      .getByRole("group", { name: "缩放" })
-      .getByRole("button", { name: "显示全部卡片" })
-      .click();
+    await fitAll();
     await page.locator(".canvas-card").first().click();
     await page.mouse.move(700, 600);
     await page.waitForTimeout(400);
@@ -2441,10 +2438,7 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
     await expect(page.locator(".canvas-status")).toHaveText("已保存");
   };
   await make("一百张", grid(300, 40), { x: 40, y: 40, k: 0.4 });
-  await page
-    .getByRole("group", { name: "缩放" })
-    .getByRole("button", { name: "显示全部卡片" })
-    .click();
+  await fitAll();
   // Let the first images arrive.
   await page.waitForFunction(
     () =>
@@ -2632,10 +2626,7 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
       wheel(step, 60),
     ),
   );
-  await page
-    .getByRole("group", { name: "缩放" })
-    .getByRole("button", { name: "显示全部卡片" })
-    .click();
+  await fitAll();
   await page.getByRole("button", { name: "回到 100%" }).click();
   results.push(
     await measure("pan at 100% (90 moves)", (step) =>
@@ -2655,10 +2646,7 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
   const cdpSession = await browser.contexts()[0].newCDPSession(page);
   await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   try {
-    await page
-      .getByRole("group", { name: "缩放" })
-      .getByRole("button", { name: "显示全部卡片" })
-      .click();
+    await fitAll();
     slow.push(
       await measure("all 100 in view, CPU 4x slower (pan, 90 moves)", (step) =>
         panFrom(step, mid, 90, (i) => ({
@@ -2736,10 +2724,7 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(page.locator(".canvas-stage")).toBeVisible();
-    await page
-      .getByRole("group", { name: "缩放" })
-      .getByRole("button", { name: "显示全部卡片" })
-      .click();
+    await fitAll();
     await page.mouse.move(mid.x, mid.y + 200);
     await page.waitForFunction(
       () =>
