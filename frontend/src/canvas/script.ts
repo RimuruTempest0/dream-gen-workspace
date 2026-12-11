@@ -12,7 +12,7 @@ import type {
   FilmState,
   ShotImageState,
 } from "../api";
-import { placeCards, type Rect } from "./geometry";
+import { intersects, placeCards, slideDown, type Rect } from "./geometry";
 import type { FrameKind } from "./frame";
 
 export const SCRIPT_MAX = 3000;
@@ -392,15 +392,70 @@ export function newScriptCard(
   };
 }
 
+/** The width of a row of `count` shots, and the height of `rows` rows of them. */
+const rowWidth = (count: number) =>
+  count * SHOT_SIZE.w + (count - 1) * SHOT_GAP;
+const rowsHeight = (rows: number, h: number) =>
+  rows * h + (rows - 1) * SHOT_GAP;
+
 /**
- * The room a script needs: itself and, to its right, a row of shots (which are
- * taller than the script for the usual tall pictures).
+ * The room a new script needs: itself and, to its right, a row of shots (which
+ * are taller than the script for the usual tall pictures) and the 成片 card at
+ * the end of the row (0.9.14).
  */
 export function scriptFootprint(ratio = "9:16") {
   return {
-    w: SCRIPT_SIZE.w + SCRIPT_GAP + SHOTS_PER_ROW * (SHOT_SIZE.w + SHOT_GAP),
-    h: Math.max(SCRIPT_SIZE.h, shotSize(ratio).h),
+    w:
+      SCRIPT_SIZE.w +
+      SCRIPT_GAP +
+      rowWidth(SHOTS_PER_ROW) +
+      FILM_GAP +
+      FILM_SIZE.w,
+    h: Math.max(SCRIPT_SIZE.h, shotSize(ratio).h, FILM_SIZE.h),
   };
+}
+
+/**
+ * The room a script that is not split yet keeps (0.9.14): from its top left
+ * corner, the card and the row of shots and 成片 card its split will put to its
+ * right. New cards keep clear of it, so the split has its place.
+ */
+export function scriptRoom(script: Rect, ratio = "9:16"): Rect {
+  const foot = scriptFootprint(ratio);
+  return {
+    x: script.x,
+    y: script.y,
+    w: script.w + foot.w - SCRIPT_SIZE.w,
+    h: Math.max(script.h, foot.h),
+  };
+}
+
+/**
+ * What a new 文字稿 card and the cards of a split keep clear of: every card,
+ * and the room of every script without shots (0.9.14).
+ */
+export function takenSpace(cards: CanvasCard[], ratio = "9:16"): Rect[] {
+  const split = new Set(cards.filter(isShot).map((c) => c.scriptID));
+  const rooms = cards
+    .filter(isScript)
+    .filter((c) => !split.has(c.id))
+    .map((c) => scriptRoom(c, ratio));
+  return [...cards, ...rooms];
+}
+
+/**
+ * Where the toolbar's new 文字稿 card goes (its top left corner): its room
+ * (scriptFootprint) centred on `center` and moved to the nearest place clear
+ * of what is taken (takenSpace), so neither it nor its shots will cover the
+ * cards and the shot rows of the scripts already there.
+ */
+export function newScriptSpot(
+  cards: CanvasCard[],
+  center: { x: number; y: number },
+  ratio = "9:16",
+) {
+  const foot = scriptFootprint(ratio);
+  return placeCards([foot], center, takenSpace(cards, ratio), foot.w * 2)[0];
 }
 
 // ---- putting a split on the canvas ----------------------------------------------------------
@@ -447,13 +502,33 @@ export function applySplit(
   // replace the shots, with what the customer did to them since).
   if (script.splitJob === job.id) return null;
   const old = new Set(shotsOf(doc.cards, script.id).map((c) => c.id));
-  const x0 = script.x + script.w + SCRIPT_GAP;
   const size = shotSize(ratio, shotLinesFor(job.shots));
+  // The shots and the 成片 card at the end of their first row go right of the
+  // script, level with it; when other cards (or the room of a script not split
+  // yet) are in the way, straight down past them (0.9.14). The script's own
+  // old shots go and its own 成片 card is moved, so neither is in the way.
+  const film = filmCardOf(doc.cards, script.id);
+  const cols = Math.min(job.shots.length, SHOTS_PER_ROW);
+  const rows = Math.ceil(job.shots.length / SHOTS_PER_ROW);
+  const at = slideDown(
+    {
+      x: script.x + script.w + SCRIPT_GAP,
+      y: script.y,
+      w: rowWidth(cols) + FILM_GAP + FILM_SIZE.w,
+      h: Math.max(rowsHeight(rows, size.h), FILM_SIZE.h),
+    },
+    takenSpace(
+      doc.cards.filter(
+        (c) => c.id !== script.id && c.id !== film?.id && !old.has(c.id),
+      ),
+      ratio,
+    ),
+  );
   const shots: CanvasShotCard[] = job.shots.map((s, i) => ({
     id: newID(),
     kind: "shot",
-    x: x0 + (i % SHOTS_PER_ROW) * (size.w + SHOT_GAP),
-    y: script.y + Math.floor(i / SHOTS_PER_ROW) * (size.h + SHOT_GAP),
+    x: at.x + (i % SHOTS_PER_ROW) * (size.w + SHOT_GAP),
+    y: at.y + Math.floor(i / SHOTS_PER_ROW) * (size.h + SHOT_GAP),
     w: size.w,
     h: size.h,
     scriptID: script.id,
@@ -486,13 +561,29 @@ export function applySplit(
     next.pace = job.pace;
     if (job.pace === DEFAULT_PACE) delete next.pace;
   }
+  // The script's 成片 card stays where it is unless the new shots reach it:
+  // then it goes to the end of their first row (with what it holds).
+  const inTheWay =
+    film &&
+    shots.some((s) =>
+      intersects(
+        {
+          x: s.x - SHOT_GAP,
+          y: s.y - SHOT_GAP,
+          w: s.w + 2 * SHOT_GAP,
+          h: s.h + 2 * SHOT_GAP,
+        },
+        film,
+      ),
+    );
+  const moved = (c: CanvasCard): CanvasCard =>
+    c.id === script.id
+      ? next
+      : film && inTheWay && c.id === film.id
+        ? { ...c, x: at.x + rowWidth(cols) + FILM_GAP, y: at.y }
+        : c;
   return {
-    cards: [
-      ...doc.cards
-        .filter((c) => !old.has(c.id))
-        .map((c) => (c.id === script.id ? next : c)),
-      ...shots,
-    ],
+    cards: [...doc.cards.filter((c) => !old.has(c.id)).map(moved), ...shots],
     links: doc.links.filter((l) => !old.has(l.from) && !old.has(l.to)),
   };
 }
@@ -1392,10 +1483,11 @@ export function withFilmCard(doc: Doc, scriptID: string, newID: () => string) {
     | undefined;
   if (!script || filmCardOf(doc.cards, scriptID)) return doc;
   if (doc.cards.length + 1 > MAX_CARDS) return doc;
+  // Clear of the cards and of the room other scripts keep for their shots.
   const [spot] = placeCards(
     [FILM_SIZE],
     filmSpot(doc.cards, script),
-    doc.cards,
+    [script, ...takenSpace(doc.cards.filter((c) => c.id !== scriptID))],
     FILM_SIZE.w * 2,
   );
   return {

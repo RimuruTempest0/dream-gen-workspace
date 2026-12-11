@@ -427,6 +427,27 @@ export function placeCards(
   });
 }
 
+/**
+ * Where a block of cards wished at `want` goes (0.9.14): there when it is
+ * free, else straight down past whatever is in the way, a gap below it. It
+ * keeps its x, so a split's shots stay to the right of their script; the
+ * same cards always give the same place.
+ */
+export function slideDown(want: Rect, taken: Rect[]): { x: number; y: number } {
+  let y = want.y;
+  for (;;) {
+    const r = {
+      x: want.x - GAP,
+      y: y - GAP,
+      w: want.w + 2 * GAP,
+      h: want.h + 2 * GAP,
+    };
+    const hit = taken.filter((o) => intersects(r, o));
+    if (!hit.length) return { x: want.x, y };
+    y = Math.max(...hit.map((o) => o.y + o.h)) + GAP;
+  }
+}
+
 /** Rings of candidate places searched around the wished one before giving up. */
 const MAX_RINGS = 40;
 

@@ -219,6 +219,8 @@ import {
   removeCards,
   SCRIPT_SIZE,
   scriptFootprint,
+  newScriptSpot,
+  takenSpace,
   shotsMaking,
   shotsHoldingClips,
   shotsMakingClips,
@@ -1247,7 +1249,12 @@ function Editor({
       const v = view.current;
       const area = live.current.size;
       const mid = centerOf(v, area);
-      const [spot] = placeCards([SCRIPT_SIZE], mid, d.cards, SCRIPT_SIZE.w * 2);
+      const [spot] = placeCards(
+        [SCRIPT_SIZE],
+        mid,
+        takenSpace(d.cards, lineRef.current.ratio),
+        SCRIPT_SIZE.w * 2,
+      );
       const res = pasteTextAsScript(d, text, spot, () => crypto.randomUUID());
       if (!res.ok) {
         if (res.reason === "text-too-long") {
@@ -1532,18 +1539,24 @@ function Editor({
       if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
       const v = view.current;
       const area = live.current.size;
-      const foot = scriptFootprint(lineRef.current.ratio);
+      const ratio = lineRef.current.ratio;
+      const foot = scriptFootprint(ratio);
       const mid = centerOf(v, area);
       // Room for the script and the shots to its right: the script itself sits
-      // near the left edge of the view.
+      // near the left edge of the view, clear of the cards and of the shot rows
+      // the scripts already there keep (0.9.14).
       const wide = area.w / v.k;
-      const [spot] = middle
-        ? placeCards([SCRIPT_SIZE], mid, d.cards, SCRIPT_SIZE.w * 2)
-        : placeCards(
-            [foot],
-            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
+      const spot = middle
+        ? placeCards(
+            [SCRIPT_SIZE],
+            mid,
+            takenSpace(d.cards, ratio),
+            SCRIPT_SIZE.w * 2,
+          )[0]
+        : newScriptSpot(
             d.cards,
-            foot.w * 2,
+            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
+            ratio,
           );
       const card = newScriptCard(crypto.randomUUID(), spot);
       change({ ...d, cards: [...d.cards, card] });
