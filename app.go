@@ -395,6 +395,12 @@ func (a *App) CanvasModelsReady() core.CanvasModels { return a.service.CanvasMod
 func (a *App) ResolveCanvasImageLine(canvasID string) (core.CanvasImageLine, error) {
 	return a.service.ResolveCanvasImageLine(canvasID)
 }
+
+// CanvasImageTiming: how long one image usually takes on the canvas's image model
+// and size, from local records only (0.9.13; internal/core/estimate.go).
+func (a *App) CanvasImageTiming(canvasID string) (core.ImageTiming, error) {
+	return a.service.CanvasImageTiming(canvasID)
+}
 func (a *App) PlanShotImages(canvasID string, cardIDs []string) (core.ShotImagePlan, error) {
 	return a.service.PlanShotImages(canvasID, cardIDs)
 }

@@ -293,6 +293,12 @@ export type CanvasImageLine = {
   size: string;
   fromSettings: boolean;
 };
+/**
+ * How long one image usually takes on the canvas's current image model and size,
+ * from this data folder's own records (0.9.13). Both are left out when there is no
+ * image model or no record. Ask with `call<ImageTiming>("CanvasImageTiming", canvasID)`.
+ */
+export type ImageTiming = { medianMS?: number; samples?: number };
 /** Which kinds of model the canvas can work with now (语言模型, 图片模型, 视频模型). */
 export type CanvasModels = { llm: boolean; image: boolean; video: boolean };
 export type ShotImagePlan = {
