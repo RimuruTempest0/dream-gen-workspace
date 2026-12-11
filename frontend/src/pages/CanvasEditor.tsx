@@ -1560,9 +1560,19 @@ function Editor({
           );
       const card = newScriptCard(crypto.randomUUID(), spot);
       change({ ...d, cards: [...d.cards, card] });
+      // Below the scripts already there it may be out of the window: the
+      // window goes to it, so what is typed is seen.
+      const shown = visibleRect(v, area, 0);
+      if (
+        card.x < shown.x ||
+        card.y < shown.y ||
+        card.x + card.w > shown.x + shown.w ||
+        card.y + card.h > shown.y + shown.h
+      )
+        glideTo(focusView(v, [card], area));
       startEdit(card.id, "text");
     },
-    [change, notification, startEdit, warnCardsMax],
+    [change, glideTo, notification, startEdit, warnCardsMax],
   );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----

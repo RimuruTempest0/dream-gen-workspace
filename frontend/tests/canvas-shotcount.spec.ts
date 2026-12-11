@@ -57,10 +57,21 @@ async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
+/**
+ * The whole canvas in the window (the canvas's 1 key): a new script goes below
+ * the room the others keep for their shots (0.9.14), and cards out of the
+ * window are not drawn, so the scripts are found by their place in the list.
+ */
+async function fitAll() {
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press("1");
+  await page.waitForTimeout(400);
+}
 async function reopen() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(scripts().first()).toBeVisible();
+  await fitAll();
   for (let i = 0; i < (await scripts().count()); i++)
     await openAdjust(scripts().nth(i));
 }
@@ -69,15 +80,19 @@ async function fresh(name: string) {
   await openEditor();
 }
 async function addScript(text: string) {
+  await fitAll();
   const had = await scripts().count();
   await page.getByRole("button", { name: "添加文字稿" }).click();
-  await expect(scripts()).toHaveCount(had + 1);
-  await expect(scripts().nth(had).locator("textarea")).toBeFocused();
-  await scripts().nth(had).locator("textarea").fill(text);
+  const textarea = page.locator(".canvas-card.is-script textarea");
+  await expect(textarea).toBeFocused();
+  await textarea.fill(text);
   await page.keyboard.press("Escape");
   await saved();
-  // The pacing and the number of shots are behind 调整 of 拆成镜头.
-  await openAdjust(scripts().nth(had));
+  await fitAll();
+  await expect(scripts()).toHaveCount(had + 1);
+  // The pacing and the number of shots are behind 调整 of 拆成镜头 (a card that
+  // was out of the window is drawn anew, with 调整 closed).
+  for (let i = 0; i <= had; i++) await openAdjust(scripts().nth(i));
 }
 /** Edit the text of a script: 改 on 写旁白 first, and back to 调整 after. */
 async function editScript(n: number, text: string) {

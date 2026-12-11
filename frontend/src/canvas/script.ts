@@ -417,16 +417,23 @@ export function scriptFootprint(ratio = "9:16") {
 
 /**
  * The room a script that is not split yet keeps (0.9.14): from its top left
- * corner, the card and the row of shots and 成片 card its split will put to its
- * right. New cards keep clear of it, so the split has its place.
+ * corner, the card and the rows of shots and the 成片 card its split will put
+ * to its right. The rows are enough for the 镜头数 asked for, else for the most
+ * shots the text would be cut into at its pace (estimateShots), and at least
+ * one. New cards keep clear of it, so the split has its place.
  */
-export function scriptRoom(script: Rect, ratio = "9:16"): Rect {
+export function scriptRoom(script: CanvasScriptCard, ratio = "9:16"): Rect {
   const foot = scriptFootprint(ratio);
+  const shots =
+    shotCountOf(script) ||
+    estimateShots(script.text ?? "", paceOf(script))?.hi ||
+    1;
+  const rows = Math.ceil(shots / SHOTS_PER_ROW);
   return {
     x: script.x,
     y: script.y,
     w: script.w + foot.w - SCRIPT_SIZE.w,
-    h: Math.max(script.h, foot.h),
+    h: Math.max(script.h, foot.h, rowsHeight(rows, shotSize(ratio).h)),
   };
 }
 
@@ -445,9 +452,10 @@ export function takenSpace(cards: CanvasCard[], ratio = "9:16"): Rect[] {
 
 /**
  * Where the toolbar's new 文字稿 card goes (its top left corner): its room
- * (scriptFootprint) centred on `center` and moved to the nearest place clear
- * of what is taken (takenSpace), so neither it nor its shots will cover the
- * cards and the shot rows of the scripts already there.
+ * (scriptFootprint) centred on `center`, else straight down past what is taken
+ * (takenSpace), so neither it nor its shots cover the cards and the shot rows
+ * of the scripts already there. Down, as the rows of a split grow downwards:
+ * a script above another would have its second row of shots run into it.
  */
 export function newScriptSpot(
   cards: CanvasCard[],
@@ -455,7 +463,11 @@ export function newScriptSpot(
   ratio = "9:16",
 ) {
   const foot = scriptFootprint(ratio);
-  return placeCards([foot], center, takenSpace(cards, ratio), foot.w * 2)[0];
+  const at = slideDown(
+    { x: center.x - foot.w / 2, y: center.y - foot.h / 2, ...foot },
+    takenSpace(cards, ratio),
+  );
+  return { x: Math.round(at.x), y: Math.round(at.y) };
 }
 
 // ---- putting a split on the canvas ----------------------------------------------------------

@@ -44,7 +44,6 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 }
 const savedCards = async () =>
   (await go<{ cards: Card[] }>("GetCanvas", canvasID)).cards;
-const scripts = () => page.locator(".canvas-card.is-script");
 const byID = (id: string) => page.locator(`[data-card="${id}"]`);
 const dialog = () => page.getByRole("dialog");
 const saved = () =>
@@ -73,14 +72,19 @@ function overlaps(cards: Card[]) {
 
 /** Adds a 文字稿 card with the toolbar button and types its text. */
 async function addScript(text: string) {
-  const before = await scripts().count();
+  const count = async () =>
+    (await savedCards()).filter((c) => c.kind === "script").length;
+  const before = await count();
   await page.getByRole("button", { name: "添加文字稿" }).click();
-  await expect(scripts()).toHaveCount(before + 1);
-  const textarea = page.locator(".canvas-card.is-script textarea:focus");
+  // A card out of the window is brought into it (cards out of it are not drawn).
+  const textarea = page.locator(".canvas-card.is-script textarea");
+  await expect(textarea).toHaveCount(1);
   await expect(textarea).toBeFocused();
+  await expect(textarea).toBeInViewport({ ratio: 1 });
   await textarea.fill(text);
   await page.keyboard.press("Escape");
   await saved();
+  expect(await count()).toBe(before + 1);
 }
 
 /** Splits a script with a real click on its 拆成镜头 button, and waits for its shots. */
@@ -181,9 +185,16 @@ test("two 文字稿 cards from the toolbar: the second keeps clear of the first 
   const [a, b] = cards.filter((c) => c.kind === "script");
   first = a.id;
   second = b.id;
-  // The row of four shots and the 成片 card to the right of the first script.
-  const row = { ...a, w: a.w + 56 + 4 * 340 + 3 * 24 + 56 + 380, h: 640 };
-  expect(overlap(row, b)).toBe(false);
+  // The rows of shots and the 成片 card to the right of the first script: its
+  // text is cut into at most 6 shots (two rows), and the second goes below them.
+  const rows = {
+    ...a,
+    w: a.w + 56 + 4 * 340 + 3 * 24 + 56 + 380,
+    h: 2 * 579 + 24,
+  };
+  expect(overlap(rows, b)).toBe(false);
+  expect(b.y).toBeGreaterThanOrEqual(a.y + rows.h);
+  expect(b.x).toBe(a.x);
 });
 
 test("splitting both puts every card clear of the others, and a click reaches each card", async () => {
@@ -198,11 +209,12 @@ test("splitting both puts every card clear of the others, and a click reaches ea
   ).toHaveLength(6);
   expect(cards.filter((c) => c.kind === "film")).toHaveLength(2);
   expect(overlaps(cards)).toEqual([]);
-  // The shots of each script start right of it.
+  // The shots of each script start right of it, the first row level with it.
   for (const id of [first, second]) {
     const s = cards.find((c) => c.id === id)!;
     const own = cards.filter((c) => c.kind === "shot" && c.scriptID === id);
     expect(Math.min(...own.map((c) => c.x))).toBe(s.x + s.w + 56);
+    expect(Math.min(...own.map((c) => c.y))).toBe(s.y);
   }
   // On screen: the card under the middle of each card is that card.
   await fit();

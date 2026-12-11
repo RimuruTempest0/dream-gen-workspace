@@ -15,6 +15,7 @@ import {
   FILM_SIZE,
   SCRIPT_SIZE,
   applySplit,
+  estimateShots,
   filmCardOf,
   newScriptCard,
   newScriptSpot,
@@ -59,9 +60,12 @@ function overlaps(cards: CanvasCard[]) {
 
 /** What the toolbar's 文字稿 button does, from the same view each time. */
 const VIEW_WISH = { x: 0, y: 0 };
-function addScript(doc: Doc, id: string): Doc {
+function addScript(doc: Doc, id: string, text = ""): Doc {
   const spot = newScriptSpot(doc.cards, VIEW_WISH);
-  return { ...doc, cards: [...doc.cards, newScriptCard(id, spot)] };
+  return {
+    ...doc,
+    cards: [...doc.cards, { ...newScriptCard(id, spot), text }],
+  };
 }
 /** What the editor does with a finished split: the shots, then the 成片 card. */
 function split(doc: Doc, scriptID: string, count: number): Doc {
@@ -87,6 +91,21 @@ test("a script not split yet keeps the room of a row of shots and its 成片 car
   expect(taken).toContainEqual(scriptRoom(b));
   expect(taken).not.toContainEqual(scriptRoom(s));
   expect(taken).toHaveLength(doc.cards.length + 2);
+});
+
+test("the room has as many rows as the 镜头数 asked for, else as the text would most be cut into", () => {
+  const s = newScriptCard("a", { x: 0, y: 0 });
+  const one = scriptRoom(s).h;
+  // 36 sentences of about 2.5 seconds: at 适中 at most 18 shots, five rows.
+  const text = "清晨的海边，风很轻。".repeat(36);
+  expect(estimateShots(text)!.hi).toBe(18);
+  const rows = (n: number) => n * 579 + (n - 1) * 24;
+  expect(scriptRoom({ ...s, text }).h).toBeGreaterThanOrEqual(rows(5));
+  // A 镜头数 asked for decides: 6 shots are two rows.
+  const asked = scriptRoom({ ...s, text, shotCount: 6 }).h;
+  expect(asked).toBeGreaterThanOrEqual(rows(2));
+  expect(asked).toBeLessThan(rows(3));
+  expect(one).toBeLessThan(rows(2));
 });
 
 test("slideDown keeps the wished spot when it is free, else moves below what is in the way", () => {
@@ -115,6 +134,9 @@ test("a second script from the toolbar keeps clear of the first one's shot row",
   const a = card(doc, "a") as CanvasScriptCard;
   const b = card(doc, "b") as CanvasScriptCard;
   expect(overlap(scriptRoom(a), scriptRoom(b))).toBe(false);
+  // Below it (the rows of a split grow downwards), in line with it.
+  expect(b.y).toBeGreaterThanOrEqual(a.y + scriptRoom(a).h);
+  expect(b.x).toBe(a.x);
   // The same canvas and view give the same place.
   expect(addScript(doc, "c").cards.at(-1)).toEqual(
     addScript(doc, "c").cards.at(-1),
@@ -144,6 +166,30 @@ test("two scripts added and then split never cover each other's cards", () => {
       expect(filmCardOf(doc.cards, "a")).toBeTruthy();
       expect(filmCardOf(doc.cards, "b")).toBeTruthy();
     }
+});
+
+test("scripts written before the next is added keep their shots level with them, split in either order", () => {
+  const texts: Record<string, string> = {
+    a: "清晨的海边，风很轻。".repeat(12),
+    b: "夜里的城市，灯还亮着。".repeat(24),
+  };
+  for (const order of [
+    ["a", "b"],
+    ["b", "a"],
+  ]) {
+    let doc: Doc = { cards: [], links: [] };
+    doc = addScript(doc, "a", texts.a);
+    doc = addScript(doc, "b", texts.b);
+    for (const id of order) doc = split(doc, id, estimateShots(texts[id])!.hi);
+    expect(overlaps(doc.cards), order.join("")).toEqual([]);
+    for (const id of ["a", "b"]) {
+      const s = card(doc, id);
+      const shots = shotsOf(doc.cards, id);
+      expect(shots.length).toBeGreaterThan(4);
+      expect(shots[0].x).toBe(s.x + s.w + 56);
+      expect(shots[0].y, `${order.join("")} ${id}`).toBe(s.y);
+    }
+  }
 });
 
 test("a split with room keeps its shots right of the script, level with it", () => {

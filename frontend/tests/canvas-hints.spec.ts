@@ -54,9 +54,15 @@ async function addScripts(
   label = text("zh-CN", "canvas.addScript"),
 ) {
   for (let i = 0; i < n; i++) {
-    const before = await cards().count();
+    // A new script goes below the others and the window goes to it (0.9.14),
+    // so cards that leave the window are not drawn: look for a new id, not a count.
+    const ids = () =>
+      cards().evaluateAll((els) => els.map((e) => e.getAttribute("data-card")));
+    const before = await ids();
     await page.getByRole("button", { name: label }).click();
-    await expect(cards()).toHaveCount(before + 1);
+    await expect
+      .poll(async () => (await ids()).some((id) => !before.includes(id)))
+      .toBe(true);
     // The new script is open for typing; leave it.
     await page.keyboard.press("Escape");
   }

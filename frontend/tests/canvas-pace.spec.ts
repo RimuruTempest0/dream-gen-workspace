@@ -73,21 +73,36 @@ async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
+/**
+ * The whole canvas in the window (the canvas's 1 key): a new script goes below
+ * the room the others keep for their shots (0.9.14), and cards out of the
+ * window are not drawn, so the scripts are found by their place in the list.
+ */
+async function fitAll() {
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press("1");
+  await page.waitForTimeout(400);
+}
 async function reopen() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(scripts().first()).toBeVisible();
+  await fitAll();
   for (let i = 0; i < (await scripts().count()); i++) await adjust(i);
 }
 async function addScript(text: string) {
+  await fitAll();
   const had = await scripts().count();
   await page.getByRole("button", { name: "添加文字稿" }).click();
-  await expect(scripts()).toHaveCount(had + 1);
-  await expect(scripts().nth(had).locator("textarea")).toBeFocused();
-  await scripts().nth(had).locator("textarea").fill(text);
+  const textarea = page.locator(".canvas-card.is-script textarea");
+  await expect(textarea).toBeFocused();
+  await textarea.fill(text);
   await page.keyboard.press("Escape");
   await saved();
-  await adjust(had);
+  await fitAll();
+  await expect(scripts()).toHaveCount(had + 1);
+  // A card that was out of the window is drawn anew, with 调整 closed.
+  for (let i = 0; i <= had; i++) await adjust(i);
 }
 
 test.beforeAll(async () => {
@@ -315,19 +330,10 @@ test("after the split the choice is still shown and can be picked (it asks first
 });
 
 test("the other two choices go to the model as their own rule", async () => {
-  // The shots of the first script were put where the second one was added:
-  // the second goes below them, and the view goes to it.
-  const now = await go<{
-    cards: { kind: string; x: number; y: number }[];
-  }>("GetCanvas", canvasID);
-  const at = now.cards.filter((c) => c.kind === "script")[1];
-  at.x = 0;
-  at.y = 1500;
-  await go("SaveCanvas", { ...now, viewport: { x: 28, y: 24 - 1500, k: 1 } });
-  await reopen();
-  // Only the second script is in view now: it is the first card in the page.
-  const second = scripts().first();
-  await option("舒缓").click();
+  // The second script was put below the room the first keeps for its shots
+  // (0.9.14): the first one's shots are not over it, and it is split in place.
+  const second = scripts().nth(1);
+  await option("舒缓", 1).click();
   await expect.poll(() => savedPace(1)).toBe("relaxed");
   await second.locator('[data-next-main="split"]').click();
   await page
@@ -338,8 +344,8 @@ test("the other two choices go to the model as their own rule", async () => {
   await expect(
     second.locator('[data-step="look"][data-open="true"]'),
   ).toBeVisible({ timeout: 20000 });
-  await adjust();
-  await expect(pace()).toHaveAttribute("data-pace-split", "true", {
+  await adjust(1);
+  await expect(pace(1)).toHaveAttribute("data-pace-split", "true", {
     timeout: 20000,
   });
   expect(asked).toHaveLength(2);
