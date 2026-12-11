@@ -1,10 +1,11 @@
-// 画布 (0.9.6) desktop QA: the next step of a 文字稿 card. Its foot is one line of
-// progress (文字稿 → 镜头 → 出图 → 片段 → 成片, what is done ticked) and one main
-// button that changes with the state; the other actions are under 更多. A missing
-// 语言模型, 图片模型 or 视频模型 is said in the main button's place with a link to
-// that tab of 模型与连接; shots with pictures and no pick are named, and the shot
-// card asks for a pick. Fake services for the AI model, the images and the video;
-// nothing real is called and nothing is billed.
+// 画布 (0.9.13) desktop QA: the stepped 文字稿 card. It lists the six 文字稿的步骤
+// (写旁白, 拆成镜头, 让镜头像同一个故事, 出图, 生成片段, 拼成片) and opens only one:
+// the way's own, or a done step chosen with 改. Each step has what it asks for and
+// its button inside; a done step is one line. A missing 语言模型, 图片模型 or 视频模型
+// is said in the main button's place with a link to that tab of 模型与连接; shots
+// with pictures and no pick are named, and the shot card asks for a pick. Every
+// state fits the card's default size. Fake services for the AI model, the images
+// and the video; nothing real is called and nothing is billed.
 import {
   test,
   expect,
@@ -19,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 test.describe.configure({ mode: "serial" });
 
+const docs = path.resolve(import.meta.dirname, "../../docs");
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
 const fixture = fs
   .readFileSync(path.resolve(import.meta.dirname, "fixture.png"))
@@ -49,6 +51,47 @@ const doneSteps = () =>
   scriptCard()
     .locator('[data-next-progress] [data-done="true"]')
     .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.step));
+/** The steps that are open (always one). */
+const openSteps = () =>
+  scriptCard()
+    .locator('[data-next-progress] [data-open="true"]')
+    .evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.step));
+/** The names of the six steps as the card says them (without what is only for a screen reader). */
+const names = () =>
+  scriptCard()
+    .locator(".doc-plan-name")
+    .evaluateAll((els) =>
+      els.map((e) =>
+        [...e.childNodes]
+          .filter((n) => !(n as Element).classList?.contains("sr-only"))
+          .map((n) => n.textContent)
+          .join("")
+          .trim(),
+      ),
+    );
+/** The card as it looks (a picture of it, for the docs; IW_SHOT_DIR sends them elsewhere to look at). */
+async function shot(name: string) {
+  await scriptCard().screenshot({
+    path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
+  });
+}
+/** Nothing of the card is cut off at its default size: not the card, not the list, not the open step. */
+async function fits(label: string) {
+  const r = await scriptCard().evaluate((el) => {
+    const size = (e: Element | null) =>
+      e ? [e.scrollHeight, e.clientHeight] : null;
+    return {
+      card: size(el.querySelector(".doc")),
+      plan: size(el.querySelector(".doc-plan")),
+      open: size(el.querySelector("[data-step-body]")),
+      h: (el as HTMLElement).offsetHeight,
+    };
+  });
+  expect(r.h, `${label}: the default size`).toBe(448);
+  for (const [what, v] of Object.entries(r))
+    if (Array.isArray(v))
+      expect(v[0], `${label}: ${what} ${v}`).toBeLessThanOrEqual(v[1]);
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -171,43 +214,76 @@ test.afterAll(async () => {
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
-test("a script without text says 写文字稿, and the progress starts at 文字稿", async () => {
+test("an empty card opens 写旁白, and says what the card makes and that the words are read as they are", async () => {
   await openEditor();
   await page.getByRole("button", { name: "添加文字稿" }).click();
   await expect(scriptCard().locator("textarea")).toBeFocused();
   await page.keyboard.press("Escape");
+  await expect(scriptCard().locator(".doc-kind")).toHaveText(
+    "文字稿 · 做一段带旁白的视频",
+  );
+  // All six steps are listed, with their names.
+  expect(await names()).toEqual([
+    "写旁白",
+    "拆成镜头",
+    "让镜头像同一个故事",
+    "出图",
+    "生成片段",
+    "拼成片",
+  ]);
+  await expect(scriptCard().getByRole("list", { name: "进度" })).toBeVisible();
+  expect(await doneSteps()).toEqual([]);
+  // Only 写旁白 is open: the one the way is at.
+  expect(await openSteps()).toEqual(["script"]);
+  await expect(step("script")).toHaveAttribute("aria-current", "step");
+  await expect(step("script")).toHaveAttribute("data-state", "current");
+  for (const key of ["shots", "look", "images", "clips", "film"]) {
+    await expect(step(key)).toHaveAttribute("data-state", "todo");
+    await expect(step(key)).toHaveAttribute("data-open", "false");
+    // Not its turn yet: only the name, nothing to press, and said so to a screen reader.
+    await expect(step(key).locator("button")).toHaveCount(0);
+    await expect(step(key)).toContainText("还没轮到");
+  }
+  await expect(step("look")).toContainText("可选");
+  // The words that stay on this step.
+  await expect(scriptCard().locator('[data-step-note="script"]')).toHaveText(
+    "这段话会一字不改地念出来",
+  );
   await expect(main()).toHaveCount(1);
   await expect(main()).toHaveAttribute("data-next-main", "write");
   await expect(main()).toHaveText("写文字稿");
-  const labels = await scriptCard()
-    .locator("[data-next-progress] [data-step]")
-    .allInnerTexts();
-  expect(labels).toEqual([
-    "文字稿",
-    "镜头",
-    "统一人物",
-    "出图",
-    "片段",
-    "成片",
-  ]);
-  expect(await doneSteps()).toEqual([]);
-  await expect(step("script")).toHaveAttribute("aria-current", "step");
-  await expect(scriptCard().getByRole("list", { name: "进度" })).toBeVisible();
+  await fits("an empty card");
+  await shot("canvas-step-script.png");
   // The button goes to the text.
   await main().click();
   await expect(scriptCard().locator("textarea")).toBeFocused();
+  // A step being written in is open, and the box fits the card.
+  await fits("the text being written");
   await scriptCard().locator("textarea").fill(SCRIPT);
   await page.keyboard.press("Escape");
   await saved();
 });
 
-test("a text and no 语言模型: the main button's place says so and opens that tab", async () => {
+test("a written script is shut into one line, and 拆成镜头 is open (with no 语言模型 it points to that tab)", async () => {
+  expect(await doneSteps()).toEqual(["script"]);
+  expect(await openSteps()).toEqual(["shots"]);
+  await expect(step("shots")).toHaveAttribute("aria-current", "step");
+  await expect(step("script")).toContainText("已完成");
+  // The line: the first words and how many characters.
+  const chars = [...SCRIPT].length;
+  await expect(step("script").locator("[data-step-summary]")).toHaveText(
+    `清晨的海边，风很… · ${chars} 字`,
+  );
+  // 拆成镜头 shows one line of rhythm and the estimate, and 调整.
+  await expect(scriptCard().locator("[data-rhythm-line]")).toHaveText(
+    /^适中 · 约 \d+(～\d+)? 个镜头$/,
+  );
+  await expect(scriptCard().locator(".doc-pace")).toHaveCount(0);
+  await fits("写旁白 done, 拆成镜头 open");
+  await shot("canvas-step-shots.png");
   await expect(main()).toHaveAttribute("data-next-main", "model");
   await expect(main()).toHaveAttribute("data-next-model", "llm");
   await expect(main()).toHaveText("先添加一个语言模型 →");
-  expect(await doneSteps()).toEqual(["script"]);
-  await expect(step("shots")).toHaveAttribute("aria-current", "step");
-  await expect(step("script")).toContainText("已完成");
   await main().click();
   await expect(page).toHaveURL(/#\/settings\?tab=llm$/);
   await tabSelected("语言模型");
@@ -225,18 +301,50 @@ test("a text and no 语言模型: the main button's place says so and opens that
   await expect(main()).toHaveText("拆成镜头");
 });
 
-test("splitting is the main button; with shots and no 图片模型 it points to that tab", async () => {
+test("调整 opens the shot pacing and the number of shots, and the rest of the step stays", async () => {
+  const adjust = scriptCard().locator("[data-adjust]");
+  await expect(adjust).toHaveAttribute("aria-expanded", "false");
+  await adjust.click();
+  await expect(adjust).toHaveAttribute("aria-expanded", "true");
+  await expect(scriptCard().locator(".doc-pace")).toBeVisible();
+  await expect(scriptCard().locator("[data-count-input]")).toBeVisible();
+  await expect(main()).toHaveText("拆成镜头");
+  await fits("拆成镜头 with 调整 open");
+  await shot("canvas-step-adjust.png");
+  await adjust.click();
+  await expect(scriptCard().locator(".doc-pace")).toHaveCount(0);
+});
+
+test("splitting is the main button; the split leaves the way at 让镜头像同一个故事, open, and it says it is optional", async () => {
   await main().click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "拆成镜头" })
     .click();
   await expect(shotCards()).toHaveCount(3, { timeout: 15000 });
+  expect(await doneSteps()).toEqual(["script", "shots"]);
+  // The way goes on by itself: 让镜头像同一个故事 opens, 拆成镜头 is one line.
+  await expect(step("look")).toHaveAttribute("aria-current", "step");
+  expect(await openSteps()).toEqual(["look"]);
+  await expect(step("shots").locator("[data-step-summary]")).toHaveText(
+    "共 3 个镜头 · 适中",
+  );
+  await expect(scriptCard().locator('[data-step-note="look"]')).toHaveText(
+    "可选：不填也能出图，只是前后镜头的人可能长得不一样",
+  );
+  // 人物与画风 and the 角色图 slot are in this step, written as they were.
+  await expect(scriptCard().locator('[data-field="look"]')).toContainText(
+    "二十多岁的女孩",
+  );
+  await expect(scriptCard().locator(".doc-slot")).toBeVisible();
+  // The main button is 为全部镜头出图 (or the way to the 图片模型), in this step.
   await expect(main()).toHaveAttribute("data-next-model", "image");
   await expect(main()).toHaveText("先添加一个图片模型 →");
-  expect(await doneSteps()).toEqual(["script", "shots"]);
-  // 让镜头像同一个故事 is the step the split leaves it at (the button draws).
-  await expect(step("look")).toHaveAttribute("aria-current", "step");
+  await expect(
+    scriptCard().locator('[data-step-body="look"] [data-next-main]'),
+  ).toHaveCount(1);
+  await fits("让镜头像同一个故事 open");
+  await shot("canvas-step-look.png");
   // The other actions are under 更多, without the one the button is.
   await scriptCard().getByRole("button", { name: "更多" }).click();
   const menu = page.getByRole("menu");
@@ -263,7 +371,72 @@ test("splitting is the main button; with shots and no 图片模型 it points to 
   await expect(main()).toHaveText("为全部镜头出图");
 });
 
-test("pictures that are not picked are named, and each shot asks for a pick", async () => {
+test("改 opens one done step and shuts the one that was open; the current step comes back with its own button", async () => {
+  expect(await openSteps()).toEqual(["look"]);
+  // Done steps have 改; the one that is open has none; the later ones have nothing.
+  await expect(step("script").locator("[data-step-toggle]")).toHaveText("改");
+  await expect(step("shots").locator("[data-step-toggle]")).toHaveText("改");
+  await expect(step("look").locator("[data-step-toggle]")).toHaveCount(0);
+  await expect(step("images").locator("button")).toHaveCount(0);
+  await step("shots").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["shots"]);
+  await expect(step("shots").locator("[data-step-toggle]")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(step("shots").locator("[data-step-toggle]")).toHaveText("收起");
+  // The step the way is at is shut, with a way back; the button of the way is not shown.
+  await expect(step("look").locator("[data-step-toggle]")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(main()).toHaveCount(0);
+  await fits("拆成镜头 opened by 改");
+  await shot("canvas-step-edit.png");
+  // Another 改 moves the opening.
+  await step("script").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["script"]);
+  await expect(scriptCard().locator('[data-field="text"]')).toContainText(
+    "清晨的海边",
+  );
+  await fits("写旁白 opened by 改");
+  // The current step is opened with its own button, and the choice is gone.
+  await step("look").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["look"]);
+  await expect(step("look").locator("[data-step-toggle]")).toHaveCount(0);
+  await expect(main()).toHaveText("为全部镜头出图");
+  // The same 改 twice closes it again.
+  await step("shots").locator("[data-step-toggle]").click();
+  await step("shots").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["look"]);
+});
+
+test("keyboard: Tab reaches 改 and 调整, and Enter and Space press them", async () => {
+  const toggle = step("script").locator("[data-step-toggle]");
+  await toggle.focus();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await openSteps()).toEqual(["script"]);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Space");
+  expect(await openSteps()).toEqual(["look"]);
+  await step("shots").locator("[data-step-toggle]").focus();
+  await page.keyboard.press("Space");
+  const adjust = scriptCard().locator("[data-adjust]");
+  await adjust.focus();
+  await page.keyboard.press("Enter");
+  await expect(adjust).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Space");
+  await expect(adjust).toHaveAttribute("aria-expanded", "false");
+  // The next control in the order is the next step's (a step that is done).
+  await adjust.focus();
+  await page.keyboard.press("Tab");
+  await expect(step("look").locator("[data-step-toggle]")).toBeFocused();
+  await step("look").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["look"]);
+});
+
+test("pictures that are not picked are named in 出图, which opens by itself; each shot asks for a pick", async () => {
   await main().click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("生成 6 张图片？");
@@ -272,9 +445,19 @@ test("pictures that are not picked are named, and each shot asks for a pick", as
     await expect(
       shotCards().nth(i).locator(".doc-thumb[aria-pressed]"),
     ).toHaveCount(2, { timeout: 30000 });
+  // Once the pictures began the step is one line, and 出图 is open.
+  await expect(step("look").locator("[data-step-summary]")).toContainText(
+    "人物与画风已写 · 角色图 0 张",
+  );
+  expect(await openSteps()).toEqual(["images"]);
   await expect(main()).toHaveAttribute("data-next-main", "pick");
   await expect(main()).toHaveText("镜头 1、2、3 还没挑图");
+  await expect(
+    scriptCard().locator('[data-step-body="images"] [data-next-main]'),
+  ).toHaveCount(1);
   expect(await doneSteps()).toEqual(["script", "shots", "look"]);
+  await fits("出图 with shots to pick");
+  await shot("canvas-step-images.png");
   for (let i = 0; i < 3; i++) {
     const card = shotCards().nth(i);
     await expect(card.locator("[data-pick-hint]")).toHaveText("点一张选用");
@@ -296,11 +479,17 @@ test("pictures that are not picked are named, and each shot asks for a pick", as
   await saved();
 });
 
-test("with every shot picked and no 视频模型 the button points to that tab", async () => {
+test("with every shot picked 出图 is one line and 生成片段 opens (with no 视频模型 it points to that tab)", async () => {
+  await expect(step("images").locator("[data-step-summary]")).toHaveText(
+    "3/3 个镜头已选好图",
+  );
+  expect(await openSteps()).toEqual(["clips"]);
   await expect(main()).toHaveAttribute("data-next-model", "video");
   await expect(main()).toHaveText("先添加一个视频模型 →");
   expect(await doneSteps()).toEqual(["script", "shots", "look", "images"]);
   await expect(step("clips")).toHaveAttribute("aria-current", "step");
+  await fits("生成片段 open");
+  await shot("canvas-step-clips.png");
   await main().click();
   await expect(page).toHaveURL(/#\/settings\?tab=video$/);
   await tabSelected("视频模型");
@@ -317,7 +506,7 @@ test("with every shot picked and no 视频模型 the button points to that tab",
   await expect(main()).toHaveText("为全部镜头生成片段");
 });
 
-test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted one is put again", async () => {
+test("clips, then 去拼成片 (在本机拼接) goes to the 成片 card the split put; a deleted one is put again", async () => {
   // The 成片 card has been there since the split.
   await expect(filmCards()).toHaveCount(1);
   await main().click();
@@ -328,6 +517,13 @@ test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted 
     timeout: 40000,
   });
   await expect(main()).toHaveText("去拼成片");
+  expect(await openSteps()).toEqual(["film"]);
+  await expect(scriptCard().locator('[data-step-note="film"]')).toHaveText(
+    "在本机拼接，不调用模型",
+  );
+  await expect(step("clips").locator("[data-step-summary]")).toHaveText(
+    "3/3 个镜头有片段",
+  );
   expect(await doneSteps()).toEqual([
     "script",
     "shots",
@@ -336,6 +532,8 @@ test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted 
     "clips",
   ]);
   await expect(step("film")).toHaveAttribute("aria-current", "step");
+  await fits("拼成片 open");
+  await shot("canvas-step-film.png");
   // The card shows the same way and makes 拼成片 its main button.
   await expect(filmCards().locator('[data-next-main="film"]')).toHaveText(
     "拼成片",
@@ -364,16 +562,40 @@ test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted 
   await backToScript();
 });
 
-test("a text changed after the split takes the progress back to 镜头", async () => {
+test("a done step that is not the way's own says so and points to 更多 for another round", async () => {
+  await step("images").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["images"]);
+  await expect(scriptCard().locator('[data-step-note="images"]')).toHaveText(
+    "3/3 个镜头已选好图",
+  );
+  await expect(scriptCard().locator('[data-step-body="images"]')).toContainText(
+    "想再来一轮或重做，用下面的“更多”",
+  );
+  await fits("出图 opened by 改");
+  await step("images").locator("[data-step-toggle]").click();
+  expect(await openSteps()).toEqual(["film"]);
+});
+
+test("a text changed after the split takes the way back to 拆成镜头, which opens by itself and says to split again", async () => {
+  await step("script").locator("[data-step-toggle]").click();
   await scriptCard().getByRole("button", { name: "编辑文字稿" }).click();
   const box = scriptCard().locator("textarea");
   await box.press("Control+End");
   await box.pressSequentially("海面很静。");
   await page.keyboard.press("Escape");
+  expect(await openSteps()).toEqual(["shots"]);
+  await expect(scriptCard().locator("[data-step-stale]")).toHaveText(
+    "旁白改过了，现在的镜头对不上，要重新拆一次",
+  );
   await expect(main()).toHaveAttribute("data-next-main", "split");
   await expect(main()).toHaveText("重新拆镜头");
   expect(await doneSteps()).toEqual(["script"]);
   await expect(step("shots")).toHaveAttribute("aria-current", "step");
+  await fits("the way back at 拆成镜头 (stale)");
+  await shot("canvas-step-stale.png");
+  // The later steps are not their turn again.
+  for (const key of ["look", "images", "clips", "film"])
+    await expect(step(key)).toHaveAttribute("data-state", "todo");
   // 更多 keeps the rest, and 重新拆镜头 is the button now, not in the menu.
   await scriptCard().getByRole("button", { name: "更多" }).click();
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
@@ -403,7 +625,8 @@ test("更多 works with the keyboard, and a press in its menu is not a press on 
 });
 
 test("both appearances and the five languages, with the accessibility check", async () => {
-  // Back to a split that matches the text, so the progress and the button are the ones to see.
+  // Back to a split that matches the text, so the steps and the button are the ones to see.
+  await step("script").locator("[data-step-toggle]").click();
   await scriptCard().getByRole("button", { name: "编辑文字稿" }).click();
   await scriptCard().locator("textarea").fill(SCRIPT);
   await page.keyboard.press("Escape");
@@ -414,41 +637,91 @@ test("both appearances and the five languages, with the accessibility check", as
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(scriptCard()).toBeVisible();
     await expect(main()).toHaveAttribute("data-next-main", "film");
+    // The three states of a step are told apart in both appearances: a check,
+    // a ring in the primary colour, and a dashed ring (todo has none of the others).
+    const rings = await scriptCard()
+      .locator(".doc-plan-no")
+      .evaluateAll((els) =>
+        els.map((e) => {
+          const s = getComputedStyle(e);
+          return `${s.borderTopStyle}/${s.borderTopWidth}/${s.backgroundColor}`;
+        }),
+      );
+    // Done (1-5) share one look; the current one (6) differs from them.
+    expect(new Set(rings.slice(0, 5)).size).toBe(1);
+    expect(rings[5]).not.toBe(rings[0]);
+    await shot(`canvas-step-film-${mode}.png`);
+    // A step that is open and the way's own (6) after one that was chosen.
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
     expect(results.violations, mode).toEqual([]);
+    // Every step open in turn, and the accessibility check of each.
+    for (const key of ["script", "shots", "look", "images", "clips"]) {
+      await step(key).locator("[data-step-toggle]").click();
+      expect(await openSteps()).toEqual([key]);
+      await fits(`${key} open (${mode})`);
+      const r = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      expect(r.violations, `${mode} ${key}`).toEqual([]);
+    }
   }
   await go("SetAppearance", "dark");
   const want: Record<
     string,
-    { progress: string; steps: string[]; main: string }
+    { progress: string; steps: string[]; main: string; title: string }
   > = {
     en: {
       progress: "Progress",
-      steps: ["Script", "Shots", "Same look", "Images", "Clips", "Final video"],
+      title: "Script · make a video with narration",
+      steps: [
+        "Write the narration",
+        "Split into shots",
+        "Make the shots look like one story",
+        "Images",
+        "Make clips",
+        "Put the video together",
+      ],
       main: "Go make the final video",
     },
     vi: {
       progress: "Tiến độ",
+      title: "Kịch bản · Làm một video có lời dẫn",
       steps: [
-        "Kịch bản",
-        "Cảnh quay",
-        "Đồng nhất",
-        "Ảnh",
-        "Clip",
-        "Video hoàn chỉnh",
+        "Viết lời dẫn",
+        "Tách thành cảnh quay",
+        "Cảnh quay như một câu chuyện",
+        "Tạo ảnh",
+        "Tạo clip",
+        "Ghép thành video",
       ],
       main: "Đi ghép video hoàn chỉnh",
     },
     ja: {
       progress: "進み具合",
-      steps: ["原稿", "ショット", "統一感", "画像", "クリップ", "完成動画"],
+      title: "原稿 · ナレーション付きの動画を作る",
+      steps: [
+        "ナレーションを書く",
+        "ショットに分ける",
+        "ショットをひとつの物語らしくする",
+        "画像を作る",
+        "クリップを作る",
+        "動画にまとめる",
+      ],
       main: "完成動画を作りに行く",
     },
     ko: {
       progress: "진행 상황",
-      steps: ["대본", "샷", "통일감", "이미지", "클립", "완성 영상"],
+      title: "대본 · 내레이션이 있는 영상 만들기",
+      steps: [
+        "내레이션 쓰기",
+        "샷으로 나누기",
+        "샷을 하나의 이야기처럼 만들기",
+        "이미지 만들기",
+        "클립 만들기",
+        "영상으로 잇기",
+      ],
       main: "완성 영상 만들러 가기",
     },
   };
@@ -462,26 +735,39 @@ test("both appearances and the five languages, with the accessibility check", as
       "aria-label",
       w.progress,
     );
-    const labels = await scriptCard()
-      .locator("[data-next-progress] [data-step]")
-      .evaluateAll((els) =>
-        els.map((e) =>
-          [...e.childNodes]
-            .filter((n) => !(n as Element).classList?.contains("sr-only"))
-            .map((n) => n.textContent)
-            .join("")
-            .trim(),
-        ),
-      );
-    expect(labels, lang).toEqual(w.steps);
+    await expect(scriptCard().locator(".doc-kind")).toHaveText(w.title);
+    expect(await names(), lang).toEqual(w.steps);
     await expect(main()).toHaveText(w.main);
-    const foot = await scriptCard().locator(".doc-foot").innerText();
-    if (lang !== "ja") expect(foot, lang).not.toMatch(han);
-    expect(foot).not.toMatch(/canvas\.|\{[a-z]+\}/);
-    const results = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    expect(results.violations, lang).toEqual([]);
+    await shot(`canvas-step-film-${lang}.png`);
+    // The words of the card, without what the script and the model wrote (in Chinese).
+    const words = [
+      await scriptCard().locator(".doc-kind").innerText(),
+      await scriptCard().locator('[data-step-body="film"]').innerText(),
+      ...(await scriptCard().locator(".doc-plan-name").allInnerTexts()),
+      ...(await scriptCard().locator("[data-step-toggle]").allInnerTexts()),
+      await scriptCard().locator(".doc-foot").innerText(),
+    ].join("\n");
+    if (lang !== "ja") expect(words, lang).not.toMatch(han);
+    expect(words).not.toMatch(/canvas\.|\{[a-z]+\}/);
+    // The lines of the done steps are in the language too (but for the script's own words).
+    const sums = await scriptCard()
+      .locator("[data-step-summary]")
+      .allInnerTexts();
+    for (const s of sums.slice(1))
+      if (lang !== "ja") expect(s, lang).not.toMatch(han);
+    // The other steps' open parts, and the check of each.
+    for (const key of ["shots", "look"]) {
+      await step(key).locator("[data-step-toggle]").click();
+      await fits(`${key} open (${lang})`);
+      const body = await scriptCard()
+        .locator(`[data-step-body="${key}"]`)
+        .innerText();
+      expect(body).not.toMatch(/canvas\.|\{[a-z]+\}/);
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      expect(results.violations, `${lang} ${key}`).toEqual([]);
+    }
   }
   await go("SetInterfaceLanguage", "zh-CN");
   await page.reload();

@@ -14,6 +14,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { openAdjust, openStep } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 test.describe.configure({ mode: "serial" });
@@ -60,6 +61,8 @@ async function reopen() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(scripts().first()).toBeVisible();
+  for (let i = 0; i < (await scripts().count()); i++)
+    await openAdjust(scripts().nth(i));
 }
 async function fresh(name: string) {
   canvasID = (await go<{ id: string }>("CreateCanvas", name)).id;
@@ -73,6 +76,17 @@ async function addScript(text: string) {
   await scripts().nth(had).locator("textarea").fill(text);
   await page.keyboard.press("Escape");
   await saved();
+  // The pacing and the number of shots are behind 调整 of 拆成镜头.
+  await openAdjust(scripts().nth(had));
+}
+/** Edit the text of a script: 改 on 写旁白 first, and back to 调整 after. */
+async function editScript(n: number, text: string) {
+  const card = scripts().nth(n);
+  await openStep(card, "script");
+  await card.getByRole("button", { name: "编辑文字稿" }).click();
+  await card.locator("textarea").fill(text);
+  await page.keyboard.press("Escape");
+  await openAdjust(card);
 }
 /** Type a number into the field and press Enter, the way a customer does. */
 async function ask(value: string, n = 0) {
@@ -307,10 +321,7 @@ test("a number that cannot be done is moved to the nearest that can, and the rea
 });
 
 test("a script that is short can only be cut into few: the range follows the text", async () => {
-  const first = scripts().first();
-  await first.getByRole("button", { name: "编辑文字稿" }).click();
-  await first.locator("textarea").fill(SENTENCE.repeat(2));
-  await page.keyboard.press("Escape");
+  await editScript(0, SENTENCE.repeat(2));
   await expect(range()).toHaveText("可填 1–4");
   // The 15 that was asked for cannot be done with two sentences (four pieces).
   await expect(field()).toHaveValue("4");
@@ -318,9 +329,7 @@ test("a script that is short can only be cut into few: the range follows the tex
     "这段文字稿按句号和逗号最多只能切成 4 个镜头，已按 4 个拆",
   );
   await expect(estimate()).toContainText("按 4 个镜头拆 · 约 8 张候选图");
-  await first.getByRole("button", { name: "编辑文字稿" }).click();
-  await first.locator("textarea").fill(SCRIPT);
-  await page.keyboard.press("Escape");
+  await editScript(0, SCRIPT);
   await expect(range()).toHaveText("可填 8–30");
   await expect(field()).toHaveValue("15");
   await expect(reason()).toHaveCount(0);
@@ -356,6 +365,8 @@ test("while a split runs the number cannot be changed, and the model is asked fo
 
 test("after the split the number is still shown (changing it asks first), and there is nothing to say when it came out as asked", async () => {
   await expect.poll(savedShots).toBe(12);
+  // The way went on to 让镜头像同一个故事; 改 on 拆成镜头 shows the number again.
+  await openAdjust(scripts().first());
   await expect(pace()).toHaveAttribute("data-pace-split", "true");
   await expect(field()).toBeEnabled();
   await expect(field()).toHaveValue("12");
@@ -382,6 +393,11 @@ test("when the model does not give the number after one more try, the card says 
   await split(0);
   await expect.poll(savedShots, { timeout: 20000 }).toBe(9);
   wrongReplies = 0;
+  // The step's one line says it (the way went on to 让镜头像同一个故事), and 调整 has the whole sentence.
+  await expect(
+    scripts().first().locator('[data-step="shots"] [data-step-summary]'),
+  ).toHaveText("要求 10 个，拆出 9 个");
+  await openAdjust(scripts().first());
   // Asked twice, the second time with the reason; what came out is kept.
   expect(asked.length - before).toBe(2);
   expect(asked[before]).toContain("正好切成 10 个镜头");
@@ -414,6 +430,7 @@ test("the model gives the number on the second try: the first reply is not kept,
   expect(asked[before + 1]).toContain("你上一次的回复有问题");
   expect(asked[before + 1]).toContain("要求正好 6 个镜头");
   expect(asked[before + 1]).toContain("5 个");
+  await openAdjust(scripts().first());
   await expect(pace()).toHaveAttribute("data-pace-split", "true");
   await expect(miss()).toHaveCount(0);
   const [card] = await savedScripts();

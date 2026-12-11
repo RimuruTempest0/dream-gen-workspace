@@ -588,3 +588,18 @@ test("a shot that already has a clip counts as picked, so a canvas from 0.9.5 is
   );
   expect(mixed.main).toEqual({ kind: "blocked", reason: "pick", shots: [2] });
 });
+
+test("a text changed after the split says the shots are old (staleShots): the card then tells to split again", () => {
+  // Split and text agree: nothing is old.
+  expect(nextStepOf(input({ shots: [shot(1)] })).staleShots).toBe(false);
+  // Changed after the split: the shots are about to be replaced.
+  expect(nextStepOf(input({ shots: [shot(1)], stale: true })).staleShots).toBe(
+    true,
+  );
+  // No shots yet, or no text: nothing old to speak of.
+  expect(nextStepOf(input({ stale: true })).staleShots).toBe(false);
+  expect(
+    nextStepOf(input({ script: script(""), shots: [shot(1)], stale: true }))
+      .staleShots,
+  ).toBe(false);
+});

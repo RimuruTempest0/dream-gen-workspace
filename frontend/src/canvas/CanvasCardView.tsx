@@ -19,13 +19,8 @@ import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
 import { FilmDoc, type FilmStats } from "./FilmCard";
 import type { SlotInfo } from "./LinkSlot";
-import {
-  ScriptDoc,
-  ShotDoc,
-  type CardOps,
-  type Field,
-  type ScriptProps,
-} from "./TextCards";
+import { ShotDoc, type CardOps, type Field } from "./TextCards";
+import { ScriptDoc, type ScriptProps } from "./ScriptCard";
 
 const corners: Corner[] = ["nw", "ne", "sw", "se"];
 

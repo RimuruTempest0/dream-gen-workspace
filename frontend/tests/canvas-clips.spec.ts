@@ -17,6 +17,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { openAdjust } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
@@ -483,6 +484,7 @@ test("a clip is asked for after the request is saved on the shot, and waiting sh
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // The same when a new 镜头节奏 or 镜头数 would split again (0.9.8): the reason,
   // no question, and the card keeps what it has.
+  await openAdjust(scriptCard());
   const pacing = scriptCard().locator(".doc-pace");
   await pacing.locator('[data-pace-option="compact"]').click();
   await expect(

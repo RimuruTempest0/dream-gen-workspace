@@ -93,6 +93,8 @@ export type NextStep = {
   /** The numbers of the shots whose pictures / clips failed. */
   failed: { images: number[]; clips: number[] };
   timing: NextTiming;
+  /** The text was changed after the split: the shots are old and the step 拆成镜头 says they are cut again. */
+  staleShots: boolean;
 };
 
 /** A time per picture as the card says it: to 10 seconds under 90 seconds, else to minutes. */
@@ -287,5 +289,6 @@ export function nextStepOf(i: NextStepInput): NextStep {
       clips: failedOf(i.failedClips),
     },
     timing,
+    staleShots: text && shots.length > 0 && i.stale,
   };
 }

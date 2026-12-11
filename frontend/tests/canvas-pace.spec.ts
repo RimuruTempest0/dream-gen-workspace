@@ -41,6 +41,30 @@ const option = (name: string, n = 0) =>
   pace(n).getByRole("button", { name, exact: true });
 const estimate = (n = 0) => pace(n).locator("[data-pace-estimate]");
 const note = (n = 0) => pace(n).locator("[data-pace-note]");
+/**
+ * The pace choice is under 调整 of the step 拆成镜头 (0.9.13): open that step
+ * (改, or 展开 while another is open) and then 调整, so the choice is on show.
+ */
+async function adjust(n = 0) {
+  const card = scripts().nth(n);
+  const shots = card.locator('[data-step="shots"]');
+  await expect(shots).toBeVisible();
+  if ((await shots.getAttribute("data-open")) !== "true")
+    await shots.locator("[data-step-toggle]").dispatchEvent("click");
+  const button = card.locator("[data-adjust]");
+  await expect(button).toBeVisible();
+  if ((await button.getAttribute("aria-expanded")) !== "true")
+    await button.dispatchEvent("click");
+  await expect(pace(n)).toBeVisible();
+}
+/** 改 on 写旁白, then the pencil: the text of the script is being edited. */
+async function editText(n = 0) {
+  const card = scripts().nth(n);
+  const toggle = card.locator('[data-step-toggle="script"]');
+  if ((await toggle.getAttribute("aria-expanded")) !== "true")
+    await toggle.click();
+  await card.getByRole("button", { name: "编辑文字稿" }).click();
+}
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -53,6 +77,7 @@ async function reopen() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(scripts().first()).toBeVisible();
+  for (let i = 0; i < (await scripts().count()); i++) await adjust(i);
 }
 async function addScript(text: string) {
   const had = await scripts().count();
@@ -62,6 +87,7 @@ async function addScript(text: string) {
   await scripts().nth(had).locator("textarea").fill(text);
   await page.keyboard.press("Escape");
   await saved();
+  await adjust(had);
 }
 
 test.beforeAll(async () => {
@@ -179,14 +205,16 @@ test("each choice changes the sentence and the estimate, with no model asked", a
   await expect(estimate()).toContainText("约 8～18 个镜头 · 约 36 张候选图");
   expect(asked).toEqual([]);
   // A text of its own changes the estimate too.
-  await scripts().first().getByRole("button", { name: "编辑文字稿" }).click();
+  await editText();
   await scripts().first().locator("textarea").fill(SENTENCE.repeat(2));
   await page.keyboard.press("Escape");
+  await adjust();
   await expect(estimate()).toContainText("约 1 个镜头 · 约 2 张候选图");
-  await scripts().first().getByRole("button", { name: "编辑文字稿" }).click();
+  await editText();
   await scripts().first().locator("textarea").fill(SCRIPT);
   await page.keyboard.press("Escape");
   await saved();
+  await adjust();
 });
 
 /** The pace the program has saved for a script (by its place among the scripts). */
@@ -253,6 +281,7 @@ test("while a split runs the choice cannot be changed, and its rule goes to the 
     "正在拆镜头，暂时不能改镜头节奏",
   );
   // The other script is free.
+  await adjust(1);
   await expect(option("舒缓", 1)).toBeEnabled();
   await expect(page.locator(".canvas-card.is-shot")).not.toHaveCount(0, {
     timeout: 20000,
@@ -266,6 +295,8 @@ test("while a split runs the choice cannot be changed, and its rule goes to the 
 });
 
 test("after the split the choice is still shown and can be picked (it asks first), and the estimate is gone", async () => {
+  // The way has gone on to 让镜头像同一个故事; 改 on 拆成镜头 shows the choice again.
+  await adjust(0);
   await expect(pace()).toHaveAttribute("data-pace-split", "true");
   await expect(option("紧凑")).toHaveAttribute("aria-pressed", "true");
   await expect(option("紧凑")).toBeEnabled();
@@ -275,6 +306,7 @@ test("after the split the choice is still shown and can be picked (it asks first
   await expect(estimate()).toHaveCount(0);
   await expect(pace()).not.toHaveAttribute("data-pace-lock", /.*/);
   // The second script is not split: still free, with its estimate.
+  await adjust(1);
   await expect(option("舒缓", 1)).toBeEnabled();
   await expect(estimate(1)).toBeVisible();
   await reopen();
@@ -302,6 +334,11 @@ test("the other two choices go to the model as their own rule", async () => {
     .getByRole("dialog")
     .getByRole("button", { name: "拆成镜头" })
     .click();
+  // The way goes on to 让镜头像同一个故事 by itself; 改 on 拆成镜头 shows the choice.
+  await expect(
+    second.locator('[data-step="look"][data-open="true"]'),
+  ).toBeVisible({ timeout: 20000 });
+  await adjust();
   await expect(pace()).toHaveAttribute("data-pace-split", "true", {
     timeout: 20000,
   });

@@ -2281,3 +2281,165 @@
     background: Highlight;
   }
 }
+
+/* The stepped 文字稿 card (0.9.13): the six 文字稿的步骤 in a list. Only one is
+   open; a step that is done is shut into one line with its summary and 改, and a
+   step that is not its turn yet is muted and has nothing to press. The three
+   states differ by more than colour: a check, a ring in the primary colour, a
+   dashed ring. */
+.doc-plan {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-plan-step {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.doc-plan-step.is-open {
+  flex: 1 1 auto;
+  border-color: var(--border);
+}
+.doc-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+  padding: 0 4px;
+}
+.doc-plan-no {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.doc-plan-step.is-done .doc-plan-no {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--background);
+}
+.doc-plan-step.is-current .doc-plan-no {
+  border-color: var(--primary);
+  border-width: 2px;
+  font-weight: 600;
+}
+.doc-plan-step.is-todo .doc-plan-no {
+  border-style: dashed;
+  color: var(--muted);
+}
+.doc-plan-name {
+  flex: none;
+}
+.doc-plan-step.is-current .doc-plan-name {
+  font-weight: 600;
+}
+.doc-plan-step.is-todo .doc-plan-name {
+  color: var(--muted);
+}
+.doc-plan-opt {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.doc-plan-sum {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-plan-toggle {
+  flex: none;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.doc-plan-toggle:hover {
+  background: var(--soft);
+}
+.doc-plan-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.doc-plan-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 2px 8px 8px;
+}
+.doc-plan-body .doc-pace,
+.doc-plan-body .doc-field-text,
+.doc-plan-body .doc-field-look {
+  flex: none;
+}
+.doc-plan-body .doc-field-text {
+  flex: 1 1 auto;
+}
+.doc-plan-body .doc-field-look .doc-input {
+  min-height: 56px;
+}
+.doc-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-rhythm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-rhythm-line {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.doc-plan-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 8px;
+  margin-top: auto;
+}
+@media (forced-colors: active) {
+  .doc-plan-step.is-current .doc-plan-no {
+    border-color: Highlight;
+  }
+  .doc-plan-step.is-done .doc-plan-no {
+    border-color: ButtonText;
+  }
+}

@@ -198,9 +198,10 @@ test("without a language model step 3 sends the customer to add one, and the wal
   await page.getByRole("button", { name: zh("canvas.tour.sample") }).click();
   // Step 3 with no language model: add one first, straight to its tab.
   await step(3);
-  await expect(scriptCard().locator(".doc-body").first()).toContainText(
-    "清晨，海边的天刚蒙蒙亮",
-  );
+  // The sample text is the first words of the done 写旁白, one line.
+  await expect(
+    scriptCard().locator('[data-step="script"] [data-step-summary]'),
+  ).toContainText("清晨，海边的天刚");
   await expect(tour()).toContainText(zh("canvas.tour.step3Model"));
   await ringAround('[data-next-main="model"]');
   const link = page.locator('[data-tour="model"]');
@@ -457,9 +458,9 @@ test("the walk reads right in five languages and both appearances, with the samp
       .getByRole("button", { name: text(lang, "canvas.tour.sample") })
       .click();
     await step(3);
-    await expect(scriptCard().locator(".doc-body").first()).toContainText(
-      text(lang, "canvas.tour.sampleText").slice(0, 8),
-    );
+    await expect(
+      scriptCard().locator('[data-step="script"] [data-step-summary]'),
+    ).toContainText(text(lang, "canvas.tour.sampleText").slice(0, 8));
     await expect(tour()).toContainText(text(lang, "canvas.tour.step3"));
     await axe();
   }

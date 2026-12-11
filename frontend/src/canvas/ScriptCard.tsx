@@ -1,0 +1,578 @@
+// The contents of a 文字稿 card (0.9.13): a stepped card. It lists the six 文字稿的
+// 步骤, opens only one of them (the current step, or the done step the customer
+// chose with 改), puts what that step asks for and its button inside it, and
+// shuts the steps that are done into one line each. It shows only what
+// nextStepOf says (nextStep.ts) and keeps no rule of its own: which step is open
+// is stepCard.ts's, and it is the card's own state, not the canvas's.
+//
+// Places for what comes after (a data-* hook each, none built here): the running
+// progress and the failed shots of a step go above its main row
+// (data-step-run, data-step-failed), the 下一步 line above the main button
+// (data-next-line), and the notes on terms under the step's own note.
+import { memo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Button, Dropdown } from "antd";
+import {
+  CheckOutlined,
+  EllipsisOutlined,
+  FileTextOutlined,
+  LoadingOutlined,
+  WarningOutlined,
+} from "@ant-design/icons";
+import { useI18n } from "../i18n";
+import { fill } from "../i18n/fill";
+import type { CanvasScriptCard, CanvasSplit } from "../api";
+import { Elapsed, TextField, type CardOps, type Field } from "./TextCards";
+import { LinkSlot, type SlotInfo } from "./LinkSlot";
+import { ShotPacing } from "./ShotPacing";
+import { LOOK_MAX, SCRIPT_MAX, paceOf, shotCountOf } from "./script";
+import {
+  STEP_KEYS,
+  type MainAction,
+  type NextStep,
+  type StepKey,
+  type StepSummary,
+} from "./nextStep";
+import {
+  canOpen,
+  openStepOf,
+  rhythmOf,
+  scriptHead,
+  stepStateOf,
+  toggleChoice,
+  type StepChoice,
+} from "./stepCard";
+import { modelTabPath } from "../modelConnections";
+
+export type ScriptProps = {
+  card: CanvasScriptCard;
+  /** This card's own field being edited, if any. */
+  editing: Field | null;
+  /** The keyboard is on this card or it is selected: its buttons are in the Tab order. */
+  active: boolean;
+  split?: CanvasSplit;
+  shotCount: number;
+  /** Some shot of this script can still be drawn (none is waiting for images, no split is running). */
+  canDraw: boolean;
+  /** Some shot of this script has a picture and none is waiting for a clip. */
+  canClip: boolean;
+  /** The steps, the current one and the main button (see nextStep.ts). */
+  next: NextStep;
+  /** Its 角色图 slot. */
+  slot: SlotInfo;
+  ops: CardOps;
+};
+
+/** The actions under 更多, in this order (the one the main button is is left out). */
+const MORE_ACTIONS: MainAction[] = ["split", "draw", "clips", "film"];
+
+/** How many characters of the text the done line of 写旁白 shows. */
+const HEAD_CHARS = 8;
+
+type Translate = ReturnType<typeof useI18n>["t"];
+
+/** What a done step came to, on one line. */
+function summaryText(t: Translate, s: StepSummary, text: string): string {
+  switch (s.kind) {
+    case "script": {
+      const head = scriptHead(text, HEAD_CHARS);
+      const cut = [...text.replace(/\s+/g, " ").trim()].length > HEAD_CHARS;
+      return t("canvas.step.sum.script", {
+        head: head + (cut ? "…" : ""),
+        count: String(s.chars),
+      });
+    }
+    case "shots":
+      if (s.asked > 0 && s.got > 0)
+        return t("canvas.step.sum.shotsMiss", {
+          want: String(s.asked),
+          got: String(s.got),
+        });
+      if (s.asked > 0)
+        return t("canvas.step.sum.shotsAsked", { count: String(s.count) });
+      return t("canvas.step.sum.shots", {
+        count: String(s.count),
+        pace: t(`canvas.pace.${s.pace}`),
+      });
+    case "look":
+      return t(s.look ? "canvas.step.sum.lookOn" : "canvas.step.sum.lookOff", {
+        n: String(s.characterImages),
+      });
+    case "images":
+      return t("canvas.step.sum.images", {
+        picked: String(s.picked),
+        total: String(s.total),
+      });
+    case "clips":
+      return t("canvas.step.sum.clips", {
+        n: String(s.withClip),
+        total: String(s.total),
+      });
+    case "film":
+      return t("canvas.step.sum.film");
+  }
+}
+
+export const ScriptDoc = memo(function ScriptDoc({
+  card,
+  editing,
+  active,
+  split,
+  shotCount,
+  canDraw,
+  canClip,
+  next,
+  slot,
+  ops,
+}: ScriptProps) {
+  const { t } = useI18n();
+  const text = card.text ?? "";
+  const tab = active ? 0 : -1;
+  const moreButton = useRef<HTMLButtonElement>(null);
+  // The card's own state, not the canvas's: which done step the customer opened
+  // with 改, and whether 调整 is open on 拆成镜头.
+  const [choice, setChoice] = useState<StepChoice>(null);
+  // A new current step takes the choice away for good (not only while it differs).
+  if (choice && choice.current !== next.current) setChoice(null);
+  const [adjusting, setAdjusting] = useState(false);
+  // The step the customer is writing in is open whatever else is chosen.
+  const open: StepKey =
+    editing === "text"
+      ? "script"
+      : editing === "look"
+        ? "look"
+        : openStepOf(next, choice);
+  // The step the way is at (the last one when all are done): the main button is in it.
+  const main = next.main;
+  const mainStep: StepKey = next.current ?? "film";
+  // The step is open because the customer chose it (not by itself, nor for a field being written in).
+  const byChoice =
+    editing !== "text" && editing !== "look" && open !== mainStep;
+  const running = main.kind === "busy" && main.what === "split";
+  const hasText = !!next.steps.find((s) => s.key === "script")?.done;
+  const filmDone = !!next.steps.find((s) => s.key === "film")?.done;
+  const action = main.kind === "action" ? main.action : null;
+  const shots = (list: number[]) => list.join(t("canvas.next.sep"));
+
+  // One row per action: the words on the main button and under 更多, what it
+  // does and whether it can be done now. 更多 is built from the same rows.
+  const rows: Record<
+    MainAction,
+    { label: string; moreLabel: string; run: () => void; disabled: boolean }
+  > = {
+    write: {
+      label: t("canvas.script.write"),
+      moreLabel: t("canvas.script.write"),
+      run: () => ops.startEdit(card.id, "text"),
+      disabled: false,
+    },
+    split: {
+      // A text with shots already is a text that was changed: they are cut again.
+      label: t(shotCount > 0 ? "canvas.script.resplit" : "canvas.script.split"),
+      moreLabel: t("canvas.script.resplit"),
+      run: () => ops.split(card.id),
+      disabled: running || !hasText,
+    },
+    draw: {
+      label: t("canvas.script.drawAll"),
+      moreLabel: t("canvas.script.drawMore"),
+      run: () => ops.drawScript(card.id),
+      disabled: !canDraw || running,
+    },
+    clips: {
+      label: t("canvas.script.makeClips"),
+      moreLabel: t("canvas.script.makeClips"),
+      run: () => ops.makeClips(card.id),
+      disabled: !canClip || running,
+    },
+    film: {
+      // The 成片 card is there from the split on: the button takes to it (去拼成片)
+      // until the film is made, then it is for looking at it (查看成片). Under
+      // 更多 it is always 查看成片: it goes to the card, and puts one again when
+      // it was deleted.
+      label: t(filmDone ? "canvas.script.openFilm" : "canvas.script.goFilm"),
+      moreLabel: t("canvas.script.openFilm"),
+      run: () => ops.makeFilm(card.id),
+      disabled: running,
+    },
+  };
+  // The other actions, without the one the main button is.
+  const more = MORE_ACTIONS.filter((key) => key !== action).map((key) => ({
+    key,
+    label: rows[key].moreLabel,
+    disabled: rows[key].disabled,
+    run: rows[key].run,
+  }));
+
+  /** The main button's row, in the step the way is at: the words on how many shots (or which are left), and the one button (or why there is none). */
+  const mainRow = (
+    <div className="doc-plan-act" data-step-act>
+      {/* The 下一步 line (data-next-line) goes here, above the row. */}
+      <div className="doc-status" data-nodrag>
+        {main.kind === "action" &&
+        (main.action === "draw" || main.action === "clips") &&
+        main.missing.length > 0 &&
+        main.missing.length < shotCount ? (
+          <span>
+            {t(
+              main.action === "draw"
+                ? "canvas.next.missingImages"
+                : "canvas.next.missingClips",
+              { shots: shots(main.missing) },
+            )}
+          </span>
+        ) : (
+          shotCount > 0 && (
+            <span>{t("canvas.script.shots", { count: shotCount })}</span>
+          )
+        )}
+      </div>
+      <div className="doc-actions" data-nodrag>
+        {main.kind === "action" && action && (
+          <Button
+            size="small"
+            type="primary"
+            disabled={rows[action].disabled}
+            tabIndex={tab}
+            data-next-main={action}
+            onClick={rows[action].run}
+          >
+            {rows[action].label}
+          </Button>
+        )}
+        {main.kind === "blocked" && main.reason === "model" && (
+          <Link
+            className="doc-main-link"
+            to={modelTabPath(main.model)}
+            tabIndex={tab}
+            data-next-main="model"
+            data-next-model={main.model}
+          >
+            {t(`canvas.next.model.${main.model}`)}
+          </Link>
+        )}
+        {main.kind === "blocked" && main.reason === "pick" && (
+          <span className="doc-main-note" data-next-main="pick">
+            {t("canvas.next.pick", { shots: shots(main.shots) })}
+          </span>
+        )}
+        {main.kind === "busy" && (
+          <span className="doc-main-note doc-busy" data-next-main="busy">
+            <LoadingOutlined aria-hidden="true" />
+            {main.what === "split" && split?.state === "running"
+              ? fill(t("canvas.script.splitting"), {
+                  time: <Elapsed since={split.startedAt} />,
+                })
+              : main.what === "clips"
+                ? t("canvas.next.busyClips")
+                : main.what === "images"
+                  ? t("canvas.next.busyImages")
+                  : fill(t("canvas.script.splitting"), { time: "" })}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  /** What a step puts in its open part. */
+  const body = (key: StepKey) => {
+    // The main button is in the step the way is at. While the customer is
+    // writing in a step that is not it (the first letter of a text moves the way
+    // on), the button stays in reach under the box, as it was.
+    const writing =
+      (key === "script" && editing === "text") ||
+      (key === "look" && editing === "look");
+    const mine = key === mainStep || writing;
+    const sum = next.steps.find((s) => s.key === key)?.summary;
+    switch (key) {
+      case "script":
+        return (
+          <>
+            <p className="doc-note" data-step-note="script">
+              {t("canvas.step.script.note")}
+            </p>
+            <TextField
+              id={card.id}
+              field="text"
+              label={t("canvas.script.title")}
+              editLabel={t("canvas.script.edit")}
+              value={text}
+              max={SCRIPT_MAX}
+              editing={editing === "text"}
+              placeholder={t("canvas.script.placeholder")}
+              hint={t("canvas.script.count", {
+                count: String([...text].length),
+                max: String(SCRIPT_MAX),
+              })}
+              active={active}
+              ops={ops}
+              lines={6}
+            />
+            {mine && mainRow}
+          </>
+        );
+      case "shots": {
+        const rhythm = rhythmOf(text, paceOf(card), shotCountOf(card));
+        const pace = t(`canvas.pace.${paceOf(card)}`);
+        const line = sum
+          ? summaryText(t, sum, text)
+          : !rhythm
+            ? ""
+            : rhythm.kind === "count"
+              ? t("canvas.step.rhythm.count", { count: String(rhythm.count) })
+              : rhythm.kind === "one"
+                ? t("canvas.step.rhythm.one", {
+                    pace,
+                    count: String(rhythm.count),
+                  })
+                : t("canvas.step.rhythm.range", {
+                    pace,
+                    lo: String(rhythm.lo),
+                    hi: String(rhythm.hi),
+                  });
+        return (
+          <>
+            {next.staleShots && (
+              <p className="doc-stale" role="status" data-step-stale>
+                <WarningOutlined aria-hidden="true" />
+                {t("canvas.step.shots.stale")}
+              </p>
+            )}
+            <div className="doc-rhythm" data-rhythm>
+              <span className="doc-rhythm-line" data-rhythm-line>
+                {line}
+              </span>
+              <Button
+                size="small"
+                type="text"
+                className="doc-adjust"
+                aria-expanded={adjusting}
+                aria-label={t("canvas.step.shots.adjustAria")}
+                tabIndex={tab}
+                data-adjust
+                onClick={() => setAdjusting((v) => !v)}
+              >
+                {t("canvas.step.shots.adjust")}
+              </Button>
+            </div>
+            {adjusting && (
+              <ShotPacing
+                pace={paceOf(card)}
+                text={text}
+                // Not while a split runs; once the shots are there a change is
+                // asked about first (splitting again loses the images and clips).
+                lock={running ? "running" : null}
+                done={shotCount > 0}
+                tab={tab}
+                onPick={(p) => ops.pace(card.id, p)}
+                count={shotCountOf(card)}
+                got={card.shotGot ?? 0}
+                onCount={(n) => ops.count(card.id, n)}
+              />
+            )}
+            {mine && mainRow}
+          </>
+        );
+      }
+      case "look":
+        return (
+          <>
+            <p className="doc-note" data-step-note="look">
+              {t("canvas.step.look.note")}
+            </p>
+            <TextField
+              id={card.id}
+              field="look"
+              label={t("canvas.script.look")}
+              editLabel={t("canvas.script.lookEdit")}
+              value={card.look ?? ""}
+              max={LOOK_MAX}
+              editing={editing === "look"}
+              placeholder={t("canvas.script.lookEmpty")}
+              active={active}
+              ops={ops}
+              lines={3}
+            />
+            <LinkSlot
+              id={card.id}
+              role="character"
+              slot={slot}
+              tab={tab}
+              onAdd={ops.pickLink}
+              onRemove={ops.unlink}
+            />
+            {mine && mainRow}
+          </>
+        );
+      case "images":
+      case "clips":
+      case "film":
+        return (
+          <>
+            {key === "film" && (
+              <p className="doc-note" data-step-note="film">
+                {t("canvas.step.film.note")}
+              </p>
+            )}
+            {mine ? (
+              mainRow
+            ) : (
+              <>
+                {sum && (
+                  <p className="doc-note" data-step-note={key}>
+                    {summaryText(t, sum, text)}
+                  </p>
+                )}
+                <p className="doc-note">
+                  {t("canvas.step.done.more", {
+                    more: t("canvas.script.more"),
+                  })}
+                </p>
+              </>
+            )}
+          </>
+        );
+    }
+  };
+
+  return (
+    <div className="doc doc-script" data-script-card data-step-open={open}>
+      <header className="doc-head">
+        <span className="doc-kind">
+          <FileTextOutlined aria-hidden="true" />
+          {t("canvas.script.cardTitle")}
+        </span>
+      </header>
+      <ol
+        className="doc-plan"
+        aria-label={t("canvas.next.progress")}
+        data-next-progress
+      >
+        {STEP_KEYS.map((key, n) => {
+          const state = stepStateOf(next, key);
+          const isOpen = key === open;
+          const name = t(`canvas.step.name.${key}`);
+          const sum = next.steps.find((s) => s.key === key)?.summary;
+          const summary = sum ? summaryText(t, sum, text) : "";
+          // Its button: 改 on a step that is done, 展开 on the current one while
+          // another is open, 收起 on the one open by choice. The step the card
+          // opened by itself has none, and a step that is not its turn cannot be opened.
+          const toggle = canOpen(next, key) && (!isOpen || byChoice);
+          const label = isOpen
+            ? t("canvas.step.close")
+            : t(state === "done" ? "canvas.step.edit" : "canvas.step.open");
+          const aria = isOpen
+            ? t("canvas.step.closeAria", { name })
+            : t(
+                state === "done"
+                  ? "canvas.step.editAria"
+                  : "canvas.step.openAria",
+                {
+                  name,
+                },
+              );
+          const bodyID = `${card.id}-step-${key}`;
+          return (
+            <li
+              key={key}
+              className={`doc-plan-step is-${state}${isOpen ? " is-open" : ""}`}
+              data-step={key}
+              data-done={state === "done" ? "true" : "false"}
+              data-state={state}
+              data-open={isOpen ? "true" : "false"}
+              aria-current={state === "current" ? "step" : undefined}
+            >
+              <div className="doc-plan-head">
+                <span className="doc-plan-no" aria-hidden="true">
+                  {state === "done" ? <CheckOutlined /> : n + 1}
+                </span>
+                <span className="doc-plan-name">
+                  {name}
+                  <span className="sr-only">
+                    {", "}
+                    {t(`canvas.step.state.${state}`)}
+                    {isOpen && `, ${t("canvas.step.state.open")}`}
+                  </span>
+                </span>
+                {key === "look" && state !== "done" && (
+                  <span className="doc-plan-opt">
+                    {t("canvas.step.optional")}
+                  </span>
+                )}
+                {!isOpen && summary && (
+                  <span
+                    className="doc-plan-sum"
+                    data-step-summary
+                    title={summary}
+                  >
+                    {summary}
+                  </span>
+                )}
+                {toggle && (
+                  <button
+                    type="button"
+                    className="doc-plan-toggle"
+                    aria-expanded={isOpen}
+                    aria-controls={isOpen ? bodyID : undefined}
+                    aria-label={aria}
+                    tabIndex={tab}
+                    data-step-toggle={key}
+                    data-nodrag
+                    onClick={() => setChoice(toggleChoice(next, choice, key))}
+                  >
+                    {label}
+                  </button>
+                )}
+              </div>
+              {isOpen && (
+                <div className="doc-plan-body" id={bodyID} data-step-body={key}>
+                  {body(key)}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {shotCount > 0 && more.length > 0 && (
+        <footer className="doc-foot doc-next">
+          <div className="doc-actions" data-nodrag>
+            <Dropdown
+              trigger={["click"]}
+              placement="topRight"
+              menu={{
+                items: more.map((item) => ({
+                  key: item.key,
+                  label: item.label,
+                  disabled: item.disabled,
+                })),
+                onClick: ({ key }) => {
+                  // The keyboard stays on 更多 (a dialog the action opens gives
+                  // it back there when it closes).
+                  moreButton.current?.focus({ preventScroll: true });
+                  more.find((item) => item.key === key)?.run();
+                },
+              }}
+              // The menu lives outside the card: a press in it is not a press
+              // on the canvas (no pan, no selection).
+              popupRender={(menu) => (
+                <div data-nodrag onPointerDown={(e) => e.stopPropagation()}>
+                  {menu}
+                </div>
+              )}
+            >
+              <Button
+                ref={moreButton}
+                size="small"
+                icon={<EllipsisOutlined aria-hidden="true" />}
+                tabIndex={tab}
+                data-next-more
+              >
+                {t("canvas.script.more")}
+              </Button>
+            </Dropdown>
+          </div>
+        </footer>
+      )}
+    </div>
+  );
+});

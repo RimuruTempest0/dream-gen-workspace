@@ -11,6 +11,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { openAdjust } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 test.describe.configure({ mode: "serial" });
@@ -48,6 +49,7 @@ async function reopen() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(script()).toBeVisible();
+  await openAdjust(script());
 }
 /** What the program has saved on the script. */
 const savedScript = async () => {
@@ -73,6 +75,8 @@ async function yes() {
   await expect
     .poll(async () => (await savedScript()).splitJob, { timeout: 25000 })
     .not.toBe(before);
+  // The way goes on to 让镜头像同一个故事 by itself; 改 on 拆成镜头 shows the choice again.
+  await openAdjust(script());
   await expect(pace()).not.toHaveAttribute("data-pace-lock", /.*/, {
     timeout: 25000,
   });
@@ -179,6 +183,7 @@ test("a script is split at 紧凑 first (the usual flow, one question)", async (
   await script().locator("textarea").fill(SCRIPT);
   await page.keyboard.press("Escape");
   await saved();
+  await openAdjust(script());
   await option("compact").click();
   await script().locator('[data-next-main="split"]').click();
   await expect(dialog()).toBeVisible();
@@ -191,6 +196,7 @@ test("a script is split at 紧凑 first (the usual flow, one question)", async (
 });
 
 test("after the split a new 镜头节奏 asks first, and no puts the card back as it was with no step to undo", async () => {
+  await openAdjust(script());
   await option("relaxed").click();
   await expect(dialog()).toBeVisible();
   await expect(dialog().locator(".ant-modal-confirm-title")).toHaveText(
@@ -220,6 +226,7 @@ test("after the split a new 镜头节奏 asks first, and no puts the card back a
 });
 
 test("yes saves the new 镜头节奏 and splits by it again", async () => {
+  await openAdjust(script());
   await option("relaxed").click();
   await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
   await yes();
@@ -249,6 +256,7 @@ test("yes saves the new 镜头节奏 and splits by it again", async () => {
 });
 
 test("a new 镜头数 asks first too: no puts the field back, yes splits into exactly that many", async () => {
+  await openAdjust(script());
   await ask("12");
   await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
   await expect(dialog()).toContainText("新的镜头数：12");
@@ -272,6 +280,7 @@ test("a new 镜头数 asks first too: no puts the field back, yes splits into ex
 });
 
 test("更多 → 重新拆镜头 writes the same sentence and splits by what the card has now", async () => {
+  await openAdjust(script());
   await fromMore("重新拆镜头");
   await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
   await expect(dialog()).toContainText("替换现有的 12 个镜头");
@@ -287,6 +296,7 @@ test("更多 → 重新拆镜头 writes the same sentence and splits by what the
 });
 
 test("clearing the number asks too, and splits by the pacing again", async () => {
+  await openAdjust(script());
   await ask("");
   await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
   await expect(dialog()).toContainText("不再指定镜头数，按镜头节奏“舒缓”拆");
@@ -302,6 +312,7 @@ test("clearing the number asks too, and splits by the pacing again", async () =>
 });
 
 test("while a split runs neither can be changed", async () => {
+  await openAdjust(script());
   llmDelay = 2500;
   await fromMore("重新拆镜头");
   await dialog().getByRole("button", { name: "拆成镜头" }).click();
@@ -316,16 +327,19 @@ test("while a split runs neither can be changed", async () => {
     "title",
     "正在拆镜头，暂时不能改镜头节奏",
   );
-  await expect(pace()).not.toHaveAttribute("data-pace-lock", /.*/, {
-    timeout: 25000,
-  });
+  // Done, the way goes on to 让镜头像同一个故事 and shuts 拆成镜头.
+  await expect(
+    script().locator('[data-step="look"][data-open="true"]'),
+  ).toBeVisible({ timeout: 25000 });
   llmDelay = 0;
   expect(asked).toHaveLength(6);
+  await openAdjust(script());
   await expect(option("compact")).toBeEnabled();
   await expect(field()).toBeEnabled();
 });
 
 test("both appearances and the five languages of the question, with the accessibility check", async () => {
+  await openAdjust(script());
   for (const mode of ["dark", "light"]) {
     await go("SetAppearance", mode);
     await reopen();

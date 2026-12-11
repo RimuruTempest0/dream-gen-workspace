@@ -12,6 +12,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { openStep } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
@@ -227,9 +228,10 @@ test("a new script opens for writing and typing never reaches the canvas shortcu
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
   await expect(scriptCard()).toBeFocused();
-  await expect(scriptCard().locator(".doc-body").first()).toContainText(
-    "清晨的海边，风很轻。",
-  );
+  // The text is the first words of the done step 写旁白, one line.
+  await expect(
+    scriptCard().locator('[data-step="script"] [data-step-summary]'),
+  ).toContainText("清晨的海边，风很");
   await saved();
   // Typing was one undo step: the text goes, the card stays; then the card goes.
   await page.getByRole("button", { name: "撤销" }).click();
@@ -241,9 +243,9 @@ test("a new script opens for writing and typing never reaches the canvas shortcu
   await expect(scriptCard()).toHaveCount(0);
   await page.getByRole("button", { name: "重做" }).click();
   await page.getByRole("button", { name: "重做" }).click();
-  await expect(scriptCard().locator(".doc-body").first()).toContainText(
-    "清晨的海边",
-  );
+  await expect(
+    scriptCard().locator('[data-step="script"] [data-step-summary]'),
+  ).toContainText("清晨的海边");
   await saved();
   expect((await stored()).cards[0]).toMatchObject({
     kind: "script",
@@ -258,8 +260,14 @@ test("Enter on the card edits the text, and the screen reader hears what it is",
   await page.keyboard.press("Escape");
   await expect(scriptCard()).toBeFocused();
   await expect(scriptCard()).toHaveAttribute("aria-label", /^文字稿卡片 1/);
+  await openStep(scriptCard(), "script");
   await expect(
     scriptCard().getByRole("button", { name: "编辑文字稿" }),
+  ).toBeVisible();
+  // 改 opened it for the look; put it back (shut) so the way's own step is open again.
+  await scriptCard().locator('[data-step="script"] [data-step-toggle]').click();
+  await expect(
+    scriptCard().locator('[data-step="shots"][data-open="true"]'),
   ).toBeVisible();
   // Nothing was changed by looking.
   await saved();
@@ -726,6 +734,7 @@ test("leaving the page does not lose the images or a split that were still being
 
   // The split: the text is changed, the shots are marked, and a new split is
   // started and the page is left before the AI model answers.
+  await openStep(scriptCard(), "script");
   await scriptCard().getByRole("button", { name: "编辑文字稿" }).click();
   const box = scriptCard().locator("textarea");
   await box.press("Control+End");
@@ -831,6 +840,7 @@ test("生成设置 shows the line, changes the ratio, and is kept with the canva
 
 test("long texts stay inside their cards", async () => {
   const long = "很长的一句话，".repeat(430);
+  await openStep(scriptCard(), "script");
   await scriptCard().getByRole("button", { name: "编辑文字稿" }).click();
   await scriptCard().locator("textarea").fill(long.slice(0, 2999));
   await page.keyboard.press("Escape");
@@ -843,6 +853,11 @@ test("long texts stay inside their cards", async () => {
     .locator("textarea")
     .fill("很长的画面说明".repeat(120));
   await page.keyboard.press("Escape");
+  // The long text is one short line when 写旁白 is shut, and fills its box when it is open.
+  await expect(
+    scriptCard().locator('[data-step="script"] [data-step-summary]'),
+  ).toContainText("2999 字");
+  await openStep(scriptCard(), "script");
   await expect(scriptCard()).toContainText("2999 / 3000");
   await fitAll();
   for (const sel of [".canvas-card.is-script", ".canvas-card.is-shot"]) {
@@ -869,6 +884,7 @@ test("long texts stay inside their cards", async () => {
 
 test("both appearances and the five languages, with the accessibility check", async () => {
   // Back to a normal script for the pictures.
+  await openStep(scriptCard(), "script");
   await scriptCard().getByRole("button", { name: "编辑文字稿" }).click();
   await scriptCard()
     .locator("textarea")
