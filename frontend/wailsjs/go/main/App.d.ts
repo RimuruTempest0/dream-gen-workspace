@@ -36,6 +36,8 @@ export function CanvasFlushed():Promise<void>;
 
 export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotImageState>>;
 
+export function CanvasImageTiming(arg1:string):Promise<core.ImageTiming>;
+
 export function CanvasModelsReady():Promise<core.CanvasModels>;
 
 export function CanvasProgress():Promise<core.CanvasProgress>;

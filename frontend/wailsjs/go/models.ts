@@ -2089,6 +2089,20 @@ export namespace core {
 	        this.downloadMS = source["downloadMS"];
 	    }
 	}
+	export class ImageTiming {
+	    medianMS?: number;
+	    samples?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImageTiming(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.medianMS = source["medianMS"];
+	        this.samples = source["samples"];
+	    }
+	}
 	export class LLMCall {
 	    id: string;
 	    at: string;
