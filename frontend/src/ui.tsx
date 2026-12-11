@@ -78,9 +78,13 @@ export function useLineNames(): (name: string) => string {
 // (up to 30 s from a relay busy with images), and an action waits for this refresh
 // before its dialog closes or its button stops spinning. The lists are only marked
 // stale (see markModelListsStale) and load again the next time a picker opens.
+/** The key of the canvas's usual time per picture: a local record, asked once per canvas and not after an action. */
+export const IMAGE_TIMING_KEY = "canvas-image-timing";
 export const notImages = {
   predicate: (q: { queryKey: readonly unknown[] }) =>
-    q.queryKey[0] !== "image" && q.queryKey[0] !== "connection-models",
+    q.queryKey[0] !== "image" &&
+    q.queryKey[0] !== "connection-models" &&
+    q.queryKey[0] !== IMAGE_TIMING_KEY,
 };
 export function markModelListsStale(qc: QueryClient) {
   void qc.invalidateQueries({

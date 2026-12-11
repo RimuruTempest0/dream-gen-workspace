@@ -38,6 +38,9 @@ const holdImages = () => {
 };
 /** The fake video service says "processing" while true. */
 let holdingClips = false;
+/** The fake image / video service refuses (every request while true). */
+let imageFails = false;
+let failingClips = false;
 
 async function go<T>(name: string, ...args: unknown[]): Promise<T> {
   return page.evaluate(
@@ -140,7 +143,11 @@ test.beforeAll(async () => {
         if (rest.startsWith("/videos/"))
           return reply(200, {
             id: rest.slice("/videos/".length),
-            status: holdingClips ? "processing" : "completed",
+            status: failingClips
+              ? "failed"
+              : holdingClips
+                ? "processing"
+                : "completed",
           });
       }
       if (url === "/llm/v1/messages") {
@@ -158,6 +165,8 @@ test.beforeAll(async () => {
         return reply(200, { data: [{ id: "qa-image" }] });
       if (url.startsWith("/img/v1/images/")) {
         await imageGate;
+        if (imageFails)
+          return reply(400, { error: { message: "qa image refused" } });
         return reply(200, { data: [{ b64_json: fixture }] });
       }
       res.writeHead(404);
@@ -377,6 +386,294 @@ test("the next round counts from zero", async () => {
     timeout: 20000,
   });
   await expect(ring()).toHaveCount(0, { timeout: 5000 });
+});
+
+// ---- The 文字稿 card says the same numbers as the ring ----
+const scriptCard = () => page.locator(".canvas-card.is-script");
+/** The card as it looks (a picture of it, for the docs; IW_SHOT_DIR sends them elsewhere to look at). */
+async function shot(name: string) {
+  await scriptCard().screenshot({
+    path: path.join(
+      process.env.IW_SHOT_DIR ??
+        path.resolve(import.meta.dirname, "../../docs"),
+      name,
+    ),
+  });
+}
+const shotCard = (order: number) => page.locator(`[data-card="h${order}"]`);
+/** Nothing of the card is cut off at its default size: not the card, not the list, not the open step. */
+async function fits(label: string) {
+  const r = await scriptCard().evaluate((el) => {
+    const size = (e: Element | null) =>
+      e ? [e.scrollHeight, e.clientHeight] : null;
+    return {
+      card: size(el.querySelector(".doc")),
+      plan: size(el.querySelector(".doc-plan")),
+      open: size(el.querySelector("[data-step-body]")),
+      h: (el as HTMLElement).offsetHeight,
+    };
+  });
+  expect(r.h, `${label}: the default size`).toBe(448);
+  for (const [what, v] of Object.entries(r))
+    if (Array.isArray(v))
+      expect(v[0], `${label}: ${what} ${v}`).toBeLessThanOrEqual(v[1]);
+}
+/**
+ * A canvas with a script and `n` shots far apart (a shot named on the card is
+ * out of sight), drawn and picked or not. Made while no editor is open on it.
+ */
+async function farCanvas(name: string, n: number, drawn: boolean) {
+  const asset = await go<{ id: string }>("ImportImage", "镜头.png", fixture);
+  const c = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    name,
+  );
+  const shots = Array.from({ length: n }, (_, i) => ({
+    id: `h${i + 1}`,
+    kind: "shot",
+    x: 6000 + i * 3000,
+    y: 0,
+    w: 340,
+    h: 520,
+    scriptID: "s1",
+    order: i + 1,
+    narration: `旁白${i + 1}`,
+    visual: `画面${i + 1}：清晨的海边，镜头缓缓推进`,
+    seconds: 4,
+    ...(drawn ? { candidates: [asset.id], chosen: asset.id } : {}),
+  }));
+  await go("SaveCanvas", {
+    ...c,
+    cards: [
+      {
+        id: "s1",
+        kind: "script",
+        x: 0,
+        y: 0,
+        w: 380,
+        h: 448,
+        text: "清晨的海边，风很轻。她沿着沙滩慢慢走。",
+        look: "二十多岁的女孩，白色毛衣，长发；暖色胶片感",
+      },
+      ...shots,
+    ],
+    links: [],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  canvasID = c.id;
+}
+/** Asks for the pictures (or clips) of these shots only, as the canvas does. */
+async function askFor(kind: "images" | "clips", orders: number[]) {
+  const ids = orders.map(() => fresh());
+  const key = kind === "images" ? "requests" : "clipRequests";
+  const doc = await go<Doc>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...doc,
+    // The view is back at the script (a failed shot pressed before moved it).
+    viewport: { x: 28, y: 24, k: 1 },
+    cards: doc.cards.map((c) =>
+      c.kind === "shot" && orders.includes(c.order as number)
+        ? {
+            ...c,
+            [key]: [
+              ...((c[key] as string[] | undefined) ?? []),
+              ids[orders.indexOf(c.order as number)],
+            ],
+          }
+        : c,
+    ),
+  });
+  const items = orders.map((o, i) => ({
+    cardID: `h${o}`,
+    requestID: ids[i],
+  }));
+  const got =
+    kind === "images"
+      ? await go<{ error?: string }[]>("GenerateShotImages", canvasID, items)
+      : await (async () => {
+          const plan = await go<{ token: string }>(
+            "PlanClips",
+            canvasID,
+            orders.map((o) => `h${o}`),
+          );
+          return go<{ error?: string }[]>(
+            "GenerateClips",
+            canvasID,
+            items,
+            plan.token,
+          );
+        })();
+  expect(got.map((g) => g.error ?? "")).toEqual(orders.map(() => ""));
+}
+const openCanvas = async () => {
+  await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  await expect(scriptCard()).toBeVisible();
+};
+const leaveCanvas = async () => {
+  await page.goto("http://wails.localhost/#/templates");
+  await expect(canvasLink()).toBeVisible();
+};
+
+test("while the images are drawn the card says 出图 done/total, the numbers of the ring, in the step that is open", async () => {
+  await farCanvas("卡片上的出图", 2, false);
+  holdImages();
+  await askFor("images", [1, 2]);
+  await openCanvas();
+  const run = scriptCard().locator('[data-step-run="images"]');
+  await expect(run).toHaveText("出图 0/4", { timeout: 15000 });
+  await expect(description()).toHaveText("进行中：出图 0/4");
+  const p = await progress();
+  expect(p.images).toEqual({ done: 0, total: 4 });
+  // The step that is at work is the one that is open, and nothing is cut off.
+  await expect(scriptCard().locator('[data-step="images"]')).toHaveAttribute(
+    "data-open",
+    "true",
+  );
+  await expect(scriptCard().locator("[data-next-line]")).toHaveCount(0);
+  await fits("出图 under way");
+  await axe("出图 under way, dark");
+  // Folded to a line (改 on another step), the step that is at work still says how far it is.
+  await scriptCard()
+    .locator('[data-step="script"] [data-step-toggle]')
+    .dispatchEvent("click");
+  await expect(
+    scriptCard().locator('[data-step="images"] [data-step-summary]'),
+  ).toHaveText("出图 0/4");
+  await scriptCard()
+    .locator('[data-step="script"] [data-step-toggle]')
+    .dispatchEvent("click");
+  // The numbers move together: once the images are in, the line goes with the work.
+  openImages();
+  await expect(run).toHaveCount(0, { timeout: 20000 });
+  await leaveCanvas();
+  await expect(ring()).toHaveCount(0, { timeout: 10000 });
+});
+
+test("while the clips are made the card says 片段 done/total and how long it has waited, in the five languages", async () => {
+  await farCanvas("卡片上的片段", 2, true);
+  holdingClips = true;
+  await askFor("clips", [1, 2]);
+  await openCanvas();
+  const run = scriptCard().locator('[data-step-run="clips"]');
+  await expect(run).toHaveText(/^片段 0\/2 · 已等 .+$/, { timeout: 15000 });
+  await expect(description()).toHaveText("进行中：片段 0/2");
+  await expect(scriptCard().locator('[data-step="clips"]')).toHaveAttribute(
+    "data-open",
+    "true",
+  );
+  await fits("片段 under way");
+  const want: Record<string, RegExp> = {
+    en: /^Clips 0\/2 · waited .+$/,
+    vi: /^Clip 0\/2 · đã chờ .+$/,
+    ja: /^クリップ 0\/2 · .+ 待機$/,
+    ko: /^클립 0\/2 · .+ 대기$/,
+  };
+  for (const mode of ["dark", "light"]) {
+    await go("SetAppearance", mode);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(run).toBeVisible({ timeout: 15000 });
+    await fits(`片段 under way (${mode})`);
+    await axe(`片段 under way, ${mode}`);
+  }
+  for (const [lang, re] of Object.entries(want)) {
+    await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(run, lang).toHaveText(re, { timeout: 15000 });
+    await fits(`片段 under way (${lang})`);
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await go("SetAppearance", "dark");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  holdingClips = false;
+  await leaveCanvas();
+  await expect(ring()).toHaveCount(0, { timeout: 30000 });
+});
+
+test("failed shots are written in the step, each takes the view to its shot; with work under way the card still fits", async () => {
+  await farCanvas("卡片上的失败", 4, false);
+  imageFails = true;
+  await askFor("images", [1, 2]);
+  await openCanvas();
+  const failed = scriptCard().locator('[data-step-failed="images"]');
+  await expect(failed.getByRole("button")).toHaveText(
+    [/^镜头 1 出图失败/, /^镜头 2 出图失败/],
+    { timeout: 15000 },
+  );
+  // Nothing is under way: the line for the next round is there, and the step is the way's own.
+  await expect(scriptCard().locator("[data-step-run]")).toHaveCount(0);
+  await expect(scriptCard().locator("[data-next-line]")).toBeVisible();
+  await fits("two failed shots");
+  // The shots are out of sight; pressing a failed shot takes the view to it and the keyboard onto it.
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await expect(shotCard(2)).toHaveCount(0);
+  await failed.getByRole("button", { name: /镜头 2/ }).click();
+  await expect(shotCard(2)).toBeFocused();
+  const after = (await shotCard(2).boundingBox())!;
+  expect(after.x).toBeGreaterThanOrEqual(stage.x - 1);
+  expect(after.x + after.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
+  // Failed shots 1 and 2, and the other two being drawn: both are in the step.
+  await leaveCanvas();
+  imageFails = false;
+  holdImages();
+  await askFor("images", [3, 4]);
+  await openCanvas();
+  await expect(scriptCard().locator('[data-step-run="images"]')).toHaveText(
+    "出图 0/4",
+    { timeout: 15000 },
+  );
+  await expect(failed.getByRole("button")).toHaveText([
+    /^镜头 1 出图失败/,
+    /^镜头 2 出图失败/,
+  ]);
+  await fits("出图 under way with two failed shots");
+  await shot("canvas-step-run-failed-dark.png");
+  await axe("under way with failed shots, dark");
+  await go("SetAppearance", "light");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(failed.getByRole("button")).toHaveCount(2, { timeout: 15000 });
+  await fits("出图 under way with two failed shots (light)");
+  await shot("canvas-step-run-failed-light.png");
+  await axe("under way with failed shots, light");
+  await go("SetAppearance", "dark");
+  for (const lang of ["en", "vi", "ja", "ko"]) {
+    await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(failed.getByRole("button"), lang).toHaveCount(2, {
+      timeout: 15000,
+    });
+    await fits(`under way with failed shots (${lang})`);
+    const words = await scriptCard().locator("[data-step-body]").innerText();
+    if (lang !== "ja") expect(words, lang).not.toMatch(/[一-鿿]/);
+    expect(words, lang).not.toMatch(/canvas\.|\{[a-z]+\}/);
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  openImages();
+  await leaveCanvas();
+  await expect(ring()).toHaveCount(0, { timeout: 20000 });
+});
+
+test("a failed clip is written in 生成片段, and it can be pressed", async () => {
+  await farCanvas("卡片上的片段失败", 2, true);
+  failingClips = true;
+  await askFor("clips", [1, 2]);
+  await openCanvas();
+  const failed = scriptCard().locator('[data-step-failed="clips"]');
+  await expect(failed.getByRole("button")).toHaveText(
+    [/^镜头 1 片段失败/, /^镜头 2 片段失败/],
+    { timeout: 20000 },
+  );
+  await fits("two failed clips");
+  await failed.getByRole("button", { name: /镜头 1/ }).click();
+  await expect(shotCard(1)).toBeFocused();
+  failingClips = false;
+  await leaveCanvas();
 });
 
 test("images asked for outside the canvas do not turn the ring", async () => {

@@ -253,10 +253,15 @@ test("the whole walk: write, split with the fake language model, read the progre
   await expect(shotCards()).toHaveCount(2);
   await expect(tour()).toContainText(zh("canvas.tour.step4"));
   await expect(page.locator('[data-tour="done"]')).toBeFocused();
-  // The card with its progress and main button is in sight, the ring is on them.
+  // The card is in sight, and the ring is on step ③ (让镜头像同一个故事), the step
+  // the way is at after the split, with the 下一步 line and the main button in it.
+  const look = '.canvas-card.is-script [data-step="look"]';
   await insideStage(".canvas-card.is-script");
-  await insideStage(".canvas-card.is-script .doc-next");
-  await ringAround(".canvas-card.is-script .doc-next");
+  await insideStage(look);
+  await ringAround(look);
+  await expect(page.locator(look)).toHaveAttribute("data-open", "true");
+  // (No 图片模型 on this machine: the way to add one stands where the button and the 下一步 line would.)
+  await expect(page.locator(look + " [data-next-main]")).toBeVisible();
   await expect(page.locator(".canvas-tour-actions button")).toHaveCount(1);
   await axe();
   // Nothing was drawn or made: no candidate, no request on any shot.

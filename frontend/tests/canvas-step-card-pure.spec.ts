@@ -2,10 +2,13 @@
 // open (the one the customer chose with 改, else the current one), which steps can
 // be opened, and the two small facts the one-line summaries are made of.
 import { test, expect } from "@playwright/test";
+import type { CanvasScriptCard, CanvasShotCard } from "../src/api";
 import type { NextStep, StepKey } from "../src/canvas/nextStep";
-import { STEP_KEYS } from "../src/canvas/nextStep";
+import { STEP_KEYS, nextStepOf } from "../src/canvas/nextStep";
 import {
   canOpen,
+  failedOf,
+  nextLineOf,
   openStepOf,
   rhythmOf,
   scriptHead,
@@ -130,4 +133,141 @@ test("the rhythm line follows the pace: a slower pace is not more shots than a q
   };
   expect(hi("compact")).toBeGreaterThanOrEqual(hi("moderate"));
   expect(hi("moderate")).toBeGreaterThanOrEqual(hi("relaxed"));
+});
+
+// What the 下一步 line says: it is made from the answer of the next-step module and
+// the shots that are there, not from the card.
+const scriptCard = (): CanvasScriptCard => ({
+  id: "s1",
+  kind: "script",
+  x: 0,
+  y: 0,
+  w: 380,
+  h: 448,
+  text: "海边的清晨。风很大。",
+});
+const shotCard = (i: number, extra: Partial<CanvasShotCard> = {}) =>
+  ({
+    id: `h${i}`,
+    kind: "shot",
+    x: 0,
+    y: 0,
+    w: 340,
+    h: 600,
+    scriptID: "s1",
+    order: i,
+    narration: "旁白",
+    visual: "画面",
+    seconds: 4,
+    ...extra,
+  }) as CanvasShotCard;
+const nextFor = (
+  shots: CanvasShotCard[],
+  extra: Partial<Parameters<typeof nextStepOf>[0]> = {},
+) =>
+  nextStepOf({
+    script: scriptCard(),
+    shots,
+    stale: false,
+    splitting: false,
+    makingImages: new Set(),
+    makingClips: new Set(),
+    filmCard: false,
+    filmMade: false,
+    models: { llm: true, image: true, video: true },
+    ...extra,
+  });
+const four = [1, 2, 3, 4].map((i) => shotCard(i));
+const withImages = (i: number) =>
+  shotCard(i, { candidates: [`a${i}`, `b${i}`], chosen: `a${i}` });
+
+test("the 下一步 line of 出图 names the shots and the candidates each, with the time one picture usually takes (to 10 seconds under 90 seconds)", () => {
+  const line = nextLineOf(nextFor(four, { imageMs: 41_000 }), 4);
+  expect(line).toEqual({
+    kind: "images",
+    shots: 4,
+    per: 2,
+    time: { unit: "seconds", n: 40 },
+  });
+  // From 90 seconds on, to minutes.
+  expect(nextLineOf(nextFor(four, { imageMs: 125_000 }), 4)).toMatchObject({
+    time: { unit: "minutes", n: 2 },
+  });
+});
+
+test("the 下一步 line of 出图 writes no time without a record, and none that is made up", () => {
+  for (const imageMs of [undefined, null, 0])
+    expect(nextLineOf(nextFor(four, { imageMs }), 4)).toEqual({
+      kind: "images",
+      shots: 4,
+      per: 2,
+      time: null,
+    });
+});
+
+test("the 下一步 line of 出图 counts the shots that still have no picture", () => {
+  const shots = [withImages(1), withImages(2), shotCard(3), shotCard(4)];
+  expect(nextLineOf(nextFor(shots, { imageMs: 30_000 }), 4)).toMatchObject({
+    kind: "images",
+    shots: 2,
+  });
+});
+
+test("the 下一步 line of 生成片段 is the fixed saying, with no number of its own", () => {
+  const shots = [1, 2].map(withImages);
+  expect(nextLineOf(nextFor(shots, { imageMs: 41_000 }), 2)).toEqual({
+    kind: "clips",
+  });
+});
+
+test("there is no 下一步 line where there is no button, nor an estimate: the split, the film, work under way, a missing model, a pick to make", () => {
+  // No shots yet: the split has no estimate.
+  expect(nextLineOf(nextFor([]), 0)).toBeNull();
+  // Under way.
+  expect(
+    nextLineOf(nextFor(four, { makingImages: new Set(["h1"]) }), 4),
+  ).toBeNull();
+  expect(nextLineOf(nextFor([], { splitting: true }), 0)).toBeNull();
+  // A model is missing: the link stands in the button's place.
+  expect(
+    nextLineOf(
+      nextFor(four, { models: { llm: true, image: false, video: true } }),
+      4,
+    ),
+  ).toBeNull();
+  // Shots with pictures and no pick.
+  const unpicked = [1, 2].map((i) =>
+    shotCard(i, { candidates: [`a${i}`, `b${i}`] }),
+  );
+  expect(nextLineOf(nextFor(unpicked), 2)).toBeNull();
+  // The film: no estimate.
+  const clipped = [1, 2].map((i) => ({
+    ...withImages(i),
+    clips: [`c${i}`],
+  }));
+  expect(nextLineOf(nextFor(clipped, { filmCard: true }), 2)).toBeNull();
+});
+
+test("the failed shots are written in the step they belong to: pictures in the step the way is at while it draws, clips in 生成片段, in the order of the shots", () => {
+  const failedImages = new Set(["h4", "h2"]);
+  // 出图 is under way, or waits for another round: the step the way is at names them.
+  expect(failedOf(nextFor(four, { failedImages }))).toEqual({
+    kind: "images",
+    shots: [2, 4],
+  });
+  const some = [withImages(1), shotCard(2), withImages(3), shotCard(4)];
+  expect(failedOf(nextFor(some, { failedImages: new Set(["h4"]) }))).toEqual({
+    kind: "images",
+    shots: [4],
+  });
+  // Clips: in 生成片段.
+  const drawn = [1, 2, 3].map(withImages);
+  expect(
+    failedOf(nextFor(drawn, { failedClips: new Set(["h3", "h1"]) })),
+  ).toEqual({ kind: "clips", shots: [1, 3] });
+  // A failure of the other kind is not written here.
+  expect(failedOf(nextFor(drawn, { failedImages }))).toBeNull();
+  expect(failedOf(nextFor(four, { failedClips: new Set(["h1"]) }))).toBeNull();
+  // Nothing failed, nothing is said.
+  expect(failedOf(nextFor(four))).toBeNull();
 });

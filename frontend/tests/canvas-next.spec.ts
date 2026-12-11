@@ -76,7 +76,8 @@ async function shot(name: string) {
   });
 }
 /** Nothing of the card is cut off at its default size: not the card, not the list, not the open step. */
-async function fits(label: string) {
+async function fits(label: string, soft = false) {
+  const ex = soft ? expect.soft : expect;
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;
@@ -87,10 +88,10 @@ async function fits(label: string) {
       h: (el as HTMLElement).offsetHeight,
     };
   });
-  expect(r.h, `${label}: the default size`).toBe(448);
+  ex(r.h, `${label}: the default size`).toBe(448);
   for (const [what, v] of Object.entries(r))
     if (Array.isArray(v))
-      expect(v[0], `${label}: ${what} ${v}`).toBeLessThanOrEqual(v[1]);
+      ex(v[0], `${label}: ${what} ${v}`).toBeLessThanOrEqual(v[1]);
 }
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
@@ -249,6 +250,9 @@ test("an empty card opens 写旁白, and says what the card makes and that the w
   await expect(scriptCard().locator('[data-step-note="script"]')).toHaveText(
     "这段话会一字不改地念出来",
   );
+  // 写旁白 brings no new word, and with nothing to press there is no 下一步 line.
+  await expect(scriptCard().locator("[data-term]")).toHaveCount(0);
+  await expect(scriptCard().locator("[data-next-line]")).toHaveCount(0);
   await expect(main()).toHaveCount(1);
   await expect(main()).toHaveAttribute("data-next-main", "write");
   await expect(main()).toHaveText("写文字稿");
@@ -279,6 +283,15 @@ test("a written script is shut into one line, and 拆成镜头 is open (with no 
     /^适中 · 约 \d+(～\d+)? 个镜头$/,
   );
   await expect(scriptCard().locator(".doc-pace")).toHaveCount(0);
+  // The words this step brings are explained, in this step only; no estimate is made up for the split.
+  await expect(scriptCard().locator("[data-term]")).toHaveCount(1);
+  await expect(scriptCard().locator('[data-term="shots"]')).toContainText(
+    "镜头是文字稿拆出来的一段",
+  );
+  await expect(scriptCard().locator('[data-term="shots"]')).toContainText(
+    "镜头节奏",
+  );
+  await expect(scriptCard().locator("[data-next-line]")).toHaveCount(0);
   await fits("写旁白 done, 拆成镜头 open");
   await shot("canvas-step-shots.png");
   await expect(main()).toHaveAttribute("data-next-main", "model");
@@ -337,8 +350,14 @@ test("splitting is the main button; the split leaves the way at 让镜头像同�
     "二十多岁的女孩",
   );
   await expect(scriptCard().locator(".doc-slot")).toBeVisible();
+  await expect(scriptCard().locator("[data-term]")).toHaveCount(1);
+  await expect(scriptCard().locator('[data-term="look"]')).toContainText(
+    "角色图",
+  );
   // The main button is 为全部镜头出图 (or the way to the 图片模型), in this step.
   await expect(main()).toHaveAttribute("data-next-model", "image");
+  // With no model there is no button to say anything about.
+  await expect(scriptCard().locator("[data-next-line]")).toHaveCount(0);
   await expect(main()).toHaveText("先添加一个图片模型 →");
   await expect(
     scriptCard().locator('[data-step-body="look"] [data-next-main]'),
@@ -369,6 +388,16 @@ test("splitting is the main button; the split leaves the way at 让镜头像同�
   await expect(shotCards()).toHaveCount(3);
   await expect(main()).toHaveAttribute("data-next-main", "draw");
   await expect(main()).toHaveText("为全部镜头出图");
+  // The 下一步 line says what the button does. This canvas has drawn nothing
+  // yet, so there is no record of how long a picture takes and no time is written.
+  await expect(scriptCard().locator("[data-next-line]")).toHaveText(
+    "下一步：为 3 个镜头各出 2 张候选图",
+  );
+  await expect(
+    scriptCard().locator('[data-step-body="look"] [data-next-line]'),
+  ).toHaveCount(1);
+  await fits("让镜头像同一个故事 with the 下一步 line");
+  await shot("canvas-step-look-next.png");
 });
 
 test("改 opens one done step and shuts the one that was open; the current step comes back with its own button", async () => {
@@ -391,6 +420,10 @@ test("改 opens one done step and shuts the one that was open; the current step 
     "false",
   );
   await expect(main()).toHaveCount(0);
+  // The note on words goes with the step that is open: 拆成镜头's, not 让镜头...'s.
+  await expect(scriptCard().locator("[data-term]")).toHaveCount(1);
+  await expect(scriptCard().locator('[data-term="shots"]')).toBeVisible();
+  await expect(scriptCard().locator("[data-next-line]")).toHaveCount(0);
   await fits("拆成镜头 opened by 改");
   await shot("canvas-step-edit.png");
   // Another 改 moves the opening.
@@ -504,6 +537,15 @@ test("with every shot picked 出图 is one line and 生成片段 opens (with no 
   await expect(shotCards()).toHaveCount(3);
   await expect(main()).toHaveAttribute("data-next-main", "clips");
   await expect(main()).toHaveText("为全部镜头生成片段");
+  // The 下一步 line of 生成片段 is the fixed saying (no number of its own).
+  const line = scriptCard().locator('[data-next-line="clips"]');
+  await expect(line).toContainText("每个片段通常要 3–6 分钟，几个同时生成");
+  await expect(line).toContainText("一个镜头通常一两分钟");
+  await expect(scriptCard().locator('[data-term="clips"]')).toContainText(
+    "片段是一个镜头生成出来的一段视频",
+  );
+  await fits("生成片段 with the 下一步 line");
+  await shot("canvas-step-clips-next.png");
 });
 
 test("clips, then 去拼成片 (在本机拼接) goes to the 成片 card the split put; a deleted one is put again", async () => {
@@ -768,6 +810,169 @@ test("both appearances and the five languages, with the accessibility check", as
         .analyze();
       expect(results.violations, `${lang} ${key}`).toEqual([]);
     }
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("the 下一步 line and the notes on words: the time of a picture only when there is a record, five languages, light and dark, and they fit the card", async () => {
+  // The pictures drawn above are this image model's record, on this computer.
+  const timing = await go<{ medianMS?: number; samples?: number }>(
+    "CanvasImageTiming",
+    canvasID,
+  );
+  expect(timing.samples ?? 0).toBeGreaterThan(0);
+  expect(timing.medianMS ?? 0).toBeGreaterThan(0);
+  // Another canvas: three shots, none drawn yet.
+  const asset = await go<{ id: string }>("ImportImage", "镜头.png", fixture);
+  const c = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    "还没出图的一天",
+  );
+  const shotAt = (i: number, drawn: boolean) => ({
+    id: `h${i}`,
+    kind: "shot",
+    x: 460 + (i - 1) * 360,
+    y: 0,
+    w: 340,
+    h: 520,
+    scriptID: "s1",
+    order: i,
+    narration: `旁白${i}`,
+    visual: `画面${i}：清晨的海边，镜头缓缓推进`,
+    seconds: 4,
+    ...(drawn ? { candidates: [asset.id], chosen: asset.id } : {}),
+  });
+  const put = async (drawn: boolean, linked = false) => {
+    const now = await go<{ revision: number } & Record<string, unknown>>(
+      "GetCanvas",
+      c.id,
+    );
+    await go("SaveCanvas", {
+      ...now,
+      cards: [
+        {
+          id: "s1",
+          kind: "script",
+          x: 0,
+          y: 0,
+          w: 380,
+          h: 448,
+          text: SCRIPT,
+          look: "二十多岁的女孩，白色毛衣，长发；暖色胶片感",
+        },
+        shotAt(1, drawn),
+        shotAt(2, drawn),
+        shotAt(3, drawn),
+        // A picture of the person, linked to the script as its 角色图.
+        ...(linked
+          ? [
+              {
+                id: "i1",
+                kind: "image",
+                x: 0,
+                y: 500,
+                w: 200,
+                h: 150,
+                assetID: asset.id,
+              },
+            ]
+          : []),
+      ],
+      links: linked
+        ? [{ id: "l1", from: "i1", to: "s1", role: "character" }]
+        : [],
+      viewport: { x: 28, y: 24, k: 1 },
+    });
+  };
+  const open = async () => {
+    await page.goto(`http://wails.localhost/#/canvas/${c.id}`);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(scriptCard()).toBeVisible();
+  };
+  const raw = /canvas\.|\{[a-z]+\}/;
+  const han = /[一-鿿]/;
+  const check = async (label: string, lang: string) => {
+    const words = [
+      ...(await scriptCard().locator("[data-term]").allInnerTexts()),
+      ...(await scriptCard().locator("[data-next-line]").allInnerTexts()),
+    ].join("\n");
+    expect(words, label).not.toMatch(raw);
+    if (lang !== "ja" && lang !== "zh-CN")
+      expect(words, label).not.toMatch(han);
+    // Soft: all the languages are measured in one run.
+    await fits(label, true);
+    const r = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(r.violations, label).toEqual([]);
+  };
+
+  // ---- Nothing drawn: the way is at 让镜头像同一个故事, and the line has the time ----
+  await put(false);
+  await open();
+  expect(await openSteps()).toEqual(["look"]);
+  await expect(main()).toHaveAttribute("data-next-main", "draw");
+  const line = scriptCard().locator('[data-next-line="images"]');
+  await expect(line).toHaveText(
+    /^下一步：为 3 个镜头各出 2 张候选图，每张通常约 \d+ (秒|分钟)$/,
+  );
+  // To 10 seconds under 90 seconds: the number is a multiple of ten.
+  const said = (await line.innerText()).match(/约 (\d+) (秒|分钟)/)!;
+  if (said[2] === "秒") expect(Number(said[1]) % 10).toBe(0);
+  await expect(scriptCard().locator("[data-term]")).toHaveCount(1);
+  await shot("canvas-step-look-timing.png");
+
+  const nothing: Record<string, RegExp> = {
+    en: /^Next: 3 shots × 2 candidate images, usually about \d+ (seconds|minutes) each$/,
+    vi: /^Bước tiếp theo: 3 cảnh quay × 2 ảnh ứng viên, mỗi ảnh thường khoảng \d+ (giây|phút)$/,
+    ja: /^次の操作：3 個のショット × 候補画像 2 枚（1 枚あたり通常約 \d+ (秒|分)）$/,
+    ko: /^다음 단계: 샷 3개 × 후보 이미지 2장, 한 장에 보통 약 \d+(초|분)$/,
+  };
+  for (const mode of ["dark", "light"]) {
+    await go("SetAppearance", mode);
+    await go("SetInterfaceLanguage", "zh-CN");
+    await open();
+    await check(`look with the line (zh-CN, ${mode})`, "zh-CN");
+    await shot(`canvas-step-look-next-${mode}.png`);
+  }
+  await go("SetAppearance", "dark");
+  for (const [lang, re] of Object.entries(nothing)) {
+    await go("SetInterfaceLanguage", lang);
+    await open();
+    await expect(scriptCard().locator("[data-next-line]"), lang).toHaveText(re);
+    await shot(`canvas-step-look-next-${lang}.png`);
+    await check(`look with the line (${lang})`, lang);
+  }
+
+  // ---- A 角色图 is linked: the word is known by now, its note is gone, and the step still fits ----
+  await put(false, true);
+  for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+    await go("SetInterfaceLanguage", lang);
+    await open();
+    expect(await openSteps(), lang).toEqual(["look"]);
+    await expect(
+      scriptCard().locator('[data-step-body="look"] .doc-slot-thumb'),
+      lang,
+    ).toHaveCount(1);
+    await expect(scriptCard().locator("[data-term]"), lang).toHaveCount(0);
+    await check(`look with a 角色图 (${lang})`, lang);
+  }
+
+  // ---- All drawn and picked: 生成片段 and its fixed saying ----
+  await put(true);
+  for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+    await go("SetInterfaceLanguage", lang);
+    await open();
+    expect(await openSteps(), lang).toEqual(["clips"]);
+    await expect(
+      scriptCard().locator('[data-next-line="clips"]'),
+      lang,
+    ).toBeVisible();
+    await shot(`canvas-step-clips-next-${lang}.png`);
+    await check(`clips with the line (${lang})`, lang);
   }
   await go("SetInterfaceLanguage", "zh-CN");
   await page.reload();

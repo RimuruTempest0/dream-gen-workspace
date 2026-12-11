@@ -63,6 +63,8 @@ export type CardOps = {
   /** Set the 镜头数 of a 文字稿 card, 0 for none (one undo step). */
   count: (id: string, count: number) => void;
   drawScript: (id: string) => void;
+  /** Move the view to shot number `order` of a script and the keyboard onto it (a failed shot named on the script's card). */
+  focusShot: (scriptID: string, order: number) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
   // 角色图 and 参考图 slots (0.9.6)

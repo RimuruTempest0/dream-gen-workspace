@@ -5,8 +5,13 @@
 // Which step is open is the card's own state: the step the customer chose with 改
 // comes first, else the current step. It is not in the canvas, not in the undo
 // history and not copied with the card; a new current step takes the choice away.
-import type { NextStep, StepKey } from "./nextStep";
-import { clampShotCount, estimateShots, type Pace } from "./script";
+import { roundPerImage, type NextStep, type StepKey } from "./nextStep";
+import {
+  IMAGES_PER_REQUEST,
+  clampShotCount,
+  estimateShots,
+  type Pace,
+} from "./script";
 
 export type StepState = "done" | "current" | "todo";
 
@@ -81,4 +86,59 @@ export function rhythmOf(
   return est.lo === est.hi
     ? { kind: "one", count: est.lo }
     : { kind: "range", lo: est.lo, hi: est.hi };
+}
+
+/**
+ * What the 下一步 line above the main button says, for the two steps that have
+ * a time to tell: 出图 (how many shots, how many candidates each, and what one
+ * picture usually takes, only when there is a record of it) and 生成片段 (a
+ * fixed saying; the card holds its words). The split and the film have no
+ * estimate, and nothing is said where there is no button (work under way, a
+ * missing model, a pick still to make).
+ */
+export type NextLine =
+  | {
+      kind: "images";
+      /** The shots the button draws for. */
+      shots: number;
+      /** Candidate pictures each. */
+      per: number;
+      time: ReturnType<typeof roundPerImage> | null;
+    }
+  | { kind: "clips" }
+  | null;
+
+export function nextLineOf(next: NextStep, shotCount: number): NextLine {
+  const main = next.main;
+  if (main.kind !== "action") return null;
+  if (main.action === "draw")
+    return {
+      kind: "images",
+      shots: main.missing.length || shotCount,
+      per: IMAGES_PER_REQUEST,
+      time:
+        next.timing.kind === "perImage" ? roundPerImage(next.timing.ms) : null,
+    };
+  if (main.action === "clips") return { kind: "clips" };
+  return null;
+}
+
+/**
+ * The shots that failed, to be written in the step they belong to: pictures
+ * while the way is at 出图 (the step 让镜头像同一个故事 holds its button too, and
+ * a round of pictures may have failed there), clips while it is at 生成片段.
+ * null when none failed. The numbers are in the order of the shots.
+ */
+export type FailedShots = { kind: "images" | "clips"; shots: number[] } | null;
+
+export function failedOf(next: NextStep): FailedShots {
+  const kind =
+    next.current === "look" || next.current === "images"
+      ? "images"
+      : next.current === "clips"
+        ? "clips"
+        : null;
+  if (!kind) return null;
+  const shots = next.failed[kind];
+  return shots.length ? { kind, shots } : null;
 }

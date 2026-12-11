@@ -5,7 +5,7 @@
 // all, and how starts are counted, is the Go core's call (see onboarding.ts).
 import { clampZoom, type Rect, type Size, type View } from "./geometry";
 
-/** 1 点文字稿入口, 2 写下文字, 3 拆成镜头, 4 看进度与主按钮. */
+/** 1 点文字稿入口, 2 写下文字, 3 拆成镜头, 4 看第 ③ 步与“下一步”那行. */
 export const TOUR_STEPS = 4;
 export type TourStep = 1 | 2 | 3 | 4;
 

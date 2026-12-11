@@ -70,12 +70,19 @@ import {
   type ClipSubmitted,
   type Connection,
   type FilmState,
+  type ImageTiming,
   type MusicFile,
   type ShotImagePlan,
   type ShotImageState,
   type ShotImageSubmitted,
 } from "../api";
-import { ModelSelect, hostedLineName, useActions, useData } from "../ui";
+import {
+  IMAGE_TIMING_KEY,
+  ModelSelect,
+  hostedLineName,
+  useActions,
+  useData,
+} from "../ui";
 import { useLicense } from "../License";
 import { isVideoTrialBlocked } from "../licenseHelpers";
 import { modelTabPath } from "../modelConnections";
@@ -2810,6 +2817,12 @@ function Editor({
         ),
       );
     },
+    focusShot: (scriptID, order) => {
+      const shot = shotsOf(hist.current.present.cards, scriptID).find(
+        (s) => s.order === order,
+      );
+      if (shot) focusCard(shot.id);
+    },
     draw: (id, replaces) =>
       void askDraw([id], replaces ? { [id]: replaces } : {}),
     choose,
@@ -2852,6 +2865,7 @@ function Editor({
       pace: (...a) => handlers.current.pace(...a),
       count: (...a) => handlers.current.count(...a),
       drawScript: (...a) => handlers.current.drawScript(...a),
+      focusShot: (...a) => handlers.current.focusShot(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),
       makeClip: (...a) => handlers.current.makeClip(...a),
@@ -3832,6 +3846,22 @@ function Editor({
     [],
     4000,
   ).data;
+  // What one picture usually takes on this canvas's image model and size (from
+  // the records of this computer; the 下一步 line of 出图 says it). Asked once per
+  // canvas and kept: it is asked again only when the canvas's 出图设置 or 画面比例
+  // that were saved change, never after an action (see notImages).
+  const lineKey = `${line.connectionID}|${line.model}|${line.ratio}`;
+  const [savedLine, setSavedLine] = useState(lineKey);
+  useEffect(() => {
+    // The program reads the saved canvas: ask when the change has been saved.
+    if (saver.state === "saved") setSavedLine(lineKey);
+  }, [saver.state, lineKey]);
+  const imageMs =
+    useData<ImageTiming>(
+      [IMAGE_TIMING_KEY, initial.id, savedLine],
+      "CanvasImageTiming",
+      [initial.id],
+    ).data?.medianMS ?? null;
   // The scripts that have a 成片 card.
   const filmScripts = useMemo(
     () => new Set(cards.filter(isFilm).map((c) => c.scriptID)),
@@ -3927,6 +3957,7 @@ function Editor({
       makingFilm: !!filmID,
       failedImages: failedImageShots,
       failedClips: failedClipShots,
+      imageMs,
     });
     const old = infos.current.next.get(script.id);
     if (old && JSON.stringify(old) === JSON.stringify(next)) return old;

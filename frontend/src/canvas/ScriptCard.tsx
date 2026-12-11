@@ -5,11 +5,14 @@
 // nextStepOf says (nextStep.ts) and keeps no rule of its own: which step is open
 // is stepCard.ts's, and it is the card's own state, not the canvas's.
 //
-// Places for what comes after (a data-* hook each, none built here): the running
-// progress and the failed shots of a step go above its main row
-// (data-step-run, data-step-failed), the 下一步 line above the main button
-// (data-next-line), and the notes on terms under the step's own note.
-import { memo, useRef, useState } from "react";
+// What the step the way is at tells, besides its button: how far the work under
+// way is (data-step-run: the numbers of the rail's ring, or the time since it
+// began), the shots that failed (data-step-failed, each one takes the view to
+// its shot), the 下一步 line above the main button (data-next-line: what the
+// button does and, only where there is a ground for it, how long) and, for the
+// steps that bring a new word (镜头, 镜头节奏, 人物与画风, 角色图, 候选图, 片段,
+// 成片), one light line on it (data-term, only while the step is open).
+import { memo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button, Dropdown } from "antd";
 import {
@@ -35,6 +38,8 @@ import {
 } from "./nextStep";
 import {
   canOpen,
+  failedOf,
+  nextLineOf,
   openStepOf,
   rhythmOf,
   scriptHead,
@@ -117,7 +122,6 @@ export const ScriptDoc = memo(function ScriptDoc({
   card,
   editing,
   active,
-  split,
   shotCount,
   canDraw,
   canClip,
@@ -204,75 +208,194 @@ export const ScriptDoc = memo(function ScriptDoc({
     run: rows[key].run,
   }));
 
-  /** The main button's row, in the step the way is at: the words on how many shots (or which are left), and the one button (or why there is none). */
+  /** How far the work under way is, as one line: the same numbers as the rail's ring, or the time since it began. */
+  const runText = (r: NonNullable<NextStep["running"]>): ReactNode => {
+    switch (r.what) {
+      case "split":
+        return r.startedAt
+          ? fill(t("canvas.script.splitting"), {
+              time: <Elapsed since={r.startedAt} />,
+            })
+          : t("canvas.step.run.splitPlain");
+      case "images":
+        return r.counts
+          ? t("canvas.step.run.images", {
+              done: String(r.counts.done),
+              total: String(r.counts.total),
+            })
+          : t("canvas.next.busyImages");
+      case "clips":
+        if (!r.counts) return t("canvas.next.busyClips");
+        return r.startedAt
+          ? fill(
+              t("canvas.step.run.clips", {
+                done: String(r.counts.done),
+                total: String(r.counts.total),
+              }),
+              { time: <Elapsed since={r.startedAt} /> },
+            )
+          : t("canvas.step.run.clipsPlain", {
+              done: String(r.counts.done),
+              total: String(r.counts.total),
+            });
+      case "film":
+        return r.startedAt
+          ? fill(t("canvas.step.run.film"), {
+              time: <Elapsed since={r.startedAt} />,
+            })
+          : t("canvas.step.run.filmPlain");
+    }
+  };
+  const run = next.running;
+  const failed = failedOf(next);
+  const line = nextLineOf(next, shotCount);
+  /** The 下一步 line: what the button does and, only where there is a ground for it, how long. */
+  const lineText = () => {
+    if (!line) return null;
+    const what =
+      line.kind === "clips"
+        ? t("canvas.next.line.clips")
+        : !line.time
+          ? t("canvas.next.line.images", {
+              shots: String(line.shots),
+              per: String(line.per),
+            })
+          : t(
+              line.time.unit === "seconds"
+                ? "canvas.next.line.imagesSeconds"
+                : "canvas.next.line.imagesMinutes",
+              {
+                shots: String(line.shots),
+                per: String(line.per),
+                n: String(line.time.n),
+              },
+            );
+    return t("canvas.next.line", { what });
+  };
+
+  /** The main button's row, in the step the way is at: what is under way, the shots that failed and the 下一步 line above; the words on how many shots (or which are left) and the one button (or why there is none) below. */
   const mainRow = (
-    <div className="doc-plan-act" data-step-act>
-      {/* The 下一步 line (data-next-line) goes here, above the row. */}
-      <div className="doc-status" data-nodrag>
-        {main.kind === "action" &&
-        (main.action === "draw" || main.action === "clips") &&
-        main.missing.length > 0 &&
-        main.missing.length < shotCount ? (
-          <span>
-            {t(
-              main.action === "draw"
-                ? "canvas.next.missingImages"
-                : "canvas.next.missingClips",
-              { shots: shots(main.missing) },
-            )}
-          </span>
-        ) : (
-          shotCount > 0 && (
-            <span>{t("canvas.script.shots", { count: shotCount })}</span>
-          )
-        )}
-      </div>
-      <div className="doc-actions" data-nodrag>
-        {main.kind === "action" && action && (
-          <Button
-            size="small"
-            type="primary"
-            disabled={rows[action].disabled}
-            tabIndex={tab}
-            data-next-main={action}
-            onClick={rows[action].run}
-          >
-            {rows[action].label}
-          </Button>
-        )}
-        {main.kind === "blocked" && main.reason === "model" && (
-          <Link
-            className="doc-main-link"
-            to={modelTabPath(main.model)}
-            tabIndex={tab}
-            data-next-main="model"
-            data-next-model={main.model}
-          >
-            {t(`canvas.next.model.${main.model}`)}
-          </Link>
-        )}
-        {main.kind === "blocked" && main.reason === "pick" && (
-          <span className="doc-main-note" data-next-main="pick">
-            {t("canvas.next.pick", { shots: shots(main.shots) })}
-          </span>
-        )}
-        {main.kind === "busy" && (
-          <span className="doc-main-note doc-busy" data-next-main="busy">
-            <LoadingOutlined aria-hidden="true" />
-            {main.what === "split" && split?.state === "running"
-              ? fill(t("canvas.script.splitting"), {
-                  time: <Elapsed since={split.startedAt} />,
-                })
-              : main.what === "clips"
-                ? t("canvas.next.busyClips")
-                : main.what === "images"
-                  ? t("canvas.next.busyImages")
-                  : fill(t("canvas.script.splitting"), { time: "" })}
-          </span>
-        )}
+    <div className="doc-plan-foot" data-step-act>
+      {run && run.what === "film" && (
+        <p className="doc-run doc-busy" role="status" data-step-run="film">
+          <LoadingOutlined aria-hidden="true" />
+          {runText(run)}
+        </p>
+      )}
+      {failed && (
+        <div className="doc-failed" data-step-failed={failed.kind} data-nodrag>
+          {failed.shots.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className="doc-failed-shot"
+              tabIndex={tab}
+              data-failed-shot={n}
+              onClick={() => ops.focusShot(card.id, n)}
+            >
+              <WarningOutlined aria-hidden="true" />
+              {t(
+                failed.kind === "images"
+                  ? "canvas.step.failed.image"
+                  : "canvas.step.failed.clip",
+                { n: String(n) },
+              )}
+              <span className="sr-only">
+                {", "}
+                {t("canvas.step.failed.goAria", { n: String(n) })}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="doc-plan-act">
+        <div className="doc-status" data-nodrag>
+          {/* The 下一步 line stands where the number of shots did (it names them too). */}
+          {line && (
+            <p className="doc-next-line" data-next-line={line.kind}>
+              {lineText()}
+            </p>
+          )}
+          {main.kind === "action" &&
+          (main.action === "draw" || main.action === "clips") &&
+          main.missing.length > 0 &&
+          main.missing.length < shotCount ? (
+            <span>
+              {t(
+                main.action === "draw"
+                  ? "canvas.next.missingImages"
+                  : "canvas.next.missingClips",
+                { shots: shots(main.missing) },
+              )}
+            </span>
+          ) : (
+            !line &&
+            shotCount > 0 && (
+              <span>{t("canvas.script.shots", { count: shotCount })}</span>
+            )
+          )}
+        </div>
+        <div className="doc-actions" data-nodrag>
+          {main.kind === "action" && action && (
+            <Button
+              size="small"
+              type="primary"
+              disabled={rows[action].disabled}
+              tabIndex={tab}
+              data-next-main={action}
+              onClick={rows[action].run}
+            >
+              {rows[action].label}
+            </Button>
+          )}
+          {main.kind === "blocked" && main.reason === "model" && (
+            <Link
+              className="doc-main-link"
+              to={modelTabPath(main.model)}
+              tabIndex={tab}
+              data-next-main="model"
+              data-next-model={main.model}
+            >
+              {t(`canvas.next.model.${main.model}`)}
+            </Link>
+          )}
+          {main.kind === "blocked" && main.reason === "pick" && (
+            <span className="doc-main-note" data-next-main="pick">
+              {t("canvas.next.pick", { shots: shots(main.shots) })}
+            </span>
+          )}
+          {main.kind === "busy" && (
+            <span
+              className="doc-main-note doc-busy"
+              role="status"
+              data-next-main="busy"
+              data-step-run={main.what}
+            >
+              <LoadingOutlined aria-hidden="true" />
+              {run
+                ? runText(run)
+                : t(
+                    main.what === "images"
+                      ? "canvas.next.busyImages"
+                      : main.what === "clips"
+                        ? "canvas.next.busyClips"
+                        : "canvas.step.run.splitPlain",
+                  )}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
+
+  /** The light line on the words a step brings (only in the step that is open, which is where this is called). */
+  const term = (key: StepKey) =>
+    // 人物与画风 and 角色图 are known once a 角色图 is linked.
+    key === "script" || (key === "look" && slot.images.length > 0) ? null : (
+      <p className="doc-term" data-term={key}>
+        {t(`canvas.step.term.${key}`)}
+      </p>
+    );
 
   /** What a step puts in its open part. */
   const body = (key: StepKey) => {
@@ -314,7 +437,7 @@ export const ScriptDoc = memo(function ScriptDoc({
       case "shots": {
         const rhythm = rhythmOf(text, paceOf(card), shotCountOf(card));
         const pace = t(`canvas.pace.${paceOf(card)}`);
-        const line = sum
+        const rhythmLine = sum
           ? summaryText(t, sum, text)
           : !rhythm
             ? ""
@@ -338,9 +461,10 @@ export const ScriptDoc = memo(function ScriptDoc({
                 {t("canvas.step.shots.stale")}
               </p>
             )}
+            {term("shots")}
             <div className="doc-rhythm" data-rhythm>
               <span className="doc-rhythm-line" data-rhythm-line>
-                {line}
+                {rhythmLine}
               </span>
               <Button
                 size="small"
@@ -380,6 +504,7 @@ export const ScriptDoc = memo(function ScriptDoc({
             <p className="doc-note" data-step-note="look">
               {t("canvas.step.look.note")}
             </p>
+            {term("look")}
             <TextField
               id={card.id}
               field="look"
@@ -409,6 +534,7 @@ export const ScriptDoc = memo(function ScriptDoc({
       case "film":
         return (
           <>
+            {term(key)}
             {key === "film" && (
               <p className="doc-note" data-step-note="film">
                 {t("canvas.step.film.note")}
@@ -497,6 +623,15 @@ export const ScriptDoc = memo(function ScriptDoc({
                 {key === "look" && state !== "done" && (
                   <span className="doc-plan-opt">
                     {t("canvas.step.optional")}
+                  </span>
+                )}
+                {!isOpen && key === mainStep && run && (
+                  <span
+                    className="doc-plan-sum"
+                    data-step-summary
+                    data-step-run={run.what}
+                  >
+                    {runText(run)}
                   </span>
                 )}
                 {!isOpen && summary && (

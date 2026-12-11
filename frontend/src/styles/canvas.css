@@ -2291,7 +2291,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -2314,7 +2314,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 22px;
+  min-height: 20px;
   padding: 0 4px;
 }
 .doc-plan-no {
@@ -2397,9 +2397,9 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
   min-height: 0;
-  padding: 2px 8px 8px;
+  padding: 0 8px 6px;
 }
 .doc-plan-body .doc-pace,
 .doc-plan-body .doc-field-text,
@@ -2410,7 +2410,20 @@
   flex: 1 1 auto;
 }
 .doc-plan-body .doc-field-look .doc-input {
-  min-height: 56px;
+  min-height: 48px;
+}
+/* The words in an open step sit a little closer: the card is a fixed size. */
+.doc-plan-body .doc-note,
+.doc-plan-body .doc-term,
+.doc-plan-body .doc-next-line {
+  line-height: 1.3;
+}
+/* The slot has less room in an open step: the add button is the smaller size. */
+.doc-plan-body .doc-slot {
+  min-height: 28px;
+}
+.doc-plan-body .doc-slot-add {
+  height: 28px;
 }
 .doc-note {
   margin: 0;
@@ -2427,13 +2440,74 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+.doc-plan-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+.doc-plan-act .doc-status {
+  display: flex;
+  flex: 1 1 150px;
+  flex-direction: column;
+  gap: 2px;
+}
 .doc-plan-act {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 6px 8px;
-  margin-top: auto;
+  gap: 4px 8px;
+}
+/* The light line on a new word (镜头, 角色图, 候选图 ...), only in the open step. */
+.doc-term {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+/* 下一步: what the main button does and, where there is a ground for it, how long. */
+.doc-next-line {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.4;
+}
+.doc-run {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+/* The shots that failed, in the step they belong to: each takes the view to its shot. */
+.doc-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  max-height: 52px;
+  overflow-y: auto;
+}
+.doc-failed-shot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--danger);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-failed-shot:hover {
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+.doc-failed-shot:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 @media (forced-colors: active) {
   .doc-plan-step.is-current .doc-plan-no {

@@ -270,9 +270,18 @@ const STEPS: Record<TourStep, StepSpec> = {
       ),
   },
   4: {
+    // Step ③ (让镜头像同一个故事), where the 下一步 line and the main button are:
+    // the step the way is at after the split. When the way has gone on, the
+    // step that is open; a card that shows neither is pointed at whole.
     target: (id) => {
       const card = cardEl(id);
-      return card?.querySelector<HTMLElement>(".doc-next") ?? card;
+      return (
+        card?.querySelector<HTMLElement>(
+          '[data-step="look"][data-open="true"]',
+        ) ??
+        card?.querySelector<HTMLElement>('[data-step][data-open="true"]') ??
+        card
+      );
     },
     // The 知道了 button is the one thing to press (focus is its own, not the card's).
     focus: (_target, _typing, _active, { doneButton }) => {
