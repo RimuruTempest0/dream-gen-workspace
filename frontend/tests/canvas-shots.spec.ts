@@ -310,7 +310,7 @@ test("splitting asks first, runs in the program, and lands as one undoable step"
   const film = page.locator(".canvas-card.is-film");
   await expect(film).toHaveCount(1);
   await expect(film).toContainText("0/3 个镜头有片段");
-  await expect(film.locator("[data-step]")).toHaveCount(5);
+  await expect(film.locator("[data-step]")).toHaveCount(6);
   await expect(
     film.locator('[data-step="shots"][data-done="true"]'),
   ).toHaveCount(1);

@@ -162,6 +162,8 @@ import {
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
+import type { CanvasProgress } from "../canvas/progress";
+import { CANVAS_PROGRESS_KEY } from "../canvas/RailProgress";
 import {
   DEFAULT_MUSIC_VOLUME,
   IMAGES_PER_REQUEST,
@@ -179,6 +181,7 @@ import {
   clipCount,
   dropFilm,
   filmCardOf,
+  filmInProgress,
   filmShotStats,
   filmsMakingIn,
   forgetClipRequests,
@@ -3798,6 +3801,37 @@ function Editor({
         m.add(c.id);
     return m;
   }, [cards, clipStates]);
+  // The shots whose latest pictures / clips failed (named on their script's card).
+  const failedImageShots = useMemo(() => {
+    const m = new Set<string>();
+    for (const c of cards)
+      if (
+        isShot(c) &&
+        (c.requests ?? []).some((r) => imageStates.get(r)?.state === "failed")
+      )
+        m.add(c.id);
+    return m;
+  }, [cards, imageStates]);
+  const failedClipShots = useMemo(() => {
+    const m = new Set<string>();
+    for (const c of cards)
+      if (
+        isShot(c) &&
+        (c.clipRequests ?? []).some(
+          (r) => clipStates.get(r)?.state === "failed",
+        )
+      )
+        m.add(c.id);
+    return m;
+  }, [cards, clipStates]);
+  // The same answer the rail's ring is made of: the numbers of 出图 and 片段 on
+  // a script's card are read from it, not counted again.
+  const railProgress = useData<CanvasProgress>(
+    [CANVAS_PROGRESS_KEY],
+    "CanvasProgress",
+    [],
+    4000,
+  ).data;
   // The scripts that have a 成片 card.
   const filmScripts = useMemo(
     () => new Set(cards.filter(isFilm).map((c) => c.scriptID)),
@@ -3861,13 +3895,38 @@ function Editor({
   // The same answer is the same object, so the cards are not drawn again.
   const nextOf = (script: CanvasScriptCard): NextStep => {
     const filmCard = filmCardOf(cards, script.id);
+    const split = splits.get(script.id);
+    const filmID = filmCard ? filmInProgress(filmCard, filmStates) : "";
+    // When the clips of this script began: the earliest of its requests still waiting.
+    let clipsSince: string | undefined;
+    for (const c of cards)
+      if (isShot(c) && c.scriptID === script.id)
+        for (const r of c.clipRequests ?? []) {
+          const at = clipStates.get(r)?.startedAt;
+          if (
+            at &&
+            stillMakingClip(clipStates, r) &&
+            (!clipsSince || at < clipsSince)
+          )
+            clipsSince = at;
+        }
     const next = scriptNextStep(cards, script, {
       stale: stale.has(script.id),
-      splitting: splits.get(script.id)?.state === "running",
+      splitting: split?.state === "running",
       makingImages: waitingShots,
       makingClips: clipWaitingShots,
       filmMade: !!filmCard && !!chosenFilmOf(filmCard, filmStates),
       models,
+      characterImages: slots.get(script.id)?.images.length ?? 0,
+      progress: railProgress,
+      startedAt: {
+        split: split?.state === "running" ? split.startedAt : undefined,
+        clips: clipsSince,
+        film: filmID ? filmStates.get(filmID)?.createdAt : undefined,
+      },
+      makingFilm: !!filmID,
+      failedImages: failedImageShots,
+      failedClips: failedClipShots,
     });
     const old = infos.current.next.get(script.id);
     if (old && JSON.stringify(old) === JSON.stringify(next)) return old;

@@ -182,7 +182,14 @@ test("a script without text says 写文字稿, and the progress starts at 文字
   const labels = await scriptCard()
     .locator("[data-next-progress] [data-step]")
     .allInnerTexts();
-  expect(labels).toEqual(["文字稿", "镜头", "出图", "片段", "成片"]);
+  expect(labels).toEqual([
+    "文字稿",
+    "镜头",
+    "统一人物",
+    "出图",
+    "片段",
+    "成片",
+  ]);
   expect(await doneSteps()).toEqual([]);
   await expect(step("script")).toHaveAttribute("aria-current", "step");
   await expect(scriptCard().getByRole("list", { name: "进度" })).toBeVisible();
@@ -228,7 +235,8 @@ test("splitting is the main button; with shots and no 图片模型 it points to 
   await expect(main()).toHaveAttribute("data-next-model", "image");
   await expect(main()).toHaveText("先添加一个图片模型 →");
   expect(await doneSteps()).toEqual(["script", "shots"]);
-  await expect(step("images")).toHaveAttribute("aria-current", "step");
+  // 让镜头像同一个故事 is the step the split leaves it at (the button draws).
+  await expect(step("look")).toHaveAttribute("aria-current", "step");
   // The other actions are under 更多, without the one the button is.
   await scriptCard().getByRole("button", { name: "更多" }).click();
   const menu = page.getByRole("menu");
@@ -266,7 +274,7 @@ test("pictures that are not picked are named, and each shot asks for a pick", as
     ).toHaveCount(2, { timeout: 30000 });
   await expect(main()).toHaveAttribute("data-next-main", "pick");
   await expect(main()).toHaveText("镜头 1、2、3 还没挑图");
-  expect(await doneSteps()).toEqual(["script", "shots"]);
+  expect(await doneSteps()).toEqual(["script", "shots", "look"]);
   for (let i = 0; i < 3; i++) {
     const card = shotCards().nth(i);
     await expect(card.locator("[data-pick-hint]")).toHaveText("点一张选用");
@@ -291,7 +299,7 @@ test("pictures that are not picked are named, and each shot asks for a pick", as
 test("with every shot picked and no 视频模型 the button points to that tab", async () => {
   await expect(main()).toHaveAttribute("data-next-model", "video");
   await expect(main()).toHaveText("先添加一个视频模型 →");
-  expect(await doneSteps()).toEqual(["script", "shots", "images"]);
+  expect(await doneSteps()).toEqual(["script", "shots", "look", "images"]);
   await expect(step("clips")).toHaveAttribute("aria-current", "step");
   await main().click();
   await expect(page).toHaveURL(/#\/settings\?tab=video$/);
@@ -320,7 +328,13 @@ test("clips, then 去拼成片 goes to the 成片 card the split put; a deleted 
     timeout: 40000,
   });
   await expect(main()).toHaveText("去拼成片");
-  expect(await doneSteps()).toEqual(["script", "shots", "images", "clips"]);
+  expect(await doneSteps()).toEqual([
+    "script",
+    "shots",
+    "look",
+    "images",
+    "clips",
+  ]);
   await expect(step("film")).toHaveAttribute("aria-current", "step");
   // The card shows the same way and makes 拼成片 its main button.
   await expect(filmCards().locator('[data-next-main="film"]')).toHaveText(
@@ -412,22 +426,29 @@ test("both appearances and the five languages, with the accessibility check", as
   > = {
     en: {
       progress: "Progress",
-      steps: ["Script", "Shots", "Images", "Clips", "Final video"],
+      steps: ["Script", "Shots", "Same look", "Images", "Clips", "Final video"],
       main: "Go make the final video",
     },
     vi: {
       progress: "Tiến độ",
-      steps: ["Kịch bản", "Cảnh quay", "Ảnh", "Clip", "Video hoàn chỉnh"],
+      steps: [
+        "Kịch bản",
+        "Cảnh quay",
+        "Đồng nhất",
+        "Ảnh",
+        "Clip",
+        "Video hoàn chỉnh",
+      ],
       main: "Đi ghép video hoàn chỉnh",
     },
     ja: {
       progress: "進み具合",
-      steps: ["原稿", "ショット", "画像", "クリップ", "完成動画"],
+      steps: ["原稿", "ショット", "統一感", "画像", "クリップ", "完成動画"],
       main: "完成動画を作りに行く",
     },
     ko: {
       progress: "진행 상황",
-      steps: ["대본", "샷", "이미지", "클립", "완성 영상"],
+      steps: ["대본", "샷", "통일감", "이미지", "클립", "완성 영상"],
       main: "완성 영상 만들러 가기",
     },
   };
