@@ -4,10 +4,11 @@
 import { expect, type Locator } from "@playwright/test";
 
 /**
- * The buttons are pressed with a click event sent to them (a shot card may lie
- * over another script of the canvas, and then a pointer click would reach the shot).
+ * Opens a step of the card: 改 on a done step, 展开 on the current one while
+ * another is open. Nothing to do when it is open. The buttons are pressed with a
+ * click event sent to them (a shot card may lie over another script of the
+ * canvas, and then a pointer click would reach the shot).
  */
-/** Opens a step of the card: 改 on a done step, 展开 on the current one while another is open. Nothing to do when it is open. */
 export async function openStep(card: Locator, key: string) {
   const step = card.locator(`[data-step="${key}"]`);
   await expect(step).toBeVisible();

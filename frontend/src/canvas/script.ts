@@ -690,6 +690,31 @@ export const stillMaking = (
   return !s || s.state === "waiting";
 };
 
+/** The ids of the shots (of every script) that `fits`: the set a card reads, such as those waiting for images or clips, or whose last request failed. */
+export function shotIdsWhere(
+  cards: CanvasCard[],
+  fits: (shot: CanvasShotCard) => boolean,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const c of cards) if (isShot(c) && fits(c)) ids.add(c.id);
+  return ids;
+}
+
+/**
+ * A shot's pictures (or clips) failed: its latest request failed and nothing
+ * has come of the shot since. An earlier failure does not count once a later
+ * request is under way, and a retry that went through is merged into the shot
+ * and forgotten, which leaves the old failure on the shot beside a result.
+ */
+export function latestRequestFailed(
+  requests: string[] | undefined,
+  hasResult: boolean,
+  failed: (id: string) => boolean,
+) {
+  const latest = requests?.[requests.length - 1];
+  return !hasResult && latest !== undefined && failed(latest);
+}
+
 /** The shots of a script that still wait for images. */
 export function shotsMaking(
   cards: CanvasCard[],

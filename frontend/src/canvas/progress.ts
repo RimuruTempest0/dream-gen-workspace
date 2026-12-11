@@ -14,6 +14,12 @@ export type CanvasProgress = {
   images: ProgressCount;
   clips: ProgressCount;
   films: ProgressCount & { fraction: number };
+  /**
+   * The same count of 出图 and 片段 for each 文字稿 card that has work in the
+   * round (by its card id; the images of 生成图片 belong to none). A card says
+   * its own part of the ring, not the whole round.
+   */
+  scripts?: Record<string, { images: ProgressCount; clips: ProgressCount }>;
 };
 
 /** How long the tick stays before the ring goes. */

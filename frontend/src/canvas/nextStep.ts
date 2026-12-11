@@ -61,7 +61,7 @@ export type StepSummary =
   | { kind: "clips"; withClip: number; total: number }
   | { kind: "film" };
 
-/** How far the program says a class of work is (the same numbers as the rail's ring), or null when it says nothing yet. */
+/** How far the program says a class of work of this script is (counted by the rule of the rail's ring), or null when it says nothing yet. */
 export type RunCounts = { done: number; total: number } | null;
 
 /** The step whose work is under way, with what the card shows of it. */
@@ -72,16 +72,12 @@ export type Running =
   | { what: "film"; startedAt?: string };
 
 /**
- * What the 下一步 line says about time, by the kind of step: a recorded time
- * per picture (none without a record), a fixed saying for the clips, and for
- * the split and the film only the elapsed time while they run. Never an
- * estimate that has no ground.
+ * What the 下一步 line says about time: only a recorded time per picture, and
+ * only where the button draws (none without a record). The clips have a fixed
+ * saying that the card holds, and the split and the film have no estimate; never
+ * a time that has no ground.
  */
-export type NextTiming =
-  | { kind: "none" }
-  | { kind: "perImage"; ms: number }
-  | { kind: "clips" }
-  | { kind: "elapsed" };
+export type NextTiming = { kind: "none" } | { kind: "perImage"; ms: number };
 
 export type NextStep = {
   steps: { key: StepKey; done: boolean; summary: StepSummary | null }[];
@@ -97,16 +93,12 @@ export type NextStep = {
   staleShots: boolean;
 };
 
-/** A time per picture as the card says it: to 10 seconds under 90 seconds, else to minutes. */
-export function roundPerImage(ms: number): {
-  unit: "seconds" | "minutes";
-  n: number;
-} {
-  const seconds = ms / 1000;
-  if (seconds < 90)
-    return { unit: "seconds", n: Math.max(10, Math.round(seconds / 10) * 10) };
-  return { unit: "minutes", n: Math.round(seconds / 60) };
-}
+/**
+ * The way is at pictures: 让镜头像同一个故事 (whose button draws too) or 出图.
+ * Both the time per picture and the pictures that failed are said there.
+ */
+export const atImages = (current: StepKey | null) =>
+  current === "look" || current === "images";
 
 export type NextStepInput = {
   script: CanvasScriptCard;
@@ -125,7 +117,7 @@ export type NextStepInput = {
   models: ModelsReady;
   /** How many 角色图 are linked to the script (default 0). */
   characterImages?: number;
-  /** The program's answer the rail's ring is made of: the numbers of 出图 and 片段 come from it, not from the cards. */
+  /** The program's answer the rail's ring is made of: the numbers of 出图 and 片段 are this script's own part of it (`scripts`), not counted from the cards. */
   progress?: CanvasProgress | null;
   /** When the split, the clips of this script and its film began (ISO times). */
   startedAt?: { split?: string; clips?: string; film?: string };
@@ -256,15 +248,16 @@ export function nextStepOf(i: NextStepInput): NextStep {
     main = { kind: "action", action: "film", missing: [], hasCard: i.filmCard };
   const counts = (c: { done: number; total: number } | undefined): RunCounts =>
     c && c.total > 0 ? { done: c.done, total: c.total } : null;
+  const own = i.progress?.scripts?.[i.script.id];
   let running: Running | null = null;
   if (main.kind === "busy" && main.what === "split")
     running = { what: "split", startedAt: i.startedAt?.split };
   else if (main.kind === "busy" && main.what === "images")
-    running = { what: "images", counts: counts(i.progress?.images) };
+    running = { what: "images", counts: counts(own?.images) };
   else if (main.kind === "busy" && main.what === "clips")
     running = {
       what: "clips",
-      counts: counts(i.progress?.clips),
+      counts: counts(own?.clips),
       startedAt: i.startedAt?.clips,
     };
   else if (main.kind === "action" && main.action === "film" && i.makingFilm)
@@ -272,13 +265,9 @@ export function nextStepOf(i: NextStepInput): NextStep {
   const failedOf = (ids: Set<string> | undefined) =>
     orders(shots.filter((s) => ids?.has(s.id)));
   const timing: NextTiming =
-    current === "shots" || current === "film"
-      ? { kind: "elapsed" }
-      : current === "clips"
-        ? { kind: "clips" }
-        : (current === "look" || current === "images") && (i.imageMs ?? 0) > 0
-          ? { kind: "perImage", ms: i.imageMs as number }
-          : { kind: "none" };
+    atImages(current) && (i.imageMs ?? 0) > 0
+      ? { kind: "perImage", ms: i.imageMs as number }
+      : { kind: "none" };
   return {
     steps,
     current,

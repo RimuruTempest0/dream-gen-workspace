@@ -12,7 +12,6 @@ import {
   STEP_KEYS,
   needsPick,
   nextStepOf,
-  roundPerImage,
   scriptNextStep,
   type NextStepInput,
 } from "../src/canvas/nextStep";
@@ -414,15 +413,27 @@ test("the summaries of 出图, 生成片段 and 拼成片 count the shots with a
   });
 });
 
-// The program's answer the rail's ring is made of (progress.ts).
+// The program's answer the rail's ring is made of (progress.ts): the whole round,
+// and the same count for the script "s1" (and for another one, "s2", at work too).
 const round = (
   images: [number, number],
   clips: [number, number] = [0, 0],
+  others: [number, number] = [0, 0],
 ): CanvasProgress => ({
   state: "running",
-  images: { done: images[0], total: images[1] },
-  clips: { done: clips[0], total: clips[1] },
+  images: { done: images[0] + others[0], total: images[1] + others[1] },
+  clips: { done: clips[0] + others[0], total: clips[1] + others[1] },
   films: { done: 0, total: 0, fraction: 0 },
+  scripts: {
+    s1: {
+      images: { done: images[0], total: images[1] },
+      clips: { done: clips[0], total: clips[1] },
+    },
+    s2: {
+      images: { done: others[0], total: others[1] },
+      clips: { done: others[0], total: others[1] },
+    },
+  },
 });
 
 test("nothing is under way: no running part, no failed shots", () => {
@@ -476,6 +487,52 @@ test("the pictures under way show the done / total of the same answer the rail's
   expect(empty.running).toEqual({ what: "images", counts: null });
 });
 
+test("a script's numbers are its own: the work of the other scripts, and of 生成图片, is in the ring and not on the card", () => {
+  const r = nextStepOf(
+    input({
+      shots: [drawn(1), shot(2)],
+      makingImages: new Set(["h2"]),
+      progress: round([2, 4], [1, 3], [5, 9]),
+    }),
+  );
+  expect(r.running).toEqual({ what: "images", counts: { done: 2, total: 4 } });
+  const c = nextStepOf(
+    input({
+      shots: [drawn(1), drawn(2)],
+      makingClips: new Set(["h2"]),
+      progress: round([2, 4], [1, 3], [5, 9]),
+    }),
+  );
+  expect(c.running).toMatchObject({
+    what: "clips",
+    counts: { done: 1, total: 3 },
+  });
+  // Only the other script has work in the round: this card has no numbers.
+  const alone = round([0, 0], [0, 0], [5, 9]);
+  delete alone.scripts?.s1;
+  expect(
+    nextStepOf(
+      input({
+        shots: [shot(1)],
+        makingImages: new Set(["h1"]),
+        progress: alone,
+      }),
+    ).running,
+  ).toEqual({ what: "images", counts: null });
+  // An answer without the breakdown (an older program) gives no numbers either.
+  const plain = round([2, 4]);
+  delete plain.scripts;
+  expect(
+    nextStepOf(
+      input({
+        shots: [shot(1)],
+        makingImages: new Set(["h1"]),
+        progress: plain,
+      }),
+    ).running,
+  ).toEqual({ what: "images", counts: null });
+});
+
 test("clips under way show done / total and when they began", () => {
   const r = nextStepOf(
     input({
@@ -523,16 +580,19 @@ test("the shots whose pictures or clips failed are named by number, in order", (
   expect(r.failed).toEqual({ images: [2, 4], clips: [1] });
 });
 
-test("the 下一步 line says time only where there is a ground: per picture when recorded, a fixed saying for clips, elapsed time for the split and the film", () => {
+test("the 下一步 line says a time only where there is a ground: the recorded time per picture, nothing else (no estimate for the split, the clips or the film)", () => {
   const timing = (extra: Partial<NextStepInput>) =>
     nextStepOf(input(extra)).timing;
-  // Nothing to say at 写旁白, and when everything is done.
+  // Nothing to say at 写旁白, 拆成镜头, 生成片段, 拼成片, and when everything is done.
   expect(timing({ script: script("") })).toEqual({ kind: "none" });
   expect(
     timing({ shots: [clipped(1)], filmCard: true, filmMade: true }),
   ).toEqual({ kind: "none" });
-  // 拆成镜头: no estimate; the elapsed time is shown only while it runs.
-  expect(timing({})).toEqual({ kind: "elapsed" });
+  expect(timing({})).toEqual({ kind: "none" });
+  expect(timing({ shots: [drawn(1), drawn(2)] })).toEqual({ kind: "none" });
+  expect(timing({ shots: [clipped(1)], filmCard: true })).toEqual({
+    kind: "none",
+  });
   // 出图 (and the step before it, whose button draws): a record per picture, or nothing.
   const shots = [shot(1), shot(2)];
   expect(timing({ shots, imageMs: 41_000 })).toEqual({
@@ -546,23 +606,6 @@ test("the 下一步 line says time only where there is a ground: per picture whe
   expect(timing({ shots })).toEqual({ kind: "none" });
   expect(timing({ shots, imageMs: null })).toEqual({ kind: "none" });
   expect(timing({ shots, imageMs: 0 })).toEqual({ kind: "none" });
-  // 生成片段: a fixed saying.
-  expect(timing({ shots: [drawn(1), drawn(2)] })).toEqual({ kind: "clips" });
-  // 拼成片: elapsed only.
-  expect(timing({ shots: [clipped(1)], filmCard: true })).toEqual({
-    kind: "elapsed",
-  });
-});
-
-test("a time per picture is rounded to 10 seconds under 90 seconds, else to minutes", () => {
-  expect(roundPerImage(41_000)).toEqual({ unit: "seconds", n: 40 });
-  expect(roundPerImage(45_000)).toEqual({ unit: "seconds", n: 50 });
-  expect(roundPerImage(89_000)).toEqual({ unit: "seconds", n: 90 });
-  // Never a nought: a very quick one is 10 seconds.
-  expect(roundPerImage(2_000)).toEqual({ unit: "seconds", n: 10 });
-  expect(roundPerImage(90_000)).toEqual({ unit: "minutes", n: 2 });
-  expect(roundPerImage(125_000)).toEqual({ unit: "minutes", n: 2 });
-  expect(roundPerImage(10 * 60_000)).toEqual({ unit: "minutes", n: 10 });
 });
 
 test("a shot that already has a clip counts as picked, so a canvas from 0.9.5 is not stuck at 还没挑图", () => {

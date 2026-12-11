@@ -169,8 +169,7 @@ import {
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
-import type { CanvasProgress } from "../canvas/progress";
-import { CANVAS_PROGRESS_KEY } from "../canvas/RailProgress";
+import { useCanvasProgress } from "../canvas/RailProgress";
 import {
   DEFAULT_MUSIC_VOLUME,
   IMAGES_PER_REQUEST,
@@ -229,6 +228,8 @@ import {
   staleScripts,
   stillMaking,
   stillMakingClip,
+  shotIdsWhere,
+  latestRequestFailed,
   stillMakingFilm,
   hostedVideoModels,
   resolutionsFor,
@@ -3795,57 +3796,46 @@ function Editor({
       if (isShot(c)) m.set(c.scriptID, (m.get(c.scriptID) ?? 0) + 1);
     return m;
   }, [cards]);
-  const waitingShots = useMemo(() => {
-    const m = new Set<string>();
-    for (const c of cards)
-      if (
-        isShot(c) &&
-        (c.requests ?? []).some((r) => stillMaking(imageStates, r))
-      )
-        m.add(c.id);
-    return m;
-  }, [cards, imageStates]);
-  const clipWaitingShots = useMemo(() => {
-    const m = new Set<string>();
-    for (const c of cards)
-      if (
-        isShot(c) &&
-        (c.clipRequests ?? []).some((r) => stillMakingClip(clipStates, r))
-      )
-        m.add(c.id);
-    return m;
-  }, [cards, clipStates]);
+  const waitingShots = useMemo(
+    () =>
+      shotIdsWhere(cards, (c) =>
+        (c.requests ?? []).some((r) => stillMaking(imageStates, r)),
+      ),
+    [cards, imageStates],
+  );
+  const clipWaitingShots = useMemo(
+    () =>
+      shotIdsWhere(cards, (c) =>
+        (c.clipRequests ?? []).some((r) => stillMakingClip(clipStates, r)),
+      ),
+    [cards, clipStates],
+  );
   // The shots whose latest pictures / clips failed (named on their script's card).
-  const failedImageShots = useMemo(() => {
-    const m = new Set<string>();
-    for (const c of cards)
-      if (
-        isShot(c) &&
-        (c.requests ?? []).some((r) => imageStates.get(r)?.state === "failed")
-      )
-        m.add(c.id);
-    return m;
-  }, [cards, imageStates]);
-  const failedClipShots = useMemo(() => {
-    const m = new Set<string>();
-    for (const c of cards)
-      if (
-        isShot(c) &&
-        (c.clipRequests ?? []).some(
+  const failedImageShots = useMemo(
+    () =>
+      shotIdsWhere(cards, (c) =>
+        latestRequestFailed(
+          c.requests,
+          (c.candidates?.length ?? 0) > 0,
+          (r) => imageStates.get(r)?.state === "failed",
+        ),
+      ),
+    [cards, imageStates],
+  );
+  const failedClipShots = useMemo(
+    () =>
+      shotIdsWhere(cards, (c) =>
+        latestRequestFailed(
+          c.clipRequests,
+          (c.clips?.length ?? 0) > 0,
           (r) => clipStates.get(r)?.state === "failed",
-        )
-      )
-        m.add(c.id);
-    return m;
-  }, [cards, clipStates]);
+        ),
+      ),
+    [cards, clipStates],
+  );
   // The same answer the rail's ring is made of: the numbers of 出图 and 片段 on
-  // a script's card are read from it, not counted again.
-  const railProgress = useData<CanvasProgress>(
-    [CANVAS_PROGRESS_KEY],
-    "CanvasProgress",
-    [],
-    4000,
-  ).data;
+  // a script's card are its own part of it (progress.scripts), not counted again.
+  const railProgress = useCanvasProgress().data;
   // What one picture usually takes on this canvas's image model and size (from
   // the records of this computer; the 下一步 line of 出图 says it). Asked once per
   // canvas and kept: it is asked again only when the canvas's 出图设置 or 画面比例

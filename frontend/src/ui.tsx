@@ -73,13 +73,14 @@ export function useLineNames(): (name: string) => string {
   );
   return (name) => (hosted.has(name) ? lineName(name) : name);
 }
+/** The key of the canvas's usual time per picture: a local record, asked once per canvas and not after an action. */
+export const IMAGE_TIMING_KEY = "canvas-image-timing";
 // A saved image never changes, so refreshing after an action skips the images.
 // It also skips the relays' model lists: each is a GET /models over the network
 // (up to 30 s from a relay busy with images), and an action waits for this refresh
 // before its dialog closes or its button stops spinning. The lists are only marked
 // stale (see markModelListsStale) and load again the next time a picker opens.
-/** The key of the canvas's usual time per picture: a local record, asked once per canvas and not after an action. */
-export const IMAGE_TIMING_KEY = "canvas-image-timing";
+// The canvas's usual time per picture (IMAGE_TIMING_KEY) is skipped too.
 export const notImages = {
   predicate: (q: { queryKey: readonly unknown[] }) =>
     q.queryKey[0] !== "image" &&

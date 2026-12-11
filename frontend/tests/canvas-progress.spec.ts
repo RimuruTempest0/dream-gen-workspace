@@ -54,6 +54,13 @@ type Progress = {
   images: { done: number; total: number };
   clips: { done: number; total: number };
   films: { done: number; total: number; fraction: number };
+  scripts?: Record<
+    string,
+    {
+      images: { done: number; total: number };
+      clips: { done: number; total: number };
+    }
+  >;
 };
 const progress = () => go<Progress>("CanvasProgress");
 const canvasLink = () => page.locator('.rail nav a[href$="/canvas"]');
@@ -674,6 +681,114 @@ test("a failed clip is written in 生成片段, and it can be pressed", async ()
   await expect(shotCard(1)).toBeFocused();
   failingClips = false;
   await leaveCanvas();
+});
+
+test("two scripts drawing at once: each card says its own 出图 numbers, the ring says the whole round", async () => {
+  // Script s1 has two shots, script s2 one; the scripts lie side by side, the shots far away.
+  const c = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    "两篇文字稿一起出图",
+  );
+  const script = (id: string, x: number) => ({
+    id,
+    kind: "script",
+    x,
+    y: 0,
+    w: 380,
+    h: 448,
+    text: "清晨的海边，风很轻。她沿着沙滩慢慢走。",
+    look: "二十多岁的女孩，白色毛衣，长发；暖色胶片感",
+  });
+  const shotOf = (id: string, scriptID: string, order: number, x: number) => ({
+    id,
+    kind: "shot",
+    x,
+    y: 0,
+    w: 340,
+    h: 520,
+    scriptID,
+    order,
+    narration: `旁白${order}`,
+    visual: `画面${order}：清晨的海边，镜头缓缓推进`,
+    seconds: 4,
+  });
+  await go("SaveCanvas", {
+    ...c,
+    cards: [
+      script("s1", 0),
+      script("s2", 420),
+      shotOf("h1", "s1", 1, 6000),
+      shotOf("h2", "s1", 2, 9000),
+      shotOf("h3", "s2", 1, 12000),
+    ],
+    links: [],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  canvasID = c.id;
+  holdImages();
+  const ids = [fresh(), fresh(), fresh()];
+  const doc = await go<Doc>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...doc,
+    cards: doc.cards.map((card) => {
+      const at = ["h1", "h2", "h3"].indexOf(card.id as string);
+      return at < 0 ? card : { ...card, requests: [ids[at]] };
+    }),
+  });
+  const got = await go<{ error?: string }[]>(
+    "GenerateShotImages",
+    canvasID,
+    ["h1", "h2", "h3"].map((cardID, i) => ({ cardID, requestID: ids[i] })),
+  );
+  expect(got.map((g) => g.error ?? "")).toEqual(["", "", ""]);
+  // Two script cards are on the canvas: look for each by its own id.
+  await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  const cardOf = (id: string) => page.locator(`[data-card="${id}"]`);
+  await expect(cardOf("s1")).toBeVisible();
+  await expect(cardOf("s2")).toBeVisible();
+  // Each card its own: 2 shots × 2 images, and 1 shot × 2 images.
+  await expect(cardOf("s1").locator('[data-step-run="images"]')).toHaveText(
+    "出图 0/4",
+    { timeout: 15000 },
+  );
+  await expect(cardOf("s2").locator('[data-step-run="images"]')).toHaveText(
+    "出图 0/2",
+  );
+  // The ring and the rail's words are the whole round.
+  await expect(description()).toHaveText("进行中：出图 0/6");
+  const p = await progress();
+  expect(p.images).toEqual({ done: 0, total: 6 });
+  expect(p.scripts?.s1?.images).toEqual({ done: 0, total: 4 });
+  expect(p.scripts?.s2?.images).toEqual({ done: 0, total: 2 });
+  openImages();
+  await expect(page.locator('[data-step-run="images"]')).toHaveCount(0, {
+    timeout: 20000,
+  });
+  await leaveCanvas();
+  await expect(ring()).toHaveCount(0, { timeout: 20000 });
+});
+
+test("a shot whose retry went through is not listed as failed, one whose latest request failed is", async () => {
+  await farCanvas("重试成功的镜头", 2, false);
+  // Shot 1 fails, then is drawn again and the second request goes through; shot 2 fails once.
+  imageFails = true;
+  await askFor("images", [1, 2]);
+  await openCanvas();
+  const failed = scriptCard().locator('[data-step-failed="images"]');
+  await expect(failed.getByRole("button")).toHaveText(
+    [/^镜头 1 出图失败/, /^镜头 2 出图失败/],
+    { timeout: 15000 },
+  );
+  await leaveCanvas();
+  imageFails = false;
+  await askFor("images", [1]);
+  await openCanvas();
+  // The second request of shot 1 went through (it has pictures now): only shot 2 is listed.
+  await expect(failed.getByRole("button")).toHaveText([/^镜头 2 出图失败/], {
+    timeout: 20000,
+  });
+  await leaveCanvas();
+  await expect(ring()).toHaveCount(0, { timeout: 20000 });
 });
 
 test("images asked for outside the canvas do not turn the ring", async () => {

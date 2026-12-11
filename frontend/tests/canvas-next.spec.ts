@@ -232,7 +232,9 @@ test("an empty card opens 写旁白, and says what the card makes and that the w
     "生成片段",
     "拼成片",
   ]);
-  await expect(scriptCard().getByRole("list", { name: "进度" })).toBeVisible();
+  await expect(
+    scriptCard().getByRole("list", { name: "文字稿的步骤" }),
+  ).toBeVisible();
   expect(await doneSteps()).toEqual([]);
   // Only 写旁白 is open: the one the way is at.
   expect(await openSteps()).toEqual(["script"]);
@@ -715,7 +717,7 @@ test("both appearances and the five languages, with the accessibility check", as
     { progress: string; steps: string[]; main: string; title: string }
   > = {
     en: {
-      progress: "Progress",
+      progress: "Script steps",
       title: "Script · make a video with narration",
       steps: [
         "Write the narration",
@@ -728,7 +730,7 @@ test("both appearances and the five languages, with the accessibility check", as
       main: "Go make the final video",
     },
     vi: {
-      progress: "Tiến độ",
+      progress: "Các bước của kịch bản",
       title: "Kịch bản · Làm một video có lời dẫn",
       steps: [
         "Viết lời dẫn",
@@ -741,7 +743,7 @@ test("both appearances and the five languages, with the accessibility check", as
       main: "Đi ghép video hoàn chỉnh",
     },
     ja: {
-      progress: "進み具合",
+      progress: "原稿のステップ",
       title: "原稿 · ナレーション付きの動画を作る",
       steps: [
         "ナレーションを書く",
@@ -754,7 +756,7 @@ test("both appearances and the five languages, with the accessibility check", as
       main: "完成動画を作りに行く",
     },
     ko: {
-      progress: "진행 상황",
+      progress: "대본 단계",
       title: "대본 · 내레이션이 있는 영상 만들기",
       steps: [
         "내레이션 쓰기",
@@ -830,7 +832,7 @@ test("the 下一步 line and the notes on words: the time of a picture only when
     "CreateCanvas",
     "还没出图的一天",
   );
-  const shotAt = (i: number, drawn: boolean) => ({
+  const shotAt = (i: number, drawn: boolean, clipped = false) => ({
     id: `h${i}`,
     kind: "shot",
     x: 460 + (i - 1) * 360,
@@ -843,8 +845,14 @@ test("the 下一步 line and the notes on words: the time of a picture only when
     visual: `画面${i}：清晨的海边，镜头缓缓推进`,
     seconds: 4,
     ...(drawn ? { candidates: [asset.id], chosen: asset.id } : {}),
+    ...(clipped ? { clips: [`clip-${i}`] } : {}),
   });
-  const put = async (drawn: boolean, linked = false) => {
+  // stage: "unsplit" has no shots yet, false has shots with no pictures, true has pictures, "clipped" has pictures and clips.
+  const put = async (
+    stage: boolean | "unsplit" | "clipped",
+    linked = false,
+  ) => {
+    const drawn = stage === true || stage === "clipped";
     const now = await go<{ revision: number } & Record<string, unknown>>(
       "GetCanvas",
       c.id,
@@ -862,9 +870,9 @@ test("the 下一步 line and the notes on words: the time of a picture only when
           text: SCRIPT,
           look: "二十多岁的女孩，白色毛衣，长发；暖色胶片感",
         },
-        shotAt(1, drawn),
-        shotAt(2, drawn),
-        shotAt(3, drawn),
+        ...(stage === "unsplit"
+          ? []
+          : [1, 2, 3].map((i) => shotAt(i, drawn, stage === "clipped"))),
         // A picture of the person, linked to the script as its 角色图.
         ...(linked
           ? [
@@ -973,6 +981,55 @@ test("the 下一步 line and the notes on words: the time of a picture only when
     ).toBeVisible();
     await shot(`canvas-step-clips-next-${lang}.png`);
     await check(`clips with the line (${lang})`, lang);
+  }
+
+  // ---- 拆成镜头 and 拼成片: the line says what the button does, and never a time ----
+  const says: Record<string, { split: string; film: string }> = {
+    "zh-CN": {
+      split: "下一步：语言模型把旁白切成镜头，每个镜头配一段画面说明",
+      film: "下一步：在本机把片段拼成成片",
+    },
+    en: {
+      split:
+        "Next: The language model cuts the narration into shots and writes a visual description for each",
+      film: "Next: Joins the clips into the final video on this computer",
+    },
+    vi: {
+      split:
+        "Bước tiếp theo: Mô hình ngôn ngữ tách lời dẫn thành các cảnh quay và viết một mô tả hình ảnh cho mỗi cảnh",
+      film: "Bước tiếp theo: Ghép các clip thành video hoàn chỉnh ngay trên máy này",
+    },
+    ja: {
+      split:
+        "次の操作：言語モデルがナレーションをショットに分け、ショットごとに画面の説明を付けます",
+      film: "次の操作：このパソコン上でクリップをつなぎ、完成動画にします",
+    },
+    ko: {
+      split:
+        "다음 단계: 언어 모델이 내레이션을 샷으로 나누고, 샷마다 화면 설명을 하나씩 붙입니다",
+      film: "다음 단계: 이 컴퓨터에서 클립을 이어 붙여 완성 영상을 만듭니다",
+    },
+  };
+  for (const [stage, key, want] of [
+    ["unsplit", "split", "shots"],
+    ["clipped", "film", "film"],
+  ] as const) {
+    await put(stage);
+    for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+      await go("SetInterfaceLanguage", lang);
+      await open();
+      expect(await openSteps(), `${stage} ${lang}`).toEqual([want]);
+      await expect(
+        scriptCard().locator(`[data-next-line="${key}"]`),
+        `${stage} ${lang}`,
+      ).toHaveText(says[lang][key]);
+      await expect(main(), `${stage} ${lang}`).toHaveAttribute(
+        "data-next-main",
+        key === "split" ? "split" : "film",
+      );
+      await shot(`canvas-step-${key}-next-${lang}.png`);
+      await check(`${key} with the line (${lang})`, lang);
+    }
   }
   await go("SetInterfaceLanguage", "zh-CN");
   await page.reload();

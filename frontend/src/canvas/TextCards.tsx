@@ -382,7 +382,7 @@ export function TextField({
 }
 
 /**
- * The progress of a script's way (文字稿 → 镜头 → 出图 → 片段 → 成片), what is
+ * The 文字稿的步骤 of a script (写旁白 → … → 拼成片, named as on the script card), what is
  * done ticked. The 文字稿 card and the 成片 card show the same one.
  */
 export function NextSteps({ next }: { next: NextStep }) {
@@ -390,7 +390,7 @@ export function NextSteps({ next }: { next: NextStep }) {
   return (
     <ol
       className="doc-steps"
-      aria-label={t("canvas.next.progress")}
+      aria-label={t("canvas.step.list")}
       data-next-progress
       data-nodrag
     >
@@ -407,11 +407,11 @@ export function NextSteps({ next }: { next: NextStep }) {
           aria-current={s.key === next.current ? "step" : undefined}
         >
           {s.done && <CheckOutlined aria-hidden="true" />}
-          {t(`canvas.next.step.${s.key}`)}
+          {t(`canvas.step.name.${s.key}`)}
           {s.done && (
             <span className="sr-only">
               {", "}
-              {t("canvas.next.stepDone")}
+              {t("canvas.step.state.done")}
             </span>
           )}
         </li>

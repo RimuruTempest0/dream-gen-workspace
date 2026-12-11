@@ -46,6 +46,9 @@ import {
   shotsOf,
   splitFits,
   splitStatus,
+  stillMaking,
+  latestRequestFailed,
+  shotIdsWhere,
   staleScripts,
   textLines,
   unlink,
@@ -830,6 +833,55 @@ test("the shots of a script that wait for images are known from their requests",
     "h3",
   ]);
   expect(shotsMaking(cards, "other", states)).toEqual([]);
+});
+
+test("the shots whose requests fit a question are one set, whichever question", () => {
+  const cards: CanvasCard[] = [
+    script("x"),
+    shot(1, { requests: ["r-wait"] }),
+    shot(2, { requests: ["r-failed"] }),
+    shot(3, { requests: ["r-unknown"] }),
+    shot(4),
+  ];
+  const states = new Map<string, ShotImageState>([
+    [
+      "r-wait",
+      { requestID: "r-wait", state: "waiting", assetIDs: [], failed: 0 },
+    ],
+    [
+      "r-failed",
+      { requestID: "r-failed", state: "failed", assetIDs: [], failed: 2 },
+    ],
+  ]);
+  expect(
+    shotIdsWhere(cards, (s) =>
+      (s.requests ?? []).some((r) => stillMaking(states, r)),
+    ),
+  ).toEqual(new Set(["h1", "h3"]));
+  expect(
+    shotIdsWhere(cards, (s) =>
+      (s.requests ?? []).some((r) => states.get(r)?.state === "failed"),
+    ),
+  ).toEqual(new Set(["h2"]));
+  // Only shots are asked: a script card has no requests.
+  expect(shotIdsWhere(cards, () => true)).toEqual(
+    new Set(["h1", "h2", "h3", "h4"]),
+  );
+});
+
+test("a request failed only counts while it is the latest and nothing came of the shot since: a retry that went through is not a failed shot", () => {
+  const failed = (id: string) => id.startsWith("bad");
+  // The latest request failed and the shot has nothing: it failed.
+  expect(latestRequestFailed(["bad1"], false, failed)).toBe(true);
+  expect(latestRequestFailed(["ok0", "bad1"], false, failed)).toBe(true);
+  // A retry (a later request) is under way, or came through: the earlier failure is not the shot's.
+  expect(latestRequestFailed(["bad1", "wait2"], false, failed)).toBe(false);
+  // The retry succeeded and was merged away, so only the old failure is left
+  // on the shot, which now has its picture: not failed.
+  expect(latestRequestFailed(["bad1"], true, failed)).toBe(false);
+  // No requests, no failure.
+  expect(latestRequestFailed([], false, failed)).toBe(false);
+  expect(latestRequestFailed(undefined, false, failed)).toBe(false);
 });
 
 test("the time a narration takes is the same as the program's", () => {

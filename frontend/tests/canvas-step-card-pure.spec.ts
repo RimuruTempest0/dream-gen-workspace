@@ -8,10 +8,15 @@ import { STEP_KEYS, nextStepOf } from "../src/canvas/nextStep";
 import {
   canOpen,
   failedOf,
+  mainStepOf,
   nextLineOf,
   openStepOf,
   rhythmOf,
+  roundPerImage,
   scriptHead,
+  scriptLead,
+  showsTerm,
+  stepByKey,
   stepStateOf,
   toggleChoice,
 } from "../src/canvas/stepCard";
@@ -105,6 +110,53 @@ test("the first words of a text: the first few characters, whole characters, on 
   // An emoji is one character, not two halves.
   expect(scriptHead("😀😀😀😀", 2)).toBe("😀😀");
   expect(scriptHead("", 8)).toBe("");
+});
+
+test("the lead of a text says whether the rest was left out, by the same normalisation as the first words", () => {
+  expect(scriptLead("清晨的海边，风很轻。她沿着沙滩慢慢走。", 8)).toEqual({
+    head: "清晨的海边，风很",
+    cut: true,
+  });
+  // A text exactly as long as the lead is not cut; spaces and line breaks count as the one space they are shown as.
+  expect(scriptLead("你好", 8)).toEqual({ head: "你好", cut: false });
+  expect(scriptLead("一二三\n\n  四五六七", 8)).toEqual({
+    head: "一二三 四五六七",
+    cut: false,
+  });
+  expect(scriptLead("😀😀😀", 2)).toEqual({ head: "😀😀", cut: true });
+  expect(scriptLead("  ", 8)).toEqual({ head: "", cut: false });
+});
+
+test("a step is found by its key, and the step the way is at is the last one when all are done", () => {
+  const next = way(2);
+  expect(stepByKey(next, "shots")?.key).toBe("shots");
+  expect(stepByKey(next, "shots")?.done).toBe(true);
+  expect(stepByKey(next, "film")?.done).toBe(false);
+  expect(mainStepOf(next)).toBe("look");
+  expect(mainStepOf(way(0))).toBe("script");
+  expect(mainStepOf(way(6))).toBe("film");
+});
+
+test("the light line on the words a step brings: not on 写旁白, and not on 人物与画风 once a 角色图 is linked", () => {
+  expect(showsTerm("script", 0)).toBe(false);
+  expect(showsTerm("shots", 0)).toBe(true);
+  expect(showsTerm("look", 0)).toBe(true);
+  expect(showsTerm("look", 1)).toBe(false);
+  // The other steps keep theirs whatever is linked.
+  expect(showsTerm("images", 2)).toBe(true);
+  expect(showsTerm("clips", 2)).toBe(true);
+  expect(showsTerm("film", 2)).toBe(true);
+});
+
+test("a time per picture is rounded to 10 seconds under 90 seconds, else to minutes", () => {
+  expect(roundPerImage(41_000)).toEqual({ unit: "seconds", n: 40 });
+  expect(roundPerImage(45_000)).toEqual({ unit: "seconds", n: 50 });
+  expect(roundPerImage(89_000)).toEqual({ unit: "seconds", n: 90 });
+  // Never a nought: a very quick one is 10 seconds.
+  expect(roundPerImage(2_000)).toEqual({ unit: "seconds", n: 10 });
+  expect(roundPerImage(90_000)).toEqual({ unit: "minutes", n: 2 });
+  expect(roundPerImage(125_000)).toEqual({ unit: "minutes", n: 2 });
+  expect(roundPerImage(10 * 60_000)).toEqual({ unit: "minutes", n: 10 });
 });
 
 test("the rhythm line: the number asked for, else what the pace is expected to make", () => {
@@ -220,9 +272,27 @@ test("the 下一步 line of 生成片段 is the fixed saying, with no number of 
   });
 });
 
-test("there is no 下一步 line where there is no button, nor an estimate: the split, the film, work under way, a missing model, a pick to make", () => {
-  // No shots yet: the split has no estimate.
-  expect(nextLineOf(nextFor([]), 0)).toBeNull();
+test("the 下一步 line of 拆成镜头 and 拼成片 says what the button does and never a time", () => {
+  // A text with no shots: the split. A recorded time per picture is no ground for it.
+  expect(nextLineOf(nextFor([], { imageMs: 41_000 }), 0)).toEqual({
+    kind: "split",
+  });
+  // The text was changed after the split: the shots are cut again, the same line.
+  expect(nextLineOf(nextFor(four, { stale: true }), 4)).toEqual({
+    kind: "split",
+  });
+  // All clips are there and the film is not made: put together on this computer.
+  const clipped = [1, 2].map((i) => ({
+    ...withImages(i),
+    clips: [`c${i}`],
+  }));
+  expect(
+    nextLineOf(nextFor(clipped, { filmCard: true, imageMs: 41_000 }), 2),
+  ).toEqual({ kind: "film" });
+  expect(nextLineOf(nextFor(clipped), 2)).toEqual({ kind: "film" });
+});
+
+test("there is no 下一步 line where there is no button or nothing is left to do: work under way, a missing model, a pick to make, a text to write, a film made", () => {
   // Under way.
   expect(
     nextLineOf(nextFor(four, { makingImages: new Set(["h1"]) }), 4),
@@ -235,17 +305,45 @@ test("there is no 下一步 line where there is no button, nor an estimate: the 
       4,
     ),
   ).toBeNull();
+  expect(
+    nextLineOf(
+      nextFor([], { models: { llm: false, image: true, video: true } }),
+      0,
+    ),
+  ).toBeNull();
   // Shots with pictures and no pick.
   const unpicked = [1, 2].map((i) =>
     shotCard(i, { candidates: [`a${i}`, `b${i}`] }),
   );
   expect(nextLineOf(nextFor(unpicked), 2)).toBeNull();
-  // The film: no estimate.
+  // No text: the button is for writing it.
+  expect(
+    nextLineOf(
+      nextStepOf({
+        script: { ...scriptCard(), text: "" },
+        shots: [],
+        stale: false,
+        splitting: false,
+        makingImages: new Set(),
+        makingClips: new Set(),
+        filmCard: false,
+        filmMade: false,
+        models: { llm: true, image: true, video: true },
+      }),
+      0,
+    ),
+  ).toBeNull();
+  // The film is being made, or is made: the button only takes to it.
   const clipped = [1, 2].map((i) => ({
     ...withImages(i),
     clips: [`c${i}`],
   }));
-  expect(nextLineOf(nextFor(clipped, { filmCard: true }), 2)).toBeNull();
+  expect(
+    nextLineOf(nextFor(clipped, { filmCard: true, makingFilm: true }), 2),
+  ).toBeNull();
+  expect(
+    nextLineOf(nextFor(clipped, { filmCard: true, filmMade: true }), 2),
+  ).toBeNull();
 });
 
 test("the failed shots are written in the step they belong to: pictures in the step the way is at while it draws, clips in 生成片段, in the order of the shots", () => {

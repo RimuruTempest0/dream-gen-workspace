@@ -28,14 +28,18 @@ export type RailProgress = {
   description: string;
 };
 
-export function useCanvasRailProgress(): RailProgress {
-  const q = useData<CanvasProgress>(
+/** The program's answer about the canvas's current round of work: the rail's ring and the 文字稿 cards read the same one. */
+export function useCanvasProgress() {
+  return useData<CanvasProgress>(
     [CANVAS_PROGRESS_KEY],
     "CanvasProgress",
     [],
     4000,
   );
-  const data = q.data;
+}
+
+export function useCanvasRailProgress(): RailProgress {
+  const data = useCanvasProgress().data;
   // The round whose tick has been shown: the program keeps reporting a finished
   // round for a while, and it must not tick twice.
   const [dismissed, setDismissed] = useState("");

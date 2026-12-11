@@ -42,7 +42,10 @@ import {
   nextLineOf,
   openStepOf,
   rhythmOf,
-  scriptHead,
+  mainStepOf,
+  scriptLead,
+  showsTerm,
+  stepByKey,
   stepStateOf,
   toggleChoice,
   type StepChoice,
@@ -80,8 +83,7 @@ type Translate = ReturnType<typeof useI18n>["t"];
 function summaryText(t: Translate, s: StepSummary, text: string): string {
   switch (s.kind) {
     case "script": {
-      const head = scriptHead(text, HEAD_CHARS);
-      const cut = [...text.replace(/\s+/g, " ").trim()].length > HEAD_CHARS;
+      const { head, cut } = scriptLead(text, HEAD_CHARS);
       return t("canvas.step.sum.script", {
         head: head + (cut ? "…" : ""),
         count: String(s.chars),
@@ -148,13 +150,14 @@ export const ScriptDoc = memo(function ScriptDoc({
         : openStepOf(next, choice);
   // The step the way is at (the last one when all are done): the main button is in it.
   const main = next.main;
-  const mainStep: StepKey = next.current ?? "film";
+  const mainStep: StepKey = mainStepOf(next);
   // The step is open because the customer chose it (not by itself, nor for a field being written in).
   const byChoice =
     editing !== "text" && editing !== "look" && open !== mainStep;
-  const running = main.kind === "busy" && main.what === "split";
-  const hasText = !!next.steps.find((s) => s.key === "script")?.done;
-  const filmDone = !!next.steps.find((s) => s.key === "film")?.done;
+  // A split of this script is running (`run` below is the work under way, whatever it is).
+  const splitting = main.kind === "busy" && main.what === "split";
+  const hasText = !!stepByKey(next, "script")?.done;
+  const filmDone = !!stepByKey(next, "film")?.done;
   const action = main.kind === "action" ? main.action : null;
   const shots = (list: number[]) => list.join(t("canvas.next.sep"));
 
@@ -175,19 +178,19 @@ export const ScriptDoc = memo(function ScriptDoc({
       label: t(shotCount > 0 ? "canvas.script.resplit" : "canvas.script.split"),
       moreLabel: t("canvas.script.resplit"),
       run: () => ops.split(card.id),
-      disabled: running || !hasText,
+      disabled: splitting || !hasText,
     },
     draw: {
       label: t("canvas.script.drawAll"),
       moreLabel: t("canvas.script.drawMore"),
       run: () => ops.drawScript(card.id),
-      disabled: !canDraw || running,
+      disabled: !canDraw || splitting,
     },
     clips: {
       label: t("canvas.script.makeClips"),
       moreLabel: t("canvas.script.makeClips"),
       run: () => ops.makeClips(card.id),
-      disabled: !canClip || running,
+      disabled: !canClip || splitting,
     },
     film: {
       // The 成片 card is there from the split on: the button takes to it (去拼成片)
@@ -197,7 +200,7 @@ export const ScriptDoc = memo(function ScriptDoc({
       label: t(filmDone ? "canvas.script.openFilm" : "canvas.script.goFilm"),
       moreLabel: t("canvas.script.openFilm"),
       run: () => ops.makeFilm(card.id),
-      disabled: running,
+      disabled: splitting,
     },
   };
   // The other actions, without the one the main button is.
@@ -253,8 +256,8 @@ export const ScriptDoc = memo(function ScriptDoc({
   const lineText = () => {
     if (!line) return null;
     const what =
-      line.kind === "clips"
-        ? t("canvas.next.line.clips")
+      line.kind === "clips" || line.kind === "split" || line.kind === "film"
+        ? t(`canvas.next.line.${line.kind}`)
         : !line.time
           ? t("canvas.next.line.images", {
               shots: String(line.shots),
@@ -389,9 +392,8 @@ export const ScriptDoc = memo(function ScriptDoc({
   );
 
   /** The light line on the words a step brings (only in the step that is open, which is where this is called). */
-  const term = (key: StepKey) =>
-    // 人物与画风 and 角色图 are known once a 角色图 is linked.
-    key === "script" || (key === "look" && slot.images.length > 0) ? null : (
+  const term = (key: Exclude<StepKey, "script">) =>
+    showsTerm(key, slot.images.length) && (
       <p className="doc-term" data-term={key}>
         {t(`canvas.step.term.${key}`)}
       </p>
@@ -406,7 +408,7 @@ export const ScriptDoc = memo(function ScriptDoc({
       (key === "script" && editing === "text") ||
       (key === "look" && editing === "look");
     const mine = key === mainStep || writing;
-    const sum = next.steps.find((s) => s.key === key)?.summary;
+    const sum = stepByKey(next, key)?.summary;
     switch (key) {
       case "script":
         return (
@@ -485,7 +487,7 @@ export const ScriptDoc = memo(function ScriptDoc({
                 text={text}
                 // Not while a split runs; once the shots are there a change is
                 // asked about first (splitting again loses the images and clips).
-                lock={running ? "running" : null}
+                lock={splitting ? "running" : null}
                 done={shotCount > 0}
                 tab={tab}
                 onPick={(p) => ops.pace(card.id, p)}
@@ -571,14 +573,14 @@ export const ScriptDoc = memo(function ScriptDoc({
       </header>
       <ol
         className="doc-plan"
-        aria-label={t("canvas.next.progress")}
+        aria-label={t("canvas.step.list")}
         data-next-progress
       >
         {STEP_KEYS.map((key, n) => {
           const state = stepStateOf(next, key);
           const isOpen = key === open;
           const name = t(`canvas.step.name.${key}`);
-          const sum = next.steps.find((s) => s.key === key)?.summary;
+          const sum = stepByKey(next, key)?.summary;
           const summary = sum ? summaryText(t, sum, text) : "";
           // Its button: 改 on a step that is done, 展开 on the current one while
           // another is open, 收起 on the one open by choice. The step the card
