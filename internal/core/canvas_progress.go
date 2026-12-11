@@ -34,15 +34,26 @@ type FilmsProgress struct {
 	Fraction float64 `json:"fraction"`
 }
 
-// CanvasProgress is what the rail shows. State is "idle" (no round), "running"
-// (a round is under way) or "done" (the round has just ended). Round names the
-// round, so a page can tell one from the next.
-type CanvasProgress struct {
-	State  string        `json:"state"`
-	Round  string        `json:"round,omitempty"`
+// ScriptProgress is the 出图 and 片段 of one 文字稿 card in the round, counted by
+// the same rule as the whole round (CanvasProgress.Images and Clips): the card of
+// a script says only its own work.
+type ScriptProgress struct {
 	Images ProgressCount `json:"images"`
 	Clips  ProgressCount `json:"clips"`
-	Films  FilmsProgress `json:"films"`
+}
+
+// CanvasProgress is what the rail shows. State is "idle" (no round), "running"
+// (a round is under way) or "done" (the round has just ended). Round names the
+// round, so a page can tell one from the next. Scripts is the same count for each
+// script that has work in the round (by the script card's id; the images of 生成图片
+// belong to none).
+type CanvasProgress struct {
+	State   string                    `json:"state"`
+	Round   string                    `json:"round,omitempty"`
+	Images  ProgressCount             `json:"images"`
+	Clips   ProgressCount             `json:"clips"`
+	Films   FilmsProgress             `json:"films"`
+	Scripts map[string]ScriptProgress `json:"scripts,omitempty"`
 }
 
 // canvasRound is the round the service is in. pending is when canvas work was
@@ -196,17 +207,23 @@ func (w canvasWork) total() int { return len(w.images) + len(w.clips) + len(w.fi
 // snapshotLocked turns the work into the numbers the rail shows.
 func (s *Service) snapshotLocked(w canvasWork, state, round string) CanvasProgress {
 	p := CanvasProgress{State: state, Round: round}
+	// Each script is counted by the rule of the round: done is "not under way".
 	p.Images.Total = len(w.images)
 	for _, t := range w.images {
-		if !imageUnderWay(t.Status) {
+		finished := !imageUnderWay(t.Status)
+		if finished {
 			p.Images.Done++
 		}
+		p.addScript(t.ScriptID, finished, false)
 	}
 	p.Clips.Total = len(w.clips)
+	canvases := map[string]*Canvas{}
 	for _, attempts := range w.clips {
-		if !clipUnderWay(attempts) {
+		finished := !clipUnderWay(attempts)
+		if finished {
 			p.Clips.Done++
 		}
+		p.addScript(s.scriptOfClipLocked(canvases, attempts[0]), finished, true)
 	}
 	p.Films.Total = len(w.films)
 	sum := 0.0
@@ -223,6 +240,52 @@ func (s *Service) snapshotLocked(w canvasWork, state, round string) CanvasProgre
 		p.Films.Fraction = sum / float64(p.Films.Total)
 	}
 	return p
+}
+
+// add counts one more image or clip, finished or not.
+func (c *ProgressCount) add(finished bool) {
+	c.Total++
+	if finished {
+		c.Done++
+	}
+}
+
+// addScript counts an image or a clip for its script (none: it belongs to no
+// script, as the images of 生成图片).
+func (p *CanvasProgress) addScript(script string, finished bool, clip bool) {
+	if script == "" {
+		return
+	}
+	if p.Scripts == nil {
+		p.Scripts = map[string]ScriptProgress{}
+	}
+	sp := p.Scripts[script]
+	if clip {
+		sp.Clips.add(finished)
+	} else {
+		sp.Images.add(finished)
+	}
+	p.Scripts[script] = sp
+}
+
+// scriptOfClipLocked is the script card of the shot a clip request is for ("" when
+// the canvas or the shot is gone). Canvases are read once per count.
+func (s *Service) scriptOfClipLocked(canvases map[string]*Canvas, t VideoTask) string {
+	c, seen := canvases[t.CanvasID]
+	if !seen {
+		if loaded, e := s.loadCanvas(t.CanvasID); e == nil {
+			c = &loaded
+		}
+		canvases[t.CanvasID] = c
+	}
+	if c == nil {
+		return ""
+	}
+	shot, _, ok := c.shot(t.CardID)
+	if !ok {
+		return ""
+	}
+	return shot.ScriptID
 }
 
 func (s *Service) canvasProgressLocked() (CanvasProgress, error) {

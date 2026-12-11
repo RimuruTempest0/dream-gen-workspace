@@ -132,7 +132,7 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		}
 		for _, rendering := range renderings {
 			for n := 0; n < in.Count; n++ {
-				tasks = append(tasks, Task{ID: NewID(), BatchID: batch, CreatedAt: Now(), UpdatedAt: Now(), Status: "queued", Prompt: prompt, Model: model, Size: in.Size, Quality: in.Quality, References: append([]string{}, in.References...), ProjectID: in.ProjectID, Connection: c, AssetIDs: []string{}, Concept: concept, Rendering: rendering, Origin: in.origin})
+				tasks = append(tasks, Task{ID: NewID(), BatchID: batch, CreatedAt: Now(), UpdatedAt: Now(), Status: "queued", Prompt: prompt, Model: model, Size: in.Size, Quality: in.Quality, References: append([]string{}, in.References...), ProjectID: in.ProjectID, Connection: c, AssetIDs: []string{}, Concept: concept, Rendering: rendering, Origin: in.origin, ScriptID: in.script})
 			}
 		}
 	}

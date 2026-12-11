@@ -1052,6 +1052,38 @@ export namespace core {
 	        this.video = source["video"];
 	    }
 	}
+	export class ScriptProgress {
+	    images: ProgressCount;
+	    clips: ProgressCount;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScriptProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.images = this.convertValues(source["images"], ProgressCount);
+	        this.clips = this.convertValues(source["clips"], ProgressCount);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class FilmsProgress {
 	    done: number;
 	    total: number;
@@ -1088,6 +1120,7 @@ export namespace core {
 	    images: ProgressCount;
 	    clips: ProgressCount;
 	    films: FilmsProgress;
+	    scripts?: Record<string, ScriptProgress>;
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasProgress(source);
@@ -1100,6 +1133,7 @@ export namespace core {
 	        this.images = this.convertValues(source["images"], ProgressCount);
 	        this.clips = this.convertValues(source["clips"], ProgressCount);
 	        this.films = this.convertValues(source["films"], FilmsProgress);
+	        this.scripts = this.convertValues(source["scripts"], ScriptProgress, true);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2606,6 +2640,7 @@ export namespace core {
 	    language?: string;
 	    agentRunID?: string;
 	    origin?: string;
+	    scriptID?: string;
 	    planItemID?: string;
 	    refinedFrom?: string;
 	    refineInstruction?: string;
@@ -2671,6 +2706,7 @@ export namespace core {
 	        this.language = source["language"];
 	        this.agentRunID = source["agentRunID"];
 	        this.origin = source["origin"];
+	        this.scriptID = source["scriptID"];
 	        this.planItemID = source["planItemID"];
 	        this.refinedFrom = source["refinedFrom"];
 	        this.refineInstruction = source["refineInstruction"];
@@ -2846,6 +2882,7 @@ export namespace core {
 	        this.instruction = source["instruction"];
 	    }
 	}
+	
 	
 	
 	export class ShotImagePlan {

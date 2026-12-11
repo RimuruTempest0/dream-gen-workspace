@@ -61,6 +61,9 @@ type GenerateInput struct {
 	Compare bool           `json:"compare,omitempty"`
 	// origin says which page asked (originCanvas); it is set inside the program only.
 	origin string
+	// script is the 文字稿 card the images are drawn for (a shot's); it is set inside
+	// the program only and ends up in Task.ScriptID.
+	script string
 }
 type Task struct {
 	// Concept is the concept stage label the prompt was written with (0.7.18).
@@ -83,7 +86,10 @@ type Task struct {
 	AgentRunID string `json:"agentRunID,omitempty"`
 	// Origin is the page that asked for the image: "canvas" for the 画布 (the left
 	// rail counts those), empty for the others.
-	Origin     string `json:"origin,omitempty"`
+	Origin string `json:"origin,omitempty"`
+	// ScriptID is the 文字稿 card of the canvas the image was drawn for (empty for
+	// the images of 生成图片): that card counts its own work by it.
+	ScriptID   string `json:"scriptID,omitempty"`
 	PlanItemID string `json:"planItemID,omitempty"`
 	// RefinedFrom is the task whose image this attempt adjusts; RefineInstruction is the user's request.
 	RefinedFrom       string `json:"refinedFrom,omitempty"`

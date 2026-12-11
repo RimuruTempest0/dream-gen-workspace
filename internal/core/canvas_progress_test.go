@@ -325,3 +325,114 @@ func TestCanvasProgressCountsAClipBeingPreparedAsUnderWay(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+// ---- the numbers of one script (0.9.13) ----------------------------------------------
+
+// seedScriptImage is a canvas image of one script's shot (script "" is an image of
+// 生成图片, which no script owns).
+func seedScriptImage(t *testing.T, s *Service, id, status, script string) {
+	t.Helper()
+	task := Task{ID: id, Status: status, Origin: originCanvas, ScriptID: script, CreatedAt: Now(), UpdatedAt: Now(), AssetIDs: []string{}}
+	if e := s.store.Put("task", id, task); e != nil {
+		t.Fatal(e)
+	}
+}
+
+// seedShotClip is a clip request of a shot of the canvas.
+func seedShotClip(t *testing.T, s *Service, c Canvas, id, shot, status string) {
+	t.Helper()
+	v := VideoTask{ID: id, RequestID: id, CanvasID: c.ID, CardID: shot, Status: status, CreatedAt: Now(), UpdatedAt: Now()}
+	if e := s.store.Put("video_task", id, v); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func twoScriptCanvas(t *testing.T, s *Service) Canvas {
+	t.Helper()
+	c := newCanvas(t, s, "两篇文字稿")
+	c.Cards = []CanvasCard{scriptCard("s1", "一"), shotCard("h1", "s1", 1), scriptCard("s2", "二"), shotCard("h2", "s2", 1)}
+	c, e := s.SaveCanvas(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+
+// The ring counts the whole round; a script's card counts only its own work, by
+// the same rule (same round, same done and total).
+func TestCanvasProgressCountsEachScriptOnItsOwn(t *testing.T) {
+	s := testService(t)
+	c := twoScriptCanvas(t, s)
+	startRound(s)
+	seedScriptImage(t, s, "i1", "succeeded", "s1")
+	seedScriptImage(t, s, "i2", "running", "s1")
+	seedScriptImage(t, s, "i3", "running", "s2")
+	seedScriptImage(t, s, "i4", "failed", "s2")
+	seedScriptImage(t, s, "i5", "queued", "s2")
+	seedScriptImage(t, s, "g1", "running", "") // 生成图片
+	seedShotClip(t, s, c, "c1", "h1", "succeeded")
+	seedShotClip(t, s, c, "c2", "h2", "polling")
+	seedShotClip(t, s, c, "c3", "h2", "polling")
+	p := progress(t, s)
+	if p.Images != (ProgressCount{Done: 2, Total: 6}) || p.Clips != (ProgressCount{Done: 1, Total: 3}) {
+		t.Fatal("the ring:", p)
+	}
+	one, two := p.Scripts["s1"], p.Scripts["s2"]
+	if one.Images != (ProgressCount{Done: 1, Total: 2}) || one.Clips != (ProgressCount{Done: 1, Total: 1}) {
+		t.Fatal("script 1:", one)
+	}
+	if two.Images != (ProgressCount{Done: 1, Total: 3}) || two.Clips != (ProgressCount{Done: 0, Total: 2}) {
+		t.Fatal("script 2:", two)
+	}
+}
+
+// When only one script is working, its numbers are the ring's.
+func TestCanvasProgressOfTheOnlyScriptAtWorkIsTheRing(t *testing.T) {
+	s := testService(t)
+	c := twoScriptCanvas(t, s)
+	startRound(s)
+	seedScriptImage(t, s, "i1", "succeeded", "s1")
+	seedScriptImage(t, s, "i2", "running", "s1")
+	seedShotClip(t, s, c, "c1", "h1", "queued")
+	p := progress(t, s)
+	one := p.Scripts["s1"]
+	if one.Images != p.Images || one.Clips != p.Clips {
+		t.Fatal("the card and the ring differ:", one, p)
+	}
+	if _, ok := p.Scripts["s2"]; ok {
+		t.Fatal("a script with no work in the round:", p.Scripts)
+	}
+	// An image sent again stands in the place of the one it replaces, here too.
+	s.store.Put("task", "old", Task{ID: "old", Origin: originCanvas, ScriptID: "s1", Status: "unknown", AutoRetriedAs: "i2", CreatedAt: Now(), UpdatedAt: Now()})
+	if q := progress(t, s); q.Scripts["s1"].Images != q.Images {
+		t.Fatal(q)
+	}
+	// The tick of a round that has ended keeps the numbers of the scripts.
+	seedScriptImage(t, s, "i2", "succeeded", "s1")
+	seedShotClip(t, s, c, "c1", "h1", "succeeded")
+	done := progress(t, s)
+	if done.State != "done" || done.Scripts["s1"].Images != (ProgressCount{Done: 2, Total: 2}) || done.Scripts["s1"].Clips != (ProgressCount{Done: 1, Total: 1}) {
+		t.Fatal(done)
+	}
+}
+
+// The images of a shot carry the script they were drawn for, so a script's count
+// does not depend on the shot still holding the request.
+func TestShotImagesCarryTheirScript(t *testing.T) {
+	s := testService(t)
+	_, server := newImageFake(t)
+	conn := saveConnection(t, s, server.URL+"/v1")
+	c, _, _ := shotCanvas(t, s, "r-script")
+	c.ImageConnectionID = conn.ID
+	c, e := s.SaveCanvas(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e := s.GenerateShotImages(c.ID, []ShotImageRequest{{CardID: "h1", RequestID: "r-script"}})
+	if e != nil || len(got) != 1 || got[0].Error != "" {
+		t.Fatal(got, e)
+	}
+	if p := progress(t, s); p.Scripts["s1"].Images != (ProgressCount{Done: 0, Total: 2}) {
+		t.Fatal(p.Scripts)
+	}
+}

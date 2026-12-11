@@ -277,6 +277,7 @@ func (s *Service) GenerateShotImages(canvasID string, reqs []ShotImageRequest) (
 				RequestID: r.RequestID, ConnectionID: line.ConnectionID, Model: line.Model,
 				Prompts: []string{shotImagePrompt(lang, script.Look, shot.Visual)}, Count: shotImageCount,
 				References: refs, Size: line.Size, Quality: "auto", ProjectID: c.ProjectID,
+				script: script.ID,
 			})
 			if e != nil {
 				res.Error = s.errText(e)
