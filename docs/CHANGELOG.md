@@ -15,7 +15,7 @@
 
 ### 验证
 - `scripts\check.ps1` 全部通过（含 298 项纯函数单元测试）。相关画布桌面 QA（隔离数据、假模型服务）全部通过：canvas、clipboard、clips、film、group、hints、links、minimap、next、onboarding、pace、placement、progress、resplit、script、shotcount、shots、toolbar；其中 `canvas-resplit` 有一次在确认按钮淡入途中被无障碍对比度检查抓到而失败，单独重跑 9 项全部通过。
-- 全量桌面 QA：待跑。
+- 全量桌面 QA（`scripts\qa.ps1`，交互桌面、隔离数据、假模型服务）：634 项全部通过，0 失败、0 跳过、0 不稳定，用时 20.6 分钟；结果与截图在 `docs/ui-test-results.json` 与 `docs/*.png`（新增 `docs/canvas-two-scripts-split.png`）。第一次整套运行在 `canvas-shotcount` 的无障碍检查停下：本版给该用例加的“整块画布放进窗口”多等了 400 毫秒，“添加文字稿”的提示框在指针下出现又淡出，检查正好抓到半透明的文字；已照 `canvas-pace` 的做法，检查前把指针移开并等提示框消失（`canvas-shotcount` 单独 12 项通过），第二次整套运行全部通过。
 
 ## 0.9.13 · 文字稿卡改成分步卡
 
