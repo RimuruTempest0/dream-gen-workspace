@@ -452,6 +452,14 @@ test("the model gives the number on the second try: the first reply is not kept,
   expect([card.shotCount, card.shotGot]).toEqual([6, undefined]);
 });
 
+// A tooltip fading in or out under the pointer has colours between the two;
+// the accessibility check is run when none is showing.
+async function noTooltip() {
+  await page.mouse.move(2, 2);
+  await expect(
+    page.locator(".ant-tooltip:not(.ant-tooltip-hidden)"),
+  ).toHaveCount(0);
+}
 test("both appearances and the five languages, with the accessibility check", async () => {
   await fresh("镜头数-文案");
   await addScript(SCRIPT);
@@ -461,6 +469,7 @@ test("both appearances and the five languages, with the accessibility check", as
     await reopen();
     await ask("3");
     await expect(reason()).toBeVisible();
+    await noTooltip();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
@@ -529,6 +538,7 @@ test("both appearances and the five languages, with the accessibility check", as
     const text = await pace().innerText();
     if (lang !== "ja") expect(text, lang).not.toMatch(han);
     expect(text).not.toMatch(/canvas\.|\{[a-z]+\}/);
+    await noTooltip();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
