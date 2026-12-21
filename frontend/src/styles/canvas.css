@@ -2601,3 +2601,9 @@
 .draft-elapsed {
   color: var(--muted);
 }
+/* The button while the script is being split: it stays reachable (its reason is
+   read out) but does nothing. */
+.doc .doc-draft-open.ant-btn.is-busy {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

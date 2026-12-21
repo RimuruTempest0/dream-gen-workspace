@@ -23,8 +23,15 @@ let browser: Browser, page: Page, server: http.Server, root: string;
 let canvasID = "";
 const problems: string[] = [];
 
+const SCRIPT =
+  "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
+
 /** What the fake language model does with the next request to write a narration. */
-let mode: "ok" | "fail" | "slow" = "ok";
+let mode: "ok" | "fail" | "slow" | "long" = "ok";
+/** The next this many answers are markup, which the program cannot use (it asks again). */
+let badNext = 0;
+/** How long the fake takes to answer a request to split a script. */
+let splitDelay = 0;
 let asked: { text: string }[] = [];
 let answered = 0;
 const narration = (n: number) =>
@@ -120,6 +127,14 @@ async function closeDialog() {
   await page.keyboard.press("Escape");
   await expect(dialog()).toHaveCount(0);
 }
+/** Closing a window that holds a narration nobody has used asks first (any language: the yes is the last button). */
+async function closeUnused() {
+  await page.keyboard.press("Escape");
+  const confirm = page.locator(".ant-modal-confirm");
+  await expect(confirm).toBeVisible();
+  await confirm.locator(".ant-modal-confirm-btns .ant-btn-primary").click();
+  await expect(dialog()).toHaveCount(0);
+}
 
 test.beforeAll(async () => {
   server = http.createServer((req, res) => {
@@ -145,13 +160,46 @@ test.beforeAll(async () => {
             answered++;
             if (mode === "fail")
               return reply(500, { error: { message: "the model is down" } });
+            let said = narration(n);
+            if (badNext > 0) {
+              badNext--;
+              said = "# 海边的清晨\n1. 清晨很安静。";
+            } else if (mode === "long") {
+              said = `${"字".repeat(20)}。`.repeat(200);
+            }
             reply(200, {
-              content: [{ type: "text", text: narration(n) }],
+              content: [{ type: "text", text: said }],
               usage: { input_tokens: 400, output_tokens: 150 },
             });
           };
           if (mode === "slow") return void setTimeout(done, 3500);
           return done();
+        }
+        // A request to split a script: each sentence is a shot.
+        const script = text.split("文字稿：\n")[1];
+        if (script !== undefined) {
+          const parts = script.match(/[^。！？]*[。！？]”?/g) ?? [script];
+          return void setTimeout(
+            () =>
+              reply(200, {
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      look: "暖色胶片感",
+                      shots: parts
+                        .filter((p) => p.trim())
+                        .map((p) => ({
+                          narration: p.trim(),
+                          visual: `画面：${p.trim().slice(0, 8)}，镜头缓缓推进`,
+                        })),
+                    }),
+                  },
+                ],
+                usage: { input_tokens: 300, output_tokens: 200 },
+              }),
+            splitDelay,
+          );
         }
       }
       res.writeHead(404);
@@ -254,7 +302,7 @@ test("the window: an example fills the box and sends nothing, a length is a pres
     "大约 270 个字",
   );
   await expect(dialog().locator("[data-draft-cost]")).toHaveText(
-    "这会请语言模型写一次，不会生成图片或视频。",
+    "这会请语言模型写旁白，会产生少量语言模型费用。如果写回来的内容不能直接用，会自动再请求一次。不会生成图片或视频。",
   );
   // The idea is at most 200 characters.
   await idea().fill("字".repeat(260));
@@ -282,8 +330,13 @@ test("write, read, use: nothing is on the card until 用这段旁白, and one un
   expect(asked[0].text).toContain("一只流浪猫找到家");
   await expect(result()).toHaveValue(narration(1));
   await expect(dialog().locator("[data-draft-again-note]")).toContainText(
-    "重新请求一次语言模型",
+    "重新请求语言模型",
   );
+  // How long it takes to say, with the length that was chosen.
+  await expect(dialog().locator("[data-draft-read]")).toHaveText(
+    /^念出来约 \d+ 秒（选的是约 30 秒）$/,
+  );
+  await expect(dialog().locator("[data-draft-trimmed]")).toHaveCount(0);
   // The card is still empty, and the text can be changed here.
   expect(await storedText()).toBe("");
   await result().fill(narration(1) + "我们回家。");
@@ -291,6 +344,9 @@ test("write, read, use: nothing is on the card until 用这段旁白, and one un
   await dialog().locator("[data-draft-use]").click();
   await expect(dialog()).toHaveCount(0);
   await expect(scriptCard()).toContainText("第1个清晨");
+  // The narration moved the way on and shut the step that had the button: the
+  // keyboard is on the card's main button, not lost.
+  await expect(scriptCard().locator("button[data-next-main]")).toBeFocused();
   await saved();
   expect(await storedText()).toBe(narration(1) + "我们回家。");
   // The way goes on to 拆成镜头.
@@ -351,7 +407,7 @@ test("cancelling while it waits changes nothing, even when the answer comes late
   const waiting = dialog().locator("[data-draft-waiting]");
   await expect(waiting).toBeVisible();
   await expect(waiting).toContainText("语言模型正在写旁白");
-  await expect(waiting).toContainText("已等待");
+  await expect(waiting).toContainText("已用");
   // No percentage, and the keyboard is on 取消.
   await expect(waiting).not.toContainText("%");
   await expect(dialog().locator("[data-draft-cancel]")).toBeFocused();
@@ -379,7 +435,7 @@ test("cancelling while it waits changes nothing, even when the answer comes late
   expect(await storedText()).toBe(text);
 });
 
-test("a failure is said in the window and stays until the next try; the card is unchanged", async () => {
+test("a failure is said in the window once and stays until the next try; the card is unchanged", async () => {
   mode = "fail";
   const text = await storedText();
   await openDialog();
@@ -387,7 +443,8 @@ test("a failure is said in the window and stays until the next try; the card is 
   await write().click();
   const error = dialog().locator("[data-draft-error]");
   await expect(error).toBeVisible();
-  await expect(error).toContainText("没能写出旁白");
+  // One message: no title that says the same thing again.
+  await expect(error.locator(".ant-alert-description")).toHaveCount(0);
   const said = (await error.innerText()).trim();
   expect(said.length).toBeGreaterThan(8);
   // Still there a moment later, with the idea kept.
@@ -401,17 +458,164 @@ test("a failure is said in the window and stays until the next try; the card is 
   await write().click();
   await expect(result()).toBeVisible();
   await expect(dialog().locator("[data-draft-error]")).toHaveCount(0);
-  await closeDialog();
+  // Writing again fails while a result is shown: the result stays, the failure is above it.
+  const shown = await result().inputValue();
+  mode = "fail";
+  await dialog().locator("[data-draft-again]").click();
+  await expect(error).toBeVisible();
+  await expect(result()).toHaveValue(shown);
+  await expect(dialog().locator("[data-draft-use]")).toBeEnabled();
+  mode = "ok";
+  await dialog().locator("[data-draft-again]").click();
+  await expect(error).toHaveCount(0);
+  await expect(result()).not.toHaveValue(shown);
+  await closeUnused();
   expect(await storedText()).toBe(text);
+});
+
+test("an answer the program cannot use is asked for once more, and the window says what it costs", async () => {
+  mode = "ok";
+  const text = await storedText();
+  const before = asked.length;
+  badNext = 1;
+  await openDialog();
+  await dialog().locator('[data-draft-example="2"]').click();
+  await expect(dialog().locator("[data-draft-cost]")).toContainText(
+    "会自动再请求一次",
+  );
+  await write().click();
+  await expect(result()).toBeVisible();
+  expect(asked.length).toBe(before + 2);
+  expect(asked[before + 1].text).toContain("你上一次的回复有问题");
+  expect(asked[before].text).not.toContain("你上一次");
+  await expect(dialog().locator("[data-draft-error]")).toHaveCount(0);
+  // Two bad answers in a row: it says so once, and the card is unchanged.
+  await dialog().locator("[data-draft-back]").click();
+  const confirm = page.locator(".ant-modal-confirm");
+  await expect(confirm).toContainText("这段旁白还没用上，确定不要了吗？");
+  await confirm.getByRole("button", { name: "不要了" }).click();
+  await expect(idea()).toBeVisible();
+  badNext = 2;
+  await write().click();
+  const error = dialog().locator("[data-draft-error]");
+  await expect(error).toBeVisible();
+  await expect(error).toContainText("文字稿没有改动");
+  expect(asked.length).toBe(before + 4);
+  expect(await storedText()).toBe(text);
+  badNext = 0;
+  await closeDialog();
+});
+
+test("a narration over the limit of a script is cut at a sentence end, and the window says so", async () => {
+  mode = "long";
+  await openDialog();
+  await dialog().locator('[data-draft-example="1"]').click();
+  await write().click();
+  await expect(result()).toBeVisible();
+  await expect(dialog().locator("[data-draft-trimmed]")).toHaveText(
+    "旁白超过了文字稿的字数上限，已在句子结尾处截短。",
+  );
+  const cut = await result().inputValue();
+  expect([...cut].length).toBeLessThanOrEqual(3000);
+  expect(cut.endsWith("。")).toBe(true);
+  // How long it takes to say is the canvas's own estimate: it runs long, and says so.
+  await expect(dialog().locator("[data-draft-read]")).toHaveText(
+    /^念出来约 \d{3,} 秒（选的是约 30 秒）$/,
+  );
+  // A text edited by hand is no longer the one that was cut.
+  await result().fill("改短的旁白。");
+  await expect(dialog().locator("[data-draft-trimmed]")).toHaveCount(0);
+  mode = "ok";
+  await closeUnused();
+});
+
+test("closing a window that holds a narration asks first, and keeps it when the answer is no", async () => {
+  mode = "ok";
+  const text = await storedText();
+  await openDialog();
+  await dialog().locator('[data-draft-example="3"]').click();
+  await write().click();
+  await expect(result()).toBeVisible();
+  const kept = await result().inputValue();
+  const confirm = page.locator(".ant-modal-confirm");
+  // Escape, and the 取消 button, both ask.
+  await page.keyboard.press("Escape");
+  await expect(confirm).toContainText("这段旁白还没用上，确定不要了吗？");
+  await confirm.getByRole("button", { name: "取消" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(result()).toHaveValue(kept);
+  await dialog()
+    .getByRole("button", { name: "取消", exact: true })
+    .last()
+    .click();
+  await expect(confirm).toContainText("这段旁白还没用上，确定不要了吗？");
+  await confirm.getByRole("button", { name: "不要了" }).click();
+  await expect(dialog()).toHaveCount(0);
+  await expect(openButton()).toBeFocused();
+  expect(await storedText()).toBe(text);
+  // With nothing to lose it closes at once.
+  await openDialog();
+  await expect(idea()).toBeFocused();
+  await closeDialog();
+});
+
+test("the window is the card's: it stays when the step that has the button shuts, and the narration moves the way on with the keyboard kept", async () => {
+  mode = "slow";
+  await openScriptStep();
+  await openDialog();
+  await dialog().locator('[data-draft-example="2"]').click();
+  await write().click();
+  await expect(dialog().locator("[data-draft-waiting]")).toBeVisible();
+  // The way moves on while it waits (a picture or a clip finishing does this):
+  // the step body goes, the window and its request do not.
+  await page.evaluate(() => {
+    (
+      document.querySelector(
+        '[data-step="script"] [data-step-toggle]',
+      ) as HTMLElement
+    ).click();
+  });
+  await expect(scriptCard().locator('[data-step-body="script"]')).toHaveCount(
+    0,
+  );
+  await expect(dialog()).toBeVisible();
+  await expect(dialog().locator("[data-draft-waiting]")).toBeVisible();
+  await expect(result()).toBeVisible({ timeout: 8000 });
+  mode = "ok";
+  await dialog().locator("[data-draft-use]").click();
+  const confirm = page.locator(".ant-modal-confirm");
+  await expect(confirm).toContainText("替换现在的旁白？");
+  await confirm.getByRole("button", { name: "替换" }).click();
+  await expect(dialog()).toHaveCount(0);
+  // The step with the button is shut, so the keyboard goes to the main button.
+  await expect(scriptCard().locator("button[data-next-main]")).toBeFocused();
+  await saved();
+  expect(await storedText()).toContain("它等了很久");
 });
 
 test("the keyboard does all of it, and a key in the window is not a key on the canvas", async () => {
   mode = "ok";
   const cards = await go<{ cards: unknown[] }>("GetCanvas", canvasID);
+  await openScriptStep();
+  // Select the card (it is what Delete would take away), then use the button by keyboard.
+  await scriptCard().locator(".doc-head").click();
+  await expect(scriptCard()).toHaveClass(/is-selected/);
   await openButton().focus();
   await page.keyboard.press("Enter");
   await expect(dialog()).toBeVisible();
   await expect(idea()).toBeFocused();
+  // The card is selected: Delete, Backspace and Ctrl+Z in the window are not the canvas's.
+  await dialog().locator("[data-draft-length]").first().focus();
+  const text = await storedText();
+  for (const key of ["Delete", "Backspace", "Control+z", "Control+y"])
+    await page.keyboard.press(key);
+  await page.waitForTimeout(600);
+  await expect(scriptCard()).toHaveCount(1);
+  expect(await storedText()).toBe(text);
+  expect(
+    (await go<{ cards: unknown[] }>("GetCanvas", canvasID)).cards.length,
+  ).toBe(cards.cards.length);
+  await idea().focus();
   // Letters that are shortcuts on the canvas are letters here.
   await page.keyboard.type("Delete 一个关于海边的 z", { delay: 5 });
   await expect(idea()).toHaveValue("Delete 一个关于海边的 z");
@@ -453,7 +657,7 @@ test("the keyboard does all of it, and a key in the window is not a key on the c
   await page.keyboard.press("Escape");
   await expect(confirm).toHaveCount(0);
   await expect(dialog()).toBeVisible();
-  await closeDialog();
+  await closeUnused();
   await expect(openButton()).toBeFocused();
   // The canvas did not lose a card or move.
   const now = await go<{ cards: unknown[] }>("GetCanvas", canvasID);
@@ -480,12 +684,12 @@ test("both appearances and two languages, with the accessibility check, and the 
       idea: "Bạn muốn làm video về điều gì?",
     },
     ja: {
-      open: "書くのを手伝って",
+      open: "書いてもらう",
       write: "ナレーションを書く",
       idea: "どんな動画を作りたいですか？",
     },
     ko: {
-      open: "작성 도와주세요",
+      open: "도움받아 쓰기",
       write: "내레이션 쓰기",
       idea: "어떤 영상을 만들고 싶으세요?",
     },
@@ -538,7 +742,7 @@ test("both appearances and two languages, with the accessibility check, and the 
       await dialog().screenshot({
         path: path.join(docs, `canvas-draft-result-${lang}.png`),
       });
-    await closeDialog();
+    await closeUnused();
     await expect(openButton()).toBeFocused();
     await fits(`after the window in ${lang}`);
   }
@@ -547,4 +751,78 @@ test("both appearances and two languages, with the accessibility check, and the 
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   expect(problems).toEqual([]);
+});
+
+test("while the script is being split the button says why and does nothing, and a narration cannot be put on it", async () => {
+  mode = "ok";
+  splitDelay = 6000;
+  const c = await go<{ id: string }>("CreateCanvas", "拆镜头时的画布");
+  canvasID = c.id;
+  await openEditor();
+  await page.getByRole("button", { name: "添加文字稿" }).click();
+  await scriptCard().locator("textarea").fill(SCRIPT);
+  await page.keyboard.press("Escape");
+  await saved();
+  // A narration is in the window ...
+  await openScriptStep();
+  await openDialog();
+  await dialog().locator('[data-draft-example="1"]').click();
+  await write().click();
+  await expect(result()).toBeVisible();
+  // ... and the script is split meanwhile (the main button is in the step that
+  // shows when 写旁白 is shut; the window is above the card, so this goes round it).
+  await page.evaluate(() => {
+    (
+      document.querySelector(
+        '[data-step="script"] [data-step-toggle]',
+      ) as HTMLElement
+    ).click();
+  });
+  await page.evaluate(() => {
+    (
+      document.querySelector('button[data-next-main="split"]') as HTMLElement
+    ).click();
+  });
+  const confirm = page.locator(".ant-modal-confirm");
+  await expect(confirm).toContainText("拆成镜头？");
+  await confirm.getByRole("button", { name: "拆成镜头" }).click();
+  await expect(scriptCard().locator('[data-next-main="busy"]')).toBeVisible();
+  // The card refuses the narration: the window stays, says so, and keeps it.
+  await dialog().locator("[data-draft-use]").click();
+  await expect(confirm).toContainText("替换现在的旁白？");
+  await confirm.getByRole("button", { name: "替换" }).click();
+  await expect(confirm).toHaveCount(0);
+  const refused = dialog().locator("[data-draft-refused]");
+  await expect(refused).toContainText("正在拆镜头");
+  await expect(dialog()).toBeVisible();
+  await expect(result()).not.toHaveValue("");
+  expect(await storedText()).toBe(SCRIPT);
+  await closeUnused();
+  // The button stays where it is, reachable by keyboard, with the reason read out, and does nothing.
+  await openScriptStep();
+  const button = openButton();
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await button.focus();
+  await expect(button).toBeFocused();
+  const reason = await button.getAttribute("aria-describedby");
+  expect(reason).toBeTruthy();
+  await expect(page.locator(`[id="${reason}"]`)).toHaveText(
+    "正在拆镜头，等拆完再写旁白",
+  );
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  await expect(dialog()).toHaveCount(0);
+  await fits("the button while the script is split");
+  // When the split is done the button works again (the step shuts by itself as
+  // the way moves on, so it is opened again).
+  await expect(async () => {
+    await openScriptStep();
+    await expect(openButton()).not.toHaveAttribute("aria-disabled", "true", {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 25000 });
+  await openDialog();
+  await expect(idea()).toBeFocused();
+  await closeDialog();
+  splitDelay = 0;
 });

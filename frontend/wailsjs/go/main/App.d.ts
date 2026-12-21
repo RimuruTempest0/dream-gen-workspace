@@ -98,7 +98,7 @@ export function DeveloperMode():Promise<core.DeveloperModeState>;
 
 export function DismissSplit(arg1:string):Promise<void>;
 
-export function DraftNarration(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+export function DraftNarration(arg1:string,arg2:string,arg3:string,arg4:string):Promise<core.DraftResult>;
 
 export function EstimateSuite(arg1:string,arg2:string,arg3:string,arg4:number):Promise<core.SuiteEstimate>;
 

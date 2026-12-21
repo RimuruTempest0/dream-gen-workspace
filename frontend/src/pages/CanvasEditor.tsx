@@ -2680,11 +2680,11 @@ function Editor({
   // step of its own (what was being typed there is over). Not while the script is
   // being split: its words are what the shots are cut from.
   const setScriptText = useCallback(
-    (id: string, text: string) => {
+    (id: string, text: string): boolean => {
       const d = hist.current.present;
       const card = d.cards.find((c) => c.id === id);
-      if (!card || !isScript(card) || splitsRef.current.has(id)) return;
-      if ((card.text ?? "") === text) return;
+      if (!card || !isScript(card) || splitsRef.current.has(id)) return false;
+      if ((card.text ?? "") === text) return true;
       editSession.current = "";
       setEditing((cur) => (cur && cur.id === id ? null : cur));
       change({
@@ -2692,6 +2692,7 @@ function Editor({
         cards: d.cards.map((c) => (c.id === id ? { ...card, text } : c)),
       });
       setAnnouncement(t("canvas.draft.say.applied"));
+      return true;
     },
     [change, t],
   );

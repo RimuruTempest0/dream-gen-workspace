@@ -58,8 +58,11 @@ export type CardOps = {
   startEdit: (id: string, field: Field) => void;
   change: (id: string, field: Field, value: string) => void;
   endEdit: (id: string, field: Field, escape: boolean) => void;
-  /** Put a whole text on a 文字稿 card in one undo step (帮我写旁白). */
-  setText: (id: string, text: string) => void;
+  /**
+   * Put a whole text on a 文字稿 card in one undo step (帮我写旁白). False when it
+   * cannot be done now (the script is being split); true when it is on the card.
+   */
+  setText: (id: string, text: string) => boolean;
   split: (id: string) => void;
   /** Set the 镜头节奏 of a 文字稿 card (one undo step). */
   pace: (id: string, pace: Pace) => void;

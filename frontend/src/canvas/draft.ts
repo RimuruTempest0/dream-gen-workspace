@@ -4,7 +4,7 @@
 // reducer, so what a cancelled or late answer does is tested without a window.
 // The request itself is made in Go (internal/core/canvas_draft.go), which keeps
 // the same three lengths and the same reading speeds.
-import { SCRIPT_MAX } from "./script";
+import { SCRIPT_MAX, narrationSeconds } from "./script";
 
 /** How many characters the idea may have (the same as the program's). */
 export const DRAFT_IDEA_MAX = 200;
@@ -31,27 +31,110 @@ export function draftSeconds(length: DraftLength): number {
   return DRAFT_LENGTHS.find((l) => l.key === length)!.seconds;
 }
 
-/** Whether a text is written in Chinese, Japanese or Korean (counted in characters, not words). */
-export function isCjkText(text: string): boolean {
-  return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
-    text,
-  );
+/** The language of an idea, as the program names it ("" when it cannot be told). */
+export type DraftLanguage =
+  | "zh"
+  | "Japanese"
+  | "Korean"
+  | "Vietnamese"
+  | "English"
+  | "";
+
+// Letters no other Latin-script language uses (vietnameseOnly in video.go).
+const VIETNAMESE_ONLY = "ăđơưĩũạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ";
+
+/**
+ * The language an idea is written in, the same decision as draftLanguage in
+ * internal/core/canvas_draft.go (the tests of both use the same cases): the
+ * script with the larger share wins, a Chinese, Japanese or Korean character
+ * weighing as two letters; the Han characters of an idea with no kana or hangul
+ * are Japanese in the Japanese interface and Chinese otherwise (`ui` is the
+ * interface language); a tie, or no letters, names no language.
+ */
+export function draftLanguage(idea: string, ui: string): DraftLanguage {
+  let han = 0;
+  let kana = 0;
+  let hangul = 0;
+  let latin = 0;
+  let ascii = 0;
+  let vi = 0;
+  for (const r of idea.toLowerCase()) {
+    if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(r)) kana++;
+    else if (/\p{Script=Hangul}/u.test(r)) hangul++;
+    else if (/\p{Script=Han}/u.test(r)) han++;
+    else if (/\p{L}/u.test(r)) {
+      latin++;
+      if (r.charCodeAt(0) < 128) ascii++;
+      else if (VIETNAMESE_ONLY.includes(r)) vi++;
+    }
+  }
+  let ja = 0;
+  let ko = 0;
+  let zh = 0;
+  if (kana > 0) ja = 2 * (kana + han);
+  else if (hangul > 0) ko = 2 * (hangul + han);
+  else if (han > 0 && ui === "ja") ja = 2 * han;
+  else zh = 2 * han;
+  let best = latin;
+  let name: DraftLanguage = "";
+  if (latin > 0) {
+    if (vi > 0) name = "Vietnamese";
+    else if (ascii === latin) name = "English";
+  }
+  let tie = false;
+  for (const [n, lang] of [
+    [ja, "Japanese"],
+    [ko, "Korean"],
+    [zh, "zh"],
+  ] as const) {
+    if (n > best) {
+      best = n;
+      name = lang;
+      tie = false;
+    } else if (n === best && n > 0) tie = true;
+  }
+  return tie ? "" : name;
+}
+
+/**
+ * The language a length is counted in: the idea's, and while there is no idea
+ * yet, the interface's (so the hint under the lengths is right before typing).
+ */
+export function draftCountLanguage(idea: string, ui: string): DraftLanguage {
+  if (idea.trim() === "") {
+    switch (ui) {
+      case "zh-CN":
+        return "zh";
+      case "ja":
+        return "Japanese";
+      case "ko":
+        return "Korean";
+      case "vi":
+        return "Vietnamese";
+      default:
+        return "English";
+    }
+  }
+  return draftLanguage(idea, ui);
 }
 
 /**
  * What a length asks for: that many characters (Chinese, Japanese, Korean) or
- * words (any other), at the speeds the canvas estimates a shot with. `cjk` says
- * which: it is the idea's language, or the interface language while there is no
- * idea yet.
+ * words (any other), at the speeds the canvas estimates a shot with.
  */
 export function draftTarget(
   length: DraftLength,
-  cjk: boolean,
+  lang: DraftLanguage,
 ): { count: number; unit: "characters" | "words" } {
   const seconds = draftSeconds(length);
-  return cjk
+  return lang === "zh" || lang === "Japanese" || lang === "Korean"
     ? { count: Math.round(seconds * CJK_PER_SECOND), unit: "characters" }
     : { count: Math.round(seconds * WORDS_PER_SECOND), unit: "words" };
+}
+
+/** How many seconds a narration takes to say aloud (the canvas's own estimate, whole seconds). */
+export function readingSeconds(text: string): number {
+  return Math.max(1, Math.round(narrationSeconds(text)));
 }
 
 /** The idea as it is sent: trimmed. */
@@ -83,16 +166,23 @@ export function newDraftRequestID(): string {
  * form: the idea is being written (error: the last try failed, said until the
  * next one). waiting: asked at `at` (the time, in ms); `prior` is the narration
  * the customer already had in the window and asked to write again, which stays
- * if this one fails or is cancelled. result: the narration, which can be edited.
+ * if this one fails or is cancelled. result: the narration, which can be edited
+ * (`trimmed`: it was cut at a sentence end to fit a 文字稿).
  */
 export type DraftState =
   | { kind: "form"; error?: string }
-  | { kind: "waiting"; id: string; at: number; prior: string }
-  | { kind: "result"; text: string; error?: string };
+  | {
+      kind: "waiting";
+      id: string;
+      at: number;
+      prior: string;
+      priorTrimmed: boolean;
+    }
+  | { kind: "result"; text: string; trimmed: boolean; error?: string };
 
 export type DraftAction =
   | { type: "start"; id: string; at: number }
-  | { type: "answer"; id: string; text: string }
+  | { type: "answer"; id: string; text: string; trimmed: boolean }
   | { type: "fail"; id: string; error: string }
   | { type: "cancel"; id: string }
   | { type: "edit"; text: string }
@@ -117,21 +207,29 @@ export function draftReducer(
         id: action.id,
         at: action.at,
         prior: state.kind === "result" ? state.text : "",
+        priorTrimmed: state.kind === "result" && state.trimmed,
       };
     case "answer":
       if (state.kind !== "waiting" || state.id !== action.id) return state;
-      return { kind: "result", text: action.text };
+      return { kind: "result", text: action.text, trimmed: action.trimmed };
     case "fail":
       if (state.kind !== "waiting" || state.id !== action.id) return state;
       return state.prior
-        ? { kind: "result", text: state.prior, error: action.error }
+        ? {
+            kind: "result",
+            text: state.prior,
+            trimmed: state.priorTrimmed,
+            error: action.error,
+          }
         : { kind: "form", error: action.error };
     case "cancel":
       if (state.kind !== "waiting" || state.id !== action.id) return state;
-      return state.prior ? { kind: "result", text: state.prior } : DRAFT_FORM;
+      return state.prior
+        ? { kind: "result", text: state.prior, trimmed: state.priorTrimmed }
+        : DRAFT_FORM;
     case "edit":
       return state.kind === "result"
-        ? { kind: "result", text: action.text }
+        ? { kind: "result", text: action.text, trimmed: false }
         : state;
     case "back":
       return state.kind === "result" ? DRAFT_FORM : state;

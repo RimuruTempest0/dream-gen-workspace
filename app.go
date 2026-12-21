@@ -391,9 +391,10 @@ func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
 func (a *App) DismissSplit(id string) error { return a.service.DismissSplit(id) }
 
 // 帮我写旁白 (0.9.15; internal/core/canvas_draft.go): the 语言模型 writes a narration for
-// an idea ("short", "medium" or "long"). The text is returned and nothing is stored;
+// an idea ("short", "medium" or "long"). The text is returned (and whether it was cut to
+// fit a 文字稿) and nothing is stored;
 // requestID names the request so CancelDraftNarration can stop it.
-func (a *App) DraftNarration(canvasID, idea, length, requestID string) (string, error) {
+func (a *App) DraftNarration(canvasID, idea, length, requestID string) (core.DraftResult, error) {
 	return a.service.DraftNarration(canvasID, idea, length, requestID)
 }
 func (a *App) CancelDraftNarration(requestID string) { a.service.CancelDraftNarration(requestID) }

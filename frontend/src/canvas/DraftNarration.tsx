@@ -1,20 +1,23 @@
 // 帮我写旁白 (0.9.15): the button in the step 写旁白 of a 文字稿 card and the small
 // window it opens. The customer says in a sentence what the video is about (or
-// taps an example), chooses how long, and the 语言模型 writes a narration. It is
+// clicks an example), chooses how long, and the 语言模型 writes a narration. It is
 // shown in the window, where it can be edited; the card is only changed when the
 // customer presses 用这段旁白 (and, when the card has words already, agrees to
 // replace them). The request is made in the program (DraftNarration) and can be
 // cancelled; the rules of the window's state are draft.ts's.
 //
-// The window is opened from inside a card, but it is not the card's: its pointer
-// and key events stop here, so a press or a key in it is never a press or a key
-// on the canvas (no pan, no selection, no shortcut).
+// The button lives in the step's body, but the window is the card's (ScriptDoc
+// mounts it): a step body closes when the way moves on, and the window, with a
+// request in it, must not go with it. Its pointer and key events stop here, so a
+// press or a key in it is never a press or a key on the canvas (no pan, no
+// selection, no shortcut).
 import {
   useEffect,
   useReducer,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
   type SyntheticEvent,
 } from "react";
 import { Link } from "react-router-dom";
@@ -34,41 +37,48 @@ import {
   DRAFT_FORM,
   DRAFT_IDEA_MAX,
   DRAFT_LENGTHS,
+  draftCountLanguage,
   draftReducer,
+  draftSeconds,
   draftTarget,
   ideaOf,
   ideaProblem,
-  isCjkText,
   narrationUsable,
   newDraftRequestID,
+  readingSeconds,
   type DraftLength,
 } from "./draft";
 
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
-export function DraftNarration({
-  canvasID,
-  text,
+/** What the program answers: the narration, and whether it was cut to fit a 文字稿. */
+type DraftAnswer = { text: string; trimmed: boolean };
+
+/**
+ * What the step 写旁白 shows beside the count of its text: the button that opens
+ * the window, or (with no 语言模型 to ask) the way to add one. While the script is
+ * being split the button stays where it is (a keyboard can reach it) but does
+ * nothing, and says why to a screen reader.
+ */
+export function DraftEntry({
+  cardID,
   llm,
   busy,
   tab,
-  onApply,
+  buttonRef,
+  onOpen,
 }: {
-  canvasID: string;
-  /** The words the card has now (a replacement is asked about first). */
-  text: string;
+  cardID: string;
   /** A 语言模型 can work (the card says where to add one when not). */
   llm: boolean;
   /** The card is being split: its words are not to change now. */
   busy: boolean;
   /** The tab index the card gives its buttons. */
   tab: number;
-  /** Put the narration on the card (one undo step). */
-  onApply: (text: string) => void;
+  buttonRef: Ref<HTMLButtonElement>;
+  onOpen: () => void;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
   if (!llm)
     return (
       <Link
@@ -81,76 +91,133 @@ export function DraftNarration({
         {t("canvas.next.model.llm")}
       </Link>
     );
+  const reason = `${cardID}-draft-reason`;
   return (
     <>
       <Button
-        ref={button}
+        ref={buttonRef}
         size="small"
-        className="doc-draft-open"
+        className={`doc-draft-open${busy ? " is-busy" : ""}`}
         icon={<BulbOutlined aria-hidden="true" />}
-        disabled={busy}
+        aria-disabled={busy || undefined}
+        aria-describedby={busy ? reason : undefined}
         title={busy ? t("canvas.draft.busy") : undefined}
         tabIndex={tab}
         data-nodrag
         data-draft-open
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (!busy) onOpen();
+        }}
       >
         {t("canvas.draft.open")}
       </Button>
-      {/* A window opened from a card still belongs to the card in React's tree:
-          this keeps what happens in it from reaching the canvas. */}
-      <div
-        style={{ display: "contents" }}
-        data-nodrag
-        onPointerDown={stop}
-        onPointerMove={stop}
-        onPointerUp={stop}
-        onPointerCancel={stop}
-        onPointerOver={stop}
-        onMouseDown={stop}
-        onClick={stop}
-        onDoubleClick={stop}
-        onKeyDown={stop}
-        onKeyUp={stop}
-      >
-        <Modal
-          open={open}
-          title={t("canvas.draft.title")}
-          onCancel={() => setOpen(false)}
-          footer={null}
-          width={520}
-          maskClosable={false}
-          destroyOnHidden
-          afterClose={() => button.current?.focus({ preventScroll: true })}
-        >
-          <DraftForm
-            canvasID={canvasID}
-            cardText={text}
-            onClose={() => setOpen(false)}
-            onApply={onApply}
-          />
-        </Modal>
-      </div>
+      {busy && (
+        <span className="sr-only" id={reason}>
+          {t("canvas.draft.busy")}
+        </span>
+      )}
     </>
+  );
+}
+
+/**
+ * The window. `onApply` puts the narration on the card and says whether it
+ * could (it cannot while the script is being split); `onClose(applied)` is the
+ * page's cue to close it, and `afterClose` that it has closed.
+ */
+export function DraftWindow({
+  open,
+  canvasID,
+  cardText,
+  onApply,
+  onClose,
+  afterClose,
+}: {
+  open: boolean;
+  canvasID: string;
+  /** The words the card has now (a replacement is asked about first). */
+  cardText: string;
+  onApply: (text: string) => boolean;
+  onClose: (applied: boolean) => void;
+  afterClose: () => void;
+}) {
+  const { t } = useI18n();
+  const actions = useActions();
+  // Whether the window holds a narration the customer has not used (the form says).
+  const unused = useRef(false);
+  // Closing it throws such a narration away, which may have been paid for: ask once.
+  const requestClose = () => {
+    if (!unused.current) return onClose(false);
+    actions.confirm(
+      t("canvas.draft.discardTitle"),
+      t("canvas.draft.discardBody"),
+      async () => onClose(false),
+      true,
+      t("canvas.draft.discardOk"),
+    );
+  };
+  return (
+    // A window opened from a card still belongs to the card in React's tree:
+    // this keeps what happens in it from reaching the canvas.
+    <div
+      style={{ display: "contents" }}
+      data-nodrag
+      onPointerDown={stop}
+      onPointerMove={stop}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onPointerOver={stop}
+      onMouseDown={stop}
+      onClick={stop}
+      onDoubleClick={stop}
+      onKeyDown={stop}
+      onKeyUp={stop}
+    >
+      <Modal
+        open={open}
+        title={t("canvas.draft.title")}
+        onCancel={requestClose}
+        footer={null}
+        width={520}
+        maskClosable={false}
+        destroyOnHidden
+        afterClose={afterClose}
+      >
+        <DraftForm
+          canvasID={canvasID}
+          cardText={cardText}
+          unused={unused}
+          onRequestClose={requestClose}
+          onApply={onApply}
+          onApplied={() => onClose(true)}
+        />
+      </Modal>
+    </div>
   );
 }
 
 function DraftForm({
   canvasID,
   cardText,
-  onClose,
+  unused,
+  onRequestClose,
   onApply,
+  onApplied,
 }: {
   canvasID: string;
   cardText: string;
-  onClose: () => void;
-  onApply: (text: string) => void;
+  unused: { current: boolean };
+  onRequestClose: () => void;
+  onApply: (text: string) => boolean;
+  onApplied: () => void;
 }) {
   const { t, lang } = useI18n();
   const actions = useActions();
   const [idea, setIdea] = useState("");
   const [length, setLength] = useState<DraftLength>(DEFAULT_DRAFT_LENGTH);
   const [ideaMissing, setIdeaMissing] = useState(false);
+  // The card refused the narration (its script is being split).
+  const [refused, setRefused] = useState(false);
   const [state, dispatch] = useReducer(draftReducer, DRAFT_FORM);
   const live = useRef(state);
   live.current = state;
@@ -160,6 +227,14 @@ function DraftForm({
   const cancelButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   const waiting = state.kind === "waiting";
+  unused.current =
+    state.kind === "result" || (state.kind === "waiting" && !!state.prior);
+  useEffect(
+    () => () => {
+      unused.current = false;
+    },
+    [unused],
+  );
 
   // The window takes the keyboard when it has opened: the words come first.
   useEffect(() => {
@@ -199,17 +274,23 @@ function DraftForm({
       return;
     }
     setIdeaMissing(false);
+    setRefused(false);
     const id = newDraftRequestID();
     dispatch({ type: "start", id, at: Date.now() });
     try {
-      const reply = await call<string>(
+      const reply = await call<DraftAnswer>(
         "DraftNarration",
         canvasID,
         ideaOf(idea),
         length,
         id,
       );
-      dispatch({ type: "answer", id, text: reply });
+      dispatch({
+        type: "answer",
+        id,
+        text: reply.text,
+        trimmed: !!reply.trimmed,
+      });
     } catch (e) {
       dispatch({ type: "fail", id, error: canvasErrorText(e) });
     }
@@ -224,8 +305,10 @@ function DraftForm({
     if (state.kind !== "result" || !narrationUsable(state.text)) return;
     const narration = state.text.trim();
     const put = () => {
-      onApply(narration);
-      onClose();
+      // The card can refuse (its script is being split): the window stays, and
+      // says so, with the narration in it.
+      if (onApply(narration)) onApplied();
+      else setRefused(true);
     };
     if (cardText.trim())
       actions.confirm(
@@ -237,11 +320,21 @@ function DraftForm({
       );
     else put();
   }
+  /** Back to the idea: throws a narration away, so it is asked first. */
+  function back() {
+    actions.confirm(
+      t("canvas.draft.discardTitle"),
+      t("canvas.draft.discardBody"),
+      async () => {
+        setRefused(false);
+        dispatch({ type: "back" });
+      },
+      true,
+      t("canvas.draft.discardOk"),
+    );
+  }
 
-  const cjk = idea.trim()
-    ? isCjkText(idea)
-    : lang === "zh-CN" || lang === "ja" || lang === "ko";
-  const target = draftTarget(length, cjk);
+  const target = draftTarget(length, draftCountLanguage(idea, lang));
   const problem = ideaProblem(idea);
   const result = state.kind === "result" ? state : null;
 
@@ -261,9 +354,17 @@ function DraftForm({
             <Alert
               type="error"
               showIcon
-              message={t("canvas.draft.failedTitle")}
-              description={result.error}
+              message={result.error}
               data-draft-error
+            />
+          )}
+          {refused && (
+            <Alert
+              type="warning"
+              showIcon
+              role="alert"
+              message={t("canvas.draft.applyBusy")}
+              data-draft-refused
             />
           )}
           <div>
@@ -278,22 +379,37 @@ function DraftForm({
               maxLength={SCRIPT_MAX}
               aria-describedby="draft-result-note"
               data-draft-result
-              onChange={(e) => dispatch({ type: "edit", text: e.target.value })}
+              onChange={(e) => {
+                setRefused(false);
+                dispatch({ type: "edit", text: e.target.value });
+              }}
             />
             <p className="draft-note" id="draft-result-note">
-              {t("canvas.draft.resultNote")}{" "}
+              <span data-draft-read>
+                {t("canvas.draft.readTime", {
+                  seconds: readingSeconds(result.text),
+                  asked: draftSeconds(length),
+                })}
+              </span>
+              {" · "}
               {t("canvas.script.count", {
                 count: [...result.text].length,
                 max: SCRIPT_MAX,
               })}
             </p>
+            {result.trimmed && (
+              <p className="draft-note" data-draft-trimmed>
+                {t("canvas.draft.trimmed")}
+              </p>
+            )}
+            <p className="draft-note">{t("canvas.draft.resultNote")}</p>
           </div>
           <p className="draft-note" data-draft-again-note>
             {t("canvas.draft.againNote")}
           </p>
           <div className="draft-footer">
-            <Button onClick={onClose}>{t("canvas.draft.cancel")}</Button>
-            <Button data-draft-back onClick={() => dispatch({ type: "back" })}>
+            <Button onClick={onRequestClose}>{t("canvas.draft.cancel")}</Button>
+            <Button data-draft-back onClick={back}>
               {t("canvas.draft.back")}
             </Button>
             <Button data-draft-again onClick={() => void ask()}>
@@ -397,8 +513,7 @@ function DraftForm({
             <Alert
               type="error"
               showIcon
-              message={t("canvas.draft.failedTitle")}
-              description={state.error}
+              message={state.error}
               data-draft-error
             />
           )}
@@ -421,7 +536,9 @@ function DraftForm({
             </div>
           ) : (
             <div className="draft-footer">
-              <Button onClick={onClose}>{t("canvas.draft.cancel")}</Button>
+              <Button onClick={onRequestClose}>
+                {t("canvas.draft.cancel")}
+              </Button>
               <Button
                 ref={writeButton}
                 type="primary"
