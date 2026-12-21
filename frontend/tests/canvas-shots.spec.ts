@@ -672,7 +672,9 @@ test("Alt-dragging an image onto a script or shot links it and the image goes ba
   await expect(page.locator(".canvas-links line.is-character")).toHaveCount(1);
   // The button on the toolbar is still there for the two selected cards.
   await image.click();
-  await shot3.locator(".doc-head").click({ modifiers: ["Shift"] });
+  // (With the whole canvas in the window this card is a face: a click on its
+  // top-left corner selects it either way.)
+  await shot3.click({ modifiers: ["Shift"], position: { x: 20, y: 12 } });
   await expect(page.getByRole("button", { name: "取消连线" })).toBeVisible();
 
   // Leave the canvas as it was: the image and its links go.
@@ -682,6 +684,21 @@ test("Alt-dragging an image onto a script or shot links it and the image goes ba
   await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(1);
   await expect(page.locator(".canvas-links line.is-character")).toHaveCount(0);
   await saved();
+  // 0.9.15: showing every card (above) made them faces. The checks after this
+  // one read full cards, so the view goes back to the script and its three
+  // shots at 80%.
+  const now = await stored();
+  const s = now.cards.find((c) => c.kind === "script") as {
+    x: number;
+    y: number;
+  };
+  await go("SaveCanvas", {
+    ...now,
+    viewport: { x: 28 - s.x * 0.8, y: 24 - s.y * 0.8, k: 0.8 },
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(shotCards().first()).toBeVisible();
 });
 
 test("an image service that refuses shows why, and a retry replaces the failed request", async () => {
@@ -859,7 +876,10 @@ test("long texts stay inside their cards", async () => {
   ).toContainText("2999 字");
   await openStep(scriptCard(), "script");
   await expect(scriptCard()).toContainText("2999 / 3000");
-  await fitAll();
+  // 0.9.15: no longer "show every card": that would make faces, and these checks
+  // read the inside of full cards. The script and its shots are in the
+  // window at 80%.
+  await expect(page.locator("[data-face]")).toHaveCount(0);
   for (const sel of [".canvas-card.is-script", ".canvas-card.is-shot"]) {
     const bad = await page.locator(sel).evaluateAll((els) =>
       els.flatMap((el) => {

@@ -169,6 +169,12 @@ import {
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
+import {
+  filmPoster,
+  hasFace,
+  isOverview,
+  overviewFocusView,
+} from "../canvas/overview";
 import { useCanvasProgress } from "../canvas/RailProgress";
 import {
   DEFAULT_MUSIC_VOLUME,
@@ -624,6 +630,9 @@ type Gesture =
       // A click without a drag: toggle this card off / keep only this card.
       toggleOff?: string;
       only?: string;
+      // The second press of a double press on a face: let go without a drag, the
+      // view goes to this card.
+      zoomTo?: string;
     }
   | {
       kind: "resize";
@@ -798,6 +807,13 @@ function Editor({
   const tips = useCanvasTips(tipsSuppressed);
   // The card the pointer is over: it shows its border and resize handles.
   const [hoverId, setHoverId] = useState("");
+  // 0.9.15: the faces of zoomed-out cards (canvas/overview.ts). Whether they were
+  // on at the last render (the zoom threshold has a little hysteresis), the card
+  // that holds the keyboard inside one of its fields (it keeps its full body),
+  // and the two presses of a double press on a face.
+  const zoomedOut = useRef(false);
+  const [heldId, setHeldId] = useState("");
+  const lastFace = useRef<{ id: string; at: number } | null>(null);
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -3081,6 +3097,16 @@ function Editor({
     [glideTo],
   );
 
+  // A double press (or Enter) on a face: the card whole, at a zoom where its
+  // own text can be read.
+  const zoomToCard = useCallback(
+    (id: string) => {
+      const c = hist.current.present.cards.find((x) => x.id === id);
+      if (c) glideTo(overviewFocusView(c, live.current.size));
+    },
+    [glideTo],
+  );
+
   // The toolbar's focus button: the selected cards to the middle of the window.
   const focusSelected = useCallback(
     () =>
@@ -3152,6 +3178,29 @@ function Editor({
     }
   });
 
+  // 0.9.15: a card with the keyboard inside one of its fields or buttons keeps
+  // its full body while the faces are on (swapping it would drop the focus).
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const read = () => {
+      const at = document.activeElement;
+      const card =
+        at instanceof HTMLElement && at.dataset.card === undefined
+          ? at.closest<HTMLElement>("[data-card]")
+          : null;
+      setHeldId(card && el.contains(card) ? (card.dataset.card ?? "") : "");
+    };
+    // After a blur the new focus is only known a moment later.
+    const later = () => void window.setTimeout(read, 0);
+    el.addEventListener("focusin", read);
+    el.addEventListener("focusout", later);
+    return () => {
+      el.removeEventListener("focusin", read);
+      el.removeEventListener("focusout", later);
+    };
+  }, []);
+
   // Once a window is drawn its own state takes over from the flag.
   useEffect(() => {
     opening.current = false;
@@ -3203,6 +3252,8 @@ function Editor({
         );
         if (card && card.kind !== "image") {
           e.preventDefault();
+          // On a face (zoomed out) the card also comes close enough to be read.
+          if (!e.repeat && onCard.dataset.face) zoomToCard(card.id);
           if (!e.repeat)
             startEdit(
               card.id,
@@ -3392,6 +3443,7 @@ function Editor({
     moveView,
     focusCard,
     startEdit,
+    zoomToCard,
   ]);
 
   // Alt: an image let go over a script or shot with Alt held is linked to it.
@@ -3470,12 +3522,26 @@ function Editor({
     const pan = e.button === 1 || space.current;
     const handle = target.closest<HTMLElement>("[data-handle]");
     const cardEl = target.closest<HTMLElement>("[data-card]");
+    let zoomOnRelease: string | undefined;
     if (cardEl && !pan && !handle && e.button === 0) {
+      const now = performance.now();
+      // 0.9.15: a second press on the same face, let go without a drag, brings
+      // the card close enough to be read (the first press selected it as usual).
+      if (cardEl.dataset.face && !e.shiftKey && !e.altKey) {
+        const was = lastFace.current;
+        if (
+          was &&
+          was.id === cardEl.dataset.card &&
+          now - was.at < DOUBLE_CLICK_MS
+        ) {
+          lastFace.current = null;
+          zoomOnRelease = was.id;
+        } else lastFace.current = { id: cardEl.dataset.card!, at: now };
+      }
       // A second press on the same text opens it for editing.
       const field = target.closest<HTMLElement>("[data-field]")?.dataset
         .field as Field | undefined;
       const last = lastDown.current;
-      const now = performance.now();
       if (
         field &&
         !e.shiftKey &&
@@ -3558,6 +3624,7 @@ function Editor({
         alt: e.altKey,
         toggleOff,
         only,
+        zoomTo: zoomOnRelease,
       };
     } else {
       const blank = resolveBlankPointerAction({
@@ -3742,6 +3809,7 @@ function Editor({
       } else if (g.moved) {
         putBack();
       } else if (!cancelled) {
+        if (g.zoomTo) zoomToCard(g.zoomTo);
         if (g.toggleOff) {
           const next = new Set(live.current.selected);
           next.delete(g.toggleOff);
@@ -3789,6 +3857,11 @@ function Editor({
   // ---- what is drawn ----
   const dpr = window.devicePixelRatio || 1;
   const area = visibleRect(shown, size, CULL_MARGIN);
+  // 0.9.15: zoomed out too far to read a card, it shows its simple face. The
+  // 新手指引 points at things inside full cards, so no face while it runs.
+  const outNow = isOverview(shown.k, zoomedOut.current);
+  zoomedOut.current = outNow;
+  const faces = outNow && tour === null;
   const cards = doc.cards;
   const single = selected.size === 1;
   const inView: { c: CanvasCard; n: number }[] = [];
@@ -4068,6 +4141,7 @@ function Editor({
         ),
         splitting: splits.has(c.scriptID),
         hasFFmpeg,
+        poster: faces ? filmPoster(shotsOf(cards, c.scriptID)) : "",
       });
     }
     const node = (
@@ -4085,6 +4159,9 @@ function Editor({
         script={script}
         shot={shot}
         film={film}
+        overview={
+          faces && hasFace(c) && editing?.id !== c.id && heldId !== c.id
+        }
       />
     );
     if (isGroupCard(c)) visibleGroups.push(node);

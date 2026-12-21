@@ -90,6 +90,12 @@ async function addScript(text: string) {
 /** Splits a script with a real click on its 拆成镜头 button, and waits for its shots. */
 async function split(id: string) {
   await fit();
+  // 0.9.15: with the whole canvas in the window the cards show faces, and a
+  // double press on a face brings that card close.
+  if (await byID(id).getAttribute("data-face")) {
+    await byID(id).dblclick();
+    await expect(byID(id)).not.toHaveAttribute("data-face", "overview");
+  }
   await byID(id).locator('[data-next-main="split"]').click();
   await expect(dialog()).toBeVisible();
   await dialog().getByRole("button", { name: "拆成镜头" }).click();

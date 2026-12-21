@@ -21,6 +21,8 @@ import { FilmDoc, type FilmStats } from "./FilmCard";
 import type { SlotInfo } from "./LinkSlot";
 import { ShotDoc, type CardOps, type Field } from "./TextCards";
 import { ScriptDoc, type ScriptProps } from "./ScriptCard";
+import { CardOverview } from "./CardOverview";
+import { overviewOf } from "./overview";
 
 const corners: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -62,6 +64,8 @@ export type FilmInfo = {
   splitting: boolean;
   /** Whether ffmpeg is present on this computer. */
   hasFFmpeg: boolean;
+  /** The picture that stands for the film in the simple face (see overview.ts); only set while the faces are on. */
+  poster: string;
 };
 
 export type CardViewProps = {
@@ -82,6 +86,8 @@ export type CardViewProps = {
   script?: ScriptInfo;
   shot?: ShotInfo;
   film?: FilmInfo;
+  /** The canvas is zoomed out too far to read a card: draw its simple face instead (0.9.15; overview.ts). */
+  overview?: boolean;
 };
 
 /** The width a text card is laid out at; the page scales it to the card's. */
@@ -105,9 +111,28 @@ export const CanvasCardView = memo(function CanvasCardView({
   script,
   shot,
   film,
+  overview,
 }: CardViewProps) {
   // Read for the language: a switch renders the card again in the new one.
   const { t } = useI18n();
+  // The simple face stands in for the card's body (the full card is not drawn
+  // underneath); a card that has none keeps its body.
+  const face = overview
+    ? overviewOf(card, {
+        next: script?.next,
+        shot: shot && {
+          states: shot.states,
+          clipStates: shot.clipStates,
+          splitting: shot.splitting,
+        },
+        film: film && {
+          states: film.states,
+          withClip: film.stats.withClip,
+          total: film.stats.total,
+          poster: film.poster,
+        },
+      })
+    : null;
   const name =
     card.kind === "script"
       ? t("canvas.card.labelScript", { n: script?.no ?? n })
@@ -142,9 +167,11 @@ export const CanvasCardView = memo(function CanvasCardView({
       className={
         "canvas-card" +
         (isGroup ? " is-group" : text ? ` is-doc is-${card.kind}` : "") +
-        (selected ? " is-selected" : "")
+        (selected ? " is-selected" : "") +
+        (face ? " is-face" : "")
       }
       data-card={card.id}
+      data-face={face ? "overview" : undefined}
       data-group={isGroup ? card.id : undefined}
       data-base={text ? base : undefined}
       role="group"
@@ -155,10 +182,11 @@ export const CanvasCardView = memo(function CanvasCardView({
       {card.kind === "image" && (
         <CanvasImage assetID={card.assetID} tier={tier} />
       )}
-      {card.kind === "group" && (
+      {face && <CardOverview face={face} tier={tier} />}
+      {!face && card.kind === "group" && (
         <GroupDoc card={card} editing={editing === "title"} ops={ops} />
       )}
-      {card.kind === "script" && script && (
+      {!face && card.kind === "script" && script && (
         <ScriptDoc
           card={card}
           editing={editing}
@@ -172,7 +200,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           slot={script.slot}
         />
       )}
-      {card.kind === "shot" && shot && (
+      {!face && card.kind === "shot" && shot && (
         <ShotDoc
           card={card}
           editing={editing}
@@ -188,7 +216,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           slot={shot.slot}
         />
       )}
-      {card.kind === "film" && film && (
+      {!face && card.kind === "film" && film && (
         <FilmDoc
           card={card}
           editing={editing}

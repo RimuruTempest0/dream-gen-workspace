@@ -190,6 +190,10 @@ test.beforeAll(async () => {
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   browser = await chromium.connectOverCDP(cdp);
   page = browser.contexts().flatMap((c) => c.pages())[0];
+  // 0.9.15: below about 69% the cards show faces. These checks read full cards of
+  // every script at once, so the window is made large enough to hold the whole
+  // canvas at full-card size.
+  await page.setViewportSize({ width: 6000, height: 8000 });
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
   await go("SetOnboardingQA", "auto-off", 0, []);

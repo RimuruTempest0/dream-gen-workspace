@@ -2517,3 +2517,153 @@
     border-color: ButtonText;
   }
 }
+
+/* ---- Zoomed-out faces (0.9.15; canvas/overview.ts, CardOverview.tsx) ----
+   Below the zoom where a card's text could be read, a card shows a simple face in
+   the same rectangle. Its text is sized against the zoom (--k is the layer's
+   zoom), so it stays about 13 px on screen, and capped by the card's own size
+   (cqmin) so it never outgrows it. The container's units apply to its children,
+   so the size is set on the body and the overlay, not on the face itself. */
+.canvas-face {
+  --face-fs: min(calc(13px / var(--k)), 20cqmin);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  border-radius: inherit;
+  background: var(--surface);
+  color: var(--text);
+  user-select: none;
+}
+.canvas-face.is-shot:not(.has-picture) {
+  background: var(--soft);
+}
+.canvas-face-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0.8em;
+  gap: 0.4em;
+  overflow: hidden;
+  font-size: var(--face-fs);
+  line-height: 1.3;
+}
+/* The auto margins centre the lines, and give way when they do not fit. */
+.canvas-face-body > :first-child {
+  margin-top: auto;
+}
+.canvas-face-body > :last-child {
+  margin-bottom: auto;
+}
+.canvas-face-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+.canvas-face-kind > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-face-main,
+.canvas-face-sub {
+  display: -webkit-box;
+  max-width: 100%;
+  min-height: 1.3em;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+}
+.canvas-face-main {
+  font-weight: 600;
+  -webkit-line-clamp: 3;
+}
+.canvas-face-sub {
+  flex: 0 1 auto;
+  color: var(--muted);
+  -webkit-line-clamp: 4;
+}
+.canvas-face-state {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0.35em;
+  padding: 0.1em 0.6em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 0.95em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.canvas-face-state.is-failed {
+  background: var(--dangerBg);
+  color: var(--danger);
+}
+.canvas-face-state.is-done {
+  background: var(--successBg);
+  color: var(--success);
+}
+.canvas-face.has-picture .canvas-image {
+  z-index: 0;
+}
+.canvas-face-over {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: 0.5em;
+  font-size: var(--face-fs);
+  line-height: 1.3;
+  pointer-events: none;
+}
+.canvas-face-tag {
+  max-width: 100%;
+  padding: 0.1em 0.6em;
+  overflow: hidden;
+  border-radius: 0.4em;
+  background: var(--overlay);
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A 分组 keeps its see-through body: only its title is drawn, larger. */
+.canvas-face.is-group {
+  container-type: inline-size;
+  background: transparent;
+}
+.canvas-face-title {
+  --face-fs: min(calc(13px / var(--k)), 5cqw);
+  margin: 0;
+  padding: 0.5em 0.8em;
+  overflow: hidden;
+  border-bottom: calc(1px / var(--k)) solid var(--groupBorder);
+  font-size: var(--face-fs);
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-face-title.is-untitled {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-face-state .anticon-spin,
+  .canvas-face-state .anticon-loading {
+    animation: none;
+  }
+}
