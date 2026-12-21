@@ -2518,6 +2518,195 @@
   }
 }
 
+/* 帮我写旁白 (0.9.15): the button (or the way to add a language model) at the end of
+   the label of the text in 写旁白, and the small window it opens. */
+.doc-field-text .doc-label {
+  flex-wrap: wrap;
+}
+.doc .doc-draft-open.ant-btn {
+  flex: none;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.doc .doc-edit.ant-btn + .doc-draft-open.ant-btn,
+.doc-edit.ant-btn + .doc-draft-link {
+  margin-left: 0;
+}
+.doc-draft-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 24px;
+  margin-left: auto;
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.doc-draft-link:hover {
+  opacity: 0.8;
+}
+.doc-draft-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.draft-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.draft-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.draft-label {
+  display: block;
+  margin-bottom: 4px;
+}
+.draft-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.draft-warn {
+  color: var(--danger);
+}
+.draft-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.draft-footer.draft-waiting {
+  align-items: center;
+  justify-content: space-between;
+}
+.draft-wait {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.draft-elapsed {
+  color: var(--muted);
+}
+/* The button while the script is being split: it stays reachable (its reason is
+   read out) but does nothing. */
+.doc .doc-draft-open.ant-btn.is-busy {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+/* ---- 画风预设 (0.9.15): the button on the label line of 人物与画风 and the six styles it opens ---- */
+.doc-look-open {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-look-open > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-look-open .anticon {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.doc-look-open:hover,
+.doc-look-open[aria-expanded="true"] {
+  background: var(--soft);
+}
+.doc-look-open:not([data-look-open="none"]) {
+  border-color: var(--primary);
+  font-weight: 600;
+}
+.doc-look-open:focus-visible,
+.doc-look-chip:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+/* The six styles: a small dialog beside the card, in the page (not in the
+   scaled stage), so no card scaling and no stage press reaches it. */
+.doc-look-pop {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--elevated);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 45%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.doc-look-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.doc-look-chip {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.doc-look-chip:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.doc-look-chip[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  font-weight: 600;
+}
+.doc-look-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-look-note.is-full {
+  color: var(--danger);
+}
+
 /* ---- Zoomed-out faces (0.9.15; canvas/overview.ts, CardOverview.tsx) ----
    Below the zoom where a card's text could be read, a card shows a simple face in
    the same rectangle. Its text is sized against the zoom (--k is the layer's

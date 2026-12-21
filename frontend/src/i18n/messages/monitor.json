@@ -145,7 +145,8 @@
     "monitor.llm.requestID": "供应商请求 ID",
     "monitor.llm.noRequestID": "未返回",
     "monitor.llm.kind.clip": "片段提示词",
-    "monitor.llm.kind.split": "拆镜头"
+    "monitor.llm.kind.split": "拆镜头",
+    "monitor.llm.kind.draft": "写旁白"
   },
   "en": {
     "monitor.state.healthy": "Healthy",
@@ -293,7 +294,8 @@
     "monitor.llm.requestID": "Provider request ID",
     "monitor.llm.noRequestID": "Not returned",
     "monitor.llm.kind.clip": "Clip prompt",
-    "monitor.llm.kind.split": "Shot split"
+    "monitor.llm.kind.split": "Shot split",
+    "monitor.llm.kind.draft": "Narration draft"
   },
   "vi": {
     "monitor.state.healthy": "Bình thường",
@@ -441,7 +443,8 @@
     "monitor.llm.requestID": "ID yêu cầu của nhà cung cấp",
     "monitor.llm.noRequestID": "Không trả về",
     "monitor.llm.kind.clip": "Prompt của clip",
-    "monitor.llm.kind.split": "Tách cảnh quay"
+    "monitor.llm.kind.split": "Tách cảnh quay",
+    "monitor.llm.kind.draft": "Viết lời dẫn"
   },
   "ja": {
     "monitor.state.healthy": "正常",
@@ -589,7 +592,8 @@
     "monitor.llm.requestID": "プロバイダーのリクエスト ID",
     "monitor.llm.noRequestID": "返されていません",
     "monitor.llm.kind.clip": "クリップのプロンプト",
-    "monitor.llm.kind.split": "ショット分割"
+    "monitor.llm.kind.split": "ショット分割",
+    "monitor.llm.kind.draft": "ナレーション作成"
   },
   "ko": {
     "monitor.state.healthy": "정상",
@@ -737,6 +741,7 @@
     "monitor.llm.requestID": "공급자 요청 ID",
     "monitor.llm.noRequestID": "반환되지 않음",
     "monitor.llm.kind.clip": "클립 프롬프트",
-    "monitor.llm.kind.split": "샷 나누기"
+    "monitor.llm.kind.split": "샷 나누기",
+    "monitor.llm.kind.draft": "내레이션 작성"
   }
 }

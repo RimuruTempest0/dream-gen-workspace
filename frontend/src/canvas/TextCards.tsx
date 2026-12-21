@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Button, Dropdown, Tag, Tooltip } from "antd";
 import {
@@ -57,6 +58,11 @@ export type CardOps = {
   startEdit: (id: string, field: Field) => void;
   change: (id: string, field: Field, value: string) => void;
   endEdit: (id: string, field: Field, escape: boolean) => void;
+  /**
+   * Put a whole text on a 文字稿 card in one undo step (帮我写旁白). False when it
+   * cannot be done now (the script is being split); true when it is on the card.
+   */
+  setText: (id: string, text: string) => boolean;
   split: (id: string) => void;
   /** Set the 镜头节奏 of a 文字稿 card (one undo step). */
   pace: (id: string, pace: Pace) => void;
@@ -270,6 +276,8 @@ export function TextField({
   hint,
   locked,
   single,
+  extra,
+  labelExtra,
 }: {
   id: string;
   field: Field;
@@ -289,6 +297,10 @@ export function TextField({
   locked?: boolean;
   /** One line: Enter ends the edit and a line break is never kept. */
   single?: boolean;
+  /** Something that goes at the end of the label's row (a button of its own). */
+  extra?: ReactNode;
+  /** Something that goes on the label's line before the edit button (the 画风预设 of 人物与画风). */
+  labelExtra?: ReactNode;
 }) {
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -326,6 +338,7 @@ export function TextField({
       <div className="doc-label">
         <span id={labelId}>{label}</span>
         {hint && <span className="doc-hint">{hint}</span>}
+        {labelExtra}
         {!editing && (
           <Button
             type="text"
@@ -338,6 +351,7 @@ export function TextField({
             onClick={() => ops.startEdit(id, field)}
           />
         )}
+        {extra}
       </div>
       {editing ? (
         <>
