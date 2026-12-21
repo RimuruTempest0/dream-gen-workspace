@@ -2707,6 +2707,89 @@
   color: var(--danger);
 }
 
+/* 一键做成视频 (0.9.15): the line of where it is (and 停下), or where it stopped and
+   why (and 继续), under the step's own row in the open step. A problem is in the
+   danger colour with a sign, not by colour alone. */
+.doc-auto {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.doc-auto-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.doc-auto-line {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+/* While 一键做成视频 runs or has stopped, the card's room is for its line: the
+   notes on words that are in the open step wait (they are back when it is over). */
+.doc-plan:has(.doc-auto) [data-step-body] > :is(.doc-note, .doc-term) {
+  display: none;
+}
+/* What the main button would do waits too: the line of the run says where it is. */
+.doc-plan:has(.doc-auto) .doc-next-line {
+  display: none;
+}
+/* 继续 that waits for what is in flight: it looks it, and says so under itself. */
+.doc-auto .ant-btn.is-waiting,
+.doc-auto .ant-btn.is-waiting:hover {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.doc-foot .doc-auto-offer {
+  margin-left: 0;
+}
+.doc-auto-row .btn,
+.doc-auto-row .ant-btn,
+.doc-auto-row .doc-main-link {
+  flex: none;
+}
+.doc-auto-line.is-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--danger);
+}
+.doc-auto-line.is-problem .anticon {
+  flex: none;
+  margin-top: 2px;
+}
+.doc-auto-text {
+  display: -webkit-box;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.doc-auto-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+/* The confirmation: its steps are a numbered list in the dialog. */
+.auto-confirm p {
+  margin: 0 0 8px;
+}
+.auto-confirm-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.auto-confirm-steps li {
+  margin-bottom: 4px;
+}
+
 /* ---- Zoomed-out faces (0.9.15; canvas/overview.ts, CardOverview.tsx) ----
    Below the zoom where a card's text could be read, a card shows a simple face in
    the same rectangle. Its text is sized against the zoom (--k is the layer's
@@ -2861,7 +2944,11 @@
   font-weight: 600;
 }
 .canvas-face-run-text {
+  display: -webkit-box;
   min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .canvas-face-stop {

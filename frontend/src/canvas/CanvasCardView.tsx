@@ -23,6 +23,7 @@ import { ShotDoc, type CardOps, type Field } from "./TextCards";
 import { ScriptDoc, type ScriptProps } from "./ScriptCard";
 import { CardOverview, faceHintID } from "./CardOverview";
 import { overviewOf, type FaceRun } from "./overview";
+import { faceRunOf } from "./AutopilotBar";
 
 const corners: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -37,6 +38,7 @@ export type ScriptInfo = Pick<
   | "slot"
   | "canvasID"
   | "llm"
+  | "auto"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -95,7 +97,7 @@ export type CardViewProps = {
   film?: FilmInfo;
   /** The canvas is zoomed out too far to read a card: draw its simple face instead (0.9.15; overview.ts). */
   overview?: boolean;
-  /** A 文字稿 card: its run of 一键做成视频 for the face to show, and what stops it (nothing gives these yet). */
+  /** A 文字稿 card: its run of 一键做成视频 for the face to show, and what stops it (the card's own `auto` gives both when these are not set). */
   run?: FaceRun | null;
   onStop?: () => void;
 };
@@ -129,10 +131,17 @@ export const CanvasCardView = memo(function CanvasCardView({
   const { t } = useI18n();
   // The simple face stands in for the card's body (the full card is not drawn
   // underneath); a card that has none keeps its body.
+  const faceRun = run !== undefined ? run : faceRunOf(t, script?.auto);
+  // 停下 on the face: only while it runs (a stopped run's 继续 is a question, asked on the full card).
+  const stopFace =
+    onStop ??
+    (script?.auto?.state === "running"
+      ? () => ops.autoStop(card.id)
+      : undefined);
   const face = overview
     ? overviewOf(card, {
         next: script?.next,
-        run,
+        run: faceRun,
         shot: shot && {
           states: shot.states,
           clipStates: shot.clipStates,
@@ -204,7 +213,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           id={card.id}
           hint={handles}
           active={tabbable || selected}
-          onStop={onStop}
+          onStop={stopFace}
         />
       )}
       {!face && card.kind === "group" && (
@@ -224,6 +233,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           slot={script.slot}
           canvasID={script.canvasID}
           llm={script.llm}
+          auto={script.auto}
         />
       )}
       {!face && card.kind === "shot" && shot && (

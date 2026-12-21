@@ -12,7 +12,7 @@
 // button does and, only where there is a ground for it, how long) and, for the
 // steps that bring a new word (镜头, 镜头节奏, 人物与画风, 角色图, 候选图, 片段,
 // 成片), one light line on it (data-term, only while the step is open).
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button, Dropdown } from "antd";
 import {
@@ -53,6 +53,8 @@ import {
   type StepChoice,
 } from "./stepCard";
 import { modelTabPath } from "../modelConnections";
+import { AutopilotBar } from "./AutopilotBar";
+import type { AutoView } from "./autopilot";
 
 export type ScriptProps = {
   card: CanvasScriptCard;
@@ -70,6 +72,8 @@ export type ScriptProps = {
   next: NextStep;
   /** Its 角色图 slot. */
   slot: SlotInfo;
+  /** 一键做成视频 (0.9.15): what the card shows of it, or null (see autopilot.ts). */
+  auto?: AutoView | null;
   /** The canvas it is on, and whether a 语言模型 can write for 帮我写旁白 (draft). */
   canvasID: string;
   llm: boolean;
@@ -134,6 +138,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   canClip,
   next,
   slot,
+  auto,
   canvasID,
   llm,
   ops,
@@ -173,6 +178,21 @@ export const ScriptDoc = memo(function ScriptDoc({
   const filmDone = !!stepByKey(next, "film")?.done;
   const action = main.kind === "action" ? main.action : null;
   const shots = (list: number[]) => list.join(t("canvas.next.sep"));
+  // 一键做成视频: while it runs the step's own buttons rest (a second request for the
+  // same pictures or clips would be billed twice), and where it is offered the step's
+  // own button is the quieter one.
+  const autoRuns = auto?.state === "running";
+  // What a button that rests meanwhile points at: the running line says why.
+  const autoLineID = useId();
+  const autoWhy = autoRuns ? autoLineID : undefined;
+  const autoOffered = auto?.state === "offer" && !auto.missing;
+  const autoLink =
+    !!auto &&
+    (auto.state === "offer" || auto.state === "stopped") &&
+    auto.missing !== null &&
+    main.kind === "blocked" &&
+    main.reason === "model" &&
+    main.model === auto.missing;
 
   // One row per action: the words on the main button and under 更多, what it
   // does and whether it can be done now. 更多 is built from the same rows.
@@ -191,19 +211,19 @@ export const ScriptDoc = memo(function ScriptDoc({
       label: t(shotCount > 0 ? "canvas.script.resplit" : "canvas.script.split"),
       moreLabel: t("canvas.script.resplit"),
       run: () => ops.split(card.id),
-      disabled: splitting || !hasText,
+      disabled: splitting || !hasText || autoRuns,
     },
     draw: {
       label: t("canvas.script.drawAll"),
       moreLabel: t("canvas.script.drawMore"),
       run: () => ops.drawScript(card.id),
-      disabled: !canDraw || splitting,
+      disabled: !canDraw || splitting || autoRuns,
     },
     clips: {
       label: t("canvas.script.makeClips"),
       moreLabel: t("canvas.script.makeClips"),
       run: () => ops.makeClips(card.id),
-      disabled: !canClip || splitting,
+      disabled: !canClip || splitting || autoRuns,
     },
     film: {
       // The 成片 card is there from the split on: the button takes to it (去拼成片)
@@ -219,7 +239,18 @@ export const ScriptDoc = memo(function ScriptDoc({
   // The other actions, without the one the main button is.
   const more = MORE_ACTIONS.filter((key) => key !== action).map((key) => ({
     key,
-    label: rows[key].moreLabel,
+    label:
+      autoRuns && rows[key].disabled && key !== "film" ? (
+        <>
+          {rows[key].moreLabel}
+          <span className="sr-only">
+            {", "}
+            {t("canvas.auto.locked")}
+          </span>
+        </>
+      ) : (
+        rows[key].moreLabel
+      ),
     disabled: rows[key].disabled,
     run: rows[key].run,
   }));
@@ -352,11 +383,23 @@ export const ScriptDoc = memo(function ScriptDoc({
           )}
         </div>
         <div className="doc-actions" data-nodrag>
+          {auto && shotCount === 0 && (
+            <AutopilotBar
+              part="button"
+              auto={auto}
+              scriptID={card.id}
+              tab={tab}
+              linkShown={autoLink}
+              onStart={ops.autoStart}
+              onStop={ops.autoStop}
+            />
+          )}
           {main.kind === "action" && action && (
             <Button
               size="small"
-              type="primary"
+              type={autoOffered ? "default" : "primary"}
               disabled={rows[action].disabled}
+              aria-describedby={rows[action].disabled ? autoWhy : undefined}
               tabIndex={tab}
               data-next-main={action}
               onClick={rows[action].run}
@@ -401,6 +444,18 @@ export const ScriptDoc = memo(function ScriptDoc({
           )}
         </div>
       </div>
+      {auto && (
+        <AutopilotBar
+          part="status"
+          auto={auto}
+          scriptID={card.id}
+          tab={tab}
+          linkShown={autoLink}
+          lineID={autoLineID}
+          onStart={ops.autoStart}
+          onStop={ops.autoStop}
+        />
+      )}
     </div>
   );
 
@@ -513,7 +568,7 @@ export const ScriptDoc = memo(function ScriptDoc({
                 text={text}
                 // Not while a split runs; once the shots are there a change is
                 // asked about first (splitting again loses the images and clips).
-                lock={splitting ? "running" : null}
+                lock={splitting ? "running" : autoRuns ? "auto" : null}
                 done={shotCount > 0}
                 tab={tab}
                 onPick={(p) => ops.pace(card.id, p)}
@@ -733,8 +788,22 @@ export const ScriptDoc = memo(function ScriptDoc({
           target?.focus({ preventScroll: true });
         }}
       />
-      {shotCount > 0 && more.length > 0 && (
+      {shotCount > 0 && (more.length > 0 || auto?.state === "offer") && (
         <footer className="doc-foot doc-next">
+          {/* Once there are shots the button waits in the footer, in the row 更多 is in: the open step has no room for another row. */}
+          {auto?.state === "offer" && (
+            <div className="doc-actions doc-auto-offer" data-nodrag>
+              <AutopilotBar
+                part="button"
+                auto={auto}
+                scriptID={card.id}
+                tab={tab}
+                linkShown={autoLink}
+                onStart={ops.autoStart}
+                onStop={ops.autoStop}
+              />
+            </div>
+          )}
           <div className="doc-actions" data-nodrag>
             <Dropdown
               trigger={["click"]}
@@ -765,6 +834,7 @@ export const ScriptDoc = memo(function ScriptDoc({
                 size="small"
                 icon={<EllipsisOutlined aria-hidden="true" />}
                 tabIndex={tab}
+                aria-describedby={autoWhy}
                 data-next-more
               >
                 {t("canvas.script.more")}

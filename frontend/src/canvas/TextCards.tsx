@@ -100,6 +100,9 @@ export type CardOps = {
   filmExport: (filmID: string, kind: "mp4" | "srt") => void;
   filmReveal: (filmID: string) => void;
   filmDismiss: (id: string, filmID: string) => void;
+  // 一键做成视频 (0.9.15): the question (also 继续), and 停下.
+  autoStart: (scriptID: string) => void;
+  autoStop: (scriptID: string) => void;
 };
 
 /** What a 成片 card's settings can be changed to (one undo step each). */
