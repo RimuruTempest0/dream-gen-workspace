@@ -3167,6 +3167,6 @@
     "canvas.overview.needModel.image": "이미지 모델 없음",
     "canvas.overview.needModel.video": "동영상 모델 없음",
     "canvas.overview.stale": "대본 수정됨",
-    "canvas.overview.stop": "중지"
+    "canvas.overview.stop": "멈추기"
   }
 }
