@@ -10,6 +10,7 @@ import { LoadingOutlined, WarningOutlined } from "@ant-design/icons";
 import { useI18n } from "../i18n";
 import { modelTabPath } from "../modelConnections";
 import type { AutoStop, AutoView } from "./autopilot";
+import type { FaceRun } from "./overview";
 
 type Running = Extract<AutoView, { state: "running" }>;
 
@@ -144,6 +145,17 @@ export function autoRunText(t: Translate, view: Running): string {
             total: counts.total,
           })
         : t(`canvas.auto.run.${at}Plain` as const);
+}
+
+/** What the zoomed-out face of the card says of its run (nothing while there is none, or only the offer). */
+export function faceRunOf(
+  t: Translate,
+  auto: AutoView | null | undefined,
+): FaceRun | null {
+  if (!auto || auto.state === "offer") return null;
+  return auto.state === "running"
+    ? { state: "running", text: autoRunText(t, auto) }
+    : { state: "stopped", text: autoStopText(t, auto.stop) };
 }
 
 export function AutopilotBar({

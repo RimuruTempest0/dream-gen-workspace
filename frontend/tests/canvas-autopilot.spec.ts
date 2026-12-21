@@ -100,6 +100,11 @@ async function shotDialog(name: string) {
 }
 /** Nothing of the card is cut off at its default size, in whatever state it is. */
 async function fits(label: string) {
+  // A face has no steps to measure: a check made on one would pass for nothing.
+  await expect(
+    scriptCard(),
+    `${label}: a full card, not a face`,
+  ).not.toHaveAttribute("data-face", "overview");
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;
@@ -1228,6 +1233,196 @@ test("a clip that was made and only its download failed is downloaded again for 
   // Two clips were asked for in all, ever.
   expect(seen.video).toBe(2);
   expect(seen.clipPrompt).toBe(prompts);
+});
+
+// ---- the zoomed-out face of the card (canvas-overview's faces) ----------------------------
+
+/** The zoom the layer has now. */
+const zoomNow = () =>
+  page.evaluate(
+    () =>
+      new DOMMatrix(
+        getComputedStyle(document.querySelector(".canvas-layer")!).transform,
+      ).a,
+  );
+/** Wheels over the empty top edge of the canvas until the zoom is past `done`. */
+async function wheelTo(done: (k: number) => boolean, dir: 1 | -1) {
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 6);
+  for (let i = 0; i < 30 && !done(await zoomNow()); i++)
+    await page.mouse.wheel(0, 120 * dir);
+  expect(done(await zoomNow())).toBe(true);
+  // The view glides after the last notch: measure once it is still.
+  for (let i = 0, last = -1; i < 40; i++) {
+    const k = await zoomNow();
+    if (Math.abs(k - last) < 1e-6) break;
+    last = k;
+    await page.waitForTimeout(150);
+  }
+}
+const faceRun = () => scriptCard().locator("[data-face-run]");
+const faceStop = () => scriptCard().locator(".canvas-face-stop");
+const toFace = () => wheelTo((k) => k < 0.6, 1);
+const toFull = () => wheelTo((k) => k > 0.75, -1);
+
+test("the face of a card that runs: its line with the real counts and 停下, which stops it exactly as the card's own does", async () => {
+  reset();
+  knob.imageDelay = 3000;
+  const id = await makeCanvas("面上停下", { shots: 3 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  await toFace();
+  await expect(scriptCard()).toHaveAttribute("data-face", "overview");
+  // The face says where it is, with the same numbers as the card, and has the one real button.
+  await expect(faceRun()).toHaveAttribute("data-face-run", "running");
+  await expect(faceRun()).toContainText(/正在出图 \d+\/6/);
+  await expect(faceStop()).toHaveCount(1);
+  await expect(scriptCard().locator("[data-auto-stop]")).toHaveCount(0);
+  // Inside its card.
+  const inside = await scriptCard().evaluate((el) => {
+    const c = el.getBoundingClientRect();
+    const r = el.querySelector(".canvas-face-run")!.getBoundingClientRect();
+    return (
+      r.left >= c.left - 1 && r.right <= c.right + 1 && r.bottom <= c.bottom + 1
+    );
+  });
+  expect(inside).toBe(true);
+  // A press on 停下 is a press on it: the card does not move, the view does not zoom in.
+  const before = await scriptCard().boundingBox();
+  const k = await zoomNow();
+  const box = (await faceStop().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    box.x + box.width / 2 + 40,
+    box.y + box.height / 2 + 30,
+    {
+      steps: 4,
+    },
+  );
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  expect(await scriptCard().boundingBox()).toEqual(before);
+  expect(await zoomNow()).toBeCloseTo(k, 3);
+  // (Dragging off the button is not a press: it still runs.)
+  await expect(faceRun()).toHaveAttribute("data-face-run", "running");
+  await faceStop().click();
+  await expect(faceRun()).toHaveAttribute("data-face-run", "stopped");
+  expect(await zoomNow()).toBeCloseTo(k, 3);
+  // The stopped line has no button, and says it as the card does.
+  await expect(faceStop()).toHaveCount(0);
+  await expect(faceRun()).toHaveText("停在出图：你按了停下");
+  // Nothing more is started after it (what was sent comes, nothing new goes).
+  // (The pictures that were already sent go on and come: 3 shots, 2 pictures each, and no more.)
+  expect(seen.image).toBeGreaterThan(0);
+  await page.waitForTimeout(5000);
+  const sent = seen.image;
+  expect(sent).toBeLessThanOrEqual(6);
+  await page.waitForTimeout(2500);
+  expect(seen.image).toBe(sent);
+  expect(seen.clipPrompt).toBe(0);
+  expect(seen.video).toBe(0);
+  // The full card says the same, and 继续 is there (the face does not offer it: it is a question).
+  await toFull();
+  await expect(scriptCard()).not.toHaveAttribute("data-face", "overview");
+  await expect(stopped()).toHaveText("停在出图：你按了停下");
+  await expect(resume()).toBeVisible();
+  knob.imageDelay = 0;
+});
+
+test("the face's 停下 is reached with the keyboard when the card is selected, and Enter presses it", async () => {
+  reset();
+  knob.imageDelay = 3000;
+  const id = await makeCanvas("面上键盘", { shots: 2 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  await toFace();
+  await expect(faceStop()).toHaveCount(1);
+  // The card holds the keyboard (as the arrow keys do); the button is the next stop.
+  await scriptCard().focus();
+  await page.keyboard.press("Tab");
+  await expect(faceStop()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(faceRun()).toHaveAttribute("data-face-run", "stopped");
+  await expect(faceRun()).toContainText("停在出图");
+  knob.imageDelay = 0;
+});
+
+test("the face tells a long stop reason in the card's size, in five languages, cut and not overflowing", async () => {
+  for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+    reset();
+    await go("SetInterfaceLanguage", lang);
+    knob.failImage = true;
+    knob.imageDelay = 0;
+    const id = await makeCanvas(`面上失败 ${lang}`, { shots: 1 });
+    await open(id);
+    await start().click();
+    await expect(dialog()).toBeVisible();
+    await dialog().locator(".ant-btn-primary").click();
+    await expect(dialog()).toBeHidden();
+    await expect(stopped()).toBeVisible({ timeout: 40000 });
+    await toFace();
+    await expect(faceRun()).toHaveAttribute("data-face-run", "stopped");
+    const fit = await scriptCard().evaluate((el) => {
+      const c = el.getBoundingClientRect();
+      const run = el.querySelector(".canvas-face-run") as HTMLElement;
+      const r = run.getBoundingClientRect();
+      const text = el.querySelector(".canvas-face-run-text") as HTMLElement;
+      return {
+        inside:
+          r.left >= c.left - 1 &&
+          r.right <= c.right + 1 &&
+          r.bottom <= c.bottom + 1,
+        // Cut, not spilling: the box is as tall as its lines, and its words are all still there.
+        cut: text.scrollHeight >= text.clientHeight,
+        words: text.textContent!.length,
+      };
+    });
+    expect(fit.inside, lang).toBe(true);
+    expect(fit.cut, lang).toBe(true);
+    expect(fit.words, lang).toBeGreaterThan(10);
+    await expect(faceStop(), lang).toHaveCount(0);
+    knob.failImage = false;
+    await toFull();
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  knob.failImage = false;
+});
+
+test("a run that finishes while the card is a face still moves the view to the film and says so", async () => {
+  reset();
+  const id = await makeCanvas("面上做完", { shots: 2, picked: true });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  await toFace();
+  await expect(faceRun()).toBeVisible();
+  // It ends by itself: the film card is selected and in view, and the announcement was made.
+  await expect(filmCards()).toHaveCount(1, { timeout: 120000 });
+  await expect(page.locator(".canvas-card.is-film.is-selected")).toHaveCount(1);
+  await expect(
+    page.locator('.sr-only[role="status"]', { hasText: "成片做好了" }),
+  ).toHaveText("成片做好了，已经移到成片卡片");
+  const inView = await page.evaluate(() => {
+    const s = document.querySelector(".canvas-stage")!.getBoundingClientRect();
+    const f = document
+      .querySelector(".canvas-card.is-film")!
+      .getBoundingClientRect();
+    return (
+      f.right > s.left &&
+      f.left < s.right &&
+      f.bottom > s.top &&
+      f.top < s.bottom
+    );
+  });
+  expect(inView).toBe(true);
+  // The script card's line is gone (the run is over).
+  await expect(faceRun()).toHaveCount(0);
 });
 
 test("the page raised nothing", () => {
