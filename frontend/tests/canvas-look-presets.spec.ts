@@ -1,11 +1,13 @@
 // 画布 (0.9.15) desktop QA: 画风预设. On the label line of 人物与画风 in the step
-// 让镜头像同一个故事 a button opens six picture styles; picking one writes its
-// sentence into the text, another replaces it, the same again takes it out, what
-// the customer wrote around it is never touched, each pick is one undo step, and
-// the text limit holds. Keyboard, both appearances, the five languages (the step
-// must still fit the card, 380×448, in every one, and the six styles must fit
-// their panel), and the accessibility check. The cards are put on the canvas
-// directly; no model of any kind is called and nothing is billed.
+// 让镜头像同一个故事 a button opens six picture styles; picking one puts its
+// sentence first in the text, another replaces it, the same again takes it out,
+// what the customer wrote is never touched, each pick is one undo step, and the
+// text limit holds. The panel is beside the card (never over the box), follows no
+// zoom or pan (it shuts), lets undo and redo through and nothing else. Keyboard,
+// both appearances, the five languages (the step must still fit the card,
+// 380×448, in every one, and the six styles must fit their panel), and the
+// accessibility check. The cards are put on the canvas directly; no model of any
+// kind is called and nothing is billed.
 import {
   test,
   expect,
@@ -17,6 +19,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { LOOK_PRESETS, sentenceFor } from "../src/canvas/lookPresets";
 test.describe.configure({ mode: "serial" });
 
 const docs = path.resolve(import.meta.dirname, "../../docs");
@@ -28,11 +31,12 @@ const messages = JSON.parse(
   ),
 ) as Record<string, Record<string, string>>;
 const LANGS = ["zh-CN", "en", "vi", "ja", "ko"];
-const KEYS = ["cinematic", "anime", "watercolor", "cartoon3d", "ink", "film"];
+const KEYS = [...LOOK_PRESETS];
 /** What the interface says in a language, straight from the text tables. */
 const say = (lang: string, key: string) => messages[lang][key];
+/** The sentence a pick writes in a language (Chinese for 中文, English for the rest). */
 const sentence = (lang: string, key: string) =>
-  say(lang, `canvas.lookPreset.text.${key}`);
+  sentenceFor(key as (typeof KEYS)[number], lang);
 
 let browser: Browser, page: Page, server: http.Server, root: string;
 let canvasID = "";
@@ -41,6 +45,11 @@ const problems: string[] = [];
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
 const MINE = "二十多岁的女孩，白色毛衣，长发";
+/** What the split's language model writes into 人物与画风: three or four sentences, ending in style, colour and light. */
+const WRITTEN_ZH =
+  "二十多岁的女孩，白色毛衣，黑色长发，眼睛明亮。整体是温暖的日系清新风格，色调柔和偏暖。光线是清晨的自然光，画面干净明亮。";
+const WRITTEN_EN =
+  "A girl in her twenties, white wool sweater, long black hair, bright eyes. Warm Japanese slice-of-life style, soft warm colours. Natural morning light, clean bright frames.";
 
 async function go<T>(name: string, ...args: unknown[]): Promise<T> {
   return page.evaluate(
@@ -50,7 +59,7 @@ async function go<T>(name: string, ...args: unknown[]): Promise<T> {
 }
 const scriptCard = () => page.locator(".canvas-card.is-script");
 const opener = () => scriptCard().locator("[data-look-open]");
-/** The six styles live in a panel outside the card. */
+/** The six styles live in a small dialog beside the card. */
 const panel = () => page.locator(".doc-look-pop");
 const chip = (key: string) => page.locator(`[data-look-preset="${key}"]`);
 const lookField = () => scriptCard().locator('[data-field="look"]');
@@ -67,6 +76,7 @@ const pressedKeys = async () => {
 type Stored = {
   revision: number;
   cards: { id: string; kind: string; look?: string; text?: string }[];
+  viewport?: { x: number; y: number; k: number };
 } & Record<string, unknown>;
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const lookStored = async () =>
@@ -85,7 +95,7 @@ async function show() {
 async function hide() {
   if ((await opener().getAttribute("aria-expanded")) === "true") {
     await page.keyboard.press("Escape");
-    await expect(panel()).toBeHidden();
+    await expect(panel()).toHaveCount(0);
     await expect(opener()).toBeFocused();
   }
 }
@@ -98,6 +108,25 @@ async function shot(name: string) {
   await scriptCard().screenshot({
     path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
   });
+}
+/** The first words of the box show all of `s` inside the two lines the card shows (nothing of it is cut off). */
+async function visibleInBox(s: string) {
+  return lookField().evaluate((el, s) => {
+    const node = document
+      .createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      .nextNode() as Text | null;
+    const at = node ? node.data.indexOf(s) : -1;
+    if (!node || at < 0) return false;
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, at + s.length);
+    const rects = [...range.getClientRects()];
+    const box = el.getBoundingClientRect();
+    return (
+      rects.length > 0 &&
+      rects.every((r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1)
+    );
+  }, s);
 }
 /** Nothing of the card is cut off at its default size, and the button is whole. */
 async function fits(label: string) {
@@ -149,20 +178,44 @@ async function fits(label: string) {
     .toBe(true);
   return r;
 }
-/** The open panel is whole: inside the window, no chip or line cut off. */
+/** The open panel is whole (inside the window, no name or line cut off) and not over the box it writes into. */
 async function panelFits(label: string) {
-  const r = await panel().evaluate((el) => {
+  const r = await page.evaluate(() => {
+    const el = document.querySelector(".doc-look-pop")!;
     const b = el.getBoundingClientRect();
+    const box = document
+      .querySelector(
+        ".canvas-card.is-script [data-field='look'], .canvas-card.is-script .doc-field-look .doc-input",
+      )!
+      .getBoundingClientRect();
     const cut = (e: Element) =>
       e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight;
+    const open = document
+      .querySelector(".canvas-card.is-script [data-look-open]")!
+      .getBoundingClientRect();
     return {
       inside:
         b.left >= 0 &&
         b.top >= 0 &&
         b.right <= window.innerWidth &&
         b.bottom <= window.innerHeight,
+      overBox:
+        b.left < box.right &&
+        b.right > box.left &&
+        b.top < box.bottom &&
+        b.bottom > box.top,
+      // Beside or above the button, not far from it.
+      near:
+        Math.min(
+          Math.abs(b.bottom - open.top),
+          Math.abs(b.top - open.bottom),
+          Math.abs(b.left - open.right),
+          Math.abs(b.right - open.left),
+          // Beside the card: the button is within its height.
+          open.top >= b.top - 4 && open.top <= b.bottom ? 0 : 9999,
+        ) < 40,
       cutChips: [...el.querySelectorAll(".doc-look-chip")].filter(cut).length,
-      cutNote: cut(el.querySelector(".doc-look-note")!),
+      cutNotes: [...el.querySelectorAll(".doc-look-note")].filter(cut).length,
       rows: new Set(
         [...el.querySelectorAll(".doc-look-chip")].map((c) =>
           Math.round(c.getBoundingClientRect().top),
@@ -171,8 +224,10 @@ async function panelFits(label: string) {
     };
   });
   expect.soft(r.inside, `${label}: the panel is inside the window`).toBe(true);
+  expect.soft(r.overBox, `${label}: the panel is not over the box`).toBe(false);
+  expect.soft(r.near, `${label}: the panel is by its button`).toBe(true);
   expect.soft(r.cutChips, `${label}: a style's name is cut off`).toBe(0);
-  expect.soft(r.cutNote, `${label}: the note is cut off`).toBe(false);
+  expect.soft(r.cutNotes, `${label}: a note is cut off`).toBe(0);
   expect.soft(r.rows, `${label}: two rows of three`).toBe(2);
 }
 const axe = async (label: string) => {
@@ -183,7 +238,10 @@ const axe = async (label: string) => {
 };
 
 /** The script card in its split state: three shots, nothing drawn, so the way is at 让镜头像同一个故事. */
-async function put(look: string) {
+async function put(
+  look: string,
+  view: { x: number; y: number; k: number } = { x: 28, y: 24, k: 1 },
+) {
   const now = await go<Stored>("GetCanvas", canvasID);
   await go("SaveCanvas", {
     ...now,
@@ -213,7 +271,7 @@ async function put(look: string) {
       })),
     ],
     links: [],
-    viewport: { x: 28, y: 24, k: 1 },
+    viewport: view,
   });
 }
 async function open() {
@@ -290,7 +348,7 @@ test.afterAll(async () => {
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
-test("人物与画风 has a 选画风 button on its label line; it opens six styles, none pressed, and says they are for the pictures to come", async () => {
+test("人物与画风 has a 选画风 button on its label line; it opens six styles in a dialog, none pressed, with what a pick does", async () => {
   await put("");
   await open();
   expect(await openSteps()).toEqual(["look"]);
@@ -316,9 +374,9 @@ test("人物与画风 has a 选画风 button on its label line; it opens six sty
   // Opening it shows the six, in this order.
   await opener().click();
   await expect(opener()).toHaveAttribute("aria-expanded", "true");
-  const group = page.getByRole("group", { name: "选一个画风" });
-  await expect(group).toBeVisible();
-  await expect(group.getByRole("button")).toHaveText([
+  const dialog = page.getByRole("dialog", { name: "选一个画风" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveText([
     "写实电影感",
     "动漫",
     "水彩绘本",
@@ -328,8 +386,44 @@ test("人物与画风 has a 选画风 button on its label line; it opens six sty
   ]);
   for (const key of KEYS)
     await expect(chip(key)).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("[data-look-where]")).toHaveText(
+    "画风会写在人物与画风的最前面。",
+  );
+  await expect(page.locator("[data-look-conflict]")).toHaveText(
+    "如果下面已经有别的画风描述，可以把那部分删掉。",
+  );
   await expect(note()).toHaveText("只用于从现在起出的图，已经出过的图不会改。");
   await expect(note()).toHaveAttribute("data-look-note", "note");
+  // The rendered DOM: a real dialog, no tooltip role, nothing described by one.
+  const dom = await page.evaluate(() => {
+    const pop = document.querySelector(".doc-look-pop")!;
+    const btn = document.querySelector(
+      ".canvas-card.is-script [data-look-open]",
+    )!;
+    return {
+      role: pop.getAttribute("role"),
+      label: pop.getAttribute("aria-label"),
+      tooltips: document.querySelectorAll('[role="tooltip"]').length,
+      describedby: btn.getAttribute("aria-describedby"),
+      controls: btn.getAttribute("aria-controls") === pop.id,
+      haspopup: btn.getAttribute("aria-haspopup"),
+      // Inside the canvas page (so its keys reach it), outside the scaled stage.
+      inRoot: !!pop.closest(".canvas-editor"),
+      inStage: !!pop.closest(".canvas-stage"),
+      inCard: !!pop.closest(".canvas-card"),
+    };
+  });
+  expect(dom).toEqual({
+    role: "dialog",
+    label: "选一个画风",
+    tooltips: 0,
+    describedby: null,
+    controls: true,
+    haspopup: "dialog",
+    inRoot: true,
+    inStage: false,
+    inCard: false,
+  });
   // The keyboard went into the styles; a style shows the sentence it stands for.
   await expect(chip("cinematic")).toBeFocused();
   await expect(chip("anime")).toHaveAttribute(
@@ -345,7 +439,7 @@ test("人物与画风 has a 选画风 button on its label line; it opens six sty
   });
   // Escape shuts it and the keyboard is back on the button; nothing was written.
   await page.keyboard.press("Escape");
-  await expect(panel()).toBeHidden();
+  await expect(panel()).toHaveCount(0);
   await expect(opener()).toBeFocused();
   await expect(opener()).toHaveAttribute("aria-expanded", "false");
   await expect(lookField()).toHaveClass(/is-empty/);
@@ -379,13 +473,13 @@ test("picking a style writes its sentence; another replaces it; the same again t
   await expect(scriptCard().locator(".doc-slot")).toBeVisible();
 });
 
-test("what the customer wrote is never touched: the sentence goes on a line of its own after it", async () => {
+test("what the customer wrote is never touched: the sentence goes first, on a line of its own", async () => {
   await write(MINE);
   await lookIs(MINE);
   await pick("ink");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "ink")}`);
+  await lookIs(`${sentence("zh-CN", "ink")}\n${MINE}`);
   await pick("film");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "film")}`);
+  await lookIs(`${sentence("zh-CN", "film")}\n${MINE}`);
   expect(await pressedKeys()).toEqual(["film"]);
   await pick("film");
   await lookIs(MINE);
@@ -400,33 +494,149 @@ test("what the customer wrote is never touched: the sentence goes on a line of i
   await hide();
 });
 
-test("each pick is one undo step, like typing, and redo brings it back", async () => {
-  await write(MINE);
-  await pick("anime");
-  await pick("ink");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "ink")}`);
-  // The keys of undo are the canvas's: with the styles shut, the keyboard is on the button.
-  await hide();
+test("a text the language model wrote, three or four sentences long: the picked style is first and can be seen in the two lines the card shows", async () => {
+  for (const [lang, written] of [
+    ["zh-CN", WRITTEN_ZH],
+    ["en", WRITTEN_EN],
+    ["vi", WRITTEN_EN],
+  ] as const) {
+    await language(lang);
+    await put(written);
+    await open();
+    for (const key of KEYS) {
+      await pick(key);
+      await lookIs(`${sentence(lang, key)}\n${written}`);
+      // The first words of the box are the style's, whole: not hidden by the clamp.
+      expect(await visibleInBox(sentence(lang, key)), `${lang} ${key}`).toBe(
+        true,
+      );
+      // And what the model wrote is still there, after it.
+      await expect(lookField()).toContainText(written.slice(0, 10));
+    }
+    await pick("film");
+    await lookIs(written);
+    await hide();
+    if (lang === "zh-CN") await shot("canvas-look-presets-written.png");
+  }
+  await language("zh-CN");
+});
+
+test("each pick is one undo step, like typing, and undo and redo work with the keyboard still in the panel", async () => {
+  await put(MINE);
+  await open();
+  await show();
+  await chip("anime").click();
+  await chip("ink").click();
+  await lookIs(`${sentence("zh-CN", "ink")}\n${MINE}`);
+  // The canvas's keys of undo and redo reach the panel: no need to shut it first.
+  await expect(chip("ink")).toBeFocused();
   await page.keyboard.press("Control+z");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "anime")}`);
-  expect(await pressedKeys()).toEqual(["anime"]);
+  await lookIs(`${sentence("zh-CN", "anime")}\n${MINE}`);
+  await expect(panel()).toBeVisible();
+  await expect(chip("anime")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Control+z");
   await lookIs(MINE);
-  expect(await pressedKeys()).toEqual([]);
+  await expect(chip("anime")).toHaveAttribute("aria-pressed", "false");
   await page.keyboard.press("Control+y");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "anime")}`);
+  await lookIs(`${sentence("zh-CN", "anime")}\n${MINE}`);
   await page.keyboard.press("Control+y");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "ink")}`);
+  await lookIs(`${sentence("zh-CN", "ink")}\n${MINE}`);
   expect(await pressedKeys()).toEqual(["ink"]);
   // Taking a sentence out is an undo step too.
-  await pick("ink");
+  await chip("ink").click();
+  await lookIs(MINE);
+  await page.keyboard.press("Control+z");
+  await lookIs(`${sentence("zh-CN", "ink")}\n${MINE}`);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
   await lookIs(MINE);
   await hide();
-  await page.keyboard.press("Control+z");
-  await lookIs(`${MINE}\n${sentence("zh-CN", "ink")}`);
-  await page.keyboard.press("Control+z");
-  await page.keyboard.press("Control+z");
+});
+
+test("the other keys stay in the panel: Delete, Backspace, arrows and Space do nothing to the card behind it", async () => {
+  await show();
+  const before = JSON.stringify(
+    (await stored()).cards.map((c) => [c.id, c.kind]),
+  );
+  const at = await scriptCard().boundingBox();
+  await chip("cinematic").focus();
+  for (const key of ["Delete", "Backspace", "ArrowRight", "ArrowDown", "Space"])
+    await page.keyboard.press(key);
+  // Space on a style picks it (that is its own); take it out again.
+  await expect(chip("cinematic")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Space");
+  await expect(chip("cinematic")).toHaveAttribute("aria-pressed", "false");
+  await expect(scriptCard()).toBeVisible();
+  expect(await scriptCard().boundingBox()).toEqual(at);
+  await page.waitForTimeout(1200);
+  expect(
+    JSON.stringify((await stored()).cards.map((c) => [c.id, c.kind])),
+  ).toBe(before);
   await lookIs(MINE);
+  await hide();
+});
+
+test("a press on the panel, edge and padding included, neither moves the view nor drops the card's selection", async () => {
+  await scriptCard().locator(".doc-kind").click();
+  await expect(scriptCard()).toHaveClass(/is-selected/);
+  await show();
+  const box = (await panel().boundingBox())!;
+  const view = async () => JSON.stringify(await scriptCard().boundingBox());
+  const was = await view();
+  for (const [dx, dy] of [
+    [3, 3],
+    [box.width - 3, box.height - 3],
+    [box.width / 2, 4],
+    [4, box.height / 2],
+  ]) {
+    await page.mouse.move(box.x + dx, box.y + dy);
+    await page.mouse.down();
+    await page.mouse.move(box.x + dx + 60, box.y + dy + 40, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(panel()).toBeVisible();
+  await expect(scriptCard()).toHaveClass(/is-selected/);
+  expect(await view()).toBe(was);
+  // The view that was saved is the one that was put there.
+  expect((await stored()).viewport).toEqual({ x: 28, y: 24, k: 1 });
+  await hide();
+});
+
+test("the panel does not follow the canvas: wheel, pan and a click outside shut it", async () => {
+  await show();
+  // A wheel step over the empty stage zooms: the panel shuts.
+  await page.mouse.move(700, 780);
+  await page.mouse.wheel(0, -120);
+  await expect(panel()).toHaveCount(0);
+  // The wheel over the panel itself is ignored: it stays.
+  await put(MINE);
+  await open();
+  await show();
+  const box = (await panel().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -120);
+  await page.waitForTimeout(500);
+  await expect(panel()).toBeVisible();
+  // A press outside shuts it, and the card keeps what it had.
+  await page.mouse.click(700, 780);
+  await expect(panel()).toHaveCount(0);
+  await expect(opener()).toHaveAttribute("aria-expanded", "false");
+});
+
+test("Escape shuts the panel even when the focus has fallen to the page, and is not the canvas's Escape", async () => {
+  await scriptCard().locator(".doc-kind").click();
+  await expect(scriptCard()).toHaveClass(/is-selected/);
+  await show();
+  // A press on a line of words in the panel takes the focus off every button.
+  await page.locator("[data-look-where]").click();
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(
+    "BODY",
+  );
+  await page.keyboard.press("Escape");
+  await expect(panel()).toHaveCount(0);
+  await expect(opener()).toBeFocused();
+  // The card was not deselected by that Escape.
+  await expect(scriptCard()).toHaveClass(/is-selected/);
 });
 
 test("a pick while the text is being written ends that writing first, and the words typed so far stay", async () => {
@@ -435,9 +645,8 @@ test("a pick while the text is being written ends that writing first, and the wo
   // The button is still there while writing.
   await pick("watercolor");
   await expect(scriptCard().locator("textarea")).toHaveCount(0);
-  await lookIs(`正在写的话\n${sentence("zh-CN", "watercolor")}`);
+  await lookIs(`${sentence("zh-CN", "watercolor")}\n正在写的话`);
   // Typing is one undo step and the pick another.
-  await hide();
   await page.keyboard.press("Control+z");
   await lookIs("正在写的话");
   await pick("watercolor");
@@ -448,7 +657,7 @@ test("a pick while the text is being written ends that writing first, and the wo
 
 test("a sentence changed by hand is simply no longer pressed, and the pressed state survives reopening", async () => {
   await pick("ink");
-  await lookIs(`正在写的话\n${sentence("zh-CN", "ink")}`);
+  await lookIs(`${sentence("zh-CN", "ink")}\n正在写的话`);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(opener()).toBeVisible();
@@ -465,19 +674,19 @@ test("a sentence changed by hand is simply no longer pressed, and the pressed st
   // One word of the sentence is changed: nothing is pressed, nothing else happens.
   const edited = sentence("zh-CN", "ink").replace("宣纸", "毛边纸");
   expect(edited).not.toBe(sentence("zh-CN", "ink"));
-  await write(`正在写的话\n${edited}`);
-  await lookIs(`正在写的话\n${edited}`);
+  await write(`${edited}\n正在写的话`);
+  await lookIs(`${edited}\n正在写的话`);
   expect(await pressedKeys()).toEqual([]);
   await show();
   await expect(note()).toHaveAttribute("data-look-note", "note");
-  // Picking it writes the sentence again, after the changed one.
+  // Picking it puts the sentence first, before the changed one.
   await pick("ink");
-  await lookIs(`正在写的话\n${edited}\n${sentence("zh-CN", "ink")}`);
+  await lookIs(`${sentence("zh-CN", "ink")}\n${edited}\n正在写的话`);
   await write("");
   await lookIs("");
 });
 
-test("text kept in one language is recognised after the interface changes language", async () => {
+test("the sentence is Chinese in the Chinese interface and English in the others, and either is recognised after the language changes", async () => {
   await language("zh-CN");
   await pick("anime");
   await lookIs(sentence("zh-CN", "anime"));
@@ -490,13 +699,28 @@ test("text kept in one language is recognised after the interface changes langua
   expect(await pressedKeys()).toEqual(["anime"]);
   await show();
   await expect(
-    page.getByRole("group", { name: "Pick a picture style" }),
+    page.getByRole("dialog", { name: "Pick a picture style" }),
   ).toBeVisible();
   await expect(chip("anime")).toHaveAttribute("aria-pressed", "true");
   // A pick in English replaces it with the English sentence.
   await pick("film");
   await lookIs(sentence("en", "film"));
+  expect(sentence("en", "film")).toMatch(/^Vintage film photo/);
   expect(await pressedKeys()).toEqual(["film"]);
+  // Vietnamese, Japanese and Korean write the same English sentence.
+  for (const lang of ["vi", "ja", "ko"]) {
+    await language(lang);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(opener()).toBeVisible();
+    expect(await pressedKeys(), lang).toEqual(["film"]);
+    await pick("ink");
+    await lookIs(sentence("en", "ink"));
+    await pick("ink");
+    await lookIs("");
+    await pick("film");
+    await lookIs(sentence("en", "film"));
+  }
   // Back in Chinese the English sentence is the pressed 胶片复古.
   await language("zh-CN");
   await page.reload();
@@ -536,11 +760,11 @@ test("the text limit holds: with no room nothing changes and a short line says s
   await show();
   await expect(note()).toHaveAttribute("data-look-note", "note");
   await pick("anime");
-  await lookIs(`${"好".repeat(300)}\n${sentence("zh-CN", "anime")}`);
+  await lookIs(`${sentence("zh-CN", "anime")}\n${"好".repeat(300)}`);
   // Taking a sentence out never needs room.
   const ink = sentence("zh-CN", "ink");
   await hide();
-  await put(`${"好".repeat(1000 - 1 - [...ink].length)}\n${ink}`);
+  await put(`${ink}\n${"好".repeat(1000 - 1 - [...ink].length)}`);
   await open();
   expect(await pressedKeys()).toEqual(["ink"]);
   await pick("ink");
@@ -593,7 +817,7 @@ test("the keyboard opens the styles, Space and Enter pick, Tab and Escape leave,
   // Tab on the last one leaves: the panel shuts and the keyboard goes on from the button.
   await chip("film").focus();
   await page.keyboard.press("Tab");
-  await expect(panel()).toBeHidden();
+  await expect(panel()).toHaveCount(0);
   await expect(opener()).not.toBeFocused();
   // Shift+Tab on the first one goes back to the button.
   await opener().focus();
@@ -601,15 +825,47 @@ test("the keyboard opens the styles, Space and Enter pick, Tab and Escape leave,
   await expect(panel()).toBeVisible();
   await chip("cinematic").focus();
   await page.keyboard.press("Shift+Tab");
-  await expect(panel()).toBeHidden();
+  await expect(panel()).toHaveCount(0);
   await expect(opener()).toBeFocused();
   // Clicking elsewhere shuts it too.
   await opener().click();
   await expect(panel()).toBeVisible();
   await scriptCard().locator(".doc-kind").click();
-  await expect(panel()).toBeHidden();
+  await expect(panel()).toHaveCount(0);
+  // Anime was left pressed by the keyboard above: picking it takes it out.
   await pick("anime");
   await lookIs("");
+  await pick("anime");
+  await lookIs(`${sentence("zh-CN", "anime")}`);
+  await pick("anime");
+  await lookIs("");
+  await hide();
+});
+
+test("the panel stays beside the card and clear of the box: a card at the right edge, zoomed out and zoomed in", async () => {
+  // Stage width is the window less the side bar; the card is put against the right edge.
+  const stageW = await page.evaluate(
+    () => document.querySelector(".canvas-stage")!.clientWidth,
+  );
+  for (const k of [0.5, 1, 1.5]) {
+    await put(MINE, { x: stageW - 380 * k - 12, y: 24, k });
+    await open();
+    await show();
+    await panelFits(`right edge, zoom ${k}`);
+    await expect(chip("cinematic")).toBeVisible();
+    await chip("ink").click();
+    await lookIs(`${sentence("zh-CN", "ink")}\n${MINE}`);
+    await hide();
+    await chip("ink").count();
+    await pick("ink");
+    await lookIs(MINE);
+    await hide();
+  }
+  // And the card at the top of the window, where there is no room above the button.
+  await put(MINE, { x: 28, y: -150, k: 1 });
+  await open();
+  await show();
+  await panelFits("top of the window");
   await hide();
 });
 
@@ -617,7 +873,7 @@ test("it fits the card in all five languages, with every style, dark and light, 
   const least: Record<string, number> = {};
   for (const mode of ["dark", "light"]) {
     await go("SetAppearance", mode);
-    for (const lang of mode === "dark" ? LANGS : ["zh-CN", "en"]) {
+    for (const lang of LANGS) {
       await language(lang);
       await put("");
       await open();
@@ -634,14 +890,17 @@ test("it fits the card in all five languages, with every style, dark and light, 
         await expect(opener()).toHaveText(
           say(lang, `canvas.lookPreset.name.${key}`),
         );
+        // The whole sentence is in the two lines the card shows.
+        expect
+          .soft(
+            await visibleInBox(sentence(lang, key)),
+            `${label}: ${key} is cut by the two lines`,
+          )
+          .toBe(true);
         const r = await fits(`${label}: ${key}`);
-        if (mode === "dark")
-          least[lang] = Math.min(
-            least[lang] ?? 999,
-            Math.round(r.slack ?? 999),
-          );
+        least[lang] = Math.min(least[lang] ?? 999, Math.round(r.slack ?? 999));
       }
-      // The words of the step are in the language (the sentence is written in it too).
+      // The words of the step are in the language (the sentence is Chinese or English).
       await hide();
       const body = await scriptCard()
         .locator('[data-step-body="look"]')
