@@ -511,7 +511,7 @@ export const ScriptDoc = memo(function ScriptDoc({
             <TextField
               id={card.id}
               field="look"
-              extra={
+              labelExtra={
                 <LookPresetPicker
                   id={card.id}
                   look={card.look ?? ""}
