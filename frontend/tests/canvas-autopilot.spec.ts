@@ -38,10 +38,19 @@ const problems: string[] = [];
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
 const MANY = "清晨的海边，风很轻。".repeat(10);
+// The program's own words can be long: the card shows two lines of them.
+const LONG_ERROR =
+  "内容审核未通过，请修改画面描述后再试，这次请求没有产生图片，也没有产生费用";
 
 /** What the fake services saw, and the switches that slow them or make them fail. */
 const seen = { split: 0, clipPrompt: 0, image: 0, video: 0 };
-const knob = { imageDelay: 0, failImage: false, failVideo: false };
+const knob = {
+  imageDelay: 0,
+  failImage: false,
+  failVideo: false,
+  /** The image service refuses the key (401): the program holds back the pictures still to come. */
+  refuseKey: false,
+};
 const reset = () => {
   seen.split = seen.clipPrompt = seen.image = seen.video = 0;
 };
@@ -71,13 +80,24 @@ const axe = async (label: string) => {
   const r = await new AxeBuilder({ page }).withTags(STATES).analyze();
   expect(r.violations, label).toEqual([]);
 };
-async function shot(name: string) {
-  await scriptCard().screenshot({
-    path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
-  });
+/**
+ * Pictures of the card for the docs: only the three that are kept (`keep`: the
+ * offer, the running line, the failed stop; in the docs folder) are written there;
+ * every other one goes only where IW_SHOT_DIR says, so a full run adds nothing.
+ */
+async function shot(name: string, keep = false) {
+  const dir = process.env.IW_SHOT_DIR ?? (keep ? docs : "");
+  if (!dir) return;
+  await scriptCard().screenshot({ path: path.join(dir, name) });
+}
+/** The confirmation itself, only where IW_SHOT_DIR says. */
+async function shotDialog(name: string) {
+  const dir = process.env.IW_SHOT_DIR;
+  if (!dir) return;
+  await dialog().screenshot({ path: path.join(dir, name) });
 }
 /** Nothing of the card is cut off at its default size, in whatever state it is. */
-async function fits(label: string, lenient = false) {
+async function fits(label: string) {
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;
@@ -93,26 +113,20 @@ async function fits(label: string, lenient = false) {
     [
       ...(el.querySelector("[data-step-body]")?.children ?? []),
       ...(el.querySelector(".doc-plan-foot")?.children ?? []),
-      ...(el.querySelectorAll(".doc-foot, .doc-foot > *") ?? []),
+      ...(el.querySelectorAll(
+        ".doc-foot, .doc-foot > *, .doc-plan-act > *, .doc-plan-act .doc-status > *",
+      ) ?? []),
     ].map(
       (c) => `${c.className || c.tagName}:${(c as HTMLElement).offsetHeight}`,
     ),
   );
   expect(r.h, `${label}: the default size`).toBe(448);
   for (const [what, v] of Object.entries(r))
-    if (Array.isArray(v)) {
-      // `lenient`: the open step of a language other than 中文 is only reported (the
-      // step's own notes are longer there, with or without 一键做成视频; see
-      // `addsNoHeight`, which says whether the button or the line adds to it).
-      if (lenient && what === "open") {
-        if (v[0] > v[1]) console.log(`NOTE ${label}: open step ${v}`);
-        continue;
-      }
-      expect(
-        v[0],
-        `${label}: ${what} ${v} ${parts.join(" | ")}`,
-      ).toBeLessThanOrEqual(v[1]);
-    }
+    if (Array.isArray(v))
+      // (soft: a run of all five languages says every card that does not fit, not only the first)
+      expect
+        .soft(v[0], `${label}: ${what} ${v} ${parts.join(" | ")}`)
+        .toBeLessThanOrEqual(v[1]);
 }
 /**
  * The button takes no room of its own: the open step and the list are as tall with
@@ -201,6 +215,20 @@ async function viewScript(id: string) {
   );
   await go("SaveCanvas", { ...now, viewport: { x: 28, y: 24, k: 1 } });
 }
+/**
+ * Pictures the program holds back (after a refused key) go on by themselves when the
+ * pause ends: the test that made them cancels them, so none is left for the next one.
+ */
+async function cancelHeld() {
+  const held = await go<{ items?: { id: string }[] }>(
+    "ListTasks",
+    "blocked",
+    0,
+    100,
+  ).catch(() => ({}) as { items?: { id: string }[] });
+  for (const t of held.items ?? [])
+    await go("CancelTask", t.id).catch(() => {});
+}
 async function open(id: string) {
   await page.goto(`http://wails.localhost/#/canvas/${id}`);
   await page.reload();
@@ -220,7 +248,16 @@ async function ceiling() {
 async function confirmStart() {
   await expect(dialog()).toContainText("一键做成视频");
   await dialog().getByRole("button", { name: "开始" }).click();
-  await expect(dialog()).toBeHidden();
+  // (When it stays, the page's own message says why.)
+  try {
+    await expect(dialog()).toBeHidden();
+  } catch (e) {
+    const said = await page
+      .locator(".ant-notification")
+      .innerText()
+      .catch(() => "no message");
+    throw new Error(`the confirmation stayed open: ${said}\n${e}`);
+  }
 }
 
 test.beforeAll(async () => {
@@ -273,8 +310,10 @@ test.beforeAll(async () => {
       if (url.startsWith("/img/v1/images/")) {
         seen.image++;
         if (knob.imageDelay) await sleep(knob.imageDelay);
+        if (knob.refuseKey)
+          return reply(401, { error: { message: "Invalid API key" } });
         if (knob.failImage)
-          return reply(500, { error: { message: "额度不足" } });
+          return reply(400, { error: { message: LONG_ERROR } });
         return reply(200, { data: [{ b64_json: fixture }] });
       }
       if (url.startsWith("/vid/v1")) {
@@ -332,6 +371,8 @@ test.afterAll(async () => {
   knob.imageDelay = 0;
   knob.failImage = false;
   knob.failVideo = false;
+  knob.refuseKey = false;
+  await cancelHeld();
   for (let i = 0; i < 60; i++) {
     const idle = await page
       .evaluate(async () => {
@@ -420,7 +461,7 @@ test("the confirmation says in order what happens and what may be billed, with n
     /ant-btn-primary/,
   );
   await fits("the button beside the split");
-  await shot("canvas-auto-offer.png");
+  await shot("canvas-auto-offer.png", true);
   const most = await ceiling();
   await start().click();
   await expect(dialog()).toBeVisible();
@@ -446,7 +487,7 @@ test("the confirmation says in order what happens and what may be billed, with n
   await expect(dialog()).toContainText("随时可以点“停下”");
   await expect(dialog()).toContainText("保持这张画布打开");
   await expect(dialog()).not.toContainText("让镜头像同一个故事");
-  await shot("canvas-auto-confirm.png");
+  await shotDialog("canvas-auto-confirm.png");
   await dialog().getByRole("button", { name: "取消" }).click();
   await expect(dialog()).toBeHidden();
   await page.waitForTimeout(800);
@@ -482,7 +523,7 @@ test("a whole run, from the written narration to the made film: each thing once,
     scriptCard().locator("button[data-next-main]:not([disabled])"),
   ).toHaveCount(0);
   await fits("running");
-  await shot("canvas-auto-running.png");
+  await shot("canvas-auto-running.png", true);
   // Everything is made by itself, and the view moves to the 成片 card.
   await expect(filmCards().locator(".doc-film-play")).toBeVisible({
     timeout: 120000,
@@ -534,10 +575,28 @@ test("停下 stops it at once: nothing more is started, what was sent is left al
   await expect(stopped()).toHaveAttribute("data-auto-stopped", "images");
   await expect(stopped()).toHaveText("停在出图：你按了停下");
   await expect(resume()).toHaveText("继续一键做成视频");
+  // The pictures that were sent are still being made: 继续 waits for them (sending them
+  // again would be billed twice), says so, and the keyboard and a screen reader reach the reason.
+  await expect(resume()).toHaveAttribute("aria-disabled", "true");
+  const why = await resume().getAttribute("aria-describedby");
+  expect(why).toBeTruthy();
+  await expect(page.locator(`[id="${why}"]`)).toContainText(
+    "正在生成或被暂停着，等它们结束再继续",
+  );
+  await resume().focus();
+  await expect(resume()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  await expect(dialog()).toHaveCount(0);
   await fits("stopped by the customer");
   await shot("canvas-auto-stopped.png");
   // The pictures that were sent are left alone (and come); nothing after them starts.
   await page.waitForTimeout(4000);
+  // They have come: 继续 is there for the rest.
+  await expect(scriptCard().locator("[data-auto-wait]")).toHaveCount(0, {
+    timeout: 30000,
+  });
+  await expect(resume()).not.toHaveAttribute("aria-disabled", "true");
   expect(seen.split).toBe(0);
   expect(seen.clipPrompt).toBe(0);
   expect(seen.video).toBe(0);
@@ -573,7 +632,7 @@ test("a failing picture stops everything with the right words; 继续 asks again
   // The shot that failed stops it, with the program's own words after it.
   await expect(stopped()).toContainText(/^停在出图：镜头 1 出图失败：/);
   await fits("stopped at 出图 (failed)");
-  await shot("canvas-auto-failed.png");
+  await shot("canvas-auto-failed.png", true);
   const sent = seen.image;
   await page.waitForTimeout(2500);
   // Nothing more was started: no picture again, no clip.
@@ -582,7 +641,10 @@ test("a failing picture stops everything with the right words; 继续 asks again
   expect(seen.video).toBe(0);
   knob.failImage = false;
   await resume().click();
-  await expect(dialog()).toContainText("上次没做成");
+  // The retry names the shot and says it is a new, billed request.
+  await expect(
+    dialog().locator("[data-auto-confirm-retry-images]"),
+  ).toContainText("镜头 1：上次的图片没有成功");
   await expect(dialog()).toContainText("新的一次请求");
   await expect(dialog().locator("[data-auto-confirm-retry]")).toBeVisible();
   // This canvas drew pictures before: the time of one is in the words now.
@@ -624,6 +686,9 @@ test("a clip the video model refuses stops it at 生成片段; 继续 makes it a
   expect(seen.video).toBe(sent);
   knob.failVideo = false;
   await resume().click();
+  await expect(
+    dialog().locator("[data-auto-confirm-retry-clips]"),
+  ).toContainText("镜头 1、2：上次的片段没有成功（共 2 个）");
   await expect(dialog()).toContainText("新的一次请求");
   await confirmStart();
   await expect(filmCards().locator(".doc-film-play")).toBeVisible({
@@ -698,9 +763,9 @@ test("a narration changed while it runs stops it, and says so", async () => {
   await saved();
 });
 
-test("the keyboard reaches the button, 停下 and 继续, and Enter presses them", async () => {
+test("the keyboard reaches the button, 停下 and 继续, Enter presses them, and the keyboard is never left behind", async () => {
   reset();
-  knob.imageDelay = 3000;
+  knob.imageDelay = 2500;
   const id = await makeCanvas("键盘", { shots: 2 });
   await open(id);
   await start().focus();
@@ -711,17 +776,26 @@ test("the keyboard reaches the button, 停下 and 继续, and Enter presses them
   await dialog().getByRole("button", { name: "开始" }).focus();
   await page.keyboard.press("Enter");
   await expect(dialog()).toBeHidden();
-  await stop().focus();
+  // The button that was pressed is gone: the keyboard is on 停下 without a search for it.
   await expect(stop()).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(resume()).toBeVisible();
-  await resume().focus();
+  await expect(resume()).toBeFocused();
+  // The pictures are still on their way: 继续 says it waits, and presses nothing.
+  await expect(resume()).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await expect(dialog()).toHaveCount(0);
+  await expect(scriptCard().locator("[data-auto-wait]")).toHaveCount(0, {
+    timeout: 20000,
+  });
+  await expect(resume()).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(dialog()).toBeVisible();
   await dialog().getByRole("button", { name: "取消" }).click();
   await expect(dialog()).toBeHidden();
   knob.imageDelay = 0;
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(500);
 });
 
 test("both appearances: the button, the running line and the stop, with the accessibility check", async () => {
@@ -765,84 +839,313 @@ test("both appearances: the button, the running line and the stop, with the acce
   await go("SetAppearance", "dark");
 });
 
-test("the five languages: the button, the confirmation, the running line and the stop, in the card's size", async () => {
-  const want: Record<string, { start: string; stop: string; resume: string }> =
-    {
-      "zh-CN": {
-        start: "一键做成视频",
-        stop: "停下",
-        resume: "继续一键做成视频",
-      },
-      en: {
-        start: "Make video in one click",
-        stop: "Stop",
-        resume: "Continue one-click video",
-      },
-      vi: {
-        start: "Tạo video bằng một chạm",
-        stop: "Dừng",
-        resume: "Tiếp tục tạo video một chạm",
-      },
-      ja: {
-        start: "ワンクリックで動画を作る",
-        stop: "止める",
-        resume: "ワンクリック動画作りを続ける",
-      },
-      ko: {
-        start: "원클릭으로 영상 만들기",
-        stop: "멈추기",
-        resume: "원클릭 영상 만들기 계속",
-      },
-    };
+const LANGUAGES: Record<
+  string,
+  { start: string; stop: string; resume: string }
+> = {
+  "zh-CN": {
+    start: "一键做成视频",
+    stop: "停下",
+    resume: "继续一键做成视频",
+  },
+  en: {
+    start: "Make video in one click",
+    stop: "Stop",
+    resume: "Continue one-click video",
+  },
+  vi: {
+    start: "Tạo video bằng một chạm",
+    stop: "Dừng",
+    resume: "Tiếp tục làm video",
+  },
+  ja: {
+    start: "ワンクリックで動画を作る",
+    stop: "止める",
+    resume: "ワンクリック動画作りを続ける",
+  },
+  ko: {
+    start: "원클릭으로 영상 만들기",
+    stop: "멈추기",
+    resume: "원클릭 영상 만들기 계속",
+  },
+};
+
+/**
+ * The button, the confirmation, the running line, the stop and the failure in the
+ * five languages, in the card's size, one appearance: every state fits, strictly
+ * (nothing of the card is cut off or overlapped, the open step included).
+ */
+async function inFiveLanguages(mode: "dark" | "light") {
+  await go("SetAppearance", mode);
   const han = /[一-鿿]/;
   const raw = /canvas\.|\{[a-zA-Z]+\}/;
-  for (const [lang, w] of Object.entries(want)) {
+  // (IW_AUTO_LANGS=vi,en narrows a run to the languages being worked on.)
+  const only = process.env.IW_AUTO_LANGS?.split(",");
+  for (const [lang, w] of Object.entries(LANGUAGES)) {
+    if (only && !only.includes(lang)) continue;
     await go("SetInterfaceLanguage", lang);
+    const label = `${mode} ${lang}`;
     reset();
     knob.imageDelay = 4000;
     // Before the split the button is beside the split; after it, in the row of 更多.
-    await open(await makeCanvas(`未拆 ${lang}`));
+    await open(await makeCanvas(`未拆 ${label}`));
     await expect(start()).toHaveText(w.start);
-    await fits(`${lang} offer before the split`, lang !== "zh-CN");
-    await addsNoHeight(`${lang} offer before the split`);
-    await shot(`canvas-auto-offer-split-${lang}.png`);
-    const id = await makeCanvas(`语言 ${lang}`, { shots: 3 });
+    await fits(`${label} offer before the split`);
+    await addsNoHeight(`${label} offer before the split`);
+    await shot(`canvas-auto-offer-split-${mode}-${lang}.png`);
+    const id = await makeCanvas(`语言 ${label}`, { shots: 3 });
     await open(id);
     await expect(start()).toHaveText(w.start);
-    await fits(`${lang} offer`, lang !== "zh-CN");
-    await addsNoHeight(`${lang} offer`);
-    await shot(`canvas-auto-offer-${lang}.png`);
+    await fits(`${label} offer`);
+    await addsNoHeight(`${label} offer`);
+    await shot(`canvas-auto-offer-${mode}-${lang}.png`);
     await start().click();
     await expect(dialog()).toBeVisible();
     const said = await dialog().innerText();
-    expect(said, lang).not.toMatch(raw);
+    expect(said, label).not.toMatch(raw);
     // The names of the fake connections are the test's own (in Chinese).
     const words = said.replace(/QA [^“”"]*/g, "");
-    if (lang !== "ja" && lang !== "zh-CN") expect(words, lang).not.toMatch(han);
+    if (lang !== "ja" && lang !== "zh-CN")
+      expect(words, label).not.toMatch(han);
     // The dialog fades in: the check looks at it when it is still.
     await page.waitForTimeout(700);
-    await axe(`${lang} confirmation`);
-    await shot(`canvas-auto-confirm-${lang}.png`);
+    await axe(`${label} confirmation`);
+    await shotDialog(`canvas-auto-confirm-${mode}-${lang}.png`);
     await dialog().locator(".ant-btn-primary").click();
     await expect(dialog()).toBeHidden();
     await expect(running()).toBeVisible();
     await expect(stop()).toHaveText(w.stop);
     const line = await scriptCard().locator(".doc-auto").innerText();
-    expect(line, lang).not.toMatch(raw);
-    if (lang !== "ja" && lang !== "zh-CN") expect(line, lang).not.toMatch(han);
-    await fits(`${lang} running`, lang !== "zh-CN");
-    await shot(`canvas-auto-running-${lang}.png`);
+    expect(line, label).not.toMatch(raw);
+    if (lang !== "ja" && lang !== "zh-CN") expect(line, label).not.toMatch(han);
+    await fits(`${label} running`);
+    await shot(`canvas-auto-running-${mode}-${lang}.png`);
     await stop().click();
     await expect(resume()).toHaveText(w.resume);
+    // The pictures are still on their way: the reason 继续 waits is in the card, in the card's size.
+    await expect(scriptCard().locator("[data-auto-wait]")).toBeVisible();
     const after = await scriptCard().locator(".doc-auto").innerText();
-    expect(after, lang).not.toMatch(raw);
-    if (lang !== "ja" && lang !== "zh-CN") expect(after, lang).not.toMatch(han);
-    await fits(`${lang} stopped`, lang !== "zh-CN");
-    await shot(`canvas-auto-stopped-${lang}.png`);
-    await axe(`${lang} stopped`);
+    expect(after, label).not.toMatch(raw);
+    if (lang !== "ja" && lang !== "zh-CN")
+      expect(after, label).not.toMatch(han);
+    await fits(`${label} stopped (waiting)`);
+    await shot(`canvas-auto-stopped-${mode}-${lang}.png`);
+    await axe(`${label} stopped`);
+    // The failure: the program's own long words, two lines at most.
+    knob.imageDelay = 0;
+    knob.failImage = true;
+    const bad = await makeCanvas(`失败 ${label}`, { shots: 1 });
+    await open(bad);
+    await start().click();
+    await dialog().locator(".ant-btn-primary").click();
+    await expect(dialog()).toBeHidden();
+    await expect(scriptCard().locator("[data-auto-why=failed]")).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(resume()).toHaveText(w.resume);
+    const failed = await scriptCard().locator(".doc-auto").innerText();
+    expect(failed, label).not.toMatch(raw);
+    await fits(`${label} failed`);
+    await shot(`canvas-auto-failed-${mode}-${lang}.png`);
+    await axe(`${label} failed`);
+    knob.failImage = false;
   }
   knob.imageDelay = 0;
   await go("SetInterfaceLanguage", "zh-CN");
+}
+
+test("the five languages, dark: the button, the confirmation, the running line, the stop and the failure, in the card's size", async () => {
+  await inFiveLanguages("dark");
+});
+
+test("the five languages, light: the same, in the card's size", async () => {
+  await inFiveLanguages("light");
+  await go("SetAppearance", "dark");
+});
+
+test("while it runs the ways to cut the shots again are shut, and say why", async () => {
+  reset();
+  knob.imageDelay = 3000;
+  const id = await makeCanvas("改镜头", { shots: 2 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  const lineID = await running().getAttribute("id");
+  expect(lineID).toBeTruthy();
+  // The step's own button gives its place to the running line (nothing to press twice);
+  // 更多 points at that line, and its items say why they rest.
+  await expect(scriptCard().locator("button[data-next-main]")).toHaveCount(0);
+  await expect(scriptCard().locator("[data-next-more]")).toHaveAttribute(
+    "aria-describedby",
+    lineID!,
+  );
+  await scriptCard().locator("[data-next-more]").click();
+  const items = page.locator(".ant-dropdown-menu-item-disabled");
+  await expect(items.first()).toContainText("先点“停下”才能改这里");
+  await page.keyboard.press("Escape");
+  // 镜头节奏 and 镜头数 cannot be changed (the confirmation was for these shots).
+  await scriptCard().locator('[data-step="shots"] [data-step-toggle]').click();
+  await scriptCard().locator("[data-adjust]").click();
+  await expect(scriptCard().locator("[data-pace-lock=auto]")).toBeVisible();
+  for (const o of await scriptCard().locator("[data-pace-option]").all())
+    await expect(o).toBeDisabled();
+  await expect(scriptCard().locator("[data-count-input]")).toBeDisabled();
+  await expect(scriptCard()).toContainText("先点“停下”才能改镜头");
+  await stop().click();
+  await expect(stopped()).toBeVisible();
+  knob.imageDelay = 0;
+  await page.waitForTimeout(6000);
+});
+
+test("leaving the canvas ends the run: what was sent goes on, nothing new is sent, and coming back starts nothing", async () => {
+  reset();
+  knob.imageDelay = 2500;
+  const id = await makeCanvas("离开", { shots: 2 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  await expect.poll(() => seen.image, { timeout: 15000 }).toBeGreaterThan(0);
+  // Away to the list of canvases, while the pictures are still being made.
+  await page.goto("http://wails.localhost/#/canvas");
+  await page.waitForTimeout(9000);
+  // The pictures came (the program makes them), and no clip was asked for.
+  expect(seen.clipPrompt).toBe(0);
+  expect(seen.video).toBe(0);
+  const count = seen.image;
+  knob.imageDelay = 0;
+  await open(id);
+  await expect(start()).toBeVisible();
+  await expect(scriptCard().locator("[data-auto-state]")).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  expect(seen.image).toBe(count);
+  expect(seen.clipPrompt).toBe(0);
+  expect(seen.video).toBe(0);
+});
+
+test("the shots are cut again by undoing the split: it stops, and never cuts them again by itself", async () => {
+  reset();
+  knob.imageDelay = 3500;
+  const id = await makeCanvas("撤销拆分", { count: 3 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toHaveAttribute("data-auto-run", "images", {
+    timeout: 60000,
+  });
+  const splits = seen.split;
+  expect(splits).toBe(1);
+  // Undo until the shots are gone (the pictures' own steps come first).
+  await scriptCard().locator("[data-step-toggle]").first().focus();
+  for (let i = 0; i < 6 && (await shotCards().count()) > 0; i++) {
+    await page.keyboard.press("Control+z");
+    await page.waitForTimeout(400);
+  }
+  expect(await shotCards().count()).toBe(0);
+  // Not waiting for the split of the shots that are gone: it says so.
+  await expect(scriptCard().locator("[data-auto-why]")).toHaveAttribute(
+    "data-auto-why",
+    "gone",
+    { timeout: 15000 },
+  );
+  await page.waitForTimeout(1500);
+  expect(seen.split).toBe(splits);
+  expect(seen.clipPrompt).toBe(0);
+  expect(seen.video).toBe(0);
+  knob.imageDelay = 0;
+  await page.waitForTimeout(5000);
+});
+
+test("another video model while it draws: the clips are not made, because that is not what was confirmed", async () => {
+  reset();
+  knob.imageDelay = 3500;
+  const conns = await go<
+    {
+      id: string;
+      kind: string;
+      name: string;
+      baseURL: string;
+      model: string;
+    }[]
+  >("ListConnections");
+  const video = conns.find((c) => c.kind === "video");
+  expect(video).toBeTruthy();
+  const save = (perSecond: number) =>
+    go("SaveConnection", {
+      id: video!.id,
+      kind: "video",
+      name: video!.name,
+      baseURL: video!.baseURL,
+      model: video!.model,
+      perSecond,
+    });
+  await save(0.1);
+  const id = await makeCanvas("换模型", { shots: 1 });
+  await open(id);
+  await start().click();
+  await expect(
+    dialog().locator("[data-auto-confirm-step=clips]"),
+  ).toBeVisible();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  // The price per second changes while the pictures are made.
+  await save(0.5);
+  try {
+    await expect(stopped()).toHaveAttribute("data-auto-stopped", "clips", {
+      timeout: 60000,
+    });
+    await expect(scriptCard().locator("[data-auto-why]")).toHaveAttribute(
+      "data-auto-why",
+      "changed",
+    );
+    await expect(stopped()).toContainText("和你确认时不一样了");
+    await fits("stopped: changed");
+    await page.waitForTimeout(1500);
+    // No clip was asked for, not even its prompt.
+    expect(seen.clipPrompt).toBe(0);
+    expect(seen.video).toBe(0);
+  } finally {
+    await save(0);
+    knob.imageDelay = 0;
+  }
+});
+
+test("pictures the program holds back (the key was refused) stop the run with the reason, and 继续 waits until they are dealt with", async () => {
+  reset();
+  knob.refuseKey = true;
+  const id = await makeCanvas("暂停", { shots: 1 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  // Not "making pictures" for ever: it stops, at 出图, and says why.
+  await expect(stopped()).toHaveAttribute("data-auto-stopped", "images", {
+    timeout: 40000,
+  });
+  const why = await scriptCard()
+    .locator("[data-auto-why]")
+    .getAttribute("data-auto-why");
+  expect(["paused", "failed"]).toContain(why);
+  await fits("stopped: held back");
+  await page.waitForTimeout(1500);
+  const sent = seen.image;
+  expect(seen.clipPrompt).toBe(0);
+  expect(seen.video).toBe(0);
+  knob.refuseKey = false;
+  // Whatever the program still holds back is cancelled (it would otherwise go on by itself later).
+  await cancelHeld();
+  await expect(scriptCard().locator("[data-auto-wait]")).toHaveCount(0, {
+    timeout: 30000,
+  });
+  expect(seen.image).toBe(sent);
+  await resume().click();
+  await expect(
+    dialog().locator("[data-auto-confirm-retry-images]"),
+  ).toContainText("镜头 1");
+  await confirmStart();
+  await expect(filmCards().locator(".doc-film-play")).toBeVisible({
+    timeout: 120000,
+  });
 });
 
 test("the page raised nothing", () => {

@@ -1661,7 +1661,11 @@ function Editor({
         () => crypto.randomUUID(),
         lineRef.current.ratio,
       );
-      if (!split) continue;
+      if (!split) {
+        // Nothing was put on the canvas (the script changed, or is gone): a run that waits for it does not.
+        autoRef.current?.splitEnded(job.cardID, t("canvas.split.gone"));
+        continue;
+      }
       const next = withFilmCard(split, job.cardID, () => crypto.randomUUID());
       // What is typed next is a step of its own, not part of the split's.
       editSession.current = "";
@@ -1708,6 +1712,11 @@ function Editor({
     (id: string, set?: { pace?: Pace; count?: number }) => {
       const card = hist.current.present.cards.find((c) => c.id === id);
       if (!card || card.kind !== "script") return;
+      // 一键做成视频 was confirmed for these shots: cutting them again (any way to it) waits for 停下.
+      if (autoRef.current?.going(id)) {
+        notification.info({ message: t("canvas.auto.locked") });
+        return;
+      }
       const text = card.text ?? "";
       if (!text.trim()) {
         notification.warning({ message: t("canvas.split.empty") });
@@ -2793,8 +2802,10 @@ function Editor({
       if (filmStarting.current.has(id)) return "";
       filmStarting.current.add(id);
       try {
-        // The program makes the film from the canvas as saved.
-        const end = await saverRef.current.flush();
+        // The program makes the film from the canvas as saved (一键做成视频 waits for a save that has just begun).
+        const end = quiet
+          ? await savedPatiently()
+          : await saverRef.current.flush();
         if (end !== "saved") {
           if (!quiet)
             notification.error({ message: t("canvas.clips.notSaved") });
@@ -2820,7 +2831,7 @@ function Editor({
         filmStarting.current.delete(id);
       }
     },
-    [apply, initial.id, notification, t],
+    [apply, initial.id, notification, savedPatiently, t],
   );
   const filmCancel = useCallback(
     (filmID: string) => {

@@ -15,6 +15,7 @@ import {
   CLIP_RESENDS,
   PICTURES_PER_SHOT,
   type AutoCounts,
+  type AutoRetries,
   type AutoStop,
 } from "./autopilot";
 
@@ -39,6 +40,7 @@ export type ConfirmClips = {
 export function AutoConfirm({
   counts,
   resume,
+  retries,
   images,
   clips,
   imageMs,
@@ -47,6 +49,8 @@ export function AutoConfirm({
   counts: AutoCounts;
   /** The stop of the run this one goes on from (null: a first run). */
   resume: AutoStop | null;
+  /** The shots whose earlier request did not come (null: the shots are not there yet). */
+  retries: AutoRetries | null;
   images: ConfirmImages | null;
   clips: ConfirmClips | null;
   imageMs: number | null;
@@ -61,13 +65,12 @@ export function AutoConfirm({
       {t("canvas.clips.trialActivateLink")}
     </Link>
   );
-  // What a retry makes: something that failed is asked for again, as a new request.
-  const retry =
-    resume &&
-    resume.at !== "film" &&
-    ["failed", "unknown", "lost", "refused", "split"].includes(resume.why)
-      ? resume.at
-      : null;
+  // What an earlier request that did not come leaves: it is asked for again, as a new request, and said so with the shots.
+  const sep = t("canvas.next.sep");
+  const again = retries ?? { images: [], clips: [], unknown: [] };
+  const retryImages = counts.images > 0 && again.images.length > 0;
+  const retryClips = counts.clips > 0 && again.clips.length > 0;
+  const retryUnknown = counts.clips > 0 && again.unknown.length > 0;
   return (
     <div className="auto-confirm" data-auto-confirm>
       <p>
@@ -152,10 +155,15 @@ export function AutoConfirm({
                   </>
                 ) : counts.clips > trial.videoTrialRemaining ? (
                   <>
-                    {t("canvas.clips.trialNotEnough", {
-                      clips: counts.clips,
-                      left: trial.videoTrialRemaining,
-                    })}{" "}
+                    {t(
+                      counts.atMost
+                        ? "canvas.auto.confirm.trialAtMost"
+                        : "canvas.clips.trialNotEnough",
+                      {
+                        clips: counts.clips,
+                        left: trial.videoTrialRemaining,
+                      },
+                    )}{" "}
                     {licenseLink}
                   </>
                 ) : (
@@ -176,12 +184,31 @@ export function AutoConfirm({
       <p>{t("canvas.auto.confirm.picks")}</p>
       <p>{t("canvas.auto.confirm.stopping")}</p>
       <p>{t("canvas.auto.keepOpen")}</p>
-      {retry && (
-        <p data-auto-confirm-retry>
-          {t("canvas.auto.confirm.retry", {
-            what: t(`canvas.step.name.${retry === "split" ? "shots" : retry}`),
-          })}
-        </p>
+      {(retryImages || retryClips || retryUnknown) && (
+        <div data-auto-confirm-retry>
+          {retryImages && (
+            <p data-auto-confirm-retry-images>
+              {t("canvas.auto.confirm.retryImages", {
+                shots: again.images.join(sep),
+              })}
+            </p>
+          )}
+          {retryClips && (
+            <p data-auto-confirm-retry-clips>
+              {t("canvas.auto.confirm.retryClips", {
+                shots: again.clips.join(sep),
+                count: again.clips.length,
+              })}
+            </p>
+          )}
+          {retryUnknown && (
+            <p data-auto-confirm-retry-unknown>
+              {t("canvas.auto.confirm.retryUnknown", {
+                shots: again.unknown.join(sep),
+              })}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

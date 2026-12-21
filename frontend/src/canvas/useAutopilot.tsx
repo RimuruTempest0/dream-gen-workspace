@@ -12,6 +12,14 @@
 // the run (`sent`), and while an action of a script is still being sent (`busy`)
 // no other answer is acted on. Effects run again and again; the answer to the
 // same cards is the same, and a request under way is waited for, not repeated.
+//
+// Every run has a token, and every action it starts carries it: an action that
+// outlives its run (停下 and 继续 pressed while it was waiting for a save, the
+// canvas left) finds another token or none, sends nothing, and its answer is not
+// heard. Just before a request goes out the action asks once more (`alive`):
+// same run, not stopped, the canvas still open, the narration still the one that
+// was confirmed. What was confirmed (`run.budget`) is compared with the program's
+// plan before pictures or clips are sent.
 import {
   useCallback,
   useEffect,
@@ -38,22 +46,40 @@ import { hostedLineName, type useActions } from "../ui";
 import { isVideoTrialBlocked, type LicenseStatus } from "../licenseHelpers";
 import { canvasErrorText, isNeedsLLM } from "./errors";
 import type { History } from "./history";
-import type { ModelsReady, NextStep } from "./nextStep";
+import { needsPick, type ModelsReady, type NextStep } from "./nextStep";
 import {
   autoCountsOf,
   autoShotsOf,
   autoViewOf,
   atOf,
+  budgetOf,
   clipEstimate,
+  clipsBreach,
   decideAuto,
+  filmFailureOf,
+  imageLineOf,
+  imagesBreach,
+  inFlightAt,
+  inFlightSent,
+  learnShots,
+  mayStillSend,
   newRun,
+  planEstimate,
+  retriesNamed,
+  staleStop,
   stopped,
+  videoLineOf,
   withSent,
+  type AutoAt,
+  type AutoBudget,
   type AutoCounts,
+  type AutoImageLine,
   type AutoRun,
   type AutoStop,
   type AutoView,
+  type AutoVideoLine,
 } from "./autopilot";
+import { focusAutoControl } from "./AutopilotBar";
 import {
   AutoConfirm,
   type ConfirmClips,
@@ -83,6 +109,8 @@ export type SubmitOptions = {
 export type AutopilotApi = {
   /** The split of this script did not come (failed, the script is gone, no room for its cards). */
   splitEnded: (scriptID: string, error: string) => void;
+  /** This script has a run that goes on (not stopped): a way to cut it again is shut meanwhile. */
+  going: (scriptID: string) => boolean;
 };
 
 export type AutopilotDeps = {
@@ -138,11 +166,16 @@ export function useAutopilot(deps: AutopilotDeps) {
 
   const runsRef = useRef(new Map<string, AutoRun>());
   const [runs, setRuns] = useState(runsRef.current);
-  // The scripts an action of a run is being sent for: nothing else is acted on meanwhile.
-  const busy = useRef(new Set<string>());
+  // The scripts an action of a run is being sent for (with the run's token): nothing else is acted on meanwhile.
+  const busy = useRef(new Map<string, string>());
   const [tick, setTick] = useState(0);
   const asking = useRef(false);
   const views = useRef(new Map<string, AutoView | null>());
+  // Where each run was last announced to be (a screen reader hears the step change, not every count).
+  const announced = useRef(new Map<string, AutoAt>());
+  // The runs that already tried to put a 成片 card on the canvas (once is all: no room is no room).
+  const filmTried = useRef(new Set<string>());
+  const mounted = useRef(true);
 
   const commit = useCallback((next: Map<string, AutoRun>) => {
     runsRef.current = next;
@@ -159,6 +192,7 @@ export function useAutopilot(deps: AutopilotDeps) {
   );
   const drop = useCallback(
     (id: string) => {
+      announced.current.delete(id);
       if (!runsRef.current.has(id)) return;
       const next = new Map(runsRef.current);
       next.delete(id);
@@ -166,29 +200,62 @@ export function useAutopilot(deps: AutopilotDeps) {
     },
     [commit],
   );
-  /** Whether the run is still allowed to start something. */
-  const going = useCallback((id: string) => {
-    const r = runsRef.current.get(id);
-    return !!r && !r.stop;
-  }, []);
   const stopRun = useCallback(
     (id: string, stop: AutoStop) => update(id, (r) => stopped(r, stop)),
     [update],
   );
+  /** The run of this token is still the script's run, and it is not stopped. */
+  const current = useCallback((id: string, rid: string) => {
+    const r = runsRef.current.get(id);
+    return mounted.current && !!r && r.token === rid;
+  }, []);
+  /**
+   * Whether this run may still send what its action is about to send: it is the
+   * script's run, not stopped, the canvas is open, and the narration is still the
+   * one that was confirmed (read from the canvas itself, not from the last drawing).
+   */
+  const alive = useCallback((id: string, rid: string) => {
+    const now = latest.current.hist.current.present.cards.find(
+      (c): c is CanvasScriptCard => c.id === id && isScriptCard(c),
+    );
+    return mayStillSend(
+      runsRef.current.get(id),
+      rid,
+      now ? fingerprint(now.text ?? "") : null,
+      mounted.current,
+    );
+  }, []);
+
+  // Leaving the canvas (or its reload) ends every run: what was sent goes on, nothing new is sent.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const all = new Map(runsRef.current);
+      for (const [id, r] of all)
+        all.set(id, stopped(r, { at: "split", why: "gone" }));
+      runsRef.current = all;
+    };
+  }, []);
 
   // ---- carrying out the answer ----
 
   /** Carries out an action that is sent: nothing else is acted on until it is over. */
   const launch = useCallback(
-    (id: string, at: AutoStop["at"], run: () => Promise<AutoStop | void>) => {
-      busy.current.add(id);
+    (
+      id: string,
+      rid: string,
+      at: AutoStop["at"],
+      run: () => Promise<AutoStop | void>,
+    ) => {
+      busy.current.set(id, rid);
       run()
         .then((stop) => {
-          if (stop) stopRun(id, stop);
+          if (stop && current(id, rid)) stopRun(id, stop);
         })
         .catch((e) => {
-          // A stop pressed meanwhile is the reason, not the error it caused.
-          if (going(id))
+          // A stop pressed meanwhile (or another run) is the reason, not the error it caused.
+          if (current(id, rid))
             stopRun(id, {
               at,
               why: "refused",
@@ -196,19 +263,19 @@ export function useAutopilot(deps: AutopilotDeps) {
             });
         })
         .finally(() => {
-          busy.current.delete(id);
-          setTick((n) => n + 1);
+          if (busy.current.get(id) === rid) busy.current.delete(id);
+          if (mounted.current) setTick((n) => n + 1);
         });
     },
-    [going, stopRun],
+    [current, stopRun],
   );
 
   const step = useCallback(
     (id: string) => {
       const L = latest.current;
       const tt = tRef.current;
-      const run = runsRef.current.get(id);
-      if (!run || run.stop) return;
+      let run = runsRef.current.get(id);
+      if (!run) return;
       const script = L.cards.find(
         (c): c is CanvasScriptCard => c.id === id && isScriptCard(c),
       );
@@ -217,6 +284,11 @@ export function useAutopilot(deps: AutopilotDeps) {
         return;
       }
       const next = L.nextOf(script);
+      // A stop whose step the customer did by hand since says nothing any more.
+      if (run.stop) {
+        if (staleStop(run, next)) drop(id);
+        return;
+      }
       const shots = autoShotsOf(
         shotsOf(L.cards, id),
         L.imageStates,
@@ -224,13 +296,7 @@ export function useAutopilot(deps: AutopilotDeps) {
       );
       const filmCard = filmCardOf(L.cards, id);
       const lastFilm = filmCard?.films?.[filmCard.films.length - 1];
-      const lastState = lastFilm ? L.filmStates.get(lastFilm) : undefined;
-      const filmOver =
-        lastState &&
-        (lastState.state === "failed" ||
-          lastState.state === "canceled" ||
-          lastState.state === "gone");
-      const d = decideAuto({
+      const input = {
         run,
         print: fingerprint(script.text ?? ""),
         next,
@@ -238,13 +304,34 @@ export function useAutopilot(deps: AutopilotDeps) {
         film: {
           card: !!filmCard,
           making: !!filmCard && !!filmInProgress(filmCard, L.filmStates),
-          failed: run.sent.film && filmOver ? (lastState?.error ?? "") : null,
+          failed: run.sent.film
+            ? filmFailureOf(lastFilm ? L.filmStates.get(lastFilm) : undefined)
+            : null,
         },
         models: L.models,
         hasFFmpeg: L.hasFFmpeg,
         busy: busy.current.has(id),
-      });
+      };
+      // The shots its own split made are the ones it works on from now on.
+      const learned = learnShots(run, input);
+      if (learned !== run) {
+        update(id, () => learned);
+        run = learned;
+        input.run = learned;
+      }
+      const rid = run.token;
       const at = atOf(next);
+      if (announced.current.get(id) !== at && !input.busy) {
+        // The step changed: said once (the counts of a step are not).
+        if (announced.current.has(id))
+          L.announce(
+            tt("canvas.auto.say.step", {
+              step: tt(`canvas.step.name.${at === "split" ? "shots" : at}`),
+            }),
+          );
+        announced.current.set(id, at);
+      }
+      const d = decideAuto(input);
       switch (d.kind) {
         case "idle":
         case "wait":
@@ -257,30 +344,50 @@ export function useAutopilot(deps: AutopilotDeps) {
           L.announce(tt("canvas.auto.say.done"));
           L.makeFilm(id);
           return;
-        case "filmCard":
-          // The card was deleted: this makes one (and goes to it).
+        case "filmCard": {
+          // The card was deleted: this makes one (and goes to it), once.
+          const key = `${id}:${rid}`;
+          if (filmTried.current.has(key)) {
+            stopRun(id, {
+              at: "film",
+              why: "film",
+              error: tt("canvas.auto.why.filmCard"),
+            });
+            return;
+          }
+          filmTried.current.add(key);
           L.makeFilm(id);
+          setTick((n) => n + 1);
           return;
+        }
         case "pick": {
           // Written like a manual pick (one undo step): the first candidate that arrived.
           update(id, (r) =>
             withSent(r, { picked: d.picks.map((p) => p.shot) }),
           );
+          // What the canvas says now: a shot that has been picked, or lost the picture, meanwhile is left alone.
           const doc = L.hist.current.present;
           const pick = new Map(d.picks.map((p) => [p.shot, p.asset]));
-          L.change({
-            ...doc,
-            cards: doc.cards.map((c) =>
-              c.kind === "shot" && pick.has(c.id)
-                ? { ...c, chosen: pick.get(c.id) }
-                : c,
-            ),
+          let wrote = false;
+          const cards = doc.cards.map((c) => {
+            if (c.kind !== "shot" || !pick.has(c.id)) return c;
+            const asset = pick.get(c.id);
+            if (
+              !asset ||
+              !needsPick(c) ||
+              !(c.candidates ?? []).includes(asset)
+            )
+              return c;
+            wrote = true;
+            return { ...c, chosen: asset };
           });
+          if (wrote) L.change({ ...doc, cards });
+          else setTick((n) => n + 1);
           return;
         }
         case "split":
           update(id, (r) => withSent(r, { split: true }));
-          launch(id, "split", async () => {
+          launch(id, rid, "split", async () => {
             const cards = L.hist.current.present.cards;
             const text = script.text ?? "";
             if (!text.trim()) return { at, why: "text" };
@@ -307,6 +414,7 @@ export function useAutopilot(deps: AutopilotDeps) {
                 why: "refused",
                 error: tt("canvas.split.busyClips", { count: clips }),
               };
+            if (!alive(id, rid)) return;
             try {
               const job = await call<CanvasSplit>(
                 "StartSplit",
@@ -324,17 +432,43 @@ export function useAutopilot(deps: AutopilotDeps) {
           return;
         case "draw":
           update(id, (r) => withSent(r, { images: d.shots }));
-          launch(id, "images", async () => {
-            const err = await L.submitDraw(
-              d.shots,
-              {},
-              { quiet: true, guard: () => going(id) },
-            );
+          launch(id, rid, "images", async () => {
+            const end = await L.flush();
+            if (end !== "saved")
+              return {
+                at: "images",
+                why: "refused",
+                error: tt("canvas.images.notSaved"),
+              };
+            let plan: ShotImagePlan;
+            try {
+              plan = await call<ShotImagePlan>(
+                "PlanShotImages",
+                L.canvasID,
+                d.shots,
+              );
+            } catch (e) {
+              return {
+                at: "images",
+                why: "refused",
+                error: canvasErrorText(e),
+              };
+            }
+            if (!plan.line.ready)
+              return { at: "images", why: "model", model: "image" };
+            const budget = runsRef.current.get(id)?.budget;
+            if (!budget || imagesBreach(budget, plan, d.shots))
+              return { at: "images", why: "changed" };
+            if (!alive(id, rid)) return;
+            const err = await L.submitDraw(d.shots, d.replaces, {
+              quiet: true,
+              guard: () => alive(id, rid),
+            });
             if (err) return { at: "images", why: "refused", error: err };
           });
           return;
         case "clips":
-          launch(id, "clips", async () => {
+          launch(id, rid, "clips", async () => {
             const end = await L.flush();
             if (end !== "saved")
               return {
@@ -362,6 +496,12 @@ export function useAutopilot(deps: AutopilotDeps) {
                 why: "refused",
                 error: tt("canvas.clips.nothing"),
               };
+            // Stopped, or the narration changed, while the plan was made: nothing is sent.
+            if (!alive(id, rid)) return;
+            // More than was confirmed (other shots, more seconds, another video model): nothing is sent.
+            const budget = runsRef.current.get(id)?.budget;
+            if (!budget || clipsBreach(budget, plan))
+              return { at: "clips", why: "changed" };
             const lic = L.license;
             if (isVideoTrialBlocked(lic, plan.clips))
               return {
@@ -375,18 +515,14 @@ export function useAutopilot(deps: AutopilotDeps) {
                         left: lic?.videoTrialRemaining ?? 0,
                       }),
               };
-            // Stopped (or the narration changed) while the plan was made: nothing is sent.
-            if (!going(id)) return;
-            const now = latest.current.cards.find(
-              (c): c is CanvasScriptCard => c.id === id && isScriptCard(c),
-            );
-            if (fingerprint(now?.text ?? "") !== run.print)
-              return { at: "clips", why: "text" };
             const send = plan.items.map((i) => i.cardID);
             update(id, (r) => withSent(r, { clips: send }));
-            const err = await L.submitClips(send, {}, plan.token, {
+            const replaces: Record<string, string> = {};
+            for (const sid of send)
+              if (d.replaces[sid]) replaces[sid] = d.replaces[sid];
+            const err = await L.submitClips(send, replaces, plan.token, {
               quiet: true,
-              guard: () => going(id),
+              guard: () => alive(id, rid),
             });
             if (err) return { at: "clips", why: "refused", error: err };
           });
@@ -394,15 +530,15 @@ export function useAutopilot(deps: AutopilotDeps) {
         case "film":
           if (!filmCard) return;
           update(id, (r) => withSent(r, { film: true }));
-          launch(id, "film", async () => {
-            if (!going(id)) return;
+          launch(id, rid, "film", async () => {
+            if (!alive(id, rid)) return;
             const err = await L.filmStart(filmCard.id, true);
             if (err) return { at: "film", why: "film", error: err };
           });
           return;
       }
     },
-    [drop, going, launch, stopRun, update],
+    [alive, drop, launch, stopRun, update],
   );
 
   // Every change of the cards (or of what the program says of them) asks again.
@@ -422,9 +558,14 @@ export function useAutopilot(deps: AutopilotDeps) {
 
   // ---- the confirmation ----
 
-  /** Starts a new run (the customer confirmed): nothing of an earlier run is carried over. */
+  /** Starts a new run (the customer confirmed): nothing of an earlier run is carried over but what is being made now. */
   const begin = useCallback(
-    (scriptID: string, counts: AutoCounts, print: string) => {
+    (
+      scriptID: string,
+      counts: AutoCounts,
+      print: string,
+      budget: AutoBudget,
+    ) => {
       const L = latest.current;
       const now = L.cards.find(
         (c): c is CanvasScriptCard => c.id === scriptID && isScriptCard(c),
@@ -438,8 +579,18 @@ export function useAutopilot(deps: AutopilotDeps) {
       }
       const old = runsRef.current.get(scriptID);
       if (old && !old.stop) return;
+      // Whatever is being made or held back at this moment is not this run's to send again:
+      // if it fails the run stops (the confirmation did not count it).
+      const flying = inFlightSent(
+        autoShotsOf(shotsOf(L.cards, scriptID), L.imageStates, L.clipStates),
+      );
+      const token = crypto.randomUUID();
+      announced.current.set(scriptID, atOf(L.nextOf(now)));
       commit(
-        new Map(runsRef.current).set(scriptID, newRun(counts.shots, print)),
+        new Map(runsRef.current).set(
+          scriptID,
+          withSent(newRun(counts.shots, print, { budget, token }), flying),
+        ),
       );
       L.announce(tRef.current("canvas.auto.say.started"));
     },
@@ -462,12 +613,24 @@ export function useAutopilot(deps: AutopilotDeps) {
         const next = L.nextOf(script);
         const shots = shotsOf(L.cards, scriptID);
         const seen = autoShotsOf(shots, L.imageStates, L.clipStates);
+        // What the step it stopped at has under way is not sent again: it is waited for first.
+        if (earlier?.stop && inFlightAt(seen, earlier.stop.at) > 0) {
+          notice.current.info({ message: tt("canvas.auto.resume.waitInfo") });
+          return;
+        }
         const waiting = {
-          images: new Set(seen.filter((s) => s.imagesWaiting).map((s) => s.id)),
+          images: new Set(
+            seen
+              .filter((s) => s.imagesWaiting || s.imagesPaused)
+              .map((s) => s.id),
+          ),
           clips: new Set(seen.filter((s) => s.clipsWaiting).map((s) => s.id)),
         };
         const counts = autoCountsOf(script, next, shots, waiting);
-        if (counts.shots === 0) return;
+        if (counts.shots === 0) {
+          notice.current.info({ message: tt("canvas.auto.nothing") });
+          return;
+        }
         const print = fingerprint(script.text ?? "");
         // The program reads the saved canvas for the lines and the plans.
         if ((await L.flush()) !== "saved") {
@@ -475,7 +638,9 @@ export function useAutopilot(deps: AutopilotDeps) {
           return;
         }
         let images: ConfirmImages | null = null;
+        let imageLine: AutoImageLine | null = null;
         let clips: ConfirmClips | null = null;
+        let videoLine: AutoVideoLine | null = null;
         if (counts.images > 0) {
           if (counts.split) {
             const line = await call<CanvasImageLine>(
@@ -483,55 +648,51 @@ export function useAutopilot(deps: AutopilotDeps) {
               L.canvasID,
             );
             images = { name: line.connectionName, ready: line.ready, cut: 0 };
+            imageLine = imageLineOf(line);
           } else {
             const plan = await call<ShotImagePlan>(
               "PlanShotImages",
               L.canvasID,
-              shots
-                .filter(
-                  (s) =>
-                    (s.candidates?.length ?? 0) === 0 &&
-                    !waiting.images.has(s.id),
-                )
-                .map((s) => s.id),
+              counts.ids.images,
             );
             images = {
               name: plan.line.connectionName,
               ready: plan.line.ready,
               cut: plan.cut,
             };
+            imageLine = imageLineOf(plan.line);
           }
           if (!images.ready) {
             notice.current.warning({ message: tt("canvas.images.noService") });
             return;
           }
         }
+        let clipSeconds = 0;
         if (counts.clips > 0) {
           let line: CanvasVideoLine;
           let seconds = counts.seconds;
           let resends: number | null = null;
+          let estimate: number | null = null;
           if (counts.split) {
             line = await call<CanvasVideoLine>(
               "ResolveCanvasVideoLine",
               L.canvasID,
             );
+            estimate = line.hosted ? null : clipEstimate(seconds, line);
           } else {
             try {
               const plan = await call<ClipPlan>(
                 "PlanClips",
                 L.canvasID,
-                shots
-                  .filter(
-                    (s) =>
-                      (s.clips?.length ?? 0) === 0 && !waiting.clips.has(s.id),
-                  )
-                  .map((s) => s.id),
+                counts.ids.clips,
               );
               line = plan.line;
               resends = plan.resends;
               // Shots that have no picture yet are left out of the plan's own total; the run makes them too.
               seconds =
                 plan.seconds + plan.skipped.reduce((n, s) => n + s.seconds, 0);
+              // The program's own figure (and the same rule on the shots it left out).
+              estimate = planEstimate(plan);
             } catch (e) {
               notice.current.warning({ message: canvasErrorText(e) });
               return;
@@ -545,6 +706,8 @@ export function useAutopilot(deps: AutopilotDeps) {
             notice.current.warning({ message: tt("canvas.clips.noService") });
             return;
           }
+          clipSeconds = seconds;
+          videoLine = videoLineOf(line);
           clips = {
             name: line.hosted
               ? hostedLineName({
@@ -556,28 +719,34 @@ export function useAutopilot(deps: AutopilotDeps) {
             resolution: line.resolution,
             hosted: line.hosted,
             seconds,
-            estimate: line.hosted ? null : clipEstimate(seconds, line),
+            estimate,
             priced: line.priced,
             resends,
           };
         }
+        // Before the split the real number of clips is not known: only what is certain (at least one) can block.
         const blocked =
-          counts.clips > 0 && isVideoTrialBlocked(L.license, counts.clips);
+          counts.clips > 0 &&
+          isVideoTrialBlocked(L.license, counts.split ? 1 : counts.clips);
+        const budget = budgetOf(counts, imageLine, videoLine, clipSeconds);
         L.actions.confirm(
           tt("canvas.auto.confirm.title"),
           <AutoConfirm
             counts={counts}
             resume={earlier?.stop ?? null}
+            retries={counts.split ? null : retriesNamed(seen)}
             images={images}
             clips={clips}
             imageMs={L.imageMs}
             license={L.license}
           />,
-          async () => begin(scriptID, counts, print),
+          async () => begin(scriptID, counts, print, budget),
           false,
           tt("canvas.auto.confirm.ok"),
           undefined,
           blocked,
+          // The button that opened it is gone (the run began): the keyboard goes to 停下.
+          () => focusAutoControl(scriptID),
         );
       } catch (e) {
         notice.current.error({
@@ -605,12 +774,20 @@ export function useAutopilot(deps: AutopilotDeps) {
   );
 
   const api = useRef<AutopilotApi>({
-    splitEnded: (scriptID, error) =>
+    splitEnded: (scriptID, error) => {
+      // Only the split this run asked for: a job of the customer's own is theirs.
+      const r = runsRef.current.get(scriptID);
+      if (!r || r.stop || !r.sent.split) return;
       stopRun(scriptID, {
         at: "split",
         why: "split",
         ...(error ? { error } : {}),
-      }),
+      });
+    },
+    going: (scriptID) => {
+      const r = runsRef.current.get(scriptID);
+      return !!r && !r.stop;
+    },
   });
 
   /** What the card shows for this script (the same object while it says the same). */
@@ -618,7 +795,18 @@ export function useAutopilot(deps: AutopilotDeps) {
     script: CanvasScriptCard,
     next: NextStep,
   ): AutoView | null => {
-    const v = autoViewOf(next, deps.models, runs.get(script.id));
+    const run = runs.get(script.id);
+    const inFlight = run?.stop
+      ? inFlightAt(
+          autoShotsOf(
+            shotsOf(deps.cards, script.id),
+            deps.imageStates,
+            deps.clipStates,
+          ),
+          run.stop.at,
+        )
+      : 0;
+    const v = autoViewOf(next, deps.models, run, inFlight);
     const old = views.current.get(script.id);
     if (old !== undefined && JSON.stringify(old) === JSON.stringify(v))
       return old;

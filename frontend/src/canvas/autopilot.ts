@@ -16,8 +16,10 @@
 //   - Anything failing stops everything at once; what was sent is left alone.
 //   - A changed narration stops it (the answer it works on would be stale).
 import type {
+  CanvasImageLine,
   CanvasScriptCard,
   CanvasShotCard,
+  CanvasVideoLine,
   ClipState,
   ShotImageState,
 } from "../api";
@@ -65,6 +67,25 @@ export function clipEstimate(
   return line.priced ? roundYuan(seconds * line.perSecond) : null;
 }
 
+/**
+ * The estimate of the clips a plan makes, in yuan (null: hosted, or the line has
+ * no price): the program's own figure for the clips it plans, and for the shots
+ * it left out of the plan because they have no picture yet (the run makes those
+ * too) the same rule on their seconds.
+ */
+export function planEstimate(plan: {
+  estimateYuan: number;
+  priced: boolean;
+  line: { hosted: boolean; perSecond: number; priced: boolean };
+  skipped: { seconds: number }[];
+}): number | null {
+  if (plan.line.hosted || !plan.priced) return null;
+  const left = plan.skipped.reduce((n, s) => n + s.seconds, 0);
+  return left > 0
+    ? roundYuan(plan.estimateYuan + (clipEstimate(left, plan.line) ?? 0))
+    : plan.estimateYuan;
+}
+
 // ---- where it is -------------------------------------------------------------------
 
 /** The steps a stop is "at", named as the card names them (拆成镜头, 出图, 生成片段, 拼成片). */
@@ -99,12 +120,14 @@ export type AutoStop = {
     | "failed" // pictures or clips failed (`shots`)
     | "unknown" // a clip's result is unknown even after the automatic resends (`shots`)
     | "lost" // a request that was sent is nowhere (refused, never queued) (`shots`)
+    | "paused" // the pictures still to come are held back by the program (`shots`, `error` is its reason)
+    | "changed" // the shots, their seconds or the video model are not what was confirmed
     | "more" // the split gave more shots than was confirmed (`count`, `ceiling`)
     | "refused" // the program refused a request: licence, quota, not saved ... (`error`)
     | "split" // the split did not come (`error`)
     | "film" // the film failed (`error`)
     | "ffmpeg" // nothing to join the film with on this computer
-    | "stuck"; // a pick that does not stay picked
+    | "stuck"; // the pick of the first candidate was undone (`shots`)
   shots?: number[];
   error?: string;
   model?: ModelKind;
@@ -121,21 +144,93 @@ export type AutoSent = {
   film: boolean;
 };
 
+/** The video line a confirmation was given for (the numbers that decide what a clip costs). */
+export type AutoVideoLine = {
+  connectionID: string;
+  model: string;
+  resolution: string;
+  perSecond: number;
+  priced: boolean;
+  hosted: boolean;
+};
+
+/** The image line a confirmation was given for. */
+export type AutoImageLine = {
+  connectionID: string;
+  model: string;
+  size: string;
+};
+
+export const videoLineOf = (l: CanvasVideoLine): AutoVideoLine => ({
+  connectionID: l.connectionID,
+  model: l.model,
+  resolution: l.resolution,
+  perSecond: l.perSecond,
+  priced: l.priced,
+  hosted: l.hosted,
+});
+
+export const imageLineOf = (l: CanvasImageLine): AutoImageLine => ({
+  connectionID: l.connectionID,
+  model: l.model,
+  size: l.size,
+});
+
+/**
+ * What the confirmation covered: the most the run may ever send. Anything
+ * beyond it (other shots, more seconds, another video line) is not asked for;
+ * the run stops and the customer is asked again. `null` and `Infinity` mean
+ * "not fixed" (before the split the shots are not known; a run made without a
+ * budget, as the tests do, is not held to one).
+ */
+export type AutoBudget = {
+  /** The shots the run works on (ids): its own split's once it is seen, the shots there were at confirm after a split. */
+  shots: string[] | null;
+  /** The shots pictures may be asked for / clips may be made for; null: every shot of `shots`. */
+  images: string[] | null;
+  clips: string[] | null;
+  /** The most clips and seconds of clips (before the split: the ceiling × 15). */
+  clipCount: number;
+  seconds: number;
+  imageLine: AutoImageLine | null;
+  videoLine: AutoVideoLine | null;
+};
+
+export const openBudget = (): AutoBudget => ({
+  shots: null,
+  images: null,
+  clips: null,
+  clipCount: Infinity,
+  seconds: Infinity,
+  imageLine: null,
+  videoLine: null,
+});
+
 /**
  * A script's run of 一键做成视频. `ceiling` is the most shots the confirmation
  * allowed (the real number when the shots were there), `print` the narration it
- * was confirmed for (fingerprint), `stop` why it stopped (null while it runs).
+ * was confirmed for (fingerprint), `budget` what else was confirmed, `token`
+ * which run this is (an action that was started by an earlier run of the same
+ * script is not this one's), `stop` why it stopped (null while it runs).
  */
 export type AutoRun = {
   ceiling: number;
   print: string;
+  budget: AutoBudget;
+  token: string;
   sent: AutoSent;
   stop: AutoStop | null;
 };
 
-export const newRun = (ceiling: number, print: string): AutoRun => ({
+export const newRun = (
+  ceiling: number,
+  print: string,
+  more: { budget?: AutoBudget; token?: string } = {},
+): AutoRun => ({
   ceiling,
   print,
+  budget: more.budget ?? openBudget(),
+  token: more.token ?? "",
   sent: { split: false, images: [], picked: [], clips: [], film: false },
   stop: null,
 });
@@ -169,8 +264,10 @@ export type AutoShot = {
   /** Pictures to choose from and none chosen (nextStep's needsPick). */
   needsPick: boolean;
   hasClip: boolean;
-  /** A request for pictures is still being made. */
+  /** A request for pictures is being made (not one the program holds back: that is `imagesPaused`). */
   imagesWaiting: boolean;
+  /** Every request for pictures that is still open is held back by the program: its reason ("" is not paused). */
+  imagesPaused: string;
   /** The latest request for pictures failed, and nothing has come of the shot since. */
   imagesFailed: boolean;
   /** A request for clips is alive (being made, or an attempt still asked about). */
@@ -178,6 +275,9 @@ export type AutoShot = {
   /** The latest request of its clips failed / its result is unknown, and nothing has come of the shot since. */
   clipsFailed: boolean;
   clipsUnknown: boolean;
+  /** The request a retry takes the place of (the latest one, when it failed / its result is unknown): sent as `replaces`, as the manual 重试 does. */
+  imageRetry?: string;
+  clipRetry?: string;
   /** The program's words for the failure of its latest pictures / clips. */
   error?: string;
 };
@@ -204,10 +304,24 @@ export function autoShotsOf(
         hasClip,
         (r) => clips.get(r)?.state === "unknown",
       );
+      const imagesFailed = latestRequestFailed(
+        s.requests,
+        (s.candidates?.length ?? 0) > 0,
+        (r) => images.get(r)?.state === "failed",
+      );
       const error =
         (clipsFailed || clipsUnknown
           ? lastClip && clips.get(lastClip)?.error
           : lastImage && images.get(lastImage)?.error) || undefined;
+      // Open requests: one the program holds back (it says "waiting" and why) is not
+      // being made, and when nothing else is, the run must not wait for it.
+      const open = (s.requests ?? []).filter(
+        (r) => stillMaking(images, r) || images.get(r)?.state !== "failed",
+      );
+      const held = open
+        .map((r) => images.get(r))
+        .filter((st) => st?.state === "waiting" && !!st.paused);
+      const imagesWaiting = open.length > held.length;
       return {
         id: s.id,
         order: s.order,
@@ -217,14 +331,10 @@ export function autoShotsOf(
         // Only a request that says it failed is a failure. One that is done and not
         // yet put on the shot (the page does that a moment later), or that the
         // program has not heard of yet (it is being sent), is still waited for.
-        imagesFailed: latestRequestFailed(
-          s.requests,
-          (s.candidates?.length ?? 0) > 0,
-          (r) => images.get(r)?.state === "failed",
-        ),
-        imagesWaiting: (s.requests ?? []).some(
-          (r) => stillMaking(images, r) || images.get(r)?.state !== "failed",
-        ),
+        imagesFailed,
+        imagesWaiting,
+        imagesPaused:
+          !imagesWaiting && held.length ? (held[0]?.paused ?? "") : "",
         clipsWaiting:
           !hasClip &&
           (s.clipRequests ?? []).some((r) => {
@@ -236,6 +346,10 @@ export function autoShotsOf(
           }),
         clipsFailed,
         clipsUnknown,
+        ...(imagesFailed && lastImage ? { imageRetry: lastImage } : {}),
+        ...((clipsFailed || clipsUnknown) && lastClip
+          ? { clipRetry: lastClip }
+          : {}),
         ...(error ? { error } : {}),
       };
     });
@@ -251,6 +365,21 @@ export type AutoFilm = {
   failed: string | null;
 };
 
+/**
+ * The words of a film that did not come (its latest state failed, was canceled
+ * or is gone; "" when it gave none), null when it did not fail (or is not known).
+ */
+export function filmFailureOf(
+  last: { state: string; error?: string } | undefined,
+): string | null {
+  if (!last) return null;
+  return last.state === "failed" ||
+    last.state === "canceled" ||
+    last.state === "gone"
+    ? (last.error ?? "")
+    : null;
+}
+
 export type AutoInput = {
   run: AutoRun;
   /** The fingerprint of the narration now. */
@@ -264,6 +393,47 @@ export type AutoInput = {
   busy: boolean;
 };
 
+/**
+ * Whether an action started by the run of `token` may still send a request: the
+ * script still has that very run (not another one, not stopped), the canvas is
+ * still open, and the narration is the one that was confirmed (`narration` is
+ * its fingerprint now, null when the script is gone).
+ */
+export function mayStillSend(
+  run: AutoRun | undefined,
+  token: string,
+  narration: string | null,
+  open: boolean,
+): boolean {
+  return (
+    open &&
+    !!run &&
+    !run.stop &&
+    run.token === token &&
+    narration !== null &&
+    narration === run.print
+  );
+}
+
+const sameIds = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
+/**
+ * The run once it has seen the split it asked for done: the shots that came out
+ * (never more than were confirmed) are the shots it works on from then on. The
+ * same run comes back otherwise.
+ */
+export function learnShots(run: AutoRun, i: AutoInput): AutoRun {
+  if (run.stop || run.budget.shots || !run.sent.split) return run;
+  if (!i.next.steps.find((s) => s.key === "shots")?.done) return run;
+  if (i.next.main.kind === "busy" && i.next.main.what === "split") return run;
+  if (!i.shots.length || i.shots.length > run.ceiling) return run;
+  return {
+    ...run,
+    budget: { ...run.budget, shots: i.shots.map((s) => s.id) },
+  };
+}
+
 // ---- the one thing to do now ----------------------------------------------------------
 
 /** The one thing to do now. The editor only carries it out. */
@@ -273,12 +443,12 @@ export type AutoDecision =
   /** Something is under way, or the answer is not in yet: nothing now. */
   | { kind: "wait" }
   | { kind: "split" }
-  /** Ask for pictures for these shots (ids). */
-  | { kind: "draw"; shots: string[] }
+  /** Ask for pictures for these shots (ids); `replaces` is the failed request a retry takes the place of, by shot. */
+  | { kind: "draw"; shots: string[]; replaces: Record<string, string> }
   /** Write the first candidate as the pick of each of these shots. */
   | { kind: "pick"; picks: { shot: string; asset: string }[] }
   /** Ask for clips for these shots (ids). */
-  | { kind: "clips"; shots: string[] }
+  | { kind: "clips"; shots: string[]; replaces: Record<string, string> }
   /** The script has no 成片 card (it was deleted): make one. */
   | { kind: "filmCard" }
   | { kind: "film" }
@@ -288,19 +458,22 @@ export type AutoDecision =
 
 /**
  * What to do now. Every call looks at the cards as they are now and answers one
- * thing; it never answers with something that a request already sent covers.
+ * thing; it never answers with something that a request already sent covers,
+ * and never with something the confirmation did not cover.
  */
 export function decideAuto(i: AutoInput): AutoDecision {
   const { run, next } = i;
   if (run.stop) return { kind: "idle" };
-  if (i.busy) return { kind: "wait" };
   const at = atOf(next);
   const stop = (why: AutoStop["why"], more: Partial<AutoStop> = {}) =>
     ({ kind: "stop", stop: { at, why, ...more } }) as const;
   const orders = (list: AutoShot[]) => list.map((s) => s.order);
 
-  // The narration the confirmation was for: anything else is a stale answer.
+  // The narration the confirmation was for: anything else is a stale answer. This is
+  // asked before anything else, also while an action of the run is being sent (the
+  // action asks again just before the request goes out and takes it back).
   if (i.print !== run.print) return stop("text");
+  if (i.busy) return { kind: "wait" };
   if (next.current === null) return { kind: "done" };
   if (next.current === "script") return stop("gone");
 
@@ -309,13 +482,25 @@ export function decideAuto(i: AutoInput): AutoDecision {
     return { kind: "wait" };
   const split = !!next.steps.find((s) => s.key === "shots")?.done;
   if (!split) {
+    // The shots were there (or this run split them) and are not any more: undone, never cut again by itself.
+    if (run.budget.shots) return stop("gone");
     if (!i.models.llm) return stop("model", { model: "llm" });
     // Sent: the editor says so when the job fails (stopSplit); until then it is awaited.
     return run.sent.split ? { kind: "wait" } : { kind: "split" };
   }
-  // More shots than the confirmation said: ask again before anything is drawn.
-  if (i.shots.length > run.ceiling)
+  // The shots are the ones confirmed: other shots (cut again, deleted, added) were never agreed to.
+  if (run.budget.shots) {
+    if (
+      !sameIds(
+        run.budget.shots,
+        i.shots.map((s) => s.id),
+      )
+    )
+      return stop("changed");
+  } else if (i.shots.length > run.ceiling) {
+    // More shots than the confirmation said: ask again before anything is drawn.
     return stop("more", { count: i.shots.length, ceiling: run.ceiling });
+  }
 
   // 出图. A shot of this run that failed stops everything at once, while the others
   // that were sent are still being made (they are left alone, and nothing else starts).
@@ -330,18 +515,34 @@ export function decideAuto(i: AutoInput): AutoDecision {
     });
   }
   if (i.shots.some((s) => s.imagesWaiting)) return { kind: "wait" };
+  // What the program holds back (no quota, a refused key, the line is down) ends by itself or by the
+  // customer: the run does not wait for it, and leaves it alone.
+  const held = i.shots.filter((s) => s.imagesPaused);
+  if (held.length)
+    return stop("paused", {
+      shots: orders(held),
+      error: held[0].imagesPaused,
+    });
   const noImage = i.shots.filter((s) => s.candidates.length === 0);
   if (noImage.length) {
     const lost = noImage.filter((s) => run.sent.images.includes(s.id));
     if (lost.length) {
       const why = lost.find((s) => s.error);
-      return stop("failed", {
+      return stop(why ? "failed" : "lost", {
         shots: orders(lost),
         ...(why ? { error: why.error } : {}),
       });
     }
+    // Shots without pictures that the confirmation did not count (their pictures were taken away since).
+    const allowed = run.budget.images ?? run.budget.shots;
+    if (allowed && noImage.some((s) => !allowed.includes(s.id)))
+      return stop("changed");
     if (!i.models.image) return stop("model", { model: "image" });
-    return { kind: "draw", shots: noImage.map((s) => s.id) };
+    return {
+      kind: "draw",
+      shots: noImage.map((s) => s.id),
+      replaces: retriesOf(noImage, "imageRetry"),
+    };
   }
 
   // 每个镜头的第一张候选图
@@ -384,9 +585,16 @@ export function decideAuto(i: AutoInput): AutoDecision {
         ...(words ? { error: words.error } : {}),
       });
     }
+    const allowed = run.budget.clips ?? run.budget.shots;
+    if (allowed && noClip.some((s) => !allowed.includes(s.id)))
+      return stop("changed");
     if (!i.models.llm) return stop("model", { model: "llm" });
     if (!i.models.video) return stop("model", { model: "video" });
-    return { kind: "clips", shots: noClip.map((s) => s.id) };
+    return {
+      kind: "clips",
+      shots: noClip.map((s) => s.id),
+      replaces: retriesOf(noClip, "clipRetry"),
+    };
   }
 
   // 拼成片
@@ -402,6 +610,126 @@ export function decideAuto(i: AutoInput): AutoDecision {
   return { kind: "film" };
 }
 
+/** The requests a retry takes the place of, by shot (only shots whose latest request failed / has no known result). */
+function retriesOf(
+  shots: AutoShot[],
+  key: "imageRetry" | "clipRetry",
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const s of shots) {
+    const id = s[key];
+    if (id) out[s.id] = id;
+  }
+  return out;
+}
+
+// ---- what a confirmation covers, and when what is about to be sent is more ----------------
+
+/** Why what is about to be sent is not what was confirmed (null: it is). */
+export type BudgetBreach = "shots" | "clips" | "seconds" | "line" | null;
+
+/**
+ * The clips plan against the confirmation: more clips or seconds than were
+ * confirmed, clips for shots that were not counted, or another video line
+ * (another connection, model, resolution or price) is a breach. Run just before
+ * the clips are sent, with the plan the program has just made.
+ */
+export function clipsBreach(
+  budget: AutoBudget,
+  plan: {
+    clips: number;
+    seconds: number;
+    line: CanvasVideoLine;
+    items: { cardID: string }[];
+  },
+): BudgetBreach {
+  const allowed = budget.clips ?? budget.shots;
+  if (allowed && plan.items.some((i) => !allowed.includes(i.cardID)))
+    return "shots";
+  if (plan.clips > budget.clipCount) return "clips";
+  if (plan.seconds > budget.seconds) return "seconds";
+  const was = budget.videoLine;
+  if (was) {
+    const now = videoLineOf(plan.line);
+    if (
+      (Object.keys(was) as (keyof AutoVideoLine)[]).some(
+        (k) => was[k] !== now[k],
+      )
+    )
+      return "line";
+  }
+  return null;
+}
+
+/** The pictures plan against the confirmation: shots that were not counted, or another image line. */
+export function imagesBreach(
+  budget: AutoBudget,
+  plan: { line: CanvasImageLine },
+  shots: string[],
+): BudgetBreach {
+  const allowed = budget.images ?? budget.shots;
+  if (allowed && shots.some((id) => !allowed.includes(id))) return "shots";
+  const was = budget.imageLine;
+  if (was) {
+    const now = imageLineOf(plan.line);
+    if (
+      (Object.keys(was) as (keyof AutoImageLine)[]).some(
+        (k) => was[k] !== now[k],
+      )
+    )
+      return "line";
+  }
+  return null;
+}
+
+/**
+ * What a new run starts with, from the shots as they are when it is confirmed:
+ * whatever is being made or held back already is somebody else's request (the
+ * customer's own, or an earlier run's), and counts as sent, so that when it
+ * fails the run stops and never sends it again by itself.
+ */
+export function inFlightSent(
+  shots: AutoShot[],
+): Pick<AutoSent, "images" | "clips"> {
+  return {
+    images: shots
+      .filter((s) => s.imagesWaiting || s.imagesPaused)
+      .map((s) => s.id),
+    clips: shots.filter((s) => s.clipsWaiting).map((s) => s.id),
+  };
+}
+
+/** The shots of the step a stop is at that are still being made (or held back): 继续 waits for them. */
+export function inFlightAt(shots: AutoShot[], at: AutoAt): number {
+  if (at === "images")
+    return shots.filter((s) => s.imagesWaiting || s.imagesPaused).length;
+  if (at === "clips") return shots.filter((s) => s.clipsWaiting).length;
+  return 0;
+}
+
+/** What an earlier request that did not come left behind, for a confirmation to name (shot numbers). */
+export type AutoRetries = {
+  /** Pictures whose latest request failed. */
+  images: number[];
+  /** Clips whose latest request failed. */
+  clips: number[];
+  /** Clips whose latest request ended 结果未知: it may have been billed already. */
+  unknown: number[];
+};
+
+export function retriesNamed(shots: AutoShot[]): AutoRetries {
+  const num = (list: AutoShot[]) => list.map((s) => s.order);
+  return {
+    images: num(shots.filter((s) => s.imagesFailed && !s.imagesWaiting)),
+    clips: num(
+      shots.filter((s) => s.clipsFailed && !s.hasClip && !s.clipsWaiting),
+    ),
+    unknown: num(
+      shots.filter((s) => s.clipsUnknown && !s.hasClip && !s.clipsWaiting),
+    ),
+  };
+}
+
 // ---- what the card shows ----------------------------------------------------------------
 
 /** What the card shows of this script's run (null: nothing, the card is as before). */
@@ -410,8 +738,29 @@ export type AutoView =
   | { state: "offer"; missing: ModelKind | null }
   /** It runs: the step and the numbers the step already shows. */
   | { state: "running"; at: AutoAt; counts: RunCounts }
-  /** It stopped: where and why, and 继续 (or the way to the model it needs first). */
-  | { state: "stopped"; stop: AutoStop; missing: ModelKind | null };
+  /**
+   * It stopped: where and why, and 继续 (or the way to the model it needs first).
+   * `inFlight` shots of the step it stopped at are still being made (or held back):
+   * 继续 waits until they are over, or it would send them a second time.
+   */
+  | {
+      state: "stopped";
+      stop: AutoStop;
+      missing: ModelKind | null;
+      inFlight: number;
+    };
+
+const ORDER: AutoAt[] = ["split", "images", "clips", "film"];
+
+/**
+ * A stop whose step is over (the customer did that step by hand since, or the whole
+ * way is done) says nothing any more: the button is offered as if it never stopped.
+ */
+export function staleStop(run: AutoRun, next: NextStep): boolean {
+  if (!run.stop) return false;
+  if (next.current === null) return true;
+  return ORDER.indexOf(atOf(next)) > ORDER.indexOf(run.stop.at);
+}
 
 /**
  * The first model the steps still to do need and that is missing: the 语言模型
@@ -446,13 +795,16 @@ export function autoViewOf(
   next: NextStep,
   models: ModelsReady,
   run: AutoRun | undefined,
+  inFlight = 0,
 ): AutoView | null {
   if (next.current === null || next.current === "script") return null;
+  if (run && staleStop(run, next)) run = undefined;
   if (run?.stop)
     return {
       state: "stopped",
       stop: run.stop,
       missing: missingModel(next, models),
+      inFlight,
     };
   if (run) {
     const at = atOf(next);
@@ -482,6 +834,8 @@ export type AutoCounts = {
   seconds: number;
   /** The film is still to make (always, while the run is offered). */
   film: boolean;
+  /** Which shots these are (ids); `shots` is null before the split: nobody knows them yet. */
+  ids: { shots: string[] | null; images: string[]; clips: string[] };
 };
 
 /**
@@ -527,22 +881,50 @@ export function autoCountsOf(
       clips: n,
       seconds: n * CLIP_MAX_SECONDS,
       film: true,
+      ids: { shots: null, images: [], clips: [] },
     };
   }
   const noClip = shots.filter(
     (s) => (s.clips?.length ?? 0) === 0 && !waiting.clips.has(s.id),
+  );
+  const noImage = shots.filter(
+    (s) => (s.candidates?.length ?? 0) === 0 && !waiting.images.has(s.id),
   );
   return {
     split: false,
     replace: 0,
     shots: shots.length,
     atMost: false,
-    images: shots.filter(
-      (s) => (s.candidates?.length ?? 0) === 0 && !waiting.images.has(s.id),
-    ).length,
+    images: noImage.length,
     clips: noClip.length,
     seconds: noClip.reduce((sum, s) => sum + clipSecondsOf(s.seconds), 0),
     film: true,
+    ids: {
+      shots: shots.map((s) => s.id),
+      images: noImage.map((s) => s.id),
+      clips: noClip.map((s) => s.id),
+    },
+  };
+}
+
+/**
+ * What the confirmation covered, from its numbers: the shots (once they are
+ * known), the pictures and clips it counted, the seconds, and the lines it named.
+ */
+export function budgetOf(
+  counts: AutoCounts,
+  imageLine: AutoImageLine | null,
+  videoLine: AutoVideoLine | null,
+  seconds: number,
+): AutoBudget {
+  return {
+    shots: counts.ids.shots,
+    images: counts.split ? null : counts.ids.images,
+    clips: counts.split ? null : counts.ids.clips,
+    clipCount: counts.clips,
+    seconds,
+    imageLine,
+    videoLine,
   };
 }
 

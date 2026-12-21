@@ -12,7 +12,7 @@
 // button does and, only where there is a ground for it, how long) and, for the
 // steps that bring a new word (镜头, 镜头节奏, 人物与画风, 角色图, 候选图, 片段,
 // 成片), one light line on it (data-term, only while the step is open).
-import { memo, useRef, useState, type ReactNode } from "react";
+import { memo, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button, Dropdown } from "antd";
 import {
@@ -182,6 +182,9 @@ export const ScriptDoc = memo(function ScriptDoc({
   // same pictures or clips would be billed twice), and where it is offered the step's
   // own button is the quieter one.
   const autoRuns = auto?.state === "running";
+  // What a button that rests meanwhile points at: the running line says why.
+  const autoLineID = useId();
+  const autoWhy = autoRuns ? autoLineID : undefined;
   const autoOffered = auto?.state === "offer" && !auto.missing;
   const autoLink =
     !!auto &&
@@ -236,7 +239,18 @@ export const ScriptDoc = memo(function ScriptDoc({
   // The other actions, without the one the main button is.
   const more = MORE_ACTIONS.filter((key) => key !== action).map((key) => ({
     key,
-    label: rows[key].moreLabel,
+    label:
+      autoRuns && rows[key].disabled && key !== "film" ? (
+        <>
+          {rows[key].moreLabel}
+          <span className="sr-only">
+            {", "}
+            {t("canvas.auto.locked")}
+          </span>
+        </>
+      ) : (
+        rows[key].moreLabel
+      ),
     disabled: rows[key].disabled,
     run: rows[key].run,
   }));
@@ -385,6 +399,7 @@ export const ScriptDoc = memo(function ScriptDoc({
               size="small"
               type={autoOffered ? "default" : "primary"}
               disabled={rows[action].disabled}
+              aria-describedby={rows[action].disabled ? autoWhy : undefined}
               tabIndex={tab}
               data-next-main={action}
               onClick={rows[action].run}
@@ -436,6 +451,7 @@ export const ScriptDoc = memo(function ScriptDoc({
           scriptID={card.id}
           tab={tab}
           linkShown={autoLink}
+          lineID={autoLineID}
           onStart={ops.autoStart}
           onStop={ops.autoStop}
         />
@@ -552,7 +568,7 @@ export const ScriptDoc = memo(function ScriptDoc({
                 text={text}
                 // Not while a split runs; once the shots are there a change is
                 // asked about first (splitting again loses the images and clips).
-                lock={splitting ? "running" : null}
+                lock={splitting ? "running" : autoRuns ? "auto" : null}
                 done={shotCount > 0}
                 tab={tab}
                 onPick={(p) => ops.pace(card.id, p)}
@@ -818,6 +834,7 @@ export const ScriptDoc = memo(function ScriptDoc({
                 size="small"
                 icon={<EllipsisOutlined aria-hidden="true" />}
                 tabIndex={tab}
+                aria-describedby={autoWhy}
                 data-next-more
               >
                 {t("canvas.script.more")}

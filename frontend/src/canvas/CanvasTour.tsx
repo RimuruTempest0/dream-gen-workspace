@@ -205,6 +205,8 @@ type StepSpec = {
     active: HTMLElement | null,
     ctx: StepContext,
   ) => boolean;
+  /** Another element the ring takes in with the target (the ring is the box around both). */
+  also?: (scriptId: string) => HTMLElement | null;
   /** The sentence of the bubble. */
   text: (ctx: Pick<StepContext, "llm" | "splitting">) => MessageKey;
   /** The buttons of the bubble. */
@@ -283,6 +285,9 @@ const STEPS: Record<TourStep, StepSpec> = {
         card
       );
     },
+    // The footer of the card is in the ring too: 一键做成视频 waits there once there are
+    // shots. It is only shown, never pressed: the walk starts nothing.
+    also: (id) => cardEl(id)?.querySelector<HTMLElement>(".doc-foot") ?? null,
     // The 知道了 button is the one thing to press (focus is its own, not the card's).
     focus: (_target, _typing, _active, { doneButton }) => {
       doneButton.current?.focus({ preventScroll: true });
@@ -375,7 +380,22 @@ export function CanvasTourLayer({
             h: r.height,
           };
         };
-        const ring = rel(STEPS[tour.step].target(tour.scriptId));
+        const spec = STEPS[tour.step];
+        const one = rel(spec.target(tour.scriptId));
+        const two = rel(spec.also?.(tour.scriptId) ?? null);
+        const ring =
+          one && two
+            ? {
+                x: Math.min(one.x, two.x),
+                y: Math.min(one.y, two.y),
+                w:
+                  Math.max(one.x + one.w, two.x + two.w) -
+                  Math.min(one.x, two.x),
+                h:
+                  Math.max(one.y + one.h, two.y + two.h) -
+                  Math.min(one.y, two.y),
+              }
+            : one;
         // The bubble stands by the entry on step 1 and by the card after that.
         const anchor = tour.step === 1 ? ring : rel(cardEl(tour.scriptId));
         const bubbleH = bubble.current?.offsetHeight ?? TOUR_BUBBLE.h;

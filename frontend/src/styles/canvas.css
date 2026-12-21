@@ -2737,6 +2737,16 @@
 .doc-plan:has(.doc-auto) [data-step-body] > :is(.doc-note, .doc-term) {
   display: none;
 }
+/* What the main button would do waits too: the line of the run says where it is. */
+.doc-plan:has(.doc-auto) .doc-next-line {
+  display: none;
+}
+/* 继续 that waits for what is in flight: it looks it, and says so under itself. */
+.doc-auto .ant-btn.is-waiting,
+.doc-auto .ant-btn.is-waiting:hover {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .doc-foot .doc-auto-offer {
   margin-left: 0;
 }

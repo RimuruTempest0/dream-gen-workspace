@@ -3,6 +3,7 @@
 // the step's own button, and, while it runs or after it stopped, one line of where
 // it is or where it stopped and why, with 停下 or 继续一键做成视频. All it shows is
 // what autoViewOf says (autopilot.ts); it keeps nothing of its own.
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "antd";
 import { LoadingOutlined, WarningOutlined } from "@ant-design/icons";
@@ -11,6 +12,28 @@ import { modelTabPath } from "../modelConnections";
 import type { AutoStop, AutoView } from "./autopilot";
 
 type Translate = ReturnType<typeof useI18n>["t"];
+
+/**
+ * The scripts whose keyboard goes to the next control of the bar: the button that
+ * was pressed (the offer, 停下, 继续) is gone when the bar changes, and the
+ * keyboard must not be lost with it. Only a press on the bar asks for it.
+ */
+const focusNext = new Set<string>();
+
+/**
+ * The keyboard goes to the bar's control (停下, 继续) when nothing has it: a dialog
+ * that has just closed gives the focus back to the button it was opened from, and
+ * that button is gone. Never takes it from anything that has it.
+ */
+export function focusAutoControl(cardID: string) {
+  const now = document.activeElement;
+  if (now && now !== document.body) return;
+  document
+    .querySelector<HTMLElement>(
+      `[data-card="${CSS.escape(cardID)}"] :is([data-auto-stop], [data-auto-resume])`,
+    )
+    ?.focus({ preventScroll: true });
+}
 
 /** The shot numbers as the card writes them ("3、5"). */
 const list = (t: Translate, shots: number[] = []) =>
@@ -36,6 +59,12 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
     case "gone":
       why = t("canvas.auto.why.gone");
       break;
+    case "changed":
+      why = t("canvas.auto.why.changed");
+      break;
+    case "paused":
+      why = withError(t("canvas.auto.why.paused", { n: list(t, stop.shots) }));
+      break;
     case "model":
       why = t("canvas.auto.why.model", {
         model: t(`canvas.auto.model.${stop.model ?? "llm"}` as const),
@@ -55,7 +84,12 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
       why = withError(t("canvas.auto.why.unknown", { n: list(t, stop.shots) }));
       break;
     case "lost":
-      why = t("canvas.auto.why.lost", { n: list(t, stop.shots) });
+      why = t(
+        stop.at === "clips"
+          ? "canvas.auto.why.lostClip"
+          : "canvas.auto.why.lostImage",
+        { n: list(t, stop.shots) },
+      );
       break;
     case "more":
       why = t("canvas.auto.why.more", {
@@ -90,6 +124,7 @@ export function AutopilotBar({
   onStart,
   onStop,
   linkShown = false,
+  lineID,
 }: {
   /** "button" goes beside the step's own button; "status" under the step's row. */
   part: "button" | "status";
@@ -98,10 +133,34 @@ export function AutopilotBar({
   tab: number;
   /** The way to the missing model is on the card already (the step's own button says the same). */
   linkShown?: boolean;
+  /** The id of the running line (the buttons that rest meanwhile point at it). */
+  lineID?: string;
   onStart: (id: string) => void;
   onStop: (id: string) => void;
 }) {
   const { t } = useI18n();
+  const waitID = useId();
+  // The control a press on the bar hands the keyboard to when the bar changes (see focusNext).
+  const first = useRef<HTMLElement | null>(null);
+  const shown = part === "status" && auto.state !== "offer";
+  useEffect(() => {
+    if (shown && focusNext.delete(scriptID))
+      first.current?.focus({ preventScroll: true });
+    // Once when the state shown here begins (a running line, a stopped one).
+  }, [shown, auto.state, scriptID]);
+  // The card is drawn anew when the step the way is at changes, and the bar with it: a
+  // control that has the keyboard is not lost with it (the next bar takes it on).
+  useLayoutEffect(
+    () => () => {
+      if (first.current && document.activeElement === first.current)
+        focusNext.add(scriptID);
+    },
+    [scriptID],
+  );
+  const start = () => {
+    focusNext.add(scriptID);
+    onStart(scriptID);
+  };
   const link = (model: "llm" | "image" | "video") => (
     <Link
       className="doc-main-link"
@@ -121,7 +180,7 @@ export function AutopilotBar({
         type="primary"
         tabIndex={tab}
         data-auto-start
-        onClick={() => onStart(scriptID)}
+        onClick={start}
       >
         {t("canvas.auto.start")}
       </Button>
@@ -143,19 +202,22 @@ export function AutopilotBar({
     return (
       <div className="doc-auto" data-auto-state="running" data-nodrag>
         <div className="doc-auto-row">
-          <p
-            className="doc-auto-line doc-busy"
-            role="status"
-            data-auto-run={at}
-          >
+          {/* Not a live region: the step is announced when it changes, the counts are not read out. */}
+          <p className="doc-auto-line doc-busy" id={lineID} data-auto-run={at}>
             <LoadingOutlined aria-hidden="true" />
             {line}
           </p>
           <Button
+            ref={(el) => {
+              first.current = el;
+            }}
             size="small"
             tabIndex={tab}
             data-auto-stop
-            onClick={() => onStop(scriptID)}
+            onClick={() => {
+              focusNext.add(scriptID);
+              onStop(scriptID);
+            }}
           >
             {t("canvas.auto.stop")}
           </Button>
@@ -167,6 +229,9 @@ export function AutopilotBar({
   if (auto.state === "stopped") {
     const calm = auto.stop.why === "user";
     const text = autoStopText(t, auto.stop);
+    // Something of the step is still being made: sending it again would be billed twice, so 继续 waits for it.
+    // (aria-disabled, not disabled: the keyboard still reaches it and reads why.)
+    const waiting = auto.inFlight > 0;
     return (
       <div
         className="doc-auto"
@@ -190,16 +255,35 @@ export function AutopilotBar({
             !linkShown && link(auto.missing)
           ) : (
             <Button
+              ref={(el) => {
+                first.current = el;
+              }}
               size="small"
               type="primary"
               tabIndex={tab}
+              className={waiting ? "is-waiting" : undefined}
+              aria-disabled={waiting || undefined}
+              aria-describedby={waiting ? waitID : undefined}
               data-auto-resume
-              onClick={() => onStart(scriptID)}
+              onClick={() => {
+                if (waiting) return;
+                start();
+              }}
             >
               {t("canvas.auto.resume")}
             </Button>
           )}
         </div>
+        {waiting && !auto.missing && (
+          <p className="doc-auto-note" id={waitID} data-auto-wait>
+            {t(
+              auto.stop.at === "clips"
+                ? "canvas.auto.resume.waitClips"
+                : "canvas.auto.resume.waitImages",
+              { count: auto.inFlight },
+            )}
+          </p>
+        )}
       </div>
     );
   }

@@ -16,8 +16,8 @@ import {
   type Pace,
 } from "./script";
 
-/** Why the choice cannot be changed now: a split is running. */
-export type PaceLock = "running" | null;
+/** Why the choice cannot be changed now: a split is running, or 一键做成视频 is (it was confirmed for these shots). */
+export type PaceLock = "running" | "auto" | null;
 
 export type ShotPacingProps = {
   /** The pace of the card (an empty value is already 适中). */
@@ -72,8 +72,20 @@ export function ShotPacing({
       (fit.moved ? { kind: fit.moved, lo: fit.lo, hi: fit.hi } : null));
   const range = lock ? null : shotRange(text);
   const estimate = done || shown > 0 ? null : estimateShots(text, pace);
-  const why = lock ? t("canvas.pace.lockedRunning") : undefined;
-  const countWhy = lock ? t("canvas.count.lockedRunning") : undefined;
+  const why = lock
+    ? t(
+        lock === "auto"
+          ? "canvas.pace.lockedAuto"
+          : "canvas.pace.lockedRunning",
+      )
+    : undefined;
+  const countWhy = lock
+    ? t(
+        lock === "auto"
+          ? "canvas.count.lockedAuto"
+          : "canvas.count.lockedRunning",
+      )
+    : undefined;
   const commit = () => {
     if (draft === null) return;
     const asked = Number(draft.trim());

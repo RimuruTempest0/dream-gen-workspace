@@ -3,6 +3,7 @@
 // the confirmation did not say, nothing is started twice, anything failing stops
 // everything at once, and a changed narration stops it.
 import { test, expect } from "@playwright/test";
+import canvasMessages from "../src/i18n/messages/canvas.json" with { type: "json" };
 import type {
   CanvasScriptCard,
   CanvasShotCard,
@@ -17,14 +18,29 @@ import {
   autoViewOf,
   clipEstimate,
   clipSecondsOf,
+  budgetOf,
+  clipsBreach,
   decideAuto,
+  filmFailureOf,
+  imageLineOf,
+  imagesBreach,
+  inFlightAt,
+  inFlightSent,
+  learnShots,
+  mayStillSend,
   missingModel,
   newRun,
   offeredAt,
+  openBudget,
+  planEstimate,
+  retriesNamed,
   roundYuan,
   shotCeilingOf,
+  staleStop,
   stopped,
+  videoLineOf,
   withSent,
+  type AutoBudget,
   type AutoFilm,
   type AutoInput,
   type AutoRun,
@@ -215,6 +231,7 @@ test("出图: pictures for every shot that has none, once; a shot that already h
   expect(decide(look([shot(1), cand(2), shot(3)], run()))).toEqual({
     kind: "draw",
     shots: ["h1", "h3"],
+    replaces: {},
   });
   // Waiting for pictures: wait, whatever else is missing.
   const images = new Map<string, ShotImageState>();
@@ -246,7 +263,7 @@ test("出图 is never sent twice: what the run sent and is not being made is a f
   const d = decide(look([cand(1), shot(2)], r));
   expect(d).toEqual({
     kind: "stop",
-    stop: { at: "images", why: "failed", shots: [2] },
+    stop: { at: "images", why: "lost", shots: [2] },
   });
   // The program's own words come with it.
   const images = new Map<string, ShotImageState>([
@@ -276,7 +293,7 @@ test("出图 is never sent twice: what the run sent and is not being made is a f
     decide(
       look([shot(1, { requests: ["q1"] })], run(), {}, {}, { images: old }),
     ),
-  ).toEqual({ kind: "draw", shots: ["h1"] });
+  ).toEqual({ kind: "draw", shots: ["h1"], replaces: { h1: "q1" } });
 });
 
 test("a failed shot of the run stops everything at once, while others that were sent are still being made", () => {
@@ -354,6 +371,7 @@ test("生成片段: clips for every shot without one, once; waiting is waiting",
   expect(decide(look(cards, run()))).toEqual({
     kind: "clips",
     shots: ["h1", "h3"],
+    replaces: {},
   });
   // A clip being made (or asked about) for any shot: wait.
   const states = new Map<string, ClipState>([
@@ -436,7 +454,7 @@ test("生成片段 is never sent twice: failed, unknown or lost after sending st
     decide(
       look([picked(1, { clipRequests: ["r1"] })], run(), {}, {}, { clips }),
     ),
-  ).toEqual({ kind: "clips", shots: ["h1"] });
+  ).toEqual({ kind: "clips", shots: ["h1"], replaces: { h1: "r1" } });
 });
 
 test("拼成片: started once with the card's settings; a failed film stops it; ffmpeg missing says so", () => {
@@ -707,6 +725,7 @@ test("what the card shows: offer, running with the step's own numbers, stopped w
     state: "stopped",
     stop,
     missing: null,
+    inFlight: 0,
   });
   // Nothing to show on 写旁白 or when everything is made.
   expect(
@@ -790,4 +809,532 @@ test("the seconds of a clip and the estimate follow the program's own rules", ()
   expect(clipEstimate(33, { priced: true, perSecond: 0.07 })).toBe(2.31);
   // No price: no estimate (never one made up).
   expect(clipEstimate(100, { priced: false, perSecond: 0 })).toBeNull();
+});
+
+// ---- the review round (0.9.15): what was confirmed is all that is ever sent --------------
+
+const videoLine = {
+  ready: true,
+  hosted: false,
+  connectionID: "v1",
+  connectionName: "视频线路",
+  model: "wan",
+  resolution: "720p",
+  voice: "female" as const,
+  perSecond: 0.1,
+  priced: true,
+  fromSettings: false,
+};
+const imageLine = {
+  ready: true,
+  connectionID: "i1",
+  connectionName: "图片线路",
+  model: "img",
+  size: "1024x1024",
+  fromSettings: false,
+};
+/** A run confirmed with the shots there were (h1..hN), what they lacked, and the lines. */
+const budgeted = (
+  n: number,
+  more: Partial<AutoBudget> = {},
+  sent: Partial<AutoRun["sent"]> = {},
+): AutoRun =>
+  withSent(
+    newRun(n, fingerprint(TEXT), {
+      token: "A",
+      budget: {
+        shots: Array.from({ length: n }, (_, i) => `h${i + 1}`),
+        images: Array.from({ length: n }, (_, i) => `h${i + 1}`),
+        clips: Array.from({ length: n }, (_, i) => `h${i + 1}`),
+        clipCount: n,
+        seconds: n * 5,
+        imageLine: imageLineOf(imageLine),
+        videoLine: videoLineOf(videoLine),
+        ...more,
+      },
+    }),
+    sent,
+  );
+
+test("M1: what is being made when a run is confirmed is counted as sent: if it fails later, the run stops and never sends it again", () => {
+  const images = new Map<string, ShotImageState>([
+    ["q3", { requestID: "q3", state: "waiting", assetIDs: [], failed: 0 }],
+    ["q4", { requestID: "q4", state: "waiting", assetIDs: [], failed: 0 }],
+  ]);
+  const cards = [shot(3, { requests: ["q3"] }), shot(4, { requests: ["q4"] })];
+  const seen = autoShotsOf(cards, images, new Map());
+  expect(inFlightSent(seen).images).toEqual(["h3", "h4"]);
+  // The clips of a shot that are being made too.
+  const clips = new Map<string, ClipState>([
+    ["r1", { requestID: "r1", state: "waiting", resends: 0 }],
+  ]);
+  const withClip = autoShotsOf(
+    [picked(1, { clipRequests: ["r1"] })],
+    new Map(),
+    clips,
+  );
+  expect(inFlightSent(withClip).clips).toEqual(["h1"]);
+  // Shot 4 then fails: nothing is drawn again; the run stops with the failure.
+  const r = withSent(budgeted(4), inFlightSent(seen));
+  const failed = new Map(images).set("q4", {
+    requestID: "q4",
+    state: "failed",
+    assetIDs: [],
+    failed: 2,
+    error: "额度不足",
+  });
+  const d = decide(
+    look(
+      [
+        cand(1),
+        cand(2),
+        shot(3, { requests: ["q3"] }),
+        shot(4, { requests: ["q4"] }),
+      ],
+      r,
+      {},
+      {},
+      { images: failed },
+    ),
+  );
+  expect(d).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "failed", shots: [4], error: "额度不足" },
+  });
+});
+
+test("M1: 继续 waits for what the step it stopped at still has under way (and what is held back counts)", () => {
+  const images = new Map<string, ShotImageState>([
+    ["q1", { requestID: "q1", state: "waiting", assetIDs: [], failed: 0 }],
+    [
+      "q2",
+      {
+        requestID: "q2",
+        state: "waiting",
+        assetIDs: [],
+        failed: 0,
+        paused: "额度用完",
+      },
+    ],
+  ]);
+  const clips = new Map<string, ClipState>([
+    ["r1", { requestID: "r1", state: "waiting", resends: 0 }],
+  ]);
+  const seen = autoShotsOf(
+    [
+      shot(1, { requests: ["q1"] }),
+      shot(2, { requests: ["q2"] }),
+      picked(3, { clipRequests: ["r1"] }),
+    ],
+    images,
+    clips,
+  );
+  expect(inFlightAt(seen, "images")).toBe(2);
+  expect(inFlightAt(seen, "clips")).toBe(1);
+  expect(inFlightAt(seen, "split")).toBe(0);
+  const next = nextStepOf(stepInput({ shots: [shot(1)] }));
+  const r = stopped(run(), { at: "images", why: "failed", shots: [3] });
+  expect(autoViewOf(next, all, r, 2)).toMatchObject({
+    state: "stopped",
+    inFlight: 2,
+  });
+});
+
+test("M2: shots that are not the ones confirmed (cut again, deleted, added) stop the run before anything is sent", () => {
+  const r = budgeted(2);
+  const same = decide(look([shot(1), shot(2)], r));
+  expect(same.kind).toBe("draw");
+  // A re-split makes other shots (other ids): stopped, though there are as many.
+  const cut = decide(look([shot(7), shot(8)], r));
+  expect(cut).toEqual({ kind: "stop", stop: { at: "images", why: "changed" } });
+  // One deleted, one added.
+  expect(decide(look([shot(1)], r))).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "changed" },
+  });
+  expect(decide(look([shot(1), shot(2), shot(3)], r))).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "changed" },
+  });
+  // Candidates taken away from a shot that had pictures: it is not drawn for (the confirmation did not count it).
+  const half = budgeted(2, { images: ["h1"] });
+  expect(decide(look([shot(1), cand(2)], half)).kind).toBe("draw");
+  expect(decide(look([cand(1), shot(2)], half))).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "changed" },
+  });
+  // The same for the clips.
+  const clipsOnly = budgeted(2, { clips: ["h1"] });
+  expect(decide(look([picked(1), picked(2)], clipsOnly))).toEqual({
+    kind: "stop",
+    stop: { at: "clips", why: "changed" },
+  });
+  expect(decide(look([picked(1), clipped(2)], clipsOnly)).kind).toBe("clips");
+});
+
+test("M2: a run that split by itself works on the shots its split made (never more than confirmed), and learns them once", () => {
+  const sentSplit = run(3, { split: true });
+  const cards = [shot(1), shot(2)];
+  const learned = learnShots(sentSplit, look(cards, sentSplit));
+  expect(learned.budget.shots).toEqual(["h1", "h2"]);
+  expect(learnShots(learned, look(cards, learned))).toBe(learned);
+  // Not before the split is there, not when it made more than was confirmed, not for a run that did not split.
+  expect(learnShots(sentSplit, look([], sentSplit))).toBe(sentSplit);
+  const more = [shot(1), shot(2), shot(3), shot(4)];
+  expect(learnShots(sentSplit, look(more, sentSplit))).toBe(sentSplit);
+  expect(decide(look(more, sentSplit)).kind).toBe("stop");
+  expect(learnShots(run(), look(cards, run()))).toEqual(run());
+  // Later the shots are cut again: other ids, stopped.
+  expect(decide(look([shot(8), shot(9)], learned))).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "changed" },
+  });
+});
+
+test("M2: the shots were there and are gone (the split was undone): stopped, never cut again by itself", () => {
+  const learned = budgeted(2);
+  expect(decide(look([], learned))).toEqual({
+    kind: "stop",
+    stop: { at: "split", why: "gone" },
+  });
+  // A split under way (the customer cuts again) is still waited for: the card does not offer it while a run goes.
+  expect(
+    decide(look([shot(1), shot(2)], learned, { splitting: true })),
+  ).toEqual({
+    kind: "wait",
+  });
+});
+
+test("M2: the clips plan is compared with what was confirmed: other shots, more clips, more seconds or another video line stop it", () => {
+  const b = budgeted(2).budget;
+  const plan = (more: Partial<Parameters<typeof clipsBreach>[1]> = {}) => ({
+    clips: 2,
+    seconds: 8,
+    line: videoLine,
+    items: [{ cardID: "h1" }, { cardID: "h2" }],
+    ...more,
+  });
+  expect(clipsBreach(b, plan())).toBeNull();
+  expect(
+    clipsBreach(b, plan({ clips: 1, seconds: 4, items: [{ cardID: "h2" }] })),
+  ).toBeNull();
+  expect(
+    clipsBreach(b, plan({ items: [{ cardID: "h1" }, { cardID: "h9" }] })),
+  ).toBe("shots");
+  expect(clipsBreach(b, plan({ clips: 3 }))).toBe("clips");
+  expect(clipsBreach(b, plan({ seconds: 11 }))).toBe("seconds");
+  for (const other of [
+    { model: "wan-pro" },
+    { resolution: "1080p" },
+    { perSecond: 0.3 },
+    { connectionID: "v2" },
+    { hosted: true },
+  ])
+    expect(clipsBreach(b, plan({ line: { ...videoLine, ...other } }))).toBe(
+      "line",
+    );
+  // A budget made without lines (or without a ceiling) holds nothing but the shots.
+  expect(clipsBreach(openBudget(), plan({ seconds: 99, clips: 9 }))).toBeNull();
+  // The pictures: other shots, another image line.
+  expect(imagesBreach(b, { line: imageLine }, ["h1", "h2"])).toBeNull();
+  expect(imagesBreach(b, { line: imageLine }, ["h1", "h5"])).toBe("shots");
+  expect(
+    imagesBreach(b, { line: { ...imageLine, model: "other" } }, ["h1"]),
+  ).toBe("line");
+  // The confirmation's numbers make the budget: before the split nothing about the shots, the most about the rest.
+  const pre = budgetOf(
+    autoCountsOf(script(), nextStepOf(stepInput({ shots: [] })), []),
+    imageLineOf(imageLine),
+    videoLineOf(videoLine),
+    45,
+  );
+  expect(pre).toMatchObject({
+    shots: null,
+    images: null,
+    clips: null,
+    seconds: 45,
+  });
+  expect(pre.clipCount).toBeGreaterThan(0);
+  const post = budgetOf(
+    autoCountsOf(
+      script(),
+      nextStepOf(stepInput({ shots: [shot(1), cand(2)] })),
+      [shot(1), cand(2)],
+    ),
+    imageLineOf(imageLine),
+    videoLineOf(videoLine),
+    10,
+  );
+  expect(post).toMatchObject({
+    shots: ["h1", "h2"],
+    images: ["h1"],
+    clips: ["h1", "h2"],
+  });
+});
+
+test("M3: pictures the program holds back are not waited for forever: the run stops with its reason and leaves them alone", () => {
+  const images = new Map<string, ShotImageState>([
+    [
+      "q1",
+      {
+        requestID: "q1",
+        state: "waiting",
+        assetIDs: [],
+        failed: 0,
+        paused: "额度用完了",
+      },
+    ],
+    ["q2", { requestID: "q2", state: "waiting", assetIDs: [], failed: 0 }],
+  ]);
+  const held = [shot(1, { requests: ["q1"] }), shot(2, { requests: ["q2"] })];
+  const seen = autoShotsOf(held, images, new Map());
+  expect(seen[0]).toMatchObject({
+    imagesWaiting: false,
+    imagesPaused: "额度用完了",
+  });
+  expect(seen[1]).toMatchObject({ imagesWaiting: true, imagesPaused: "" });
+  const r = budgeted(2, {}, { images: ["h1", "h2"] });
+  // One is really being made: wait for it.
+  expect(decide(look(held, r, {}, {}, { images })).kind).toBe("wait");
+  // Everything left is held back: stop, say why, send nothing.
+  const done = new Map(images).set("q2", {
+    requestID: "q2",
+    state: "done",
+    assetIDs: ["a"],
+    failed: 0,
+  });
+  expect(
+    decide(
+      look(
+        [shot(1, { requests: ["q1"] }), cand(2)],
+        r,
+        {},
+        {},
+        { images: done },
+      ),
+    ),
+  ).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "paused", shots: [1], error: "额度用完了" },
+  });
+  // A request that is waiting without a pause is waiting, whatever its age.
+  expect(
+    autoShotsOf([shot(1, { requests: ["q2"] })], images, new Map())[0]
+      .imagesWaiting,
+  ).toBe(true);
+});
+
+test("M4: an action of an earlier run (or of a canvas that was left) may not send: the run is the one with its token, not stopped, narration the same", () => {
+  const r = budgeted(2);
+  const print = fingerprint(TEXT);
+  expect(mayStillSend(r, "A", print, true)).toBe(true);
+  // Another run of the same script (停下, then 继续 and 开始): the old action's token is not its token.
+  const next = { ...budgeted(2), token: "B" };
+  expect(mayStillSend(next, "A", print, true)).toBe(false);
+  expect(mayStillSend(next, "B", print, true)).toBe(true);
+  // Stopped, gone, canvas left.
+  expect(
+    mayStillSend(stopped(r, { at: "images", why: "user" }), "A", print, true),
+  ).toBe(false);
+  expect(mayStillSend(undefined, "A", print, true)).toBe(false);
+  expect(mayStillSend(r, "A", print, false)).toBe(false);
+  // M5: the narration changed while the action waited for the save, or the script is gone.
+  expect(mayStillSend(r, "A", fingerprint(TEXT + "多一句。"), true)).toBe(
+    false,
+  );
+  expect(mayStillSend(r, "A", null, true)).toBe(false);
+});
+
+test("M5: a changed narration stops the run first, also while one of its actions is being sent", () => {
+  const i = look(
+    [shot(1)],
+    budgeted(1),
+    {},
+    { busy: true, print: fingerprint("别的旁白。") },
+  );
+  expect(decide(i)).toEqual({
+    kind: "stop",
+    stop: { at: "images", why: "text" },
+  });
+  expect(decide(look([shot(1)], budgeted(1), {}, { busy: true })).kind).toBe(
+    "wait",
+  );
+});
+
+test("a retry takes the place of the failed request (replaces), as the manual 重试 does", () => {
+  const images = new Map<string, ShotImageState>([
+    [
+      "q1",
+      {
+        requestID: "q1",
+        state: "failed",
+        assetIDs: [],
+        failed: 2,
+        error: "坏",
+      },
+    ],
+  ]);
+  const clips = new Map<string, ClipState>([
+    ["r1", { requestID: "r1", state: "failed", resends: 0, error: "拒绝" }],
+    ["r2", { requestID: "r2", state: "unknown", resends: 2 }],
+  ]);
+  const draw = decide(
+    look(
+      [shot(1, { requests: ["q1"] }), shot(2)],
+      budgeted(2),
+      {},
+      {},
+      { images },
+    ),
+  );
+  expect(draw).toEqual({
+    kind: "draw",
+    shots: ["h1", "h2"],
+    replaces: { h1: "q1" },
+  });
+  const make = decide(
+    look(
+      [
+        picked(1, { clipRequests: ["r1"] }),
+        picked(2, { clipRequests: ["r2"] }),
+        picked(3),
+      ],
+      budgeted(3),
+      {},
+      {},
+      { clips },
+    ),
+  );
+  expect(make).toEqual({
+    kind: "clips",
+    shots: ["h1", "h2", "h3"],
+    replaces: { h1: "r1", h2: "r2" },
+  });
+});
+
+test("the confirmation names the shots whose earlier request did not come, and the ones whose result is unknown", () => {
+  const images = new Map<string, ShotImageState>([
+    ["q1", { requestID: "q1", state: "failed", assetIDs: [], failed: 2 }],
+  ]);
+  const clips = new Map<string, ClipState>([
+    ["r2", { requestID: "r2", state: "failed", resends: 0 }],
+    ["r3", { requestID: "r3", state: "unknown", resends: 2 }],
+  ]);
+  const seen = autoShotsOf(
+    [
+      shot(1, { requests: ["q1"] }),
+      picked(2, { clipRequests: ["r2"] }),
+      picked(3, { clipRequests: ["r3"] }),
+      picked(4),
+    ],
+    images,
+    clips,
+  );
+  expect(retriesNamed(seen)).toEqual({ images: [1], clips: [2], unknown: [3] });
+  expect(
+    retriesNamed(autoShotsOf([shot(1), picked(2)], new Map(), new Map())),
+  ).toEqual({
+    images: [],
+    clips: [],
+    unknown: [],
+  });
+});
+
+test("the estimate: the program's own figure where there is a plan, and the same figure the program gives for the same seconds before it", () => {
+  // The rule of internal/core/video.go: seconds × price, to a tenth of a fen, halves up.
+  expect(clipEstimate(45, { priced: true, perSecond: 0.14 })).toBe(6.3);
+  expect(clipEstimate(7, { priced: true, perSecond: 0.0333 })).toBe(0.2331);
+  expect(clipEstimate(1, { priced: true, perSecond: 0.00005 })).toBe(0.0001);
+  expect(clipEstimate(3, { priced: false, perSecond: 0.1 })).toBeNull();
+  const line = { hosted: false, priced: true, perSecond: 0.14 };
+  // With a plan the program's figure stands; the shots it left out (no picture yet) add by the same rule.
+  expect(
+    planEstimate({ estimateYuan: 2.1, priced: true, line, skipped: [] }),
+  ).toBe(2.1);
+  expect(
+    planEstimate({
+      estimateYuan: 2.1,
+      priced: true,
+      line,
+      skipped: [{ seconds: 5 }, { seconds: 4 }],
+    }),
+  ).toBe(3.36);
+  expect(
+    planEstimate({
+      estimateYuan: 0,
+      priced: false,
+      line: { ...line, priced: false },
+      skipped: [],
+    }),
+  ).toBeNull();
+  expect(
+    planEstimate({
+      estimateYuan: 0,
+      priced: true,
+      line: { ...line, hosted: true },
+      skipped: [],
+    }),
+  ).toBeNull();
+});
+
+test("a stop is dropped once its step is done by hand, and the film's failure is derived here", () => {
+  const stop = (at: "images" | "clips"): AutoRun =>
+    stopped(run(), { at, why: "failed", shots: [1] });
+  const atImages = nextStepOf(stepInput({ shots: [shot(1)] }));
+  const atClips = nextStepOf(stepInput({ shots: [picked(1)] }));
+  const nothing = nextStepOf(
+    stepInput({ shots: [clipped(1)], filmMade: true }),
+  );
+  expect(staleStop(stop("images"), atImages)).toBe(false);
+  expect(staleStop(stop("images"), atClips)).toBe(true);
+  expect(staleStop(stop("clips"), atClips)).toBe(false);
+  expect(staleStop(stop("clips"), atImages)).toBe(false);
+  expect(staleStop(stop("clips"), nothing)).toBe(true);
+  expect(staleStop(run(), atClips)).toBe(false);
+  // The card then offers the button again, not the old stop.
+  expect(autoViewOf(atClips, all, stop("images"))).toEqual({
+    state: "offer",
+    missing: null,
+  });
+  expect(autoViewOf(atImages, all, stop("images"))?.state).toBe("stopped");
+  // The film: failed, canceled or gone say so (with their words); a running or made one is not a failure.
+  expect(filmFailureOf({ state: "failed", error: "没空间" })).toBe("没空间");
+  expect(filmFailureOf({ state: "canceled" })).toBe("");
+  expect(filmFailureOf({ state: "gone" })).toBe("");
+  expect(filmFailureOf({ state: "running" })).toBeNull();
+  expect(filmFailureOf({ state: "done" })).toBeNull();
+  expect(filmFailureOf(undefined)).toBeNull();
+});
+
+test("the words: every 一键做成视频 sentence is in the five languages with the same blanks, and 结果未知 is said with the glossary's word", () => {
+  const all5 = canvasMessages as Record<string, Record<string, string>>;
+  const langs = ["zh-CN", "en", "vi", "ja", "ko"];
+  const blanks = (v: string) => (v.match(/\{[a-zA-Z]+\}/g) ?? []).sort().join();
+  const keys = Object.keys(all5["zh-CN"]).filter((k) =>
+    /^canvas\.(auto\.|pace\.lockedAuto|count\.lockedAuto)/.test(k),
+  );
+  expect(keys.length).toBeGreaterThan(50);
+  for (const k of keys)
+    for (const l of langs.slice(1)) {
+      expect(all5[l][k], `${l} ${k}`).toBeTruthy();
+      expect(blanks(all5[l][k]), `${l} ${k}`).toBe(blanks(all5["zh-CN"][k]));
+    }
+  // GLOSSARY: 结果未知 (never 不明 / 失败 / 超时), as the manual way says it in each language.
+  const unknown: Record<string, string> = {
+    "zh-CN": "结果未知",
+    en: "Result unknown",
+    vi: "Chưa rõ kết quả",
+    ja: "結果が不明",
+    ko: "결과를 알 수 없",
+  };
+  for (const l of langs) {
+    expect(all5[l]["canvas.auto.why.unknown"], l).toContain(unknown[l]);
+    expect(all5[l]["canvas.auto.confirm.retryUnknown"], l).toBeTruthy();
+  }
+  expect(all5["zh-CN"]["canvas.auto.confirm.retryUnknown"]).toContain(
+    "可能已经被计费",
+  );
+  expect(all5["zh-CN"]["canvas.auto.why.unknown"]).not.toContain("不明");
+  // The old sentence that named only the step is gone.
+  expect(all5["zh-CN"]["canvas.auto.confirm.retry"]).toBeUndefined();
 });

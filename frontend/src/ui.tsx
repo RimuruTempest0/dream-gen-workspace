@@ -260,6 +260,7 @@ export function useActions() {
     okText?: string,
     cancelText?: string,
     okDisabled?: boolean,
+    afterClose?: () => void,
   ) {
     if (dialogOpen.current) return;
     dialogOpen.current = true;
@@ -272,6 +273,7 @@ export function useActions() {
       autoFocusButton: "cancel",
       afterClose: () => {
         dialogOpen.current = false;
+        afterClose?.();
       },
       onOk: async () => {
         try {
