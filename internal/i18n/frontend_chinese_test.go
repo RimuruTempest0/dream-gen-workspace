@@ -26,6 +26,14 @@ var frontendChineseAllowed = map[string]map[string]string{
 		`导入: "agentSettings.skill.source.imported"`: "stored skill source code (translated here)",
 		`自定义: "agentSettings.skill.source.custom"`:  "stored skill source code (translated here)",
 	},
+	"canvas/lookPresets.ts": {
+		`"写实电影画面，柔和侧逆光，浅景深，真实肤色质感，低饱和冷暖对比色调。"`:      "picture style sentence written into 人物与画风 (stored with the canvas, so not a text-table message)",
+		`"日系动漫风格，清晰的黑色线稿，赛璐璐平涂，明亮饱和的色彩，简洁的高光与阴影。"`:  "picture style sentence written into 人物与画风 (stored with the canvas, so not a text-table message)",
+		`"水彩绘本插画，透明柔和的水彩晕染，纸张颗粒质感，淡雅的粉彩色调，纤细铅笔线。"`:  "picture style sentence written into 人物与画风 (stored with the canvas, so not a text-table message)",
+		`"3D 卡通动画风格，圆润的造型，光滑的塑料质感，明快饱和的色彩，柔和的棚拍光。"`: "picture style sentence written into 人物与画风 (stored with the canvas, so not a text-table message)",
+		`"中国水墨画风格，浓淡变化的墨色，飞白笔触，大面积留白，宣纸纹理，青灰淡雅。"`:   "picture style sentence written into 人物与画风 (stored with the canvas, so not a text-table message)",
+		`"复古胶片摄影，明显的颗粒感，泛黄褪色的暖色调，轻微漏光和暗角，怀旧质感。"`:    "picture style sentence written into 人物与画风 (stored with the canvas, so not a text-table message)",
+	},
 	"i18n/languages.ts": {
 		`native: "中文"`:  "the language's own name in the language switch",
 		`native: "日本語"`: "the language's own name in the language switch",

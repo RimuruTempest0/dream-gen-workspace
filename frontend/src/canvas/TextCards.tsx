@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Button, Dropdown, Tag, Tooltip } from "antd";
 import {
@@ -273,6 +274,7 @@ export function TextField({
   hint,
   locked,
   single,
+  labelExtra,
 }: {
   id: string;
   field: Field;
@@ -292,6 +294,8 @@ export function TextField({
   locked?: boolean;
   /** One line: Enter ends the edit and a line break is never kept. */
   single?: boolean;
+  /** Something that goes on the label's line before the edit button (the 画风预设 of 人物与画风). */
+  labelExtra?: ReactNode;
 }) {
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -329,6 +333,7 @@ export function TextField({
       <div className="doc-label">
         <span id={labelId}>{label}</span>
         {hint && <span className="doc-hint">{hint}</span>}
+        {labelExtra}
         {!editing && (
           <Button
             type="text"

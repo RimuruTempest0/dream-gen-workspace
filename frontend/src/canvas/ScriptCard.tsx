@@ -28,6 +28,7 @@ import type { CanvasScriptCard, CanvasSplit } from "../api";
 import { Elapsed, TextField, type CardOps, type Field } from "./TextCards";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import { ShotPacing } from "./ShotPacing";
+import { LookPresetPicker } from "./LookPresetPicker";
 import { LOOK_MAX, SCRIPT_MAX, paceOf, shotCountOf } from "./script";
 import {
   STEP_KEYS,
@@ -549,6 +550,14 @@ export const ScriptDoc = memo(function ScriptDoc({
             <TextField
               id={card.id}
               field="look"
+              labelExtra={
+                <LookPresetPicker
+                  id={card.id}
+                  look={card.look ?? ""}
+                  tab={tab}
+                  ops={ops}
+                />
+              }
               label={t("canvas.script.look")}
               editLabel={t("canvas.script.lookEdit")}
               value={card.look ?? ""}
@@ -557,7 +566,7 @@ export const ScriptDoc = memo(function ScriptDoc({
               placeholder={t("canvas.script.lookEmpty")}
               active={active}
               ops={ops}
-              lines={3}
+              lines={2}
             />
             <LinkSlot
               id={card.id}
