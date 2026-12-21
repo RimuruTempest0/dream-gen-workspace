@@ -74,14 +74,35 @@ async function openEditor() {
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
 /**
- * The whole canvas in the window (the canvas's 1 key): a new script goes below
- * the room the others keep for their shots (0.9.14), and cards out of the
- * window are not drawn, so the scripts are found by their place in the list.
+ * 0.9.15: below about 69% the cards show faces, and these checks read the full
+ * cards of every script at once, which a window the size of a customer's cannot
+ * hold. So the cards are read in a very large window (the whole canvas then fits
+ * at full-card size) and everything that places a card, a new script, is done in
+ * the window the program really has.
  */
-async function fitAll() {
+let real = { width: 1424, height: 881 };
+/** A size of the window, and the editor has taken it in (it measures its stage after the change). */
+async function windowOf(size: { width: number; height: number }) {
+  await page.setViewportSize(size);
+  await page.waitForFunction((w) => window.innerWidth === w, size.width);
+  await page.waitForTimeout(300);
+}
+const bigWindow = () => windowOf({ width: 6000, height: 8000 });
+const realWindow = () => windowOf(real);
+/** The whole canvas in the window (the canvas's 1 key). */
+async function fit() {
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
   await page.keyboard.press("1");
   await page.waitForTimeout(400);
+}
+/**
+ * The whole canvas in the large window: a new script goes below the room the
+ * others keep for their shots (0.9.14), and cards out of the window are not
+ * drawn, so the scripts are found by their place in the list.
+ */
+async function fitAll() {
+  await bigWindow();
+  await fit();
 }
 async function reopen() {
   await page.reload();
@@ -91,7 +112,9 @@ async function reopen() {
   for (let i = 0; i < (await scripts().count()); i++) await adjust(i);
 }
 async function addScript(text: string) {
-  await fitAll();
+  // The new script is placed by what the real window shows.
+  await realWindow();
+  await fit();
   const had = await scripts().count();
   await page.getByRole("button", { name: "添加文字稿" }).click();
   const textarea = page.locator(".canvas-card.is-script textarea");
@@ -150,6 +173,10 @@ test.beforeAll(async () => {
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   browser = await chromium.connectOverCDP(cdp);
   page = browser.contexts().flatMap((c) => c.pages())[0];
+  real = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
   await go("SetOnboardingQA", "auto-off", 0, []);
@@ -175,6 +202,7 @@ test.beforeAll(async () => {
   });
 });
 test.afterAll(async () => {
+  await page.setViewportSize(real).catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await browser?.close();
