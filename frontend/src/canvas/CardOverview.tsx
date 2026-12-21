@@ -158,14 +158,22 @@ export function CardOverview({
                 ) : (
                   <PauseCircleOutlined aria-hidden="true" />
                 )}
-                <span className="canvas-face-run-text">{run.text}</span>
+                <span className="canvas-face-run-text" title={run.text}>
+                  {run.text}
+                </span>
                 {run.state === "running" && onStop && (
                   <button
                     type="button"
                     className="canvas-face-stop"
                     data-nodrag
                     tabIndex={active ? 0 : -1}
-                    onClick={onStop}
+                    onClick={(e) => {
+                      // The button goes with the run: the keyboard stays on the card, not on the page.
+                      const card =
+                        e.currentTarget.closest<HTMLElement>(".canvas-card");
+                      onStop();
+                      card?.focus({ preventScroll: true });
+                    }}
                   >
                     {t("canvas.overview.stop")}
                   </button>

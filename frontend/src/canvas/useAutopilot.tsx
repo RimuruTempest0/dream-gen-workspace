@@ -55,6 +55,7 @@ import {
   autoGoing,
   beginRun,
   budgetOf,
+  checkingAt,
   clipEstimate,
   clipsBreach,
   decideAuto,
@@ -834,18 +835,18 @@ export function useAutopilot(deps: AutopilotDeps) {
     next: NextStep,
   ): AutoView | null => {
     const run = runs.get(script.id);
-    const inFlight = run?.stop
-      ? inFlightAt(
-          autoShotsOf(
-            shotsOf(deps.cards, script.id),
-            deps.imageStates,
-            deps.clipStates,
-          ),
-          run.stop.at,
-          alsoOf(script.id, next),
+    const seen = run?.stop
+      ? autoShotsOf(
+          shotsOf(deps.cards, script.id),
+          deps.imageStates,
+          deps.clipStates,
         )
+      : [];
+    const inFlight = run?.stop
+      ? inFlightAt(seen, run.stop.at, alsoOf(script.id, next))
       : 0;
-    const v = autoViewOf(next, deps.models, run, inFlight);
+    const checking = run?.stop?.at === "clips" ? checkingAt(seen) : 0;
+    const v = autoViewOf(next, deps.models, run, inFlight, checking);
     const old = views.current.get(script.id);
     if (old !== undefined && JSON.stringify(old) === JSON.stringify(v))
       return old;

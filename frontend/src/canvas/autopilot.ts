@@ -117,7 +117,7 @@ export type AutoStop = {
     | "gone" // the script or its shots are gone
     | "model" // a model went missing (`model`)
     | "failed" // pictures or clips failed (`shots`)
-    | "unknown" // a clip's result is unknown (`shots`; `checking`: still asked about; `resends`: how many were sent again by themselves)
+    | "unknown" // a clip's result is unknown (`shots`: settled, no longer asked about, with `resends` = the fewest automatic resends any of them had; `checkingShots`: still being asked about)
     | "lost" // a request that was sent is nowhere (refused, never queued, or taken off the shot since) (`shots`)
     | "download" // a clip was made, but its download failed twice: asking again is free, by hand (`shots`, `error`)
     | "paused" // the pictures still to come are held back by the program (`shots`, `error` is its reason)
@@ -133,9 +133,9 @@ export type AutoStop = {
   model?: ModelKind;
   count?: number;
   ceiling?: number;
-  /** "unknown": the program is still asking about at least one of these clips (it may be billed, and may still come). */
-  checking?: boolean;
-  /** "unknown": the most automatic resends any of these clips had. */
+  /** "unknown": the shots whose clip is still being asked about by the program (it may be billed, and may still come). */
+  checkingShots?: number[];
+  /** "unknown": the fewest automatic resends any of the settled shots had (0: the sentence for no resend). */
   resends?: number;
 };
 
@@ -618,11 +618,13 @@ export function decideAuto(i: AutoInput): AutoDecision {
   );
   if (clipUnknownNow.length) {
     const why = clipUnknownNow.find((s) => s.error);
+    const checking = clipUnknownNow.filter((s) => s.clipsChecking);
+    const settled = clipUnknownNow.filter((s) => !s.clipsChecking);
     return stop("unknown", {
-      shots: orders(clipUnknownNow),
-      resends: Math.max(...clipUnknownNow.map((s) => s.clipResends)),
-      ...(clipUnknownNow.some((s) => s.clipsChecking)
-        ? { checking: true }
+      shots: orders(settled),
+      ...(checking.length ? { checkingShots: orders(checking) } : {}),
+      ...(settled.length
+        ? { resends: Math.min(...settled.map((s) => s.clipResends)) }
         : {}),
       ...(why ? { error: why.error } : {}),
     });
@@ -790,6 +792,10 @@ export function inFlightAt(
   return shots.filter((s) => s.clipsWaiting || s.clipsChecking).length;
 }
 
+/** How many of the clips still under way are being asked about (a result that is unknown), not made. */
+export const checkingAt = (shots: AutoShot[]) =>
+  shots.filter((s) => s.clipsChecking).length;
+
 /**
  * 继续 is not given while the step the run stopped at still has requests under
  * way: the confirmation would count them again, and they would be sent twice.
@@ -907,6 +913,8 @@ export type AutoView =
       stop: AutoStop;
       missing: ModelKind | null;
       inFlight: number;
+      /** Of those, the clips whose result is unknown and still asked about (they can take a day). */
+      checking: number;
     };
 
 const ORDER: AutoAt[] = ["split", "images", "clips", "film"];
@@ -955,6 +963,7 @@ export function autoViewOf(
   models: ModelsReady,
   run: AutoRun | undefined,
   inFlight = 0,
+  checking = 0,
 ): AutoView | null {
   if (next.current === null || next.current === "script") return null;
   if (run && staleStop(run, next)) run = undefined;
@@ -964,6 +973,7 @@ export function autoViewOf(
       stop: run.stop,
       missing: missingModel(next, models),
       inFlight,
+      checking,
     };
   if (run) {
     const at = atOf(next);

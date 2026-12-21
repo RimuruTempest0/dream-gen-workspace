@@ -1349,6 +1349,13 @@ test("the face's 停下 is reached with the keyboard when the card is selected, 
   await page.keyboard.press("Enter");
   await expect(faceRun()).toHaveAttribute("data-face-run", "stopped");
   await expect(faceRun()).toContainText("停在出图");
+  // The button went with the run: the keyboard is on the card, not dropped to the page.
+  await expect(scriptCard()).toBeFocused();
+  // The words are cut to the face's size; all of them are the hover text.
+  await expect(scriptCard().locator(".canvas-face-run-text")).toHaveAttribute(
+    "title",
+    "停在出图：你按了停下",
+  );
   knob.imageDelay = 0;
 });
 
