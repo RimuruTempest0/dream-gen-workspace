@@ -72,6 +72,14 @@ type Service struct {
 	recentCarried []string
 	// splits marks the canvas split jobs that are running now (see canvas_script.go).
 	splits map[string]bool
+	// drafts holds the cancel function of each 帮我写旁白 request that is running, by
+	// its request id (canvas_draft.go); guarded by mu.
+	drafts map[string]context.CancelFunc
+	// draftCancelled remembers for a moment the 帮我写旁白 requests canceled before
+	// they started; draftWG counts the ones in flight (the program waits for them
+	// before it closes the store). Both guarded by mu.
+	draftCancelled map[string]time.Time
+	draftWG        sync.WaitGroup
 	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is
 	// working on, the goroutines, and whether the loop was started.
 	videoWake chan struct{}
@@ -120,7 +128,13 @@ func (s *Service) SetImageConcurrency(n int) error {
 	return nil
 }
 
-func (s *Service) Dispose()     { s.cancel(); s.waitAgent(); s.waitFilms(); s.store.Close() }
+func (s *Service) Dispose() {
+	s.cancel()
+	s.waitAgent()
+	s.waitFilms()
+	s.waitDrafts()
+	s.store.Close()
+}
 func (s *Service) StopForExit() { s.mu.Lock(); s.paused = true; s.mu.Unlock(); s.cancel() }
 func (s *Service) StopAllQueued() {
 	s.mu.Lock()
@@ -262,6 +276,7 @@ func (s *Service) Close() {
 	<-s.done
 	s.waitVideo()
 	s.waitFilms()
+	s.waitDrafts()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

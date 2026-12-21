@@ -2518,6 +2518,95 @@
   }
 }
 
+/* 帮我写旁白 (0.9.15): the button (or the way to add a language model) at the end of
+   the label of the text in 写旁白, and the small window it opens. */
+.doc-field-text .doc-label {
+  flex-wrap: wrap;
+}
+.doc .doc-draft-open.ant-btn {
+  flex: none;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.doc .doc-edit.ant-btn + .doc-draft-open.ant-btn,
+.doc-edit.ant-btn + .doc-draft-link {
+  margin-left: 0;
+}
+.doc-draft-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 24px;
+  margin-left: auto;
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.doc-draft-link:hover {
+  opacity: 0.8;
+}
+.doc-draft-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.draft-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.draft-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.draft-label {
+  display: block;
+  margin-bottom: 4px;
+}
+.draft-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.draft-warn {
+  color: var(--danger);
+}
+.draft-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.draft-footer.draft-waiting {
+  align-items: center;
+  justify-content: space-between;
+}
+.draft-wait {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.draft-elapsed {
+  color: var(--muted);
+}
+/* The button while the script is being split: it stays reachable (its reason is
+   read out) but does nothing. */
+.doc .doc-draft-open.ant-btn.is-busy {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 /* ---- 画风预设 (0.9.15): the button on the label line of 人物与画风 and the six styles it opens ---- */
 .doc-look-open {
   display: inline-flex;
