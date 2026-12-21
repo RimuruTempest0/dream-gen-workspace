@@ -20,6 +20,8 @@ export function CancelCanvasImage(arg1:string,arg2:string):Promise<void>;
 
 export function CancelConnectionTest(arg1:string):Promise<void>;
 
+export function CancelDraftNarration(arg1:string):Promise<void>;
+
 export function CancelFilm(arg1:string):Promise<void>;
 
 export function CancelTask(arg1:string):Promise<void>;
@@ -95,6 +97,8 @@ export function DeleteTemplate(arg1:string):Promise<void>;
 export function DeveloperMode():Promise<core.DeveloperModeState>;
 
 export function DismissSplit(arg1:string):Promise<void>;
+
+export function DraftNarration(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
 
 export function EstimateSuite(arg1:string,arg2:string,arg3:string,arg4:number):Promise<core.SuiteEstimate>;
 

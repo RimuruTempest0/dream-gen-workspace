@@ -28,6 +28,7 @@ import type { CanvasScriptCard, CanvasSplit } from "../api";
 import { Elapsed, TextField, type CardOps, type Field } from "./TextCards";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import { ShotPacing } from "./ShotPacing";
+import { DraftNarration } from "./DraftNarration";
 import { LOOK_MAX, SCRIPT_MAX, paceOf, shotCountOf } from "./script";
 import {
   STEP_KEYS,
@@ -68,6 +69,9 @@ export type ScriptProps = {
   next: NextStep;
   /** Its 角色图 slot. */
   slot: SlotInfo;
+  /** The canvas it is on, and whether a 语言模型 can write for 帮我写旁白 (draft). */
+  canvasID: string;
+  llm: boolean;
   ops: CardOps;
 };
 
@@ -129,6 +133,8 @@ export const ScriptDoc = memo(function ScriptDoc({
   canClip,
   next,
   slot,
+  canvasID,
+  llm,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
@@ -432,6 +438,16 @@ export const ScriptDoc = memo(function ScriptDoc({
               active={active}
               ops={ops}
               lines={6}
+              extra={
+                <DraftNarration
+                  canvasID={canvasID}
+                  text={text}
+                  llm={llm}
+                  busy={splitting}
+                  tab={tab}
+                  onApply={(value) => ops.setText(card.id, value)}
+                />
+              }
             />
             {mine && mainRow}
           </>

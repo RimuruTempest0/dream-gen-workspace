@@ -72,6 +72,9 @@ type Service struct {
 	recentCarried []string
 	// splits marks the canvas split jobs that are running now (see canvas_script.go).
 	splits map[string]bool
+	// drafts holds the cancel function of each 帮我写旁白 request that is running, by
+	// its request id (canvas_draft.go); guarded by mu.
+	drafts map[string]context.CancelFunc
 	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is
 	// working on, the goroutines, and whether the loop was started.
 	videoWake chan struct{}

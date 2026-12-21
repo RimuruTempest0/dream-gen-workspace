@@ -2676,6 +2676,25 @@ function Editor({
     },
     [askSplit, change, splits],
   );
+  // 帮我写旁白: the narration the customer chose goes on the script card as one undo
+  // step of its own (what was being typed there is over). Not while the script is
+  // being split: its words are what the shots are cut from.
+  const setScriptText = useCallback(
+    (id: string, text: string) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === id);
+      if (!card || !isScript(card) || splitsRef.current.has(id)) return;
+      if ((card.text ?? "") === text) return;
+      editSession.current = "";
+      setEditing((cur) => (cur && cur.id === id ? null : cur));
+      change({
+        ...d,
+        cards: d.cards.map((c) => (c.id === id ? { ...card, text } : c)),
+      });
+      setAnnouncement(t("canvas.draft.say.applied"));
+    },
+    [change, t],
+  );
   const filmSet = useCallback(
     (id: string, patch: FilmPatch) => {
       const d = hist.current.present;
@@ -2829,6 +2848,7 @@ function Editor({
     startEdit,
     change: editChange,
     endEdit,
+    setText: setScriptText,
     split: askSplit,
     pace: setPace,
     count: setShotCount,
@@ -2885,6 +2905,7 @@ function Editor({
       startEdit: (...a) => handlers.current.startEdit(...a),
       change: (...a) => handlers.current.change(...a),
       endEdit: (...a) => handlers.current.endEdit(...a),
+      setText: (...a) => handlers.current.setText(...a),
       split: (...a) => handlers.current.split(...a),
       pace: (...a) => handlers.current.pace(...a),
       count: (...a) => handlers.current.count(...a),
@@ -4003,6 +4024,8 @@ function Editor({
         next: nextOf(c),
         no: scriptNo.get(c.id) ?? n,
         slot: slotInfo(c.id),
+        canvasID: initial.id,
+        llm: models.llm,
         split: splits.get(c.id),
         shotCount: count,
         canDraw:

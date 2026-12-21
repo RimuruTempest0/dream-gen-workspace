@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Button, Dropdown, Tag, Tooltip } from "antd";
 import {
@@ -57,6 +58,8 @@ export type CardOps = {
   startEdit: (id: string, field: Field) => void;
   change: (id: string, field: Field, value: string) => void;
   endEdit: (id: string, field: Field, escape: boolean) => void;
+  /** Put a whole text on a 文字稿 card in one undo step (帮我写旁白). */
+  setText: (id: string, text: string) => void;
   split: (id: string) => void;
   /** Set the 镜头节奏 of a 文字稿 card (one undo step). */
   pace: (id: string, pace: Pace) => void;
@@ -270,6 +273,7 @@ export function TextField({
   hint,
   locked,
   single,
+  extra,
 }: {
   id: string;
   field: Field;
@@ -289,6 +293,8 @@ export function TextField({
   locked?: boolean;
   /** One line: Enter ends the edit and a line break is never kept. */
   single?: boolean;
+  /** Something that goes at the end of the label's row (a button of its own). */
+  extra?: ReactNode;
 }) {
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -338,6 +344,7 @@ export function TextField({
             onClick={() => ops.startEdit(id, field)}
           />
         )}
+        {extra}
       </div>
       {editing ? (
         <>
