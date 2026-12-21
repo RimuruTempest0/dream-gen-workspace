@@ -1293,6 +1293,39 @@ export function recordClipRequests(
   return changed ? { ...doc, cards } : doc;
 }
 
+/**
+ * A clip request that was recorded and never went out (the program refused it, the
+ * run was stopped, the save failed) is taken back, and the request it was to
+ * replace is put back on its shot: that one may have been billed (结果未知), and the
+ * card must keep its record. Never twice, and never a request that is not there.
+ */
+export function undoClipRequests(
+  doc: Doc,
+  reqs: { cardID: string; requestID: string; replaces?: string }[],
+): Doc {
+  const by = new Map<string, typeof reqs>();
+  for (const r of reqs) by.set(r.cardID, [...(by.get(r.cardID) ?? []), r]);
+  let changed = false;
+  const cards = doc.cards.map((c) => {
+    const mine = by.get(c.id);
+    if (!mine || c.kind !== "shot") return c;
+    const gone = new Set(mine.map((r) => r.requestID));
+    const list = (c.clipRequests ?? []).filter((id) => !gone.has(id));
+    for (const r of mine)
+      if (r.replaces && !list.includes(r.replaces)) list.push(r.replaces);
+    if (
+      list.length === (c.clipRequests ?? []).length &&
+      list.every((id, i) => id === c.clipRequests?.[i])
+    )
+      return c;
+    changed = true;
+    const next: CanvasShotCard = { ...c, clipRequests: list };
+    if (!list.length) delete next.clipRequests;
+    return next;
+  });
+  return changed ? { ...doc, cards } : doc;
+}
+
 /** The document without some clip requests (they were never queued, or are dismissed). */
 export function forgetClipRequests(doc: Doc, ids: string[]): Doc {
   const drop = new Set(ids);

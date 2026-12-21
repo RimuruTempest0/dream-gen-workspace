@@ -20,6 +20,7 @@ import {
   stoppedBy,
   resumeBlocked,
   waitingIds,
+  checkingAt,
   autoShotsOf,
   autoViewOf,
   clipEstimate,
@@ -53,9 +54,11 @@ import {
   type AutoStop,
   type AutoShot,
 } from "../src/canvas/autopilot";
+import { autoStopText } from "../src/canvas/autopilotText";
 import { nextStepOf, type NextStepInput } from "../src/canvas/nextStep";
 import {
   fingerprint,
+  undoClipRequests,
   stillMaking,
   stillMakingClip,
 } from "../src/canvas/script";
@@ -737,6 +740,7 @@ test("what the card shows: offer, running with the step's own numbers, stopped w
     stop,
     missing: null,
     inFlight: 0,
+    checking: 0,
   });
   // Nothing to show on 写旁白 or when everything is made.
   expect(
@@ -1510,16 +1514,18 @@ test("a clip whose result is unknown but still asked about stops the run at once
     stop: {
       at: "clips",
       why: "unknown",
-      shots: [1],
-      checking: true,
-      resends: 1,
+      shots: [],
+      checkingShots: [1],
       error: "查询超时",
     },
   });
   // Also when it is not this run's request: it is somebody's request that may be billed.
   expect(
     decide(look(cards, run(2, { clips: ["h2"] }), {}, {}, { clips })),
-  ).toMatchObject({ kind: "stop", stop: { why: "unknown", checking: true } });
+  ).toMatchObject({
+    kind: "stop",
+    stop: { why: "unknown", checkingShots: [1] },
+  });
   // It still counts as under way for 继续 (and for a new run): nothing is sent twice.
   const seen = autoShotsOf(cards, new Map(), clips);
   expect(inFlightAt(seen, "clips")).toBe(2);
@@ -1554,7 +1560,10 @@ test("an older attempt still asked about while the newest clearly failed is the 
     decide(
       look([picked(1, { clipRequests: ["r1"] })], run(1), {}, {}, { clips }),
     ),
-  ).toMatchObject({ kind: "stop", stop: { why: "unknown", checking: true } });
+  ).toMatchObject({
+    kind: "stop",
+    stop: { why: "unknown", checkingShots: [1] },
+  });
 });
 
 test("a failed clip and an unknown one are not told under one reason, and a shot that was sent and is nowhere is 'lost' on its own", () => {
@@ -1699,4 +1708,136 @@ test("round 3 words: the stop that follows the download, the checking and the lo
   );
   expect(all5["zh-CN"]["canvas.auto.why.lostClip"]).not.toContain("没有发出");
   expect(all5["zh-CN"]["canvas.auto.why.downloadFailed"]).toContain("不计费");
+});
+
+// ---- round 4: polish ------------------------------------------------------------------------
+
+/** The words as the customer reads them, filled in from the zh-CN catalogue (the keys are the program's own). */
+const zh = (k: string, v: Record<string, string | number> = {}) =>
+  (
+    (canvasMessages as Record<string, Record<string, string>>)["zh-CN"][k] ?? k
+  ).replace(/\{(\w+)\}/g, (_, n) => String(v[n] ?? ""));
+
+test("one 结果未知 stop tells each group its own truth: shots still being asked about, and shots that are settled, by their own resends", () => {
+  const clips = clipStates(
+    { requestID: "r2", state: "unknown", watching: true, resends: 0 },
+    { requestID: "r5", state: "unknown", resends: 0 },
+    { requestID: "r6", state: "unknown", resends: 2 },
+  );
+  const cards = [
+    picked(2, { clipRequests: ["r2"] }),
+    picked(5, { clipRequests: ["r5"] }),
+    picked(6, { clipRequests: ["r6"] }),
+  ];
+  const d = decide(
+    look(cards, run(6, { clips: ["h5", "h6"] }), {}, {}, { clips }),
+  );
+  expect(d).toMatchObject({
+    kind: "stop",
+    stop: { why: "unknown", shots: [5, 6], checkingShots: [2], resends: 0 },
+  });
+  if (d.kind !== "stop") throw new Error("a stop");
+  const text = autoStopText(zh as never, d.stop);
+  // Shot 5 is not told it is still being asked about, and the shots with 0 and 2 resends are told the sentence for no resend.
+  expect(text).toContain("镜头 5、6 的片段结果未知：没有自动重发");
+  expect(text).toContain("镜头 2 的片段结果未知：程序还在查询");
+  expect(text).not.toContain("镜头 5、6 的片段结果未知：程序还在查询");
+  expect(text).not.toContain("自动重发 0 次");
+  // All settled with resends: the resends are said; only checking: only the checking sentence.
+  const settled = decide(
+    look(
+      [picked(6, { clipRequests: ["r6"] })],
+      run(6, { clips: ["h6"] }),
+      {},
+      {},
+      { clips },
+    ),
+  );
+  if (settled.kind !== "stop") throw new Error("a stop");
+  expect(autoStopText(zh as never, settled.stop)).toContain("自动重发 2 次后");
+  expect(
+    autoStopText(zh as never, {
+      at: "clips",
+      why: "unknown",
+      shots: [],
+      checkingShots: [2],
+    }),
+  ).not.toContain("没有自动重发");
+});
+
+test("继续 tells clips that are only asked about apart from clips being made, and the words promise nothing", () => {
+  const clips = clipStates(
+    { requestID: "r1", state: "unknown", watching: true, resends: 1 },
+    { requestID: "r2", state: "waiting", resends: 0 },
+  );
+  const seen = autoShotsOf(
+    [picked(1, { clipRequests: ["r1"] }), picked(2, { clipRequests: ["r2"] })],
+    new Map(),
+    clips,
+  );
+  expect(inFlightAt(seen, "clips")).toBe(2);
+  expect(checkingAt(seen)).toBe(1);
+  const next = nextStepOf(stepInput({ shots: [picked(1), picked(2)] }));
+  const r = stopped(run(), { at: "clips", why: "unknown" });
+  expect(autoViewOf(next, all, r, 2, 1)).toMatchObject({
+    inFlight: 2,
+    checking: 1,
+  });
+  const all5 = canvasMessages as Record<string, Record<string, string>>;
+  for (const l of ["zh-CN", "en", "vi", "ja", "ko"]) {
+    expect(all5[l]["canvas.auto.resume.waitChecking"], l).toBeTruthy();
+    expect(all5[l]["canvas.auto.why.and"], l).toBeTruthy();
+  }
+  // "If it finishes", never "it will come".
+  expect(all5["zh-CN"]["canvas.auto.why.unknownChecking"]).toContain(
+    "如果它完成了，片段会自动放到镜头上",
+  );
+  expect(all5["zh-CN"]["canvas.auto.why.unknownChecking"]).not.toContain(
+    "查到后",
+  );
+  expect(all5.en["canvas.auto.why.unknownChecking"]).toContain(
+    "If it finishes",
+  );
+  expect(all5["zh-CN"]["canvas.auto.resume.waitChecking"]).toContain("不用等");
+});
+
+test("a clip request that never went out gives the request it was to replace back: the 结果未知 record stays on the card", () => {
+  const was = picked(1, { clipRequests: ["old"] });
+  const doc = {
+    cards: [script(), was],
+    links: [],
+  } as unknown as Parameters<typeof undoClipRequests>[0];
+  // Recorded: the new request took the place of the old one.
+  const sent = {
+    ...doc,
+    cards: [script(), { ...was, clipRequests: ["new"] }],
+  } as typeof doc;
+  const reqs = [{ cardID: "h1", requestID: "new", replaces: "old" }];
+  const back = undoClipRequests(sent, reqs);
+  expect(
+    (back.cards.find((c) => c.id === "h1") as CanvasShotCard).clipRequests,
+  ).toEqual(["old"]);
+  // Not twice, and nothing when the card has neither.
+  expect(undoClipRequests(back, reqs)).toBe(back);
+  // A fresh request with nothing to replace is just taken back (and the list goes when empty).
+  const plain = undoClipRequests(
+    {
+      ...doc,
+      cards: [script(), { ...was, clipRequests: ["new"] }],
+    } as typeof doc,
+    [{ cardID: "h1", requestID: "new" }],
+  );
+  expect((plain.cards[1] as CanvasShotCard).clipRequests).toBeUndefined();
+  // Others on the shot are kept.
+  const many = undoClipRequests(
+    {
+      ...doc,
+      cards: [script(), { ...was, clipRequests: ["keep", "new"] }],
+    } as typeof doc,
+    reqs,
+  );
+  expect((many.cards[1] as CanvasShotCard).clipRequests).toEqual([
+    "keep",
+    "old",
+  ]);
 });

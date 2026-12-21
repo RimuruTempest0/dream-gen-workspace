@@ -203,6 +203,7 @@ import {
   filmShotStats,
   filmsMakingIn,
   forgetClipRequests,
+  undoClipRequests,
   forgetRequests,
   isFilm,
   isScript,
@@ -2354,7 +2355,7 @@ function Editor({
           : await saverRef.current.flush();
         if (end !== "saved") throw new Error(t("canvas.clips.notSaved"));
         if (opts?.guard && !opts.guard()) {
-          apply(mapAll(hist.current, (d) => forgetClipRequests(d, mine)));
+          apply(mapAll(hist.current, (d) => undoClipRequests(d, reqs)));
           return SEND_HALTED;
         }
         const out = await call<ClipSubmitted[]>(
@@ -2365,11 +2366,13 @@ function Editor({
         );
         const bad = out.filter((r) => r.error);
         if (bad.length) {
+          // (The request each refused one was to replace goes back: it may have been billed.)
+          const refused = new Set(bad.map((b) => b.requestID));
           apply(
             mapAll(hist.current, (d) =>
-              forgetClipRequests(
+              undoClipRequests(
                 d,
-                bad.map((b) => b.requestID),
+                reqs.filter((r) => refused.has(r.requestID)),
               ),
             ),
           );
@@ -2383,7 +2386,7 @@ function Editor({
         }
         return "";
       } catch (e) {
-        apply(mapAll(hist.current, (d) => forgetClipRequests(d, mine)));
+        apply(mapAll(hist.current, (d) => undoClipRequests(d, reqs)));
         throw e;
       } finally {
         for (const id of mine) clipSending.current.delete(id);
