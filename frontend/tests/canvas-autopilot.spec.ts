@@ -327,6 +327,25 @@ test.beforeAll(async () => {
   assetID = (await go<{ id: string }>("ImportImage", "镜头.png", fixture)).id;
 });
 test.afterAll(async () => {
+  // Pictures and clips that were sent and left alone (停下, a failure) go on in the
+  // program: the next spec starts when none is running (its reset says no before).
+  knob.imageDelay = 0;
+  knob.failImage = false;
+  knob.failVideo = false;
+  for (let i = 0; i < 60; i++) {
+    const idle = await page
+      .evaluate(async () => {
+        try {
+          await window.go!.main!.App!.ResetDesktopQA();
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .catch(() => true);
+    if (idle) break;
+    await sleep(2000);
+  }
   await go("SetAppearance", "system").catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await browser?.close();
