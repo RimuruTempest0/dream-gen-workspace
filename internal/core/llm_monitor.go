@@ -17,7 +17,7 @@ import (
 type LLMCall struct {
 	ID             string `json:"id"`
 	At             string `json:"at"`
-	Kind           string `json:"kind"` // analysis, test, rewrite (a refused prompt, or a refinement's requirements), check, split, clip (the prompt of a clip)
+	Kind           string `json:"kind"` // analysis, test, rewrite (a refused prompt, or a refinement's requirements), check, split, clip (the prompt of a clip), draft (a narration written for a 文字稿)
 	RunID          string `json:"runID,omitempty"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
@@ -524,6 +524,8 @@ func (s *Service) ExportLLMCalls(q MonitorQuery, path string) (int, error) {
 			kind = s.msg("monitor.llm.kind.split")
 		case "clip":
 			kind = s.msg("monitor.llm.kind.clip")
+		case "draft":
+			kind = s.msg("monitor.llm.kind.draft")
 		}
 		status := ""
 		if c.HTTPStatus != 0 {

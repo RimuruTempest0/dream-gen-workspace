@@ -38,6 +38,10 @@ export function CancelConnectionTest(arg1) {
   return window['go']['main']['App']['CancelConnectionTest'](arg1);
 }
 
+export function CancelDraftNarration(arg1) {
+  return window['go']['main']['App']['CancelDraftNarration'](arg1);
+}
+
 export function CancelFilm(arg1) {
   return window['go']['main']['App']['CancelFilm'](arg1);
 }
@@ -188,6 +192,10 @@ export function DeveloperMode() {
 
 export function DismissSplit(arg1) {
   return window['go']['main']['App']['DismissSplit'](arg1);
+}
+
+export function DraftNarration(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['DraftNarration'](arg1, arg2, arg3, arg4);
 }
 
 export function EstimateSuite(arg1, arg2, arg3, arg4) {

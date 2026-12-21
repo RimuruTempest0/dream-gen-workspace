@@ -28,6 +28,7 @@ import type { CanvasScriptCard, CanvasSplit } from "../api";
 import { Elapsed, TextField, type CardOps, type Field } from "./TextCards";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import { ShotPacing } from "./ShotPacing";
+import { DraftEntry, DraftWindow } from "./DraftNarration";
 import { LookPresetPicker } from "./LookPresetPicker";
 import { LOOK_MAX, SCRIPT_MAX, paceOf, shotCountOf } from "./script";
 import {
@@ -73,6 +74,9 @@ export type ScriptProps = {
   slot: SlotInfo;
   /** 一键做成视频 (0.9.15): what the card shows of it, or null (see autopilot.ts). */
   auto?: AutoView | null;
+  /** The canvas it is on, and whether a 语言模型 can write for 帮我写旁白 (draft). */
+  canvasID: string;
+  llm: boolean;
   ops: CardOps;
 };
 
@@ -135,12 +139,20 @@ export const ScriptDoc = memo(function ScriptDoc({
   next,
   slot,
   auto,
+  canvasID,
+  llm,
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
   const text = card.text ?? "";
   const tab = active ? 0 : -1;
   const moreButton = useRef<HTMLButtonElement>(null);
+  // 帮我写旁白: its window is the card's, not the step's (a step body closes when the
+  // way moves on, and a window with a request in it must stay).
+  const [draftOpen, setDraftOpen] = useState(false);
+  const draftButton = useRef<HTMLButtonElement>(null);
+  const draftApplied = useRef(false);
+  const doc = useRef<HTMLDivElement>(null);
   // The card's own state, not the canvas's: which done step the customer opened
   // with 改, and whether 调整 is open on 拆成镜头.
   const [choice, setChoice] = useState<StepChoice>(null);
@@ -472,6 +484,19 @@ export const ScriptDoc = memo(function ScriptDoc({
               active={active}
               ops={ops}
               lines={6}
+              extra={
+                <DraftEntry
+                  cardID={card.id}
+                  llm={llm}
+                  busy={splitting}
+                  tab={tab}
+                  buttonRef={draftButton}
+                  onOpen={() => {
+                    draftApplied.current = false;
+                    setDraftOpen(true);
+                  }}
+                />
+              }
             />
             {mine && mainRow}
           </>
@@ -612,7 +637,12 @@ export const ScriptDoc = memo(function ScriptDoc({
   };
 
   return (
-    <div className="doc doc-script" data-script-card data-step-open={open}>
+    <div
+      className="doc doc-script"
+      ref={doc}
+      data-script-card
+      data-step-open={open}
+    >
       <header className="doc-head">
         <span className="doc-kind">
           <FileTextOutlined aria-hidden="true" />
@@ -718,6 +748,30 @@ export const ScriptDoc = memo(function ScriptDoc({
           );
         })}
       </ol>
+      <DraftWindow
+        open={draftOpen}
+        canvasID={canvasID}
+        cardText={text}
+        onApply={(value) => ops.setText(card.id, value)}
+        onClose={(applied) => {
+          draftApplied.current = applied;
+          setDraftOpen(false);
+        }}
+        afterClose={() => {
+          // The keyboard goes back where the customer was: the button that opened
+          // the window, or, when the narration moved the way on (the step with the
+          // button is shut), the card's main button, or the card.
+          const root = doc.current;
+          const target =
+            (!draftApplied.current ? draftButton.current : null) ??
+            root?.querySelector<HTMLElement>(
+              "button[data-next-main], a[data-next-main]",
+            ) ??
+            draftButton.current ??
+            root?.closest<HTMLElement>(".canvas-card");
+          target?.focus({ preventScroll: true });
+        }}
+      />
       {shotCount > 0 && (more.length > 0 || auto?.state === "offer") && (
         <footer className="doc-foot doc-next">
           {/* Once there are shots the button waits in the footer, in the row 更多 is in: the open step has no room for another row. */}

@@ -504,6 +504,9 @@ type splitFake struct {
 	requests []string
 	replies  []string
 	delay    time.Duration
+	// before, when set, runs for each request (n is its number from 0) before it
+	// is answered; set it before the first request.
+	before func(n int)
 }
 
 func newSplitLLM(t *testing.T, s *Service, replies ...string) *splitFake {
@@ -520,7 +523,11 @@ func newSplitLLM(t *testing.T, s *Service, replies ...string) *splitFake {
 		f.requests = append(f.requests, body.Messages[0].Content)
 		reply := f.replies[min(n, len(f.replies)-1)]
 		delay := f.delay
+		before := f.before
 		f.mu.Unlock()
+		if before != nil {
+			before(n)
+		}
 		time.Sleep(delay)
 		json.NewEncoder(w).Encode(map[string]any{"content": []map[string]any{{"type": "text", "text": reply}}, "usage": map[string]any{"input_tokens": 400, "output_tokens": 200}})
 	}))

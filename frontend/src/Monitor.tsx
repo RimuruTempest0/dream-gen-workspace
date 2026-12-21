@@ -90,7 +90,7 @@ type GatewayMonitor = {
 type LLMCall = {
   id: string;
   at: string;
-  kind: "analysis" | "test" | "rewrite" | "check" | "split" | "clip";
+  kind: "analysis" | "test" | "rewrite" | "check" | "split" | "clip" | "draft";
   runID?: string;
   connectionName: string;
   model: string;
@@ -876,6 +876,7 @@ export function LLMMonitorPage() {
           { value: "check", label: t("monitor.llm.kind.check") },
           { value: "split", label: t("monitor.llm.kind.split") },
           { value: "clip", label: t("monitor.llm.kind.clip") },
+          { value: "draft", label: t("monitor.llm.kind.draft") },
         ]}
         onExport={() => exporter.run(q)}
         exporting={exporter.busy}
@@ -1199,8 +1200,10 @@ export function LLMMonitorPage() {
                                 ? t("monitor.llm.kind.split")
                                 : c.kind === "clip"
                                   ? t("monitor.llm.kind.clip")
-                                  : m.runNames[c.runID || ""] ||
-                                    t("monitor.llm.kind.analysisShort"),
+                                  : c.kind === "draft"
+                                    ? t("monitor.llm.kind.draft")
+                                    : m.runNames[c.runID || ""] ||
+                                      t("monitor.llm.kind.analysisShort"),
                     },
                     {
                       title: t("monitor.col.stage"),

@@ -47,6 +47,15 @@ var chineseAllowed = map[string]map[string]string{
 		"autoSelfAnswer":      "Agent prompt",
 		"questionRule":        "Agent prompt",
 	},
+	"canvas_draft.go": {
+		"draftInstruction":  "request sent to the AI",
+		"draftLengthRule":   "length rule sent to the AI",
+		"draftLanguageRule": "language rule sent to the AI",
+		"draftRequest":      "request sent to the AI",
+		"narratorWords":     "recognises labels and directions in the AI's answer",
+		"narratorLabel":     "recognises labels and directions in the AI's answer",
+		"draftRetryNote":    "request sent to the AI",
+	},
 	"canvas_images.go": {"shotNoTextLine": "Chinese image-prompt line (English: shotNoTextLineEn)"},
 	"canvas_script.go": {
 		"paceBounds":        "rule 2 of the request sent to the AI",

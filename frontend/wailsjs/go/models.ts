@@ -1635,6 +1635,20 @@ export namespace core {
 	        this.on = source["on"];
 	    }
 	}
+	export class DraftResult {
+	    text: string;
+	    trimmed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DraftResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.trimmed = source["trimmed"];
+	    }
+	}
 	export class FeedbackImage {
 	    slot: number;
 	    planItemID: string;
