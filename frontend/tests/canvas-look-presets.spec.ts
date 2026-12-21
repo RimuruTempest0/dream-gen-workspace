@@ -847,7 +847,9 @@ test("the panel stays beside the card and clear of the box: a card at the right 
   const stageW = await page.evaluate(
     () => document.querySelector(".canvas-stage")!.clientWidth,
   );
-  for (const k of [0.5, 1, 1.5]) {
+  // 0.7 is the lowest zoom where a card still shows its body (below about 69% it is
+  // a face, 0.9.15, and its panel is not there to open).
+  for (const k of [0.7, 1, 1.5]) {
     await put(MINE, { x: stageW - 380 * k - 12, y: 24, k });
     await open();
     await show();

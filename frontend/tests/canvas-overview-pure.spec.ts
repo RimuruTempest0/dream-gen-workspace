@@ -143,7 +143,9 @@ test("a text without shots is at 拆成镜头 (step 2), with the first words of 
     step: { n: 2, key: "shots" },
     allDone: false,
     head: "海边的清晨。 风很大。",
-    state: null,
+    marks: [],
+    run: null,
+    need: null,
   });
   const empty = overviewOf(scriptCard({ text: "" }), {
     next: nextFor([], { script: scriptCard({ text: "" }) }),
@@ -161,7 +163,7 @@ test("the step is numbered as the card numbers it (the optional look step is the
   expect(look.current).toBe("images");
   expect(overviewOf(scriptCard(), { next: look })).toMatchObject({
     step: { n: 4, key: "images" },
-    state: "working",
+    marks: ["working"],
   });
 });
 
@@ -173,41 +175,91 @@ test("a long narration is cut to a few dozen characters, a whole character at a 
   );
 });
 
-test("a text whose way is done says so, and is marked done", () => {
+test("a text whose way is done says so once, in its own line, with no mark besides", () => {
   const shots = [1, 2].map(withClip);
   const next = nextFor(shots, { filmMade: true, filmCard: true });
   expect(next.current).toBeNull();
   expect(overviewOf(scriptCard(), { next })).toMatchObject({
     step: null,
     allDone: true,
-    state: "done",
+    marks: [],
   });
 });
 
 test("a text with work under way is marked working, and one with failed shots is marked failed", () => {
   const splitting = nextFor(four, { splitting: true });
   expect(overviewOf(scriptCard(), { next: splitting })).toMatchObject({
-    state: "working",
+    marks: ["working"],
   });
   const failed = nextFor(four, { failedImages: new Set(["h2"]) });
   expect(overviewOf(scriptCard(), { next: failed })).toMatchObject({
     step: { n: 3, key: "look" },
-    state: "failed",
+    marks: ["failed"],
   });
-  // Work under way comes first: the failed shot waits for the next round.
+  // Both are said, the one that needs the customer first.
   const both = nextFor(four, {
     failedImages: new Set(["h2"]),
     makingImages: new Set(["h1"]),
   });
   expect(overviewOf(scriptCard(), { next: both })).toMatchObject({
-    state: "working",
+    marks: ["failed", "working"],
   });
+});
+
+test("a text says what stops its way: shots to pick (a few numbers, then more), or a model to add", () => {
+  const two = [withPicture(1), shotCard(2, { candidates: ["x", "y"] })];
+  const pick = nextFor(
+    two.concat(four.slice(2).map((s) => withPicture(s.order))),
+  );
+  expect(pick.main).toMatchObject({ kind: "blocked", reason: "pick" });
+  expect(overviewOf(scriptCard(), { next: pick })).toMatchObject({
+    need: { reason: "pick", shots: [2], more: false },
+  });
+  const many = Array.from({ length: 9 }, (_, i) =>
+    shotCard(i + 1, { candidates: ["x", "y"] }),
+  );
+  const face = overviewOf(scriptCard(), { next: nextFor(many) });
+  expect(face).toMatchObject({
+    need: { reason: "pick", shots: [1, 2, 3, 4, 5, 6], more: true },
+  });
+  const noModel = nextFor(four, {
+    models: { llm: true, image: false, video: true },
+  });
+  expect(overviewOf(scriptCard(), { next: noModel })).toMatchObject({
+    need: { reason: "model", model: "image" },
+  });
+  // Nothing in the way: nothing said.
+  expect(overviewOf(scriptCard(), { next: nextFor(four) })).toMatchObject({
+    need: null,
+  });
+});
+
+test("the run of 一键做成视频 is given as it is, in its own place, and changes nothing else", () => {
+  const next = nextFor(four);
+  const run = {
+    state: "running" as const,
+    text: "一键做成视频 · 正在出图 3/8",
+  };
+  const face = overviewOf(scriptCard(), { next, run });
+  expect(face).toMatchObject({ run, step: { n: 3, key: "look" } });
+  const stopped = { state: "stopped" as const, text: "停在出图" };
+  expect(overviewOf(scriptCard(), { next, run: stopped })).toMatchObject({
+    run: stopped,
+  });
+  expect(overviewOf(scriptCard(), { next, run: null })).toMatchObject({
+    run: null,
+  });
+  // A run says nothing for the other cards.
+  expect(overviewOf(shotCard(1), { shot: noStates, run })).not.toHaveProperty(
+    "run",
+  );
 });
 
 const noStates = {
   states: new Map<string, ShotImageState>(),
   clipStates: new Map<string, ClipState>(),
   splitting: false,
+  stale: false,
 };
 
 test("a shot says its number and shows its chosen picture as the whole face", () => {
@@ -216,8 +268,11 @@ test("a shot says its number and shows its chosen picture as the whole face", ()
     kind: "shot",
     n: 3,
     picture: "a3",
+    pick: [],
     candidates: 1,
     state: null,
+    stale: false,
+    check: false,
   });
   // The picture that was chosen, not the first.
   const picked = shotCard(2, { candidates: ["x", "y"], chosen: "y" });
@@ -227,11 +282,21 @@ test("a shot says its number and shows its chosen picture as the whole face", ()
   });
 });
 
-test("a shot with several pictures and none chosen has no picture, but says how many there are", () => {
+test("a shot with several pictures and none chosen has no one picture: it shows them all, to pick from", () => {
   const face = overviewOf(shotCard(1, { candidates: ["x", "y", "z"] }), {
     shot: noStates,
   });
-  expect(face).toMatchObject({ picture: "", candidates: 3 });
+  expect(face).toMatchObject({
+    picture: "",
+    pick: ["x", "y", "z"],
+    candidates: 3,
+  });
+  // One that was chosen, or one that already has a clip, is no longer a pick.
+  expect(
+    overviewOf(shotCard(1, { candidates: ["x", "y"], chosen: "x" }), {
+      shot: noStates,
+    }),
+  ).toMatchObject({ picture: "x", pick: [] });
   expect(overviewOf(shotCard(1), { shot: noStates })).toMatchObject({
     picture: "",
     candidates: 0,
@@ -262,17 +327,32 @@ test("a shot is working while pictures or clips are asked for, or its script is 
   ).toMatchObject({ state: "working" });
 });
 
-test("a shot is marked failed when its pictures or clips failed, and done when it has a clip", () => {
-  const asked = withPicture(1, { requests: ["r1"] });
+test("a shot is failed when its latest pictures or clips failed and nothing has come of it, as the script card and the rail say", () => {
+  const asked = shotCard(1, { requests: ["r1"] });
   const failed = new Map([
     ["r1", { requestID: "r1", state: "failed" } as ShotImageState],
   ]);
   expect(
     overviewOf(asked, { shot: { ...noStates, states: failed } }),
   ).toMatchObject({ state: "failed" });
+  // A shot that has a picture is not failed because an earlier request was.
+  const has = withPicture(1, { requests: ["r1"] });
+  expect(
+    overviewOf(has, { shot: { ...noStates, states: failed } }),
+  ).toMatchObject({ state: null });
+  // A picture that did not come, with others that did, is no failure either.
   expect(
     overviewOf(withPicture(1, { missed: 1 }), { shot: noStates }),
-  ).toMatchObject({ state: "failed" });
+  ).toMatchObject({ state: null });
+  // Only the latest request counts: a later one that is under way is work.
+  const later = shotCard(1, { requests: ["r1", "r2"] });
+  const laterStates = new Map([
+    ["r1", { requestID: "r1", state: "failed" } as ShotImageState],
+    ["r2", { requestID: "r2", state: "done" } as ShotImageState],
+  ]);
+  expect(
+    overviewOf(later, { shot: { ...noStates, states: laterStates } }),
+  ).toMatchObject({ state: null });
   const clip = withPicture(1, { clipRequests: ["q1"] });
   const clipFailed = new Map([
     ["q1", { requestID: "q1", state: "failed", resends: 0 } as ClipState],
@@ -297,6 +377,71 @@ test("a shot is marked failed when its pictures or clips failed, and done when i
   ).toMatchObject({ state: "working" });
   expect(overviewOf(withClip(1), { shot: noStates })).toMatchObject({
     state: "done",
+  });
+});
+
+test("a clip whose result is unknown is 结果未知, never failed: it may have been billed", () => {
+  const clip = withPicture(1, { clipRequests: ["q1"] });
+  const unknown = new Map([
+    ["q1", { requestID: "q1", state: "unknown", resends: 2 } as ClipState],
+  ]);
+  expect(
+    overviewOf(clip, { shot: { ...noStates, clipStates: unknown } }),
+  ).toMatchObject({ state: "unknown" });
+  // Still being watched, or sent again: work first.
+  const again = new Map([
+    [
+      "q1",
+      {
+        requestID: "q1",
+        state: "unknown",
+        watching: true,
+        resends: 1,
+      } as ClipState,
+    ],
+  ]);
+  expect(
+    overviewOf(clip, { shot: { ...noStates, clipStates: again } }),
+  ).toMatchObject({ state: "working" });
+  // A shot with a clip already is not held back by an earlier unknown one.
+  const has = withClip(1);
+  expect(
+    overviewOf(
+      { ...has, clipRequests: ["q1"] },
+      { shot: { ...noStates, clipStates: unknown } },
+    ),
+  ).toMatchObject({ state: "done" });
+  // The order: working, unknown, failed, done.
+  const both = shotCard(1, {
+    candidates: ["a1"],
+    chosen: "a1",
+    requests: ["r1"],
+    clipRequests: ["q1"],
+  });
+  const failedImage = new Map([
+    ["r1", { requestID: "r1", state: "failed" } as ShotImageState],
+  ]);
+  expect(
+    overviewOf(both, {
+      shot: { ...noStates, states: failedImage, clipStates: unknown },
+    }),
+  ).toMatchObject({ state: "unknown" });
+});
+
+test("a shot says when its text was changed after the split and when it needs a look", () => {
+  const checked = shotCard(1, { check: true, candidates: ["a"], chosen: "a" });
+  expect(
+    overviewOf(checked, { shot: { ...noStates, stale: true } }),
+  ).toMatchObject({ stale: true, check: true });
+  // While the script is cut again the shot says that, not the old text.
+  expect(
+    overviewOf(checked, {
+      shot: { ...noStates, stale: true, splitting: true },
+    }),
+  ).toMatchObject({ stale: false, state: "working" });
+  expect(overviewOf(checked, { shot: noStates })).toMatchObject({
+    stale: false,
+    check: true,
   });
 });
 

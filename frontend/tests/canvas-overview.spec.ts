@@ -26,6 +26,9 @@ const docs = path.resolve(import.meta.dirname, "../../docs");
 const fixture = fs
   .readFileSync(path.resolve(import.meta.dirname, "fixture.png"))
   .toString("base64");
+const clipBytes = fs.readFileSync(
+  path.resolve(import.meta.dirname, "clip.mp4"),
+);
 let browser: Browser, page: Page, server: http.Server, root: string;
 let canvasID = "";
 const problems: string[] = [];
@@ -46,6 +49,8 @@ const zh = (key: string, vars?: Record<string, string>) =>
 
 /** The image service holds its answers back while `gate` is set (a picture "in the making"). */
 let gate: Promise<void> | null = null;
+/** The image service refuses while this is set (a request that fails). */
+let refuse = false;
 
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
@@ -111,6 +116,18 @@ async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
+/**
+ * The program's answer about clip requests, for the requests named here (a clip
+ * whose result is unknown cannot be made on demand with the fake services). It is
+ * kept in the page's storage and read by a wrapper that is put in before the
+ * editor first asks (see beforeAll), so it holds through reloads; the others are
+ * asked of the program as usual.
+ */
+const stubClipStates = (map: Record<string, Record<string, unknown>> | null) =>
+  page.evaluate((map) => {
+    if (map) localStorage.setItem("qa-clip-states", JSON.stringify(map));
+    else localStorage.removeItem("qa-clip-states");
+  }, map);
 async function reload() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
@@ -176,7 +193,9 @@ test.beforeAll(async () => {
         return reply(200, { data: [{ id: "qa-image" }] });
       if (req.url?.startsWith("/img/v1/images/"))
         return void Promise.resolve(gate).then(() =>
-          reply(200, { data: [{ b64_json: fixture }] }),
+          refuse
+            ? reply(400, { error: { message: "qa image refused" } })
+            : reply(200, { data: [{ b64_json: fixture }] }),
         );
       res.writeHead(404);
       res.end();
@@ -186,6 +205,32 @@ test.beforeAll(async () => {
   root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   browser = await chromium.connectOverCDP(cdp);
   page = browser.contexts().flatMap((c) => c.pages())[0];
+  await page.addInitScript(() => {
+    const wrap = () => {
+      const app = (window as unknown as { go?: { main?: { App?: any } } }).go
+        ?.main?.App;
+      if (!app) return false;
+      if (app.__stubbed) return true;
+      app.__stubbed = true;
+      const real = app.CanvasClipStates;
+      app.CanvasClipStates = async (ids: string[]) => {
+        const raw = localStorage.getItem("qa-clip-states");
+        if (!raw) return real(ids);
+        const map = JSON.parse(raw) as Record<string, object>;
+        const known = ids
+          .filter((id) => map[id])
+          .map((id) => ({ requestID: id, resends: 0, ...map[id] }));
+        const rest = ids.filter((id) => !map[id]);
+        return [...known, ...(rest.length ? await real(rest) : [])];
+      };
+      return true;
+    };
+    if (!wrap()) {
+      const timer = setInterval(() => {
+        if (wrap()) clearInterval(timer);
+      }, 1);
+    }
+  });
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(async () => window.go!.main!.App!.ResetDesktopQA());
   // The 新手指引 has its own tests (canvas-onboarding.spec.ts); here it stays away
@@ -271,8 +316,8 @@ test("a canvas with a script, five kinds of shot and film, a group and a picture
       shot(2, { candidates: [a1, a2] }),
       // 3: nothing yet.
       shot(3, {}),
-      // 4: one picture, and one that did not come.
-      shot(4, { candidates: [a1], missed: 1 }),
+      // 4: nothing yet, and cut from a longer shot (needs a look).
+      shot(4, { check: true }),
       {
         id: ids.film,
         kind: "film",
@@ -374,18 +419,28 @@ test("each face says what its card is and how it is doing", async () => {
   const img = (await one.locator("img").getAttribute("src"))!;
   expect(img).toContain(assets[1]);
   // 镜头 2: pictures and no pick; 镜头 3: nothing yet; 镜头 4: one that failed.
+  // (镜头 2 shows its two pictures side by side, to pick from; 镜头 4 needs a look.)
   const two = shotCard(2).locator(".canvas-face");
-  await expect(two).not.toHaveClass(/has-picture/);
+  await expect(two).toHaveClass(/has-pick/);
   await expect(two).toContainText("镜头 2");
-  await expect(two).toContainText("2 张候选图");
+  await expect(two.locator(".canvas-face-pick-one img")).toHaveCount(2);
+  await expect(two.locator("[data-face-pick]")).toHaveText("待挑图");
+  await expect(two).not.toContainText("2 张候选图");
   await expect(two.locator("[data-face-state]")).toHaveCount(0);
+  const shares = await two
+    .locator(".canvas-face-pick-one")
+    .evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+  const whole = (await two.boundingBox())!.width;
+  expect(shares).toHaveLength(2);
+  for (const w of shares) expect(Math.abs(w - whole / 2)).toBeLessThan(1.5);
   const three = shotCard(3).locator(".canvas-face");
   await expect(three).toContainText("镜头 3");
   await expect(three).toContainText("还没有图");
   const four = shotCard(4).locator(".canvas-face");
-  await expect(four).toHaveClass(/has-picture/);
-  await expect(four.locator("[data-face-state]")).toHaveText("失败");
-  await expect(four.locator("[data-face-state] .anticon")).toHaveCount(1);
+  await expect(four).toContainText("镜头 4");
+  await expect(four).toContainText("还没有图");
+  await expect(four.locator("[data-face-check]")).toHaveText("需核对");
+  await expect(four.locator("[data-face-state]")).toHaveCount(0);
   // 成片: how many shots have a clip.
   const film = filmCard().locator(".canvas-face");
   await expect(film.locator(".canvas-face-kind")).toHaveText("成片");
@@ -396,12 +451,48 @@ test("each face says what its card is and how it is doing", async () => {
   await expect(groupCard().locator(".canvas-face-title")).toHaveText("第一章");
   // The face is real text a screen reader reads (nothing is an image of text).
   expect(await faceText(scriptCard())).toContain("第 4 步 · 出图");
-  // The picture says how to get in, for anyone who does not know.
-  await expect(script).toHaveAttribute("title", "双击放大这张卡片");
+  // The card points to the line that says how to get in (see the test of the hint).
+  await expect(scriptCard()).toHaveAttribute(
+    "aria-describedby",
+    `face-hint-${ids.script}`,
+  );
+  await expect(page.locator(`#face-hint-${ids.script}`)).toHaveText(
+    "双击或按 Enter 放大",
+  );
   // A picture for the docs.
   await page.mouse.move(2, 2);
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(docs, "canvas-overview.png") });
+});
+
+test("the way in is said on the face under the pointer or on the one selected, never on every face at once", async () => {
+  const shown = page.locator(".canvas-face-hint:visible");
+  await page.mouse.move(2, 2);
+  // On every face, for the card to point to; seen on none.
+  await expect(page.locator(".canvas-face-hint")).toHaveCount(7);
+  await expect(shown).toHaveCount(0);
+  await shotCard(2).hover();
+  await expect(shown).toHaveCount(1);
+  await expect(shotCard(2).locator(".canvas-face-hint")).toHaveText(
+    "双击或按 Enter 放大",
+  );
+  await expect(shotCard(2)).toHaveAttribute(
+    "aria-describedby",
+    `face-hint-${ids.shot(2)}`,
+  );
+  await page.mouse.move(2, 2);
+  await expect(shown).toHaveCount(0);
+  // Selected: it stays with the card the pointer has left.
+  await shotCard(3).click();
+  await page.mouse.move(2, 2);
+  await expect(shown).toHaveCount(1);
+  await expect(shotCard(3).locator(".canvas-face-hint")).toBeVisible();
+  // Two selected: no one face says it.
+  await shotCard(1).click({ modifiers: ["Shift"] });
+  await page.mouse.move(2, 2);
+  await expect(shown).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".canvas-card.is-selected")).toHaveCount(0);
 });
 
 test("the text on a face is about 12 to 14 px on screen, and stays inside its card", async () => {
@@ -421,6 +512,8 @@ test("the text on a face is about 12 to 14 px on screen, and stays inside its ca
         ".canvas-face p, .canvas-face-tag, .canvas-face-state, .canvas-face-kind > span",
       )) {
         const r = el.getBoundingClientRect();
+        // The hint of a face nobody points at is not drawn.
+        if (!r.width) continue;
         out.push({
           card: card.dataset.card!,
           text: el.textContent ?? "",
@@ -498,11 +591,42 @@ test("with a glide, the faces follow the zoom and the full cards come back where
   try {
     await showAt(1);
     await expect(faces()).toHaveCount(0);
-    await page.keyboard.press("-");
-    await page.keyboard.press("-");
-    await page.keyboard.press("-");
-    await expect.poll(async () => (await view()).k).toBeCloseTo(0.512, 2);
+    // Watch the zoom and the faces frame by frame while it glides far.
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __seen: { k: number; faces: number }[];
+        __watch: boolean;
+      };
+      w.__seen = [];
+      w.__watch = true;
+      const tick = () => {
+        const m = new DOMMatrix(
+          getComputedStyle(document.querySelector(".canvas-layer")!).transform,
+        );
+        w.__seen.push({
+          k: m.a,
+          faces: document.querySelectorAll("[data-face]").length,
+        });
+        if (w.__watch) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    for (let i = 0; i < 7; i++) await page.keyboard.press("-");
+    await expect.poll(async () => (await view()).k).toBeCloseTo(0.21, 2);
     await expect(faces()).toHaveCount(7);
+    const seen = await page.evaluate(() => {
+      const w = window as unknown as {
+        __seen: { k: number; faces: number }[];
+        __watch: boolean;
+      };
+      w.__watch = false;
+      return w.__seen;
+    });
+    // The faces came while the glide was still on its way, not only where it ended.
+    const early = seen.filter((p) => p.faces > 0 && p.k > 0.218);
+    expect(early.length, JSON.stringify(seen.slice(0, 40))).toBeGreaterThan(0);
+    // ...and never above where they leave: no frame has faces at a full zoom.
+    expect(seen.filter((p) => p.faces > 0 && p.k > 0.8)).toEqual([]);
     await page.keyboard.press("0");
     await expect.poll(async () => (await view()).k).toBe(1);
     await expect(faces()).toHaveCount(0);
@@ -703,6 +827,35 @@ test("a card with the keyboard on one of its buttons keeps its body, and turns i
   await expect(scriptCard()).toHaveClass(/is-face/);
 });
 
+test("a card with a video playing keeps its body when the zoom crosses the threshold, and turns into a face once it stops", async () => {
+  // 镜头 1 has a clip: the page gets a real (tiny) video for it.
+  await page.route("**/media/clip/qa-clip-1*", (route) =>
+    route.fulfill({ status: 200, contentType: "video/mp4", body: clipBytes }),
+  );
+  await showAt(1);
+  await expect(faces()).toHaveCount(0);
+  await shotCard(1).locator(".doc-clip-play").click();
+  const video = shotCard(1).locator("video");
+  await expect(video).toHaveCount(1);
+  await expect
+    .poll(() => video.evaluate((v: HTMLVideoElement) => !v.paused))
+    .toBe(true);
+  // The keyboard leaves the card; the video plays on.
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press("-");
+  await page.keyboard.press("-");
+  await expect.poll(async () => (await view()).k).toBeCloseTo(0.64, 2);
+  await expect(scriptCard()).toHaveClass(/is-face/);
+  await expect(shotCard(2)).toHaveClass(/is-face/);
+  await expect(shotCard(1)).not.toHaveClass(/is-face/);
+  await expect(video).toHaveCount(1);
+  expect(await video.evaluate((v: HTMLVideoElement) => !v.paused)).toBe(true);
+  // Stopped: the card is a face like the others.
+  await video.evaluate((v: HTMLVideoElement) => v.pause());
+  await expect(shotCard(1)).toHaveClass(/is-face/);
+  await page.unroute("**/media/clip/qa-clip-1*");
+});
+
 test("what is under way and what failed is on the faces, and the words change when the pictures arrive", async () => {
   // The script as it was split (the test before wrote on it).
   const now = await stored();
@@ -713,6 +866,14 @@ test("what is under way and what failed is on the faces, and the words change wh
     ),
   });
   await showAt(1, { x: 800, y: 0 });
+  // 镜头 4: the image service refuses, a real failed request.
+  const four = shotCard(4);
+  refuse = true;
+  await four.getByRole("button", { name: "出图", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  await expect(four).toContainText("出图失败", { timeout: 20000 });
+  refuse = false;
+  // 镜头 3: pictures in the making.
   const three = shotCard(3);
   gate = new Promise<void>((release) => {
     (globalThis as unknown as { release: () => void }).release = release;
@@ -725,16 +886,65 @@ test("what is under way and what failed is on the faces, and the words change wh
   await expect(three).toHaveClass(/is-face/);
   await expect(three.locator("[data-face-state]")).toHaveText("进行中");
   await expect(three.locator("[data-face-state] .anticon")).toHaveCount(1);
-  // The script's way is at 出图 and the work is under way.
-  await expect(scriptCard().locator("[data-face-state]")).toHaveText("进行中");
-  await expect(shotCard(4).locator("[data-face-state]")).toHaveText("失败");
-  // Released: two pictures come, none is picked yet, so the face counts them.
+  // 失败 on a face is what the script card says too: the latest request failed
+  // and nothing came of the shot.
+  await expect(four.locator("[data-face-state]")).toHaveText("失败");
+  // The script's way is at 出图, with work under way and a shot that failed: both
+  // are said, the one that needs the customer first.
+  await expect(scriptCard().locator("[data-face-state]")).toHaveText([
+    "失败",
+    "进行中",
+  ]);
+  // Released: two pictures come, none is picked yet, so the face shows both to pick from.
   (globalThis as unknown as { release: () => void }).release();
   gate = null;
-  await expect(three).toContainText("2 张候选图", { timeout: 20000 });
+  await expect(three.locator(".canvas-face-pick-one img")).toHaveCount(2, {
+    timeout: 20000,
+  });
+  await expect(three.locator("[data-face-pick]")).toHaveText("待挑图");
   await expect(three.locator("[data-face-state]")).toHaveCount(0);
-  await expect(scriptCard().locator("[data-face-state]")).toHaveCount(0);
+  await expect(scriptCard().locator("[data-face-state]")).toHaveText(["失败"]);
   await saved();
+});
+
+test("a clip whose result is unknown says 结果未知 on its face, never 失败, in the five languages", async () => {
+  const before = await stored();
+  // 镜头 3 asked for a clip, and nobody knows what came of it.
+  await go("SaveCanvas", {
+    ...before,
+    cards: before.cards.map((c) =>
+      c.id === ids.shot(3) ? { ...c, clipRequests: ["q-unknown"] } : c,
+    ),
+  });
+  try {
+    for (const lang of ["zh-CN", "en", "vi", "ja", "ko"] as Lang[]) {
+      await go("SetInterfaceLanguage", lang);
+      await stubClipStates({ "q-unknown": { state: "unknown" } });
+      await showAt(0.5);
+      const mark = shotCard(3).locator("[data-face-state]");
+      await expect(mark).toHaveAttribute("data-face-state", "unknown");
+      await expect(mark).toHaveText(say(lang, "canvas.overview.state.unknown"));
+      await expect(mark.locator(".anticon")).toHaveCount(1);
+      // Not the word for a request that failed.
+      expect(await mark.innerText()).not.toBe(
+        say(lang, "canvas.overview.state.failed"),
+      );
+    }
+    expect(say("zh-CN", "canvas.overview.state.unknown")).toBe("结果未知");
+  } finally {
+    await stubClipStates(null);
+    await go("SetInterfaceLanguage", "zh-CN");
+    const now = await stored();
+    await go("SaveCanvas", {
+      ...now,
+      cards: now.cards.map((c) => {
+        if (c.id !== ids.shot(3)) return c;
+        const { clipRequests: _gone, ...rest } = c as Record<string, unknown>;
+        return rest;
+      }),
+    });
+    await reload();
+  }
 });
 
 test("while the 新手指引 is on, the cards keep their bodies, and the faces come once it is over", async () => {
@@ -789,10 +999,13 @@ test("five languages, 明 and 暗, and the accessibility check", async () => {
       say(lang, "canvas.overview.step", { n: "4", name: stepName }),
     );
     await expect(scriptCard().locator(".canvas-face-kind")).toHaveText(
-      say(lang, "canvas.overview.script"),
+      say(lang, "canvas.script.title"),
     );
-    await expect(shotCard(2)).toContainText(
-      say(lang, "canvas.overview.candidates", { n: "2" }),
+    await expect(shotCard(2).locator("[data-face-pick]")).toHaveText(
+      say(lang, "canvas.overview.toPick"),
+    );
+    await expect(shotCard(4).locator("[data-face-check]")).toHaveText(
+      say(lang, "canvas.shot.check"),
     );
     await expect(shotCard(4).locator("[data-face-state]")).toHaveText(
       say(lang, "canvas.overview.state.failed"),
@@ -800,15 +1013,14 @@ test("five languages, 明 and 暗, and the accessibility check", async () => {
     await expect(filmCard().locator("[data-face-clips]")).toHaveText(
       say(lang, "canvas.overview.clips", { done: "1", total: "4" }),
     );
-    await expect(scriptCard().locator(".canvas-face")).toHaveAttribute(
-      "title",
+    await expect(page.locator(`#face-hint-${ids.script}`)).toHaveText(
       say(lang, "canvas.overview.hint"),
     );
     // Nothing of the faces is a missing word, and only what the customer wrote is Chinese.
     const chrome = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          ".canvas-face-kind, .canvas-face-main, .canvas-face-tag, .canvas-face-state, .canvas-face-sub",
+          ".canvas-face-kind, .canvas-face-main, .canvas-face-tag, .canvas-face-state, .canvas-face-sub, .canvas-face-need, .canvas-face-hint",
         ),
       ]
         .filter(
@@ -947,7 +1159,56 @@ test("what drawing the faces costs: a face is a few nodes against a full card's 
   const fullCount = await nodes();
   const perCardFull = fullCount / full;
   const perCardFace = faceNodes / rendered;
+  // The one render where every card on show swaps (a zoom step across the
+  // threshold, 78% and 62%): from the key to the frame that shows the last swap.
+  const swap = (key: "-" | "+") =>
+    page.evaluate(
+      (key) =>
+        new Promise<{ ms: number; cards: number }>((resolve) => {
+          const t0 = performance.now();
+          document.body.dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true }),
+          );
+          const done = () =>
+            key === "-"
+              ? document.querySelectorAll(".canvas-card:not([data-face])")
+                  .length === 0
+              : document.querySelectorAll("[data-face]").length === 0;
+          const tick = () => {
+            const late = performance.now() - t0 > 5000;
+            if (done() || late)
+              requestAnimationFrame(() =>
+                resolve({
+                  ms: late ? -1 : performance.now() - t0,
+                  cards: document.querySelectorAll(".canvas-card").length,
+                }),
+              );
+            else requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+      key,
+    );
+  await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  const toFaces: number[] = [];
+  const toFull: number[] = [];
+  let swapped = 0;
+  for (let i = 0; i < 5; i++) {
+    const down = await swap("-");
+    toFaces.push(down.ms);
+    swapped = down.cards;
+    const up = await swap("+");
+    toFull.push(up.ms);
+  }
+  const stat = (xs: number[]) => {
+    const sorted = [...xs].sort((a, b) => a - b);
+    return {
+      median: +sorted[Math.floor(sorted.length / 2)].toFixed(1),
+      max: +sorted[sorted.length - 1].toFixed(1),
+    };
+  };
   const result = {
+    swap: { cards: swapped, toFaces: stat(toFaces), toFull: stat(toFull) },
     cardsRendered: rendered,
     faceNodes,
     perCardFace: +perCardFace.toFixed(1),
@@ -962,10 +1223,101 @@ test("what drawing the faces costs: a face is a few nodes against a full card's 
   });
   console.log("PERF", JSON.stringify(result));
   expect(perCardFace).toBeLessThan(perCardFull / 3);
+  // Every card on show swaps in one render: within 100 ms (six frames of a 60 Hz
+  // screen), the limit under which an answer is still felt as immediate.
+  for (const ms of [...toFaces, ...toFull]) {
+    expect(ms).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(100);
+  }
   // Panning over faces is no slower than the bar the first measure set.
   expect(faceRun.p95).toBeLessThan(25);
   expect(faceRun.max).toBeLessThan(100);
   await cdpSession.detach();
+});
+
+test("a text says what stops its way: the shots to pick, or the model to add, in the five languages", async () => {
+  const [a1, a2] = assets;
+  const made = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    "挑图",
+  );
+  canvasID = made.id;
+  const shot = (n: number, extra: Record<string, unknown>) => ({
+    id: `p${n}`,
+    kind: "shot",
+    x: 440 + (n - 1) * 360,
+    y: 0,
+    w: 340,
+    h: 600,
+    scriptID: "ps",
+    order: n,
+    narration: `旁白${n}`,
+    visual: `画面${n}`,
+    seconds: 4,
+    candidates: [a1, a2],
+    ...extra,
+  });
+  const cards = (extra: Record<string, unknown>) => [
+    {
+      id: "ps",
+      kind: "script",
+      x: 0,
+      y: 0,
+      w: 380,
+      h: 448,
+      text: SCRIPT,
+      splitAt: "",
+    },
+    shot(1, extra),
+    shot(2, extra),
+  ];
+  const fingerprint = await go<string>("ScriptFingerprint", SCRIPT);
+  const save = async (extra: Record<string, unknown>) =>
+    go("SaveCanvas", {
+      ...(await go<Record<string, unknown>>("GetCanvas", made.id)),
+      cards: cards(extra).map((c) =>
+        c.kind === "script" ? { ...c, splitAt: fingerprint } : c,
+      ),
+      links: [],
+      viewport: { x: 28, y: 24, k: 0.5 },
+    });
+  const langs: Lang[] = ["zh-CN", "en", "vi", "ja", "ko"];
+  // Two shots with pictures and none picked: the shots to pick are named.
+  await save({});
+  await openEditor();
+  for (const lang of langs) {
+    await go("SetInterfaceLanguage", lang);
+    await reload();
+    await expect(faces()).toHaveCount(3);
+    const sep = say(lang, "canvas.next.sep");
+    await expect(scriptCard().locator("[data-face-need]")).toHaveAttribute(
+      "data-face-need",
+      "pick",
+    );
+    await expect(scriptCard().locator("[data-face-need]")).toHaveText(
+      say(lang, "canvas.overview.pick", { shots: ["1", "2"].join(sep) }),
+    );
+    await expect(shotCard(1).locator("[data-face-pick]")).toHaveText(
+      say(lang, "canvas.overview.toPick"),
+    );
+  }
+  // All picked, and no video model on this computer: the model to add.
+  await save({ chosen: a2 });
+  for (const lang of langs) {
+    await go("SetInterfaceLanguage", lang);
+    await reload();
+    await expect(faces()).toHaveCount(3);
+    await expect(scriptCard().locator("[data-face-need]")).toHaveAttribute(
+      "data-face-need",
+      "model",
+    );
+    await expect(scriptCard().locator("[data-face-need]")).toHaveText(
+      say(lang, "canvas.overview.needModel.video"),
+    );
+    await expect(shotCard(1).locator("[data-face-pick]")).toHaveCount(0);
+  }
+  await go("SetInterfaceLanguage", "zh-CN");
+  await reload();
 });
 
 test("nothing was reported by the page", () => {

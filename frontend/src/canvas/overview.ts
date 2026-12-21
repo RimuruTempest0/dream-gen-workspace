@@ -17,11 +17,18 @@ import {
   type Size,
   type View,
 } from "./geometry";
-import { STEP_KEYS, needsPick, type NextStep, type StepKey } from "./nextStep";
+import {
+  STEP_KEYS,
+  needsPick,
+  type ModelKind,
+  type NextStep,
+  type StepKey,
+} from "./nextStep";
 import {
   chosenFilmOf,
   chosenOf,
   filmInProgress,
+  latestRequestFailed,
   stillMaking,
   stillMakingClip,
 } from "./script";
@@ -46,8 +53,27 @@ export function isOverview(zoom: number, was: boolean): boolean {
   return was ? zoom < OVERVIEW_EXIT : zoom < OVERVIEW_ENTER;
 }
 
-/** How a card is doing, where it has such a state. */
-export type FaceState = "working" | "failed" | "done" | null;
+/**
+ * How a card is doing, where it has such a state. `unknown` is 结果未知 (the
+ * request went out and nobody knows whether it was made or billed): never worded
+ * as a failure, which would send the customer to retry without checking.
+ */
+export type FaceState = "working" | "unknown" | "failed" | "done";
+
+/**
+ * The work of 一键做成视频 on a 文字稿 card, as the card that runs it says it (the
+ * text is already in the customer's language). The face shows it as its own line
+ * and, while it runs, a button to stop it.
+ */
+export type FaceRun = { state: "running" | "stopped"; text: string };
+
+/** What stops a 文字稿 card's way, said on its face: shots to pick, or a model to add. */
+export type FaceNeed =
+  | { reason: "pick"; shots: number[]; more: boolean }
+  | { reason: "model"; model: ModelKind };
+
+/** How many shot numbers the face names before it says there are more. */
+export const FACE_PICK_SHOTS = 6;
 
 /** How many characters of the narration the 文字稿 face may carry (the card cuts it to its room). */
 export const FACE_HEAD_CHARS = 60;
@@ -60,7 +86,11 @@ export type Face =
       allDone: boolean;
       /** The first words of the narration. */
       head: string;
-      state: FaceState;
+      /** The marks, the one that needs the customer first (failed, then working, or done when all is). */
+      marks: FaceState[];
+      /** The run of 一键做成视频, when the card that holds it gives one. */
+      run: FaceRun | null;
+      need: FaceNeed | null;
     }
   | {
       kind: "shot";
@@ -68,8 +98,14 @@ export type Face =
       n: number;
       /** The picture of the shot (the chosen one), "" when there is none to show. */
       picture: string;
+      /** The pictures to pick from, side by side, while the shot needs a pick (else none). */
+      pick: string[];
       candidates: number;
-      state: FaceState;
+      state: FaceState | null;
+      /** The text was changed after the split. */
+      stale: boolean;
+      /** The shot was cut from a longer one and wants a look (需核对). */
+      check: boolean;
     }
   | {
       kind: "film";
@@ -79,7 +115,7 @@ export type Face =
       poster: string;
       withClip: number;
       total: number;
-      state: FaceState;
+      state: FaceState | null;
     }
   | { kind: "group"; title: string };
 
@@ -87,12 +123,16 @@ export type Face =
 export type FaceContext = {
   /** A 文字稿 card: the progress of its way. */
   next?: NextStep;
+  /** A 文字稿 card: its run of 一键做成视频, when it has one. */
+  run?: FaceRun | null;
   /** A 镜头 card: only the states of its own requests. */
   shot?: {
     states: Map<string, ShotImageState>;
     clipStates: Map<string, ClipState>;
     /** The script of the shot is being split again. */
     splitting: boolean;
+    /** The text of the script was changed after the split. */
+    stale: boolean;
   };
   /** A 成片 card. */
   film?: {
@@ -110,7 +150,9 @@ export const hasFace = (card: CanvasCard) => card.kind !== "image";
 export function overviewOf(card: CanvasCard, ctx: FaceContext): Face | null {
   switch (card.kind) {
     case "script":
-      return ctx.next ? scriptFace(card.text ?? "", ctx.next) : null;
+      return ctx.next
+        ? scriptFace(card.text ?? "", ctx.next, ctx.run ?? null)
+        : null;
     case "shot":
       return ctx.shot ? shotFace(card, ctx.shot) : null;
     case "film":
@@ -122,9 +164,14 @@ export function overviewOf(card: CanvasCard, ctx: FaceContext): Face | null {
   }
 }
 
-function scriptFace(text: string, next: NextStep): Face {
+function scriptFace(text: string, next: NextStep, run: FaceRun | null): Face {
   const allDone = next.current === null;
-  const failed = !!failedOf(next);
+  // The one that needs the customer first, then the work still going on. A
+  // script whose way is all done says it in its own line instead of a mark.
+  const marks: FaceState[] = [];
+  if (failedOf(next)) marks.push("failed");
+  if (next.running) marks.push("working");
+  const main = next.main;
   return {
     kind: "script",
     step: next.current
@@ -132,12 +179,17 @@ function scriptFace(text: string, next: NextStep): Face {
       : null,
     allDone,
     head: scriptHead(text, FACE_HEAD_CHARS),
-    state: next.running
-      ? "working"
-      : failed
-        ? "failed"
-        : allDone
-          ? "done"
+    marks,
+    run,
+    need:
+      main.kind === "blocked" && main.reason === "pick"
+        ? {
+            reason: "pick",
+            shots: main.shots.slice(0, FACE_PICK_SHOTS),
+            more: main.shots.length > FACE_PICK_SHOTS,
+          }
+        : main.kind === "blocked"
+          ? { reason: "model", model: main.model }
           : null,
   };
 }
@@ -149,36 +201,55 @@ function shotFace(
   const candidates = card.candidates ?? [];
   const imageIDs = card.requests ?? [];
   const clipIDs = card.clipRequests ?? [];
+  const hasPicture = candidates.length > 0;
+  const hasClip = (card.clips?.length ?? 0) > 0;
   const working =
     ctx.splitting ||
     imageIDs.some((id) => stillMaking(ctx.states, id)) ||
     clipIDs.some((id) => stillMakingClip(ctx.clipStates, id));
+  // The same words as the script card and the rail: the latest request failed
+  // and nothing has come of the shot since, so "failed" means it needs you. A
+  // result nobody knows about is a different word (结果未知: it may be billed).
+  const clipIs = (is: (s: ClipState) => boolean) => (id: string) => {
+    const s = ctx.clipStates.get(id);
+    return !!s && !stillMakingClip(ctx.clipStates, id) && is(s);
+  };
+  const unknown = latestRequestFailed(
+    clipIDs,
+    hasClip,
+    clipIs((s) => s.state === "unknown"),
+  );
   const failed =
-    (card.missed ?? 0) > 0 ||
-    imageIDs.some((id) => ctx.states.get(id)?.state === "failed") ||
-    clipIDs.some((id) => {
-      const s = ctx.clipStates.get(id);
-      return (
-        !!s &&
-        !stillMakingClip(ctx.clipStates, id) &&
-        (s.state === "failed" ||
-          s.state === "unknown" ||
-          s.stage === "downloadFailed")
-      );
-    });
+    latestRequestFailed(
+      imageIDs,
+      hasPicture,
+      (id) => ctx.states.get(id)?.state === "failed",
+    ) ||
+    latestRequestFailed(
+      clipIDs,
+      hasClip,
+      clipIs((s) => s.state === "failed"),
+    );
+  const pick = needsPick(card);
   return {
     kind: "shot",
     n: card.order,
-    // Several pictures and none picked: no picture stands for the shot yet.
-    picture: needsPick(card) ? "" : chosenOf(card),
+    // Several pictures and none picked: no picture stands for the shot yet; the
+    // face shows them all, to be picked from the card.
+    picture: pick ? "" : chosenOf(card),
+    pick: pick ? [...candidates] : [],
     candidates: candidates.length,
     state: working
       ? "working"
-      : failed
-        ? "failed"
-        : (card.clips?.length ?? 0) > 0
-          ? "done"
-          : null,
+      : unknown
+        ? "unknown"
+        : failed
+          ? "failed"
+          : hasClip
+            ? "done"
+            : null,
+    stale: !ctx.splitting && ctx.stale,
+    check: !!card.check,
   };
 }
 

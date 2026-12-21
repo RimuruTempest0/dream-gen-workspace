@@ -809,10 +809,12 @@ function Editor({
   const [hoverId, setHoverId] = useState("");
   // 0.9.15: the faces of zoomed-out cards (canvas/overview.ts). Whether they were
   // on at the last render (the zoom threshold has a little hysteresis), the card
-  // that holds the keyboard inside one of its fields (it keeps its full body),
-  // and the two presses of a double press on a face.
+  // that holds the keyboard inside one of its fields (it keeps its full body), the
+  // cards with a video playing (they keep it too), and the two presses of a
+  // double press on a face.
   const zoomedOut = useRef(false);
   const [heldId, setHeldId] = useState("");
+  const [playing, setPlaying] = useState<ReadonlySet<string>>(new Set());
   const lastFace = useRef<{ id: string; at: number } | null>(null);
 
   const root = useRef<HTMLDivElement>(null);
@@ -3207,19 +3209,49 @@ function Editor({
     if (!el) return;
     const read = () => {
       const at = document.activeElement;
+      // A face's own button (the one that stops 一键做成视频) is part of the face:
+      // the face stays.
       const card =
-        at instanceof HTMLElement && at.dataset.card === undefined
+        at instanceof HTMLElement &&
+        at.dataset.card === undefined &&
+        !at.closest(".canvas-face")
           ? at.closest<HTMLElement>("[data-card]")
           : null;
       setHeldId(card && el.contains(card) ? (card.dataset.card ?? "") : "");
     };
     // After a blur the new focus is only known a moment later.
     const later = () => void window.setTimeout(read, 0);
+    // A playing video keeps its card whole too: the film would stop mid-play. The
+    // media events do not bubble, so they are heard on the way down.
+    const cardOf = (e: Event) =>
+      e.target instanceof HTMLVideoElement
+        ? (e.target.closest<HTMLElement>("[data-card]")?.dataset.card ?? "")
+        : "";
+    const hold = (e: Event) => {
+      const id = cardOf(e);
+      if (id) setPlaying((old) => (old.has(id) ? old : new Set(old).add(id)));
+    };
+    const release = (e: Event) => {
+      const id = cardOf(e);
+      if (!id) return;
+      setPlaying((old) => {
+        if (!old.has(id)) return old;
+        const next = new Set(old);
+        next.delete(id);
+        return next;
+      });
+    };
     el.addEventListener("focusin", read);
     el.addEventListener("focusout", later);
+    el.addEventListener("play", hold, true);
+    el.addEventListener("pause", release, true);
+    el.addEventListener("ended", release, true);
     return () => {
       el.removeEventListener("focusin", read);
       el.removeEventListener("focusout", later);
+      el.removeEventListener("play", hold, true);
+      el.removeEventListener("pause", release, true);
+      el.removeEventListener("ended", release, true);
     };
   }, []);
 
@@ -3881,6 +3913,9 @@ function Editor({
   const area = visibleRect(shown, size, CULL_MARGIN);
   // 0.9.15: zoomed out too far to read a card, it shows its simple face. The
   // 新手指引 points at things inside full cards, so no face while it runs.
+  // The ref is written while drawing on purpose: it only remembers the answer of
+  // this render for the next one (the hysteresis), and drawing twice with the
+  // same zoom gives the same answer, so a repeated or discarded render does no harm.
   const outNow = isOverview(shown.k, zoomedOut.current);
   zoomedOut.current = outNow;
   const faces = outNow && tour === null;
@@ -4184,7 +4219,11 @@ function Editor({
         shot={shot}
         film={film}
         overview={
-          faces && hasFace(c) && editing?.id !== c.id && heldId !== c.id
+          faces &&
+          hasFace(c) &&
+          editing?.id !== c.id &&
+          heldId !== c.id &&
+          !playing.has(c.id)
         }
       />
     );

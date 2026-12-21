@@ -21,8 +21,8 @@ import { FilmDoc, type FilmStats } from "./FilmCard";
 import type { SlotInfo } from "./LinkSlot";
 import { ShotDoc, type CardOps, type Field } from "./TextCards";
 import { ScriptDoc, type ScriptProps } from "./ScriptCard";
-import { CardOverview } from "./CardOverview";
-import { overviewOf } from "./overview";
+import { CardOverview, faceHintID } from "./CardOverview";
+import { overviewOf, type FaceRun } from "./overview";
 
 const corners: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -95,6 +95,9 @@ export type CardViewProps = {
   film?: FilmInfo;
   /** The canvas is zoomed out too far to read a card: draw its simple face instead (0.9.15; overview.ts). */
   overview?: boolean;
+  /** A 文字稿 card: its run of 一键做成视频 for the face to show, and what stops it (nothing gives these yet). */
+  run?: FaceRun | null;
+  onStop?: () => void;
 };
 
 /** The width a text card is laid out at; the page scales it to the card's. */
@@ -119,6 +122,8 @@ export const CanvasCardView = memo(function CanvasCardView({
   shot,
   film,
   overview,
+  run,
+  onStop,
 }: CardViewProps) {
   // Read for the language: a switch renders the card again in the new one.
   const { t } = useI18n();
@@ -127,10 +132,12 @@ export const CanvasCardView = memo(function CanvasCardView({
   const face = overview
     ? overviewOf(card, {
         next: script?.next,
+        run,
         shot: shot && {
           states: shot.states,
           clipStates: shot.clipStates,
           splitting: shot.splitting,
+          stale: shot.stale,
         },
         film: film && {
           states: film.states,
@@ -183,13 +190,23 @@ export const CanvasCardView = memo(function CanvasCardView({
       data-base={text ? base : undefined}
       role="group"
       aria-label={label}
+      aria-describedby={face ? faceHintID(card.id) : undefined}
       tabIndex={tabbable ? 0 : -1}
       style={style}
     >
       {card.kind === "image" && (
         <CanvasImage assetID={card.assetID} tier={tier} />
       )}
-      {face && <CardOverview face={face} tier={tier} />}
+      {face && (
+        <CardOverview
+          face={face}
+          tier={tier}
+          id={card.id}
+          hint={handles}
+          active={tabbable || selected}
+          onStop={onStop}
+        />
+      )}
       {!face && card.kind === "group" && (
         <GroupDoc card={card} editing={editing === "title"} ops={ops} />
       )}

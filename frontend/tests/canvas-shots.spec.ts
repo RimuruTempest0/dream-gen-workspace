@@ -879,6 +879,12 @@ test("long texts stay inside their cards", async () => {
   // 0.9.15: no longer "show every card": that would make faces, and these checks
   // read the inside of full cards. The script and its shots are in the
   // window at 80%.
+  const onCanvas = (await stored()).cards.filter(
+    (c) => c.kind === "shot",
+  ).length;
+  expect(onCanvas).toBeGreaterThan(0);
+  await expect(scriptCard()).toHaveCount(1);
+  await expect(shotCards()).toHaveCount(onCanvas);
   await expect(page.locator("[data-face]")).toHaveCount(0);
   for (const sel of [".canvas-card.is-script", ".canvas-card.is-shot"]) {
     const bad = await page.locator(sel).evaluateAll((els) =>

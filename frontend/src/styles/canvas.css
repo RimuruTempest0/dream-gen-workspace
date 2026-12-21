@@ -2783,7 +2783,10 @@
 .canvas-face-state {
   display: inline-flex;
   align-items: center;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   gap: 0.35em;
   padding: 0.1em 0.6em;
   border: 1px solid currentColor;
@@ -2794,6 +2797,14 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.canvas-face-state > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-face-state .anticon {
+  flex: none;
+}
 .canvas-face-state.is-failed {
   background: var(--dangerBg);
   color: var(--danger);
@@ -2801,6 +2812,115 @@
 .canvas-face-state.is-done {
   background: var(--successBg);
   color: var(--success);
+}
+/* 结果未知 is not a failure: it may have been billed, so it has its own look. */
+.canvas-face-state.is-unknown,
+.canvas-face-state.is-note {
+  background: var(--warningBg);
+  color: var(--warning);
+}
+.canvas-face-state.is-pick {
+  background: var(--overlay);
+  color: var(--text);
+}
+.canvas-face-marks,
+.canvas-face-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.35em;
+  max-width: 100%;
+}
+.canvas-face-main.is-done {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  color: var(--success);
+}
+/* What stops the way of a 文字稿: shots to pick, or a model to add. */
+.canvas-face-need {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4em;
+  max-width: 100%;
+  margin: 0;
+  color: var(--warning);
+  font-weight: 600;
+}
+.canvas-face-need > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The run of 一键做成视频 on a 文字稿: its own line, and the one button a face has. */
+.canvas-face-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  font-weight: 600;
+}
+.canvas-face-run-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.canvas-face-stop {
+  min-width: calc(24px / var(--k));
+  min-height: calc(24px / var(--k));
+  padding: 0.15em 0.8em;
+  border: 1px solid var(--danger);
+  border-radius: 0.4em;
+  background: var(--surface);
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.canvas-face-stop:focus-visible {
+  outline: calc(2px / var(--k)) solid var(--primary);
+  outline-offset: calc(2px / var(--k));
+}
+/* The pictures of a 镜头 to pick from, side by side, each with an equal share. */
+.canvas-face-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+}
+.canvas-face-pick-one {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+.canvas-face-pick-one + .canvas-face-pick-one {
+  border-left: calc(1px / var(--k)) solid var(--surface);
+}
+/* How to get in: only on the face under the pointer or the selected one. */
+.canvas-face-hint {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.3em 0.8em;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--face-fs);
+  line-height: 1.3;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-face-hint[hidden] {
+  display: none;
+}
+.canvas-face.has-picture .canvas-face-hint {
+  background: var(--overlay);
+  color: var(--text);
 }
 .canvas-face.has-picture .canvas-image {
   z-index: 0;
@@ -2813,6 +2933,7 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
+  gap: 0.35em;
   box-sizing: border-box;
   padding: 0.5em;
   font-size: var(--face-fs);
