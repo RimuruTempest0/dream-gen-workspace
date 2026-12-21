@@ -11,6 +11,8 @@ import { useI18n } from "../i18n";
 import { modelTabPath } from "../modelConnections";
 import type { AutoStop, AutoView } from "./autopilot";
 
+type Running = Extract<AutoView, { state: "running" }>;
+
 type Translate = ReturnType<typeof useI18n>["t"];
 
 /**
@@ -41,9 +43,9 @@ const list = (t: Translate, shots: number[] = []) =>
 
 /** Where it stopped and why, in the step's own words ("停在出图：镜头 3 出图失败"). */
 export function autoStopText(t: Translate, stop: AutoStop): string {
-  const step = t(
-    `canvas.step.name.${stop.at === "split" ? "shots" : stop.at}` as const,
-  );
+  // "More shots than confirmed" is a stop of the split, even though the card has gone on to the pictures.
+  const at = stop.why === "more" ? "split" : stop.at;
+  const step = t(`canvas.step.name.${at === "split" ? "shots" : at}` as const);
   const withError = (what: string) =>
     stop.error
       ? t("canvas.auto.why.withError", { what, error: stop.error })
@@ -80,8 +82,21 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
         ),
       );
       break;
-    case "unknown":
-      why = withError(t("canvas.auto.why.unknown", { n: list(t, stop.shots) }));
+    case "unknown": {
+      const n = list(t, stop.shots);
+      why = withError(
+        stop.checking
+          ? t("canvas.auto.why.unknownChecking", { n })
+          : (stop.resends ?? 0) > 0
+            ? t("canvas.auto.why.unknown", { n, resends: stop.resends ?? 0 })
+            : t("canvas.auto.why.unknownNoResend", { n }),
+      );
+      break;
+    }
+    case "download":
+      why = withError(
+        t("canvas.auto.why.downloadFailed", { n: list(t, stop.shots) }),
+      );
       break;
     case "lost":
       why = t(
@@ -114,6 +129,21 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
       break;
   }
   return t("canvas.auto.stopped", { step, why });
+}
+
+/** The words of the running line ("出图 3/4"): the same for the card and for anything else that shows where the run is. */
+export function autoRunText(t: Translate, view: Running): string {
+  const { at, counts } = view;
+  return at === "split"
+    ? t("canvas.auto.run.split")
+    : at === "film"
+      ? t("canvas.auto.run.film")
+      : counts
+        ? t(`canvas.auto.run.${at}` as const, {
+            done: counts.done,
+            total: counts.total,
+          })
+        : t(`canvas.auto.run.${at}Plain` as const);
 }
 
 export function AutopilotBar({
@@ -187,18 +217,8 @@ export function AutopilotBar({
     );
   }
   if (auto.state === "running") {
-    const { at, counts } = auto;
-    const line =
-      at === "split"
-        ? t("canvas.auto.run.split")
-        : at === "film"
-          ? t("canvas.auto.run.film")
-          : counts
-            ? t(`canvas.auto.run.${at}` as const, {
-                done: counts.done,
-                total: counts.total,
-              })
-            : t(`canvas.auto.run.${at}Plain` as const);
+    const { at } = auto;
+    const line = autoRunText(t, auto);
     return (
       <div className="doc-auto" data-auto-state="running" data-nodrag>
         <div className="doc-auto-row">
@@ -279,7 +299,11 @@ export function AutopilotBar({
             {t(
               auto.stop.at === "clips"
                 ? "canvas.auto.resume.waitClips"
-                : "canvas.auto.resume.waitImages",
+                : auto.stop.at === "split"
+                  ? "canvas.auto.resume.waitSplit"
+                  : auto.stop.at === "film"
+                    ? "canvas.auto.resume.waitFilm"
+                    : "canvas.auto.resume.waitImages",
               { count: auto.inFlight },
             )}
           </p>

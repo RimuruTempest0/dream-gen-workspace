@@ -169,6 +169,7 @@ import {
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
+import { SEND_HALTED } from "../canvas/autopilot";
 import { useCanvasProgress } from "../canvas/RailProgress";
 import {
   useAutopilot,
@@ -1990,7 +1991,11 @@ function Editor({
           ? await savedPatiently()
           : await saverRef.current.flush();
         if (end !== "saved") throw new Error(t("canvas.images.notSaved"));
-        if (opts?.guard && !opts.guard()) throw new Error("stopped");
+        if (opts?.guard && !opts.guard()) {
+          // Stopped (or another run) while it was being saved: nothing is sent, and nothing is said.
+          apply(mapAll(hist.current, (d) => forgetRequests(d, mine)));
+          return SEND_HALTED;
+        }
         const out = await call<ShotImageSubmitted[]>(
           "GenerateShotImages",
           initial.id,
@@ -2330,7 +2335,10 @@ function Editor({
           ? await savedPatiently()
           : await saverRef.current.flush();
         if (end !== "saved") throw new Error(t("canvas.clips.notSaved"));
-        if (opts?.guard && !opts.guard()) throw new Error("stopped");
+        if (opts?.guard && !opts.guard()) {
+          apply(mapAll(hist.current, (d) => forgetClipRequests(d, mine)));
+          return SEND_HALTED;
+        }
         const out = await call<ClipSubmitted[]>(
           "GenerateClips",
           initial.id,
@@ -2540,6 +2548,21 @@ function Editor({
         .finally(() => void pollClips(true));
     },
     [notification, pollClips, t],
+  );
+  // The same free download, for 一键做成视频: its own words come back (no message of
+  // its own), and the clips are looked up again before it answers.
+  const redownloadQuiet = useCallback(
+    async (requestID: string): Promise<string> => {
+      try {
+        await call("RetryClipDownload", requestID);
+      } catch (e) {
+        void pollClips(true);
+        return canvasErrorText(e) || t("ui.action.failed");
+      }
+      await pollClips(true);
+      return "";
+    },
+    [pollClips, t],
   );
   const dismissClip = useCallback(
     (_id: string, requestID: string) => {
@@ -4092,6 +4115,7 @@ function Editor({
     submitDraw,
     submitClips,
     filmStart,
+    redownload: redownloadQuiet,
     makeFilm,
     announce: setAnnouncement,
   });

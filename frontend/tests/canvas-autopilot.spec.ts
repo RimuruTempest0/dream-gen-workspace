@@ -50,6 +50,8 @@ const knob = {
   failVideo: false,
   /** The image service refuses the key (401): the program holds back the pictures still to come. */
   refuseKey: false,
+  /** The video service answers a finished clip's download with something that is not a video (the program stops at once, nothing is retried by itself). */
+  badDownload: false,
 };
 const reset = () => {
   seen.split = seen.clipPrompt = seen.image = seen.video = 0;
@@ -329,7 +331,9 @@ test.beforeAll(async () => {
         }
         if (rest.endsWith("/content")) {
           res.writeHead(200, { "content-type": "video/mp4" });
-          return void res.end(clipBytes);
+          return void res.end(
+            knob.badDownload ? Buffer.from("not a video") : clipBytes,
+          );
         }
         if (rest.startsWith("/videos/"))
           return reply(200, {
@@ -372,6 +376,7 @@ test.afterAll(async () => {
   knob.failImage = false;
   knob.failVideo = false;
   knob.refuseKey = false;
+  knob.badDownload = false;
   await cancelHeld();
   for (let i = 0; i < 60; i++) {
     const idle = await page
@@ -712,6 +717,8 @@ test("more shots than the confirmation said: it stops before any picture, and �
     "data-auto-why",
     "more",
   );
+  // It is a stop of the split (the shots were more than said), not of the pictures.
+  await expect(stopped()).toContainText("停在拆成镜头");
   await expect(stopped()).toContainText(`比说好的最多 ${most} 个多`);
   await fits("stopped at more shots");
   await page.waitForTimeout(1500);
@@ -1146,6 +1153,81 @@ test("pictures the program holds back (the key was refused) stop the run with th
   await expect(filmCards().locator(".doc-film-play")).toBeVisible({
     timeout: 120000,
   });
+});
+
+test("pictures still being made when it stopped: 继续 waits for them, and when they end by failing nothing is sent again by itself", async () => {
+  reset();
+  knob.imageDelay = 2500;
+  const id = await makeCanvas("停下再失败", { shots: 2 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect.poll(() => seen.image, { timeout: 15000 }).toBeGreaterThan(0);
+  await stop().click();
+  await expect(resume()).toHaveAttribute("aria-disabled", "true");
+  await expect(scriptCard().locator("[data-auto-wait]")).toBeVisible();
+  // They fail when they come back.
+  knob.failImage = true;
+  await expect(scriptCard().locator("[data-auto-wait]")).toHaveCount(0, {
+    timeout: 40000,
+  });
+  knob.failImage = false;
+  knob.imageDelay = 0;
+  await expect(resume()).not.toHaveAttribute("aria-disabled", "true");
+  const sent = seen.image;
+  await page.waitForTimeout(2500);
+  expect(seen.image).toBe(sent);
+  // 继续 says they are a new, billed request; saying no sends nothing.
+  await resume().click();
+  await expect(
+    dialog().locator("[data-auto-confirm-retry-images]"),
+  ).toBeVisible();
+  await dialog().getByRole("button", { name: "取消" }).click();
+  await expect(dialog()).toBeHidden();
+  await page.waitForTimeout(1500);
+  expect(seen.image).toBe(sent);
+  expect(seen.video).toBe(0);
+});
+
+test("a clip that was made and only its download failed is downloaded again for free, and never made (and paid for) again", async () => {
+  reset();
+  knob.badDownload = true;
+  const id = await makeCanvas("下载失败", { shots: 2, picked: true });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  // The download is asked for again once by itself; when that fails too, it stops, with its own words.
+  await expect(stopped()).toHaveAttribute("data-auto-stopped", "clips", {
+    timeout: 90000,
+  });
+  await expect(scriptCard().locator("[data-auto-why]")).toHaveAttribute(
+    "data-auto-why",
+    "download",
+  );
+  await expect(stopped()).toContainText("片段已生成，但下载失败");
+  await expect(stopped()).toContainText("不计费");
+  await fits("stopped: the download failed");
+  const made = seen.video;
+  const prompts = seen.clipPrompt;
+  expect(made).toBe(2);
+  await page.waitForTimeout(2500);
+  expect(seen.video).toBe(made);
+  knob.badDownload = false;
+  await resume().click();
+  // The confirmation says what it is: free, not made again, not billed.
+  await expect(
+    dialog().locator("[data-auto-confirm-retry-download]"),
+  ).toContainText("镜头 1、2：片段已经生成，只是下载失败");
+  await expect(dialog().locator("[data-auto-confirm-retry-clips]")).toHaveCount(
+    0,
+  );
+  await confirmStart();
+  await expect(filmCards().locator(".doc-film-play")).toBeVisible({
+    timeout: 120000,
+  });
+  // Two clips were asked for in all, ever.
+  expect(seen.video).toBe(2);
+  expect(seen.clipPrompt).toBe(prompts);
 });
 
 test("the page raised nothing", () => {

@@ -38,7 +38,6 @@ import {
   paceOf,
   shotCountOf,
   stillMaking,
-  stillMakingClip,
 } from "./script";
 
 /** The most seconds one clip asks for (clipSeconds in internal/core/video.go), and the least. */
@@ -118,8 +117,9 @@ export type AutoStop = {
     | "gone" // the script or its shots are gone
     | "model" // a model went missing (`model`)
     | "failed" // pictures or clips failed (`shots`)
-    | "unknown" // a clip's result is unknown even after the automatic resends (`shots`)
-    | "lost" // a request that was sent is nowhere (refused, never queued) (`shots`)
+    | "unknown" // a clip's result is unknown (`shots`; `checking`: still asked about; `resends`: how many were sent again by themselves)
+    | "lost" // a request that was sent is nowhere (refused, never queued, or taken off the shot since) (`shots`)
+    | "download" // a clip was made, but its download failed twice: asking again is free, by hand (`shots`, `error`)
     | "paused" // the pictures still to come are held back by the program (`shots`, `error` is its reason)
     | "changed" // the shots, their seconds or the video model are not what was confirmed
     | "more" // the split gave more shots than was confirmed (`count`, `ceiling`)
@@ -133,6 +133,10 @@ export type AutoStop = {
   model?: ModelKind;
   count?: number;
   ceiling?: number;
+  /** "unknown": the program is still asking about at least one of these clips (it may be billed, and may still come). */
+  checking?: boolean;
+  /** "unknown": the most automatic resends any of these clips had. */
+  resends?: number;
 };
 
 /** What a run has sent so far (ids of shots; never sent again by the same run). */
@@ -141,6 +145,8 @@ export type AutoSent = {
   images: string[];
   picked: string[];
   clips: string[];
+  /** Shots whose finished clip was asked for again (the free download), once each. */
+  redownloads: string[];
   film: boolean;
 };
 
@@ -231,7 +237,14 @@ export const newRun = (
   print,
   budget: more.budget ?? openBudget(),
   token: more.token ?? "",
-  sent: { split: false, images: [], picked: [], clips: [], film: false },
+  sent: {
+    split: false,
+    images: [],
+    picked: [],
+    clips: [],
+    redownloads: [],
+    film: false,
+  },
   stop: null,
 });
 
@@ -245,6 +258,7 @@ export function withSent(run: AutoRun, add: Partial<AutoSent>): AutoRun {
       images: merge(run.sent.images, add.images),
       picked: merge(run.sent.picked, add.picked),
       clips: merge(run.sent.clips, add.clips),
+      redownloads: merge(run.sent.redownloads, add.redownloads),
       film: run.sent.film || !!add.film,
     },
   };
@@ -274,13 +288,41 @@ export type AutoShot = {
   clipsWaiting: boolean;
   /** The latest request of its clips failed / its result is unknown, and nothing has come of the shot since. */
   clipsFailed: boolean;
+  /** The result of its clips is unknown (the latest request, or any that is still asked about). */
   clipsUnknown: boolean;
+  /** Some attempt is still being asked about (free; it may be billed, and may still bring the clip): never sent again meanwhile. */
+  clipsChecking: boolean;
+  /** The clip was made and only its download failed: asking again is free, and it is the only thing ever done for the shot. */
+  clipsDownloadFailed: boolean;
+  /** How many times its latest clip request was sent again by the program itself. */
+  clipResends: number;
+  /** The request whose download is asked for again. */
+  clipDownload?: string;
   /** The request a retry takes the place of (the latest one, when it failed / its result is unknown): sent as `replaces`, as the manual 重试 does. */
   imageRetry?: string;
   clipRetry?: string;
   /** The program's words for the failure of its latest pictures / clips. */
   error?: string;
 };
+
+/**
+ * What one request of a clip stands at, as the program says it: being made (or done
+ * and not yet put on the shot, or not yet known to the program), only its download
+ * failed (free to ask again), still asked about after a result that is unknown or a
+ * failure (it may be billed and may still come: never sent again), failed, unknown.
+ */
+type ClipKind = "waiting" | "download" | "checking" | "failed" | "unknown";
+
+function clipKindOf(clips: Map<string, ClipState>, id: string): ClipKind {
+  const st = clips.get(id);
+  if (!st) return "waiting";
+  if (st.state === "failed" && st.stage === "downloadFailed") return "download";
+  if ((st.state === "failed" || st.state === "unknown") && st.watching)
+    return "checking";
+  if (st.state === "failed") return "failed";
+  if (st.state === "unknown") return "unknown";
+  return "waiting";
+}
 
 /** The shots of a script as the run sees them, in the order of the shots. */
 export function autoShotsOf(
@@ -294,23 +336,22 @@ export function autoShotsOf(
       const hasClip = (s.clips?.length ?? 0) > 0;
       const lastClip = s.clipRequests?.[s.clipRequests.length - 1];
       const lastImage = s.requests?.[s.requests.length - 1];
-      const clipsFailed = latestRequestFailed(
-        s.clipRequests,
-        hasClip,
-        (r) => clips.get(r)?.state === "failed",
-      );
-      const clipsUnknown = latestRequestFailed(
-        s.clipRequests,
-        hasClip,
-        (r) => clips.get(r)?.state === "unknown",
-      );
+      const kinds = (s.clipRequests ?? []).map((r) => clipKindOf(clips, r));
+      const lastKind = kinds[kinds.length - 1];
+      const clipsChecking = !hasClip && kinds.includes("checking");
+      const clipsFailed = !hasClip && !clipsChecking && lastKind === "failed";
+      const clipsUnknown =
+        !hasClip &&
+        (clipsChecking || lastKind === "unknown" || lastKind === "checking");
+      const clipsDownloadFailed =
+        !hasClip && !clipsChecking && lastKind === "download";
       const imagesFailed = latestRequestFailed(
         s.requests,
         (s.candidates?.length ?? 0) > 0,
         (r) => images.get(r)?.state === "failed",
       );
       const error =
-        (clipsFailed || clipsUnknown
+        (clipsFailed || clipsUnknown || clipsDownloadFailed
           ? lastClip && clips.get(lastClip)?.error
           : lastImage && images.get(lastImage)?.error) || undefined;
       // Open requests: one the program holds back (it says "waiting" and why) is not
@@ -335,19 +376,17 @@ export function autoShotsOf(
         imagesWaiting,
         imagesPaused:
           !imagesWaiting && held.length ? (held[0]?.paused ?? "") : "",
-        clipsWaiting:
-          !hasClip &&
-          (s.clipRequests ?? []).some((r) => {
-            const state = clips.get(r)?.state;
-            return (
-              stillMakingClip(clips, r) ||
-              (state !== "failed" && state !== "unknown")
-            );
-          }),
+        // Being made. A request whose result is unknown and still asked about is not
+        // "being made" (it can take a day): it is `clipsChecking`, and the run stops for it.
+        clipsWaiting: !hasClip && kinds.includes("waiting"),
         clipsFailed,
         clipsUnknown,
+        clipsChecking,
+        clipsDownloadFailed,
+        clipResends: (lastClip && clips.get(lastClip)?.resends) || 0,
+        ...(clipsDownloadFailed && lastClip ? { clipDownload: lastClip } : {}),
         ...(imagesFailed && lastImage ? { imageRetry: lastImage } : {}),
-        ...((clipsFailed || clipsUnknown) && lastClip
+        ...((clipsFailed || (clipsUnknown && !clipsChecking)) && lastClip
           ? { clipRetry: lastClip }
           : {}),
         ...(error ? { error } : {}),
@@ -449,6 +488,8 @@ export type AutoDecision =
   | { kind: "pick"; picks: { shot: string; asset: string }[] }
   /** Ask for clips for these shots (ids). */
   | { kind: "clips"; shots: string[]; replaces: Record<string, string> }
+  /** Ask for the download of these finished clips again (free: never a new clip), by shot id and request id. */
+  | { kind: "redownload"; requests: { shot: string; request: string }[] }
   /** The script has no 成片 card (it was deleted): make one. */
   | { kind: "filmCard" }
   | { kind: "film" }
@@ -556,7 +597,9 @@ export function decideAuto(i: AutoInput): AutoDecision {
     };
   }
 
-  // 生成片段 (a clip of this run that failed stops everything at once, as with the pictures)
+  // 生成片段. A clip of this run that failed, and any clip whose result is unknown
+  // (also when it is still being asked about: that can take a day, and it may be
+  // billed already), stops everything at once; the others are left alone.
   const clipFailedNow = i.shots.filter(
     (s) => s.clipsFailed && !s.hasClip && run.sent.clips.includes(s.id),
   );
@@ -567,24 +610,49 @@ export function decideAuto(i: AutoInput): AutoDecision {
       ...(why ? { error: why.error } : {}),
     });
   }
+  const clipUnknownNow = i.shots.filter(
+    (s) =>
+      s.clipsUnknown &&
+      !s.hasClip &&
+      (s.clipsChecking || run.sent.clips.includes(s.id)),
+  );
+  if (clipUnknownNow.length) {
+    const why = clipUnknownNow.find((s) => s.error);
+    return stop("unknown", {
+      shots: orders(clipUnknownNow),
+      resends: Math.max(...clipUnknownNow.map((s) => s.clipResends)),
+      ...(clipUnknownNow.some((s) => s.clipsChecking)
+        ? { checking: true }
+        : {}),
+      ...(why ? { error: why.error } : {}),
+    });
+  }
+  // A clip that was made and only its download failed: the clip is paid for, asking
+  // again is free. Once each; when that fails again too, it is the customer's (and
+  // never a new clip: that would be paid for twice and lose the one that was made).
+  const download = i.shots.filter((s) => s.clipsDownloadFailed && !s.hasClip);
+  if (download.length) {
+    const again = download.filter((s) => run.sent.redownloads.includes(s.id));
+    if (again.length) {
+      const why = again.find((s) => s.error);
+      return stop("download", {
+        shots: orders(again),
+        ...(why ? { error: why.error } : {}),
+      });
+    }
+    return {
+      kind: "redownload",
+      requests: download.flatMap((s) =>
+        s.clipDownload ? [{ shot: s.id, request: s.clipDownload }] : [],
+      ),
+    };
+  }
   if (i.shots.some((s) => s.clipsWaiting)) return { kind: "wait" };
   const noClip = i.shots.filter((s) => !s.hasClip);
   if (noClip.length) {
-    const sent = noClip.filter((s) => run.sent.clips.includes(s.id));
-    if (sent.length) {
-      const failed = sent.filter((s) => s.clipsFailed);
-      const unknown = sent.filter((s) => s.clipsUnknown);
-      const why = failed.length
-        ? "failed"
-        : unknown.length
-          ? "unknown"
-          : "lost";
-      const words = sent.find((s) => s.error);
-      return stop(why, {
-        shots: orders(sent),
-        ...(words ? { error: words.error } : {}),
-      });
-    }
+    // Sent by this run, not being made, no failure said: the request is nowhere.
+    const lost = noClip.filter((s) => run.sent.clips.includes(s.id));
+    if (lost.length) return stop("lost", { shots: orders(lost) });
     const allowed = run.budget.clips ?? run.budget.shots;
     if (allowed && noClip.some((s) => !allowed.includes(s.id)))
       return stop("changed");
@@ -695,16 +763,100 @@ export function inFlightSent(
     images: shots
       .filter((s) => s.imagesWaiting || s.imagesPaused)
       .map((s) => s.id),
-    clips: shots.filter((s) => s.clipsWaiting).map((s) => s.id),
+    // A clip that is still asked about is somebody's request that may be billed: not this run's to send again.
+    clips: shots
+      .filter((s) => s.clipsWaiting || s.clipsChecking)
+      .map((s) => s.id),
   };
 }
 
-/** The shots of the step a stop is at that are still being made (or held back): 继续 waits for them. */
-export function inFlightAt(shots: AutoShot[], at: AutoAt): number {
+/** What else is under way for a script, apart from its shots' pictures and clips. */
+export type AutoAlso = { split?: boolean; film?: boolean };
+
+/**
+ * What the step a stop is at still has under way (pictures, held back too; clips,
+ * also those still asked about; the split; the film): 继续 waits until it is over,
+ * or it would be sent a second time.
+ */
+export function inFlightAt(
+  shots: AutoShot[],
+  at: AutoAt,
+  also: AutoAlso = {},
+): number {
+  if (at === "split") return also.split ? 1 : 0;
+  if (at === "film") return also.film ? 1 : 0;
   if (at === "images")
     return shots.filter((s) => s.imagesWaiting || s.imagesPaused).length;
-  if (at === "clips") return shots.filter((s) => s.clipsWaiting).length;
-  return 0;
+  return shots.filter((s) => s.clipsWaiting || s.clipsChecking).length;
+}
+
+/**
+ * 继续 is not given while the step the run stopped at still has requests under
+ * way: the confirmation would count them again, and they would be sent twice.
+ */
+export function resumeBlocked(
+  run: AutoRun | undefined,
+  shots: AutoShot[],
+  also: AutoAlso = {},
+): boolean {
+  return !!run?.stop && inFlightAt(shots, run.stop.at, also) > 0;
+}
+
+/** A run of this script that goes on (not stopped): the ways to cut its shots again are shut meanwhile. */
+export const autoGoing = (run: AutoRun | undefined) => !!run && !run.stop;
+
+/** The run, stopped by an action of the run of `token`; the same run comes back for the action of any other (its answer is not heard). */
+export function stoppedBy(
+  run: AutoRun | undefined,
+  token: string,
+  stop: AutoStop,
+): AutoRun | undefined {
+  if (!run || run.token !== token) return run;
+  return stopped(run, stop);
+}
+
+/**
+ * A new run's start: nothing is carried over from an earlier run but what is being
+ * made at this moment (the customer's own work, or an earlier run's): that counts
+ * as sent, and when it fails the run stops and never sends it again by itself.
+ */
+export function beginRun(
+  ceiling: number,
+  print: string,
+  budget: AutoBudget,
+  token: string,
+  shots: AutoShot[],
+): AutoRun {
+  return withSent(
+    newRun(ceiling, print, { budget, token }),
+    inFlightSent(shots),
+  );
+}
+
+/** What an action that sends for a run answers when its question just before the request is no: nothing was sent, and nothing is said. */
+export const SEND_HALTED = "\u0000halted";
+
+/**
+ * The shots whose pictures / clips the confirmation does not count, because
+ * somebody's request for them is under way, held back or still asked about, or
+ * (clips) the clip was made and only its download is to be asked for again.
+ */
+export function waitingIds(shots: AutoShot[]): {
+  images: Set<string>;
+  clips: Set<string>;
+} {
+  return {
+    images: new Set(
+      shots.filter((s) => s.imagesWaiting || s.imagesPaused).map((s) => s.id),
+    ),
+    clips: new Set(
+      shots
+        .filter(
+          (s) => s.clipsWaiting || s.clipsChecking || s.clipsDownloadFailed,
+        )
+        .map((s) => s.id),
+    ),
+  };
 }
 
 /** What an earlier request that did not come left behind, for a confirmation to name (shot numbers). */
@@ -715,18 +867,25 @@ export type AutoRetries = {
   clips: number[];
   /** Clips whose latest request ended 结果未知: it may have been billed already. */
   unknown: number[];
+  /** Clips that were made and whose download failed: asked for again, free, and never made again. */
+  download: number[];
 };
 
 export function retriesNamed(shots: AutoShot[]): AutoRetries {
   const num = (list: AutoShot[]) => list.map((s) => s.order);
   return {
     images: num(shots.filter((s) => s.imagesFailed && !s.imagesWaiting)),
+    // (A clip that was made and only its download failed is never one of these: it is not sent again.)
     clips: num(
       shots.filter((s) => s.clipsFailed && !s.hasClip && !s.clipsWaiting),
     ),
     unknown: num(
-      shots.filter((s) => s.clipsUnknown && !s.hasClip && !s.clipsWaiting),
+      shots.filter(
+        (s) =>
+          s.clipsUnknown && !s.clipsChecking && !s.hasClip && !s.clipsWaiting,
+      ),
     ),
+    download: num(shots.filter((s) => s.clipsDownloadFailed && !s.hasClip)),
   };
 }
 

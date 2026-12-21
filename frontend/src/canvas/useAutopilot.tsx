@@ -52,6 +52,8 @@ import {
   autoShotsOf,
   autoViewOf,
   atOf,
+  autoGoing,
+  beginRun,
   budgetOf,
   clipEstimate,
   clipsBreach,
@@ -60,16 +62,19 @@ import {
   imageLineOf,
   imagesBreach,
   inFlightAt,
-  inFlightSent,
   learnShots,
   mayStillSend,
-  newRun,
   planEstimate,
+  resumeBlocked,
   retriesNamed,
+  SEND_HALTED,
   staleStop,
   stopped,
+  stoppedBy,
   videoLineOf,
+  waitingIds,
   withSent,
+  type AutoAlso,
   type AutoAt,
   type AutoBudget,
   type AutoCounts,
@@ -146,6 +151,8 @@ export type AutopilotDeps = {
     opts?: SubmitOptions,
   ) => Promise<string>;
   filmStart: (id: string, quiet?: boolean) => Promise<string>;
+  /** Asks the program for the download of a finished clip again (free) and looks the clips up again; the error's words ("" when none). */
+  redownload: (requestID: string) => Promise<string>;
   /** Goes to the 成片 card of a script (and makes one when it was deleted). */
   makeFilm: (scriptID: string) => void;
   announce: (text: string) => void;
@@ -204,6 +211,12 @@ export function useAutopilot(deps: AutopilotDeps) {
     (id: string, stop: AutoStop) => update(id, (r) => stopped(r, stop)),
     [update],
   );
+  /** A stop from an action of the run of `rid`: heard only if that is still the script's run. */
+  const stopRunOf = useCallback(
+    (id: string, rid: string, stop: AutoStop) =>
+      update(id, (r) => stoppedBy(r, rid, stop) ?? r),
+    [update],
+  );
   /** The run of this token is still the script's run, and it is not stopped. */
   const current = useCallback((id: string, rid: string) => {
     const r = runsRef.current.get(id);
@@ -251,12 +264,12 @@ export function useAutopilot(deps: AutopilotDeps) {
       busy.current.set(id, rid);
       run()
         .then((stop) => {
-          if (stop && current(id, rid)) stopRun(id, stop);
+          if (stop && current(id, rid)) stopRunOf(id, rid, stop);
         })
         .catch((e) => {
           // A stop pressed meanwhile (or another run) is the reason, not the error it caused.
           if (current(id, rid))
-            stopRun(id, {
+            stopRunOf(id, rid, {
               at,
               why: "refused",
               error: canvasErrorText(e),
@@ -267,7 +280,7 @@ export function useAutopilot(deps: AutopilotDeps) {
           if (mounted.current) setTick((n) => n + 1);
         });
     },
-    [current, stopRun],
+    [current, stopRunOf],
   );
 
   const step = useCallback(
@@ -289,10 +302,13 @@ export function useAutopilot(deps: AutopilotDeps) {
         if (staleStop(run, next)) drop(id);
         return;
       }
+      // The clips as the program said them last (this moment, not the last drawing: a
+      // free download that was just asked for must be seen as it is, or it would be
+      // taken for one that failed again).
       const shots = autoShotsOf(
         shotsOf(L.cards, id),
         L.imageStates,
-        L.clipStates,
+        L.clipStatesRef.current,
       );
       const filmCard = filmCardOf(L.cards, id);
       const lastFilm = filmCard?.films?.[filmCard.films.length - 1];
@@ -464,7 +480,22 @@ export function useAutopilot(deps: AutopilotDeps) {
               quiet: true,
               guard: () => alive(id, rid),
             });
-            if (err) return { at: "images", why: "refused", error: err };
+            // (Asked once more just before it went out, and the answer was no: nothing was sent, and nothing is said.)
+            if (err && err !== SEND_HALTED)
+              return { at: "images", why: "refused", error: err };
+          });
+          return;
+        case "redownload":
+          // Free: the clip is made and paid for; only its download is asked for again, once.
+          update(id, (r) =>
+            withSent(r, { redownloads: d.requests.map((x) => x.shot) }),
+          );
+          launch(id, rid, "clips", async () => {
+            for (const x of d.requests) {
+              if (!alive(id, rid)) return;
+              const err = await L.redownload(x.request);
+              if (err) return { at: "clips", why: "refused", error: err };
+            }
           });
           return;
         case "clips":
@@ -524,7 +555,8 @@ export function useAutopilot(deps: AutopilotDeps) {
               quiet: true,
               guard: () => alive(id, rid),
             });
-            if (err) return { at: "clips", why: "refused", error: err };
+            if (err && err !== SEND_HALTED)
+              return { at: "clips", why: "refused", error: err };
           });
           return;
         case "film":
@@ -558,6 +590,16 @@ export function useAutopilot(deps: AutopilotDeps) {
 
   // ---- the confirmation ----
 
+  /** What else is under way for a script (its split, its film): 继续 waits for that too. */
+  const alsoOf = useCallback((scriptID: string, next: NextStep): AutoAlso => {
+    const L = latest.current;
+    const card = filmCardOf(L.cards, scriptID);
+    return {
+      split: next.main.kind === "busy" && next.main.what === "split",
+      film: !!card && !!filmInProgress(card, L.filmStates),
+    };
+  }, []);
+
   /** Starts a new run (the customer confirmed): nothing of an earlier run is carried over but what is being made now. */
   const begin = useCallback(
     (
@@ -581,15 +623,22 @@ export function useAutopilot(deps: AutopilotDeps) {
       if (old && !old.stop) return;
       // Whatever is being made or held back at this moment is not this run's to send again:
       // if it fails the run stops (the confirmation did not count it).
-      const flying = inFlightSent(
-        autoShotsOf(shotsOf(L.cards, scriptID), L.imageStates, L.clipStates),
-      );
       const token = crypto.randomUUID();
       announced.current.set(scriptID, atOf(L.nextOf(now)));
       commit(
         new Map(runsRef.current).set(
           scriptID,
-          withSent(newRun(counts.shots, print, { budget, token }), flying),
+          beginRun(
+            counts.shots,
+            print,
+            budget,
+            token,
+            autoShotsOf(
+              shotsOf(L.cards, scriptID),
+              L.imageStates,
+              L.clipStates,
+            ),
+          ),
         ),
       );
       L.announce(tRef.current("canvas.auto.say.started"));
@@ -614,19 +663,11 @@ export function useAutopilot(deps: AutopilotDeps) {
         const shots = shotsOf(L.cards, scriptID);
         const seen = autoShotsOf(shots, L.imageStates, L.clipStates);
         // What the step it stopped at has under way is not sent again: it is waited for first.
-        if (earlier?.stop && inFlightAt(seen, earlier.stop.at) > 0) {
+        if (resumeBlocked(earlier, seen, alsoOf(scriptID, next))) {
           notice.current.info({ message: tt("canvas.auto.resume.waitInfo") });
           return;
         }
-        const waiting = {
-          images: new Set(
-            seen
-              .filter((s) => s.imagesWaiting || s.imagesPaused)
-              .map((s) => s.id),
-          ),
-          clips: new Set(seen.filter((s) => s.clipsWaiting).map((s) => s.id)),
-        };
-        const counts = autoCountsOf(script, next, shots, waiting);
+        const counts = autoCountsOf(script, next, shots, waitingIds(seen));
         if (counts.shots === 0) {
           notice.current.info({ message: tt("canvas.auto.nothing") });
           return;
@@ -757,7 +798,7 @@ export function useAutopilot(deps: AutopilotDeps) {
         asking.current = false;
       }
     },
-    [begin],
+    [alsoOf, begin],
   );
 
   /** 停下: nothing more is started; what is sent is left alone. */
@@ -784,10 +825,7 @@ export function useAutopilot(deps: AutopilotDeps) {
         ...(error ? { error } : {}),
       });
     },
-    going: (scriptID) => {
-      const r = runsRef.current.get(scriptID);
-      return !!r && !r.stop;
-    },
+    going: (scriptID) => autoGoing(runsRef.current.get(scriptID)),
   });
 
   /** What the card shows for this script (the same object while it says the same). */
@@ -804,6 +842,7 @@ export function useAutopilot(deps: AutopilotDeps) {
             deps.clipStates,
           ),
           run.stop.at,
+          alsoOf(script.id, next),
         )
       : 0;
     const v = autoViewOf(next, deps.models, run, inFlight);

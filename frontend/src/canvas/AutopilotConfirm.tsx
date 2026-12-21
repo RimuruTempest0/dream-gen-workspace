@@ -67,10 +67,11 @@ export function AutoConfirm({
   );
   // What an earlier request that did not come leaves: it is asked for again, as a new request, and said so with the shots.
   const sep = t("canvas.next.sep");
-  const again = retries ?? { images: [], clips: [], unknown: [] };
+  const again = retries ?? { images: [], clips: [], unknown: [], download: [] };
   const retryImages = counts.images > 0 && again.images.length > 0;
   const retryClips = counts.clips > 0 && again.clips.length > 0;
   const retryUnknown = counts.clips > 0 && again.unknown.length > 0;
+  const retryDownload = !counts.split && again.download.length > 0;
   return (
     <div className="auto-confirm" data-auto-confirm>
       <p>
@@ -184,7 +185,7 @@ export function AutoConfirm({
       <p>{t("canvas.auto.confirm.picks")}</p>
       <p>{t("canvas.auto.confirm.stopping")}</p>
       <p>{t("canvas.auto.keepOpen")}</p>
-      {(retryImages || retryClips || retryUnknown) && (
+      {(retryImages || retryClips || retryUnknown || retryDownload) && (
         <div data-auto-confirm-retry>
           {retryImages && (
             <p data-auto-confirm-retry-images>
@@ -198,6 +199,13 @@ export function AutoConfirm({
               {t("canvas.auto.confirm.retryClips", {
                 shots: again.clips.join(sep),
                 count: again.clips.length,
+              })}
+            </p>
+          )}
+          {retryDownload && (
+            <p data-auto-confirm-retry-download>
+              {t("canvas.auto.confirm.retryDownload", {
+                shots: again.download.join(sep),
               })}
             </p>
           )}

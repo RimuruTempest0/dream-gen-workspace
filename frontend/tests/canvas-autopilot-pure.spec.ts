@@ -12,8 +12,14 @@ import type {
 } from "../src/api";
 import {
   CLIP_MAX_SECONDS,
+  SEND_HALTED,
   atOf,
   autoCountsOf,
+  autoGoing,
+  beginRun,
+  stoppedBy,
+  resumeBlocked,
+  waitingIds,
   autoShotsOf,
   autoViewOf,
   clipEstimate,
@@ -442,7 +448,7 @@ test("生成片段 is never sent twice: failed, unknown or lost after sending st
   );
   expect(unknown).toEqual({
     kind: "stop",
-    stop: { at: "clips", why: "unknown", shots: [2] },
+    stop: { at: "clips", why: "unknown", shots: [2], resends: 2 },
   });
   // Sent, then forgotten (refused, never queued): lost.
   expect(decide(look([picked(3)], run(3, { clips: ["h3"] })))).toEqual({
@@ -603,8 +609,13 @@ test("the shots as the run sees them: waiting, failed, unknown, and the program'
   expect(by(3).clipsWaiting).toBe(true);
   expect(by(4)).toMatchObject({ clipsWaiting: false, clipsUnknown: true });
   expect(by(5)).toMatchObject({ clipsFailed: true, error: "拒绝" });
-  // A result that is unknown but still asked about counts as waiting, not as unknown.
-  expect(by(6).clipsWaiting).toBe(true);
+  // A result that is unknown but still asked about is not "being made" (that can take a day): it is checking, and unknown.
+  expect(by(6)).toMatchObject({
+    clipsWaiting: false,
+    clipsChecking: true,
+    clipsUnknown: true,
+    clipsFailed: false,
+  });
   // A shot with a clip is never a failure.
   const ok = autoShotsOf([clipped(1, { clipRequests: ["r5"] })], images, clips);
   expect(ok[0]).toMatchObject({ hasClip: true, clipsFailed: false });
@@ -1230,13 +1241,19 @@ test("the confirmation names the shots whose earlier request did not come, and t
     images,
     clips,
   );
-  expect(retriesNamed(seen)).toEqual({ images: [1], clips: [2], unknown: [3] });
+  expect(retriesNamed(seen)).toEqual({
+    images: [1],
+    clips: [2],
+    unknown: [3],
+    download: [],
+  });
   expect(
     retriesNamed(autoShotsOf([shot(1), picked(2)], new Map(), new Map())),
   ).toEqual({
     images: [],
     clips: [],
     unknown: [],
+    download: [],
   });
 });
 
@@ -1328,7 +1345,11 @@ test("the words: every 一键做成视频 sentence is in the five languages with
     ko: "결과를 알 수 없",
   };
   for (const l of langs) {
-    expect(all5[l]["canvas.auto.why.unknown"], l).toContain(unknown[l]);
+    for (const k of ["unknown", "unknownNoResend", "unknownChecking"])
+      expect(all5[l][`canvas.auto.why.${k}`], `${l} ${k}`).toContain(
+        unknown[l],
+      );
+    expect(all5[l]["canvas.auto.why.lostClip"], l).toBeTruthy();
     expect(all5[l]["canvas.auto.confirm.retryUnknown"], l).toBeTruthy();
   }
   expect(all5["zh-CN"]["canvas.auto.confirm.retryUnknown"]).toContain(
@@ -1337,4 +1358,345 @@ test("the words: every 一键做成视频 sentence is in the five languages with
   expect(all5["zh-CN"]["canvas.auto.why.unknown"]).not.toContain("不明");
   // The old sentence that named only the step is gone.
   expect(all5["zh-CN"]["canvas.auto.confirm.retry"]).toBeUndefined();
+});
+
+// ---- round 3: the clip states that spent money twice or hung --------------------------------
+
+const clipStates = (...list: ClipState[]) =>
+  new Map(list.map((c) => [c.requestID, c]));
+
+test("a clip whose download failed was made and paid for: it is never failed, never retried, never named as a paid retry", () => {
+  const clips = clipStates({
+    requestID: "r2",
+    state: "failed",
+    stage: "downloadFailed",
+    resends: 0,
+    error: "连接被重置",
+  });
+  const seen = autoShotsOf(
+    [picked(2, { clipRequests: ["r2"] })],
+    new Map(),
+    clips,
+  );
+  expect(seen[0]).toMatchObject({
+    clipsDownloadFailed: true,
+    clipsFailed: false,
+    clipsUnknown: false,
+    clipsWaiting: false,
+    clipDownload: "r2",
+    error: "连接被重置",
+  });
+  expect(seen[0].clipRetry).toBeUndefined();
+  // The confirmation names it as a free download, not as a retry that is billed again.
+  expect(retriesNamed(seen)).toEqual({
+    images: [],
+    clips: [],
+    unknown: [],
+    download: [2],
+  });
+  // And the confirmation does not count a clip for it (nothing is made for it).
+  expect([...waitingIds(seen).clips]).toEqual(["h2"]);
+  const counts = autoCountsOf(
+    script(),
+    nextStepOf(stepInput({ shots: [picked(1), picked(2)] })),
+    [picked(1), picked(2, { clipRequests: ["r2"] })],
+    waitingIds(seen),
+  );
+  expect(counts.ids.clips).toEqual(["h1"]);
+});
+
+test("a clip whose download failed: the run asks for the download again once (free), waits for it, and only then stops with its own reason; a paid request is never made for it", () => {
+  const clips = clipStates({
+    requestID: "r2",
+    state: "failed",
+    stage: "downloadFailed",
+    resends: 0,
+    error: "连接被重置",
+  });
+  const cards = [
+    picked(1, { clips: ["c1"] }),
+    picked(2, { clipRequests: ["r2"] }),
+  ];
+  const first = decide(
+    look(cards, run(2, { clips: ["h2"] }), {}, {}, { clips }),
+  );
+  expect(first).toEqual({
+    kind: "redownload",
+    requests: [{ shot: "h2", request: "r2" }],
+  });
+  // Also when it was not this run's request, and with other clips still being made.
+  const mixed = clipStates(
+    { requestID: "r2", state: "failed", stage: "downloadFailed", resends: 0 },
+    { requestID: "r3", state: "waiting", resends: 0 },
+  );
+  expect(
+    decide(
+      look(
+        [
+          picked(2, { clipRequests: ["r2"] }),
+          picked(3, { clipRequests: ["r3"] }),
+        ],
+        run(3, { clips: ["h3"] }),
+        {},
+        {},
+        { clips: mixed },
+      ),
+    ),
+  ).toMatchObject({ kind: "redownload" });
+  // It was asked for again (the program says it is downloading): waited for.
+  const again = clipStates({
+    requestID: "r2",
+    state: "waiting",
+    stage: "downloading",
+    resends: 0,
+  });
+  expect(
+    decide(
+      look(
+        cards,
+        run(2, { clips: ["h2"], redownloads: ["h2"] }),
+        {},
+        {},
+        {
+          clips: again,
+        },
+      ),
+    ),
+  ).toEqual({ kind: "wait" });
+  // And it failed again: its own reason, the shot named, never a new clip.
+  const stop = decide(
+    look(
+      cards,
+      run(2, { clips: ["h2"], redownloads: ["h2"] }),
+      {},
+      {},
+      { clips },
+    ),
+  );
+  expect(stop).toEqual({
+    kind: "stop",
+    stop: { at: "clips", why: "download", shots: [2], error: "连接被重置" },
+  });
+  // Whatever the run has or has not sent, no decision ever sends a clip request for that shot.
+  for (const sent of [[], ["h2"]])
+    for (const redownloads of [[], ["h2"]]) {
+      const d = decide(
+        look(cards, run(2, { clips: sent, redownloads }), {}, {}, { clips }),
+      );
+      expect(d.kind).not.toBe("clips");
+    }
+});
+
+test("a clip whose result is unknown but still asked about stops the run at once (it is not 'being made' for up to a day) and says it may be billed", () => {
+  const clips = clipStates(
+    {
+      requestID: "r1",
+      state: "unknown",
+      watching: true,
+      resends: 1,
+      error: "查询超时",
+    },
+    { requestID: "r2", state: "waiting", resends: 0 },
+  );
+  const cards = [
+    picked(1, { clipRequests: ["r1"] }),
+    picked(2, { clipRequests: ["r2"] }),
+  ];
+  // Another clip is being made, and this run sent both: the unknown one is not waited for.
+  expect(
+    decide(look(cards, run(2, { clips: ["h1", "h2"] }), {}, {}, { clips })),
+  ).toEqual({
+    kind: "stop",
+    stop: {
+      at: "clips",
+      why: "unknown",
+      shots: [1],
+      checking: true,
+      resends: 1,
+      error: "查询超时",
+    },
+  });
+  // Also when it is not this run's request: it is somebody's request that may be billed.
+  expect(
+    decide(look(cards, run(2, { clips: ["h2"] }), {}, {}, { clips })),
+  ).toMatchObject({ kind: "stop", stop: { why: "unknown", checking: true } });
+  // It still counts as under way for 继续 (and for a new run): nothing is sent twice.
+  const seen = autoShotsOf(cards, new Map(), clips);
+  expect(inFlightAt(seen, "clips")).toBe(2);
+  expect(inFlightSent(seen).clips).toEqual(["h1", "h2"]);
+  expect(retriesNamed(seen).unknown).toEqual([]);
+  expect(
+    resumeBlocked(stopped(run(), { at: "clips", why: "unknown" }), seen),
+  ).toBe(true);
+});
+
+test("an older attempt still asked about while the newest clearly failed is the same: checking, never a retry", () => {
+  const clips = clipStates({
+    requestID: "r1",
+    state: "failed",
+    watching: true,
+    resends: 1,
+    error: "拒绝",
+  });
+  const seen = autoShotsOf(
+    [picked(1, { clipRequests: ["r1"] })],
+    new Map(),
+    clips,
+  );
+  expect(seen[0]).toMatchObject({
+    clipsChecking: true,
+    clipsUnknown: true,
+    clipsFailed: false,
+    clipsWaiting: false,
+  });
+  expect(seen[0].clipRetry).toBeUndefined();
+  expect(
+    decide(
+      look([picked(1, { clipRequests: ["r1"] })], run(1), {}, {}, { clips }),
+    ),
+  ).toMatchObject({ kind: "stop", stop: { why: "unknown", checking: true } });
+});
+
+test("a failed clip and an unknown one are not told under one reason, and a shot that was sent and is nowhere is 'lost' on its own", () => {
+  const clips = clipStates(
+    { requestID: "r1", state: "unknown", resends: 0 },
+    { requestID: "r2", state: "failed", resends: 0, error: "拒绝" },
+  );
+  const cards = [
+    picked(1, { clipRequests: ["r1"] }),
+    picked(2, { clipRequests: ["r2"] }),
+    picked(3),
+  ];
+  // A final 结果未知 stops at once even while another clip of the run is still being made.
+  const withWaiting = new Map(clips).set("r4", {
+    requestID: "r4",
+    state: "waiting",
+    resends: 0,
+  });
+  const d = decide(
+    look(
+      [...cards, picked(4, { clipRequests: ["r4"] })],
+      run(4, { clips: ["h1", "h2", "h3", "h4"] }),
+      {},
+      {},
+      { clips: withWaiting },
+    ),
+  );
+  // The failure first, with only its own shot; the unknown one is said next time (it is still there).
+  expect(d).toEqual({
+    kind: "stop",
+    stop: { at: "clips", why: "failed", shots: [2], error: "拒绝" },
+  });
+  const onlyUnknown = decide(
+    look(
+      [cards[0], picked(3), picked(4, { clipRequests: ["r4"] })],
+      run(4, { clips: ["h1", "h3", "h4"] }),
+      {},
+      {},
+      { clips: withWaiting },
+    ),
+  );
+  expect(onlyUnknown).toEqual({
+    kind: "stop",
+    stop: { at: "clips", why: "unknown", shots: [1], resends: 0 },
+  });
+  // The shot that was sent and has nothing: lost, alone.
+  expect(decide(look([picked(3)], run(3, { clips: ["h3"] })))).toEqual({
+    kind: "stop",
+    stop: { at: "clips", why: "lost", shots: [3] },
+  });
+});
+
+test("继续 waits for a split that is still running and for a film that is still being made, as it does for pictures and clips", () => {
+  const stoppedAt = (at: "split" | "images" | "clips" | "film") =>
+    stopped(run(), { at, why: "user" });
+  expect(resumeBlocked(stoppedAt("split"), [], { split: true })).toBe(true);
+  expect(resumeBlocked(stoppedAt("split"), [], { split: false })).toBe(false);
+  expect(resumeBlocked(stoppedAt("film"), [], { film: true })).toBe(true);
+  expect(resumeBlocked(stoppedAt("film"), [], {})).toBe(false);
+  expect(inFlightAt([], "split", { split: true })).toBe(1);
+  // A running split does not block a stop that is at another step, and a run that goes is never "resumed".
+  expect(resumeBlocked(stoppedAt("images"), [], { split: true })).toBe(false);
+  expect(resumeBlocked(run(), [], { split: true })).toBe(false);
+  expect(resumeBlocked(undefined, [], { split: true })).toBe(false);
+});
+
+test("what the editor must not forget: a new run counts what is being made as sent, 继续 is refused while it is, a stale action is not heard, and the ways to cut again are shut while it goes", () => {
+  const images = new Map<string, ShotImageState>([
+    ["q1", { requestID: "q1", state: "waiting", assetIDs: [], failed: 0 }],
+    [
+      "q2",
+      {
+        requestID: "q2",
+        state: "waiting",
+        assetIDs: [],
+        failed: 0,
+        paused: "额度用完",
+      },
+    ],
+  ]);
+  const clips = clipStates({ requestID: "r3", state: "waiting", resends: 0 });
+  const seen = autoShotsOf(
+    [
+      shot(1, { requests: ["q1"] }),
+      shot(2, { requests: ["q2"] }),
+      picked(3, { clipRequests: ["r3"] }),
+    ],
+    images,
+    clips,
+  );
+  // beginRun: the new run starts with them as sent.
+  const r = beginRun(3, fingerprint(TEXT), openBudget(), "tok", seen);
+  expect(r.sent.images).toEqual(["h1", "h2"]);
+  expect(r.sent.clips).toEqual(["h3"]);
+  expect(r.token).toBe("tok");
+  expect(r.stop).toBeNull();
+  // Nothing in flight: nothing is carried.
+  expect(
+    beginRun(
+      3,
+      "p",
+      openBudget(),
+      "t",
+      autoShotsOf([shot(1)], new Map(), new Map()),
+    ).sent,
+  ).toEqual(newRun(3, "p").sent);
+  // The token: only the run that started an action hears its answer.
+  const stop = { at: "images", why: "failed" } as const;
+  expect(stoppedBy(r, "tok", stop)?.stop).toEqual(stop);
+  expect(stoppedBy(r, "other", stop)).toBe(r);
+  expect(stoppedBy(undefined, "tok", stop)).toBeUndefined();
+  // The first stop stays.
+  expect(
+    stoppedBy(stopped(r, { at: "split", why: "user" }), "tok", stop)?.stop?.why,
+  ).toBe("user");
+  // The ways to cut the shots again: shut while a run goes, open when it stopped or is not there.
+  expect(autoGoing(r)).toBe(true);
+  expect(autoGoing(stopped(r, { at: "images", why: "user" }))).toBe(false);
+  expect(autoGoing(undefined)).toBe(false);
+  // A guard that says no: the answer an action gives is the one that is not a refusal.
+  expect(typeof SEND_HALTED).toBe("string");
+  expect(SEND_HALTED).not.toBe("");
+});
+
+test("round 3 words: the stop that follows the download, the checking and the lost clip are in the five languages, 'changed' names the image model too, and 'unknown' says no resend when there was none", () => {
+  const all5 = canvasMessages as Record<string, Record<string, string>>;
+  const langs = ["zh-CN", "en", "vi", "ja", "ko"];
+  for (const k of [
+    "why.downloadFailed",
+    "why.unknownChecking",
+    "why.unknownNoResend",
+    "confirm.retryDownload",
+    "resume.waitSplit",
+    "resume.waitFilm",
+  ])
+    for (const l of langs)
+      expect(all5[l][`canvas.auto.${k}`], `${l} ${k}`).toBeTruthy();
+  expect(all5["zh-CN"]["canvas.auto.why.changed"]).toContain("图片模型");
+  expect(all5["zh-CN"]["canvas.auto.why.changed"]).toContain("视频模型");
+  expect(all5["zh-CN"]["canvas.auto.why.unknownNoResend"]).not.toContain(
+    "自动重发后",
+  );
+  expect(all5["zh-CN"]["canvas.auto.why.lostClip"]).not.toContain("没有发出");
+  expect(all5["zh-CN"]["canvas.auto.why.downloadFailed"]).toContain("不计费");
 });
