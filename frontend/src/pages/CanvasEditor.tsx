@@ -171,6 +171,11 @@ import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import { useCanvasProgress } from "../canvas/RailProgress";
 import {
+  useAutopilot,
+  type AutopilotApi,
+  type SubmitOptions,
+} from "../canvas/useAutopilot";
+import {
   DEFAULT_MUSIC_VOLUME,
   IMAGES_PER_REQUEST,
   MAX_CARDS,
@@ -781,6 +786,8 @@ function Editor({
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
   const toDismiss = useRef(new Set<string>());
   const [announcement, setAnnouncement] = useState("");
+  // 一键做成视频 (0.9.15): what the split result handler tells the driver.
+  const autoRef = useRef<AutopilotApi | null>(null);
   // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
   // tour is on screen (no tip appears then and none stays).
   const tourWalk = useCanvasTour(
@@ -1615,6 +1622,7 @@ function Editor({
           description: job.error,
           duration: 0,
         });
+        autoRef.current?.splitEnded(job.cardID, job.error ?? "");
         dismissSplit(job.id);
         continue;
       }
@@ -1622,6 +1630,7 @@ function Editor({
       const status = splitStatus(present, job);
       if (status === "gone") {
         notification.info({ message: t("canvas.split.gone") });
+        autoRef.current?.splitEnded(job.cardID, t("canvas.split.gone"));
         dismissSplit(job.id);
         continue;
       }
@@ -1637,6 +1646,10 @@ function Editor({
           message: t("canvas.split.cardsMax", { max: MAX_CARDS }),
           duration: 0,
         });
+        autoRef.current?.splitEnded(
+          job.cardID,
+          t("canvas.split.cardsMax", { max: MAX_CARDS }),
+        );
         continue;
       }
       // Only this script's cards change: whatever else was done meanwhile stays.
@@ -1925,8 +1938,26 @@ function Editor({
     };
   }, [requestKey, pollImages]);
 
+  // 一键做成视频 asks for a save right after it changed the card itself, when a
+  // save may just have begun on its own: it waits for that one to end instead of
+  // taking "saving" for a refusal (a failed or conflicting save is still one).
+  const savedPatiently = useCallback(async () => {
+    let end = await saverRef.current.flush();
+    for (let i = 0; i < 8 && (end === "saving" || end === "dirty"); i++) {
+      await new Promise((r) => window.setTimeout(r, 250));
+      end = await saverRef.current.flush();
+    }
+    return end;
+  }, []);
   const submitDraw = useCallback(
-    async (ids: string[], replaces: Record<string, string>) => {
+    // The first refusal's words come back ("" when none). `quiet`: no message of
+    // its own (一键做成视频 says it on its card); `guard` is asked just before the
+    // request goes out, and a no takes the requests back (停下 never starts more).
+    async (
+      ids: string[],
+      replaces: Record<string, string>,
+      opts?: SubmitOptions,
+    ): Promise<string> => {
       const reqs = ids.map((cardID) => ({
         cardID,
         requestID: crypto.randomUUID(),
@@ -1946,8 +1977,11 @@ function Editor({
         ),
       );
       try {
-        const end = await saverRef.current.flush();
+        const end = opts
+          ? await savedPatiently()
+          : await saverRef.current.flush();
         if (end !== "saved") throw new Error(t("canvas.images.notSaved"));
+        if (opts?.guard && !opts.guard()) throw new Error("stopped");
         const out = await call<ShotImageSubmitted[]>(
           "GenerateShotImages",
           initial.id,
@@ -1963,12 +1997,15 @@ function Editor({
               ),
             ),
           );
-          notification.error({
-            message: t("canvas.images.someFailed", { count: bad.length }),
-            description: bad[0].error,
-            duration: 0,
-          });
+          if (!opts?.quiet)
+            notification.error({
+              message: t("canvas.images.someFailed", { count: bad.length }),
+              description: bad[0].error,
+              duration: 0,
+            });
+          return bad[0].error ?? "";
         }
+        return "";
       } catch (e) {
         apply(mapAll(hist.current, (d) => forgetRequests(d, mine)));
         throw e;
@@ -2255,7 +2292,12 @@ function Editor({
   }, [clipKey, pollClips]);
 
   const submitClips = useCallback(
-    async (ids: string[], replaces: Record<string, string>, token: string) => {
+    async (
+      ids: string[],
+      replaces: Record<string, string>,
+      token: string,
+      opts?: SubmitOptions,
+    ): Promise<string> => {
       const reqs = ids.map((cardID) => ({
         cardID,
         requestID: crypto.randomUUID(),
@@ -2275,8 +2317,11 @@ function Editor({
         ),
       );
       try {
-        const end = await saverRef.current.flush();
+        const end = opts
+          ? await savedPatiently()
+          : await saverRef.current.flush();
         if (end !== "saved") throw new Error(t("canvas.clips.notSaved"));
+        if (opts?.guard && !opts.guard()) throw new Error("stopped");
         const out = await call<ClipSubmitted[]>(
           "GenerateClips",
           initial.id,
@@ -2293,12 +2338,15 @@ function Editor({
               ),
             ),
           );
-          notification.error({
-            message: t("canvas.clips.someFailed", { count: bad.length }),
-            description: bad[0].error,
-            duration: 0,
-          });
+          if (!opts?.quiet)
+            notification.error({
+              message: t("canvas.clips.someFailed", { count: bad.length }),
+              description: bad[0].error,
+              duration: 0,
+            });
+          return bad[0].error ?? "";
         }
+        return "";
       } catch (e) {
         apply(mapAll(hist.current, (d) => forgetClipRequests(d, mine)));
         throw e;
@@ -2717,17 +2765,20 @@ function Editor({
     [filmSet, notification, t],
   );
   const filmStart = useCallback(
-    async (id: string) => {
+    // The words of why no film was started come back ("" when one was); `quiet`
+    // leaves the message to 一键做成视频's card.
+    async (id: string, quiet = false): Promise<string> => {
       const card = hist.current.present.cards.find((c) => c.id === id);
-      if (!card || !isFilm(card)) return;
-      if (filmStarting.current.has(id)) return;
+      if (!card || !isFilm(card)) return "";
+      if (filmStarting.current.has(id)) return "";
       filmStarting.current.add(id);
       try {
         // The program makes the film from the canvas as saved.
         const end = await saverRef.current.flush();
         if (end !== "saved") {
-          notification.error({ message: t("canvas.clips.notSaved") });
-          return;
+          if (!quiet)
+            notification.error({ message: t("canvas.clips.notSaved") });
+          return t("canvas.clips.notSaved");
         }
         const state = await call<FilmState>("StartFilm", initial.id, id);
         const known = new Map(filmStatesRef.current).set(state.id, state);
@@ -2736,12 +2787,15 @@ function Editor({
         // The film is written on its card in every undo step.
         apply(mapAll(hist.current, (d) => addFilm(d, id, state.id, known)));
         setAnnouncement(t("canvas.film.say.started"));
+        return "";
       } catch (e) {
-        notification.error({
-          message: t("canvas.film.startFailed"),
-          description: canvasErrorText(e),
-          duration: 0,
-        });
+        if (!quiet)
+          notification.error({
+            message: t("canvas.film.startFailed"),
+            description: canvasErrorText(e),
+            duration: 0,
+          });
+        return canvasErrorText(e);
       } finally {
         filmStarting.current.delete(id);
       }
@@ -2825,6 +2879,7 @@ function Editor({
   );
 
   const handlers = useRef<CardOps>(null as unknown as CardOps);
+  const autoDrive = useRef<ReturnType<typeof useAutopilot> | null>(null);
   handlers.current = {
     startEdit,
     change: editChange,
@@ -2875,6 +2930,8 @@ function Editor({
     filmExport: (filmID, kind) => void filmExport(filmID, kind),
     filmReveal,
     filmDismiss,
+    autoStart: (id) => void autoDrive.current?.ask(id),
+    autoStop: (id) => autoDrive.current?.stop(id),
     pickLink,
     unlink: unlinkSlot,
     commitGroupTitle,
@@ -2907,6 +2964,8 @@ function Editor({
       filmExport: (...a) => handlers.current.filmExport(...a),
       filmReveal: (...a) => handlers.current.filmReveal(...a),
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
+      autoStart: (...a) => handlers.current.autoStart(...a),
+      autoStop: (...a) => handlers.current.autoStop(...a),
       pickLink: (...a) => handlers.current.pickLink(...a),
       unlink: (...a) => handlers.current.unlink(...a),
       commitGroupTitle: (...a) => handlers.current.commitGroupTitle(...a),
@@ -3977,6 +4036,34 @@ function Editor({
     infos.current.next.set(script.id, next);
     return next;
   };
+  // 一键做成视频 (0.9.15): the driver and what a script's card shows of it (the
+  // rules are autopilot.ts's; which script is on it is in-memory state, not the canvas).
+  const auto = useAutopilot({
+    canvasID: initial.id,
+    cards,
+    models,
+    hasFFmpeg,
+    imageStates,
+    clipStates,
+    filmStates,
+    imageMs,
+    license,
+    nextOf,
+    actions,
+    hist,
+    imageStatesRef,
+    clipStatesRef,
+    change,
+    flush: savedPatiently,
+    setSplits,
+    submitDraw,
+    submitClips,
+    filmStart,
+    makeFilm,
+    announce: setAnnouncement,
+  });
+  autoDrive.current = auto;
+  autoRef.current = auto.api;
   const keep = <T extends object>(
     cache: Map<string, T>,
     id: string,
@@ -3999,8 +4086,10 @@ function Editor({
     let film: FilmInfo | undefined;
     if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
+      const next = nextOf(c);
       script = keep(infos.current.script, c.id, {
-        next: nextOf(c),
+        next,
+        auto: auto.viewOf(c, next),
         no: scriptNo.get(c.id) ?? n,
         slot: slotInfo(c.id),
         split: splits.get(c.id),
