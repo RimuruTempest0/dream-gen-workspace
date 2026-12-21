@@ -277,6 +277,7 @@ export function TextField({
   locked,
   single,
   extra,
+  labelExtra,
 }: {
   id: string;
   field: Field;
@@ -298,6 +299,8 @@ export function TextField({
   single?: boolean;
   /** Something that goes at the end of the label's row (a button of its own). */
   extra?: ReactNode;
+  /** Something that goes on the label's line before the edit button (the 画风预设 of 人物与画风). */
+  labelExtra?: ReactNode;
 }) {
   const [draft, setDraft] = useState(value);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -335,6 +338,7 @@ export function TextField({
       <div className="doc-label">
         <span id={labelId}>{label}</span>
         {hint && <span className="doc-hint">{hint}</span>}
+        {labelExtra}
         {!editing && (
           <Button
             type="text"
