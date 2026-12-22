@@ -80,11 +80,19 @@ test("deriveSelectionBarActions returns empty list when nothing is selected", ()
   expect(deriveSelectionBarActions([], [])).toEqual([]);
 });
 
-test("deriveSelectionBarActions for single image offers generate, copy, delete", () => {
+test("deriveSelectionBarActions for single image offers view, save, generate, copy, delete", () => {
   const actions = deriveSelectionBarActions([img("i1")], []);
-  expect(actions.map((a) => a.id)).toEqual(["generate", "copy", "delete"]);
-  expect(actions[0].labelKey).toBe("canvas.generateImage");
-  expect(actions[2].danger).toBe(true);
+  expect(actions.map((a) => a.id)).toEqual([
+    "view",
+    "save",
+    "generate",
+    "copy",
+    "delete",
+  ]);
+  expect(actions[0].words).toBe(true);
+  expect(actions[1].words).toBe(true);
+  expect(actions[2].labelKey).toBe("canvas.generateImage");
+  expect(actions[4].danger).toBe(true);
 });
 
 test("deriveSelectionBarActions for 1 image + 1 script toggles character link and includes group and copy", () => {
@@ -144,10 +152,10 @@ test("deriveSelectionBarActions for single script offers copy and delete", () =>
   expect(actions.map((a) => a.id)).toEqual(["copy", "delete"]);
 });
 
-test("deriveSelectionBarActions for single shot or film offers delete only", () => {
-  expect(deriveSelectionBarActions([shot("sh1")], []).map((a) => a.id)).toEqual(
-    ["delete"],
-  );
+test("deriveSelectionBarActions for a shot without pictures or a film", () => {
+  const actions = deriveSelectionBarActions([shot("sh1")], []);
+  expect(actions.map((a) => a.id)).toEqual(["view", "delete"]);
+  expect(actions[0].offKey).toBe("canvas.viewer.none");
   expect(deriveSelectionBarActions([film("f1")], []).map((a) => a.id)).toEqual([
     "delete",
   ]);

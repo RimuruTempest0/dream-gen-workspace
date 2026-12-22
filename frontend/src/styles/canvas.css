@@ -695,6 +695,63 @@
   background: var(--soft);
   color: var(--text);
 }
+/* ---- 看大图 and 保存到电脑 (0.9.16) ---- */
+.canvas-selection-bar .ant-btn.has-words {
+  padding-inline: 10px;
+}
+.canvas-selection-bar .ant-btn[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+/* A candidate and its 看大图: the button lies over the picture's top corner,
+   so the card keeps its room for the pictures. */
+.doc-thumb-cell {
+  position: relative;
+  min-width: 0;
+}
+.doc-thumb-cell > .doc-thumb {
+  display: block;
+  width: 100%;
+}
+.doc-view-large {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  min-height: 24px;
+  max-width: calc(100% - 4px);
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.doc-view-large:hover {
+  background: var(--soft);
+}
+.doc-view-large:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* Four to a row the pictures are small: the middle of each stays free for
+   choosing. The bar's 看大图 is the full-size way to the same window. */
+.doc-thumbs.is-many .doc-view-large {
+  top: 0;
+  right: 0;
+  min-height: 18px;
+  padding: 0 3px;
+  font-size: 10px;
+}
+.viewer-size {
+  margin-bottom: 0;
+}
+.canvas-viewer-choose[aria-disabled="true"] {
+  cursor: default;
+}
 @media (prefers-reduced-motion: reduce) {
   .canvas-toolbar-btn,
   .canvas-selection-bar,

@@ -1,0 +1,33 @@
+// Which pictures of a card can be looked at large and saved (0.9.16): an image
+// card's own picture, or a shot's 候选图. A picture still being made, failed or
+// 结果未知 is not among the candidates, so there is nothing of it to view.
+import type { CanvasCard, CanvasShotCard } from "../api";
+import { needsPick } from "./nextStep";
+import { chosenOf } from "./script";
+
+/** The pictures 看大图 walks through, in the order the card shows them. */
+export function picturesOf(card: CanvasCard): string[] {
+  if (card.kind === "image") return [card.assetID];
+  if (card.kind === "shot") return card.candidates ?? [];
+  return [];
+}
+
+/** The picture 看大图 opens at from the selection bar ("" when there is none). */
+export function firstViewOf(card: CanvasCard): string {
+  if (card.kind === "shot") return chosenOf(card);
+  return picturesOf(card)[0] ?? "";
+}
+
+/**
+ * The one picture 保存到电脑 on the selection bar means: none while a shot is
+ * still waiting for its pick (the viewer saves whichever is shown).
+ */
+export function savableOf(card: CanvasCard): string {
+  if (card.kind === "shot" && needsPick(card)) return "";
+  return firstViewOf(card);
+}
+
+/** Whether the card marks this picture as the chosen one. */
+export function shownChosen(card: CanvasShotCard, assetID: string) {
+  return !needsPick(card) && chosenOf(card) === assetID;
+}

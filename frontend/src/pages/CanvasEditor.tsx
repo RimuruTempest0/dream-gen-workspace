@@ -132,6 +132,7 @@ import {
   type ClipboardPayload,
 } from "../canvas/clipboard";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
+import { useCardViewer } from "../canvas/CardViewer";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
@@ -1550,6 +1551,13 @@ function Editor({
     },
     [change],
   );
+  // 看大图 / 保存到电脑 (0.9.16).
+  const viewer = useCardViewer({
+    cards: doc.cards,
+    choose,
+    splitting: isSplitting,
+    root,
+  });
 
   // `middle`: the card itself is in the middle of what the window shows (the
   // entry of an empty canvas); otherwise it sits to the left with room for its
@@ -2981,6 +2989,7 @@ function Editor({
     draw: (id, replaces) =>
       void askDraw([id], replaces ? { [id]: replaces } : {}),
     choose,
+    view: viewer.open,
     makeClip: (id, replaces) =>
       void askClips([id], replaces ? { [id]: replaces } : {}),
     makeClips: (scriptID) => {
@@ -3026,6 +3035,7 @@ function Editor({
       focusShot: (...a) => handlers.current.focusShot(...a),
       draw: (...a) => handlers.current.draw(...a),
       choose: (...a) => handlers.current.choose(...a),
+      view: (...a) => handlers.current.view(...a),
       makeClip: (...a) => handlers.current.makeClip(...a),
       makeClips: (...a) => handlers.current.makeClips(...a),
       chooseClip: (...a) => handlers.current.chooseClip(...a),
@@ -3160,6 +3170,12 @@ function Editor({
   const handleSelectionBarAction = useCallback(
     (actionId: SelectionBarActionId) => {
       switch (actionId) {
+        case "view":
+          viewer.open(selectedCards[0].id);
+          break;
+        case "save":
+          viewer.save(selectedCards[0].id);
+          break;
         case "generate":
           void openGenerate();
           break;
@@ -3191,6 +3207,7 @@ function Editor({
       selectedCards,
       startEdit,
       toggleLink,
+      viewer,
     ],
   );
 
@@ -4751,6 +4768,7 @@ function Editor({
           announce={setAnnouncement}
         />
       </div>
+      {viewer.element}
       <SelectionAnnouncement
         count={selected.size}
         holding={gesturing === "box"}

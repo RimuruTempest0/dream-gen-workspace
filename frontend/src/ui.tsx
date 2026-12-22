@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   type ReactNode,
@@ -922,11 +923,14 @@ function ViewerImage({
   alt,
   title,
   onClick,
+  onSize,
 }: {
   id: string;
   alt: string;
   title: string;
   onClick: () => void;
+  /** The real pixel size of the original, once it has loaded. */
+  onSize: (width: number, height: number) => void;
 }) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const { url, failed, retry } = useImageRetry(mediaURL(id, "full"), () =>
@@ -949,7 +953,10 @@ function ViewerImage({
           title={title}
           hidden={state === "loading"}
           decoding="async"
-          onLoad={() => setState("ready")}
+          onLoad={(e) => {
+            setState("ready");
+            onSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
+          }}
           onError={failed}
           onClick={onClick}
         />
@@ -966,17 +973,36 @@ export function ImageViewer({
   onIndex,
   onClose,
   actions,
+  sizeText,
+  getContainer,
+  afterClose,
 }: {
   items: ViewerItem[];
   index: number | null;
   onIndex: (index: number) => void;
   onClose: () => void;
   actions?: (item: ViewerItem) => ReactNode;
+  /** When given, the original's pixel size is stated under it. */
+  sizeText?: (width: number, height: number) => string;
+  getContainer?: () => HTMLElement;
+  /** After the window has gone (focus back to what opened it). */
+  afterClose?: () => void;
 }) {
   const open = index !== null && index >= 0 && index < items.length;
   const item = open ? items[index] : undefined;
   const [actual, setActual] = useState(false);
   useEffect(() => setActual(false), [item?.assetID]);
+  const [size, setSize] = useState({ id: "", w: 0, h: 0 });
+  // Previous / next going grey at an end would drop the keyboard out of the
+  // window: it moves to the other one.
+  const prev = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (index === 0 && at === prev.current) next.current?.focus();
+    else if (index === items.length - 1 && at === next.current)
+      prev.current?.focus();
+  }, [index, items.length]);
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
@@ -1003,6 +1029,8 @@ export function ImageViewer({
       width="min(1200px, 94vw)"
       centered
       destroyOnHidden
+      getContainer={getContainer}
+      afterClose={afterClose}
       footer={
         item && (
           <div className="viewer-footer">
@@ -1010,12 +1038,14 @@ export function ImageViewer({
             {items.length > 1 && (
               <Space>
                 <Button
+                  ref={prev}
                   disabled={index === 0}
                   onClick={() => onIndex(index! - 1)}
                 >
                   {t("ui.viewer.prev")}
                 </Button>
                 <Button
+                  ref={next}
                   disabled={index === items.length - 1}
                   onClick={() => onIndex(index! + 1)}
                 >
@@ -1039,9 +1069,18 @@ export function ImageViewer({
             alt={item.label || t("ui.viewer.image")}
             title={t(actual ? "ui.viewer.fit" : "ui.viewer.actual")}
             onClick={() => setActual((v) => !v)}
+            onSize={(w, h) => setSize({ id: item.assetID, w, h })}
           />
         )}
       </div>
+      {sizeText && (
+        // The line keeps its place while the next picture loads.
+        <p className="hint viewer-size" role="status">
+          {item && size.id === item.assetID && size.w > 0
+            ? sizeText(size.w, size.h)
+            : "\u00a0"}
+        </p>
+      )}
       <p className="hint">
         {t(items.length > 1 ? "ui.viewer.hintMany" : "ui.viewer.hint")}
       </p>

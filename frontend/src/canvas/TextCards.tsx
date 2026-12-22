@@ -73,6 +73,8 @@ export type CardOps = {
   focusShot: (scriptID: string, order: number) => void;
   draw: (id: string, replaces?: string) => void;
   choose: (id: string, assetID: string) => void;
+  /** 看大图 of a picture (0.9.16); focus returns to `from` when it closes. */
+  view: (id: string, assetID: string, from: HTMLElement) => void;
   // 角色图 and 参考图 slots (0.9.6)
   pickLink: (id: string) => void;
   unlink: (linkID: string) => void;
@@ -826,29 +828,39 @@ export const ShotDoc = memo(function ShotDoc({
           data-nodrag
         >
           {candidates.map((id, i) => (
-            <button
-              key={id}
-              type="button"
-              className={`doc-thumb${id === chosen ? " is-chosen" : ""}`}
-              aria-pressed={id === chosen}
-              aria-label={
-                t("canvas.shot.candidate", { n: i + 1 }) +
-                (id === chosen ? `, ${t("canvas.shot.chosen")}` : "")
-              }
-              tabIndex={tab}
-              disabled={splitting}
-              onClick={() => ops.choose(card.id, id)}
-            >
-              <CanvasImage assetID={id} tier={image} />
-              {id === chosen && (
-                <span className="doc-chosen" aria-hidden="true">
-                  <CheckOutlined />
-                  <span className="doc-chosen-text">
-                    {t("canvas.shot.chosen")}
+            <div className="doc-thumb-cell" key={id}>
+              <button
+                type="button"
+                className={`doc-thumb${id === chosen ? " is-chosen" : ""}`}
+                aria-pressed={id === chosen}
+                aria-label={
+                  t("canvas.shot.candidate", { n: i + 1 }) +
+                  (id === chosen ? `, ${t("canvas.shot.chosen")}` : "")
+                }
+                tabIndex={tab}
+                disabled={splitting}
+                onClick={() => ops.choose(card.id, id)}
+              >
+                <CanvasImage assetID={id} tier={image} />
+                {id === chosen && (
+                  <span className="doc-chosen" aria-hidden="true">
+                    <CheckOutlined />
+                    <span className="doc-chosen-text">
+                      {t("canvas.shot.chosen")}
+                    </span>
                   </span>
-                </span>
-              )}
-            </button>
+                )}
+              </button>
+              <button
+                type="button"
+                className="doc-view-large"
+                aria-label={t("canvas.viewer.viewNth", { n: i + 1 })}
+                tabIndex={tab}
+                onClick={(e) => ops.view(card.id, id, e.currentTarget)}
+              >
+                {t("canvas.viewer.view")}
+              </button>
+            </div>
           ))}
           {waiting.map((r) => (
             <div className="doc-thumb is-waiting" key={r.id}>

@@ -4,8 +4,11 @@ import type { MessageKey } from "../i18n";
 import { isCopyableCard } from "./clipboard";
 import { boundsOf, type Rect, type Size, type View } from "./geometry";
 import { linkBetween } from "./script";
+import { firstViewOf, savableOf } from "./viewer";
 
 export type SelectionBarActionId =
+  | "view"
+  | "save"
   | "generate"
   | "link"
   | "rename"
@@ -15,6 +18,8 @@ export type SelectionBarActionId =
   | "delete";
 
 export type SelectionBarIcon =
+  | "view"
+  | "save"
   | "generate"
   | "link"
   | "unlink"
@@ -30,6 +35,10 @@ export type SelectionBarAction = {
   icon: SelectionBarIcon;
   danger?: boolean;
   active?: boolean;
+  /** The words are on the button, not only in its tooltip. */
+  words?: boolean;
+  /** Why it cannot be used now; it stays in the Tab order and says so. */
+  offKey?: MessageKey;
 };
 
 export type SelectionBarPosition = {
@@ -60,6 +69,27 @@ const COPY_ACTION: SelectionBarAction = {
   icon: "copy",
 };
 
+const VIEW_ACTION: SelectionBarAction = {
+  id: "view",
+  labelKey: "canvas.viewer.view",
+  icon: "view",
+  words: true,
+};
+
+const SAVE_ACTION: SelectionBarAction = {
+  id: "save",
+  labelKey: "canvas.viewer.save",
+  icon: "save",
+  words: true,
+};
+
+/** 看大图 and 保存到电脑 for one card (0.9.16; see viewer.ts). */
+function pictureActions(card: CanvasCard): SelectionBarAction[] {
+  if (!firstViewOf(card))
+    return [{ ...VIEW_ACTION, offKey: "canvas.viewer.none" }];
+  return savableOf(card) ? [VIEW_ACTION, SAVE_ACTION] : [VIEW_ACTION];
+}
+
 /**
  * Derives the contextual action list for the current selection and existing links.
  */
@@ -75,6 +105,7 @@ export function deriveSelectionBarActions(
     switch (card.kind) {
       case "image":
         return [
+          ...pictureActions(card),
           {
             id: "generate",
             labelKey: "canvas.generateImage",
@@ -99,6 +130,7 @@ export function deriveSelectionBarActions(
       case "script":
         return [COPY_ACTION, DELETE_ACTION];
       case "shot":
+        return [...pictureActions(card), DELETE_ACTION];
       case "film":
         return [DELETE_ACTION];
     }
