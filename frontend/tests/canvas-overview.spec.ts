@@ -374,7 +374,10 @@ test("at 100% the cards are full cards, and zooming out shows a face on each kin
   ).toHaveCount(1);
   // Nothing of the full cards is drawn underneath: no step list, no buttons, no fields.
   await expect(page.locator(".canvas-card.is-face .doc")).toHaveCount(0);
-  await expect(page.locator(".canvas-card.is-face button")).toHaveCount(0);
+  // The link handle is not part of the full card: a face can be linked too.
+  await expect(
+    page.locator(".canvas-card.is-face button:not([data-link-handle])"),
+  ).toHaveCount(0);
   await expect(
     page.locator(".canvas-card.is-face :is(input, textarea, select, video)"),
   ).toHaveCount(0);
