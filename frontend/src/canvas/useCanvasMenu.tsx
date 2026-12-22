@@ -4,6 +4,7 @@
 // (useCanvasKeyboard). The listeners are native, on the editor: the browser's
 // own menu does not appear on the canvas, but stays in text fields.
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -26,7 +27,7 @@ import type { CanvasCard, CanvasLink } from "../api";
 import { useI18n } from "../i18n";
 import type { CanvasPoint } from "./addCard";
 import { selectionBarIcon } from "./CanvasSelectionBar";
-import type { View } from "./geometry";
+import { DRAG_SLOP, type View } from "./geometry";
 import {
   addMenuItems,
   isBlankDoubleClick,
@@ -42,10 +43,18 @@ import type { AddCardOptions, NewCard } from "./useAddCards";
 export type AddMenuRequest = {
   /** The canvas point (canvas units): the menu is drawn there, the card put there. */
   at: CanvasPoint;
-  /** The new card is linked with this one, when the two go together. */
+  /**
+   * The new card is linked with this one, when the two go together. 生成图片
+   * ignores it and a 分组 is linked to nothing: leave both out of `kinds`.
+   */
   linkFrom?: string;
   /** Only these kinds (all of them when left out; none: no menu). */
   kinds?: ReadonlyArray<AddKind>;
+  /**
+   * Called once when this menu has gone: true when an item was chosen (a
+   * window it opens may still be cancelled), false when it was closed without.
+   */
+  onClose?: (chosen: boolean) => void;
 };
 
 type OpenMenu =
@@ -79,6 +88,7 @@ export function useCanvasMenu({
   select,
   blocked,
   busy,
+  stopGlide,
   addCard,
   onCardAction,
 }: {
@@ -93,6 +103,8 @@ export function useCanvasMenu({
   select: (next: Set<string>) => void;
   /** No menu now: a window, the 新手指引, the save conflict or a drag has the floor. */
   blocked: () => boolean;
+  /** A zoom under way stops where it is: the menu's point stays put. */
+  stopGlide: () => void;
   /** An import or another transfer is under way. */
   busy: boolean;
   addCard: (what: NewCard, opts?: AddCardOptions) => unknown;
@@ -104,7 +116,13 @@ export function useCanvasMenu({
   // Where the keyboard was when the menu opened, and goes back to.
   const origin = useRef<HTMLElement | null>(null);
 
+  // The open menu's `onClose`, until it has been told.
+  const closing = useRef<AddMenuRequest["onClose"]>(undefined);
   const show = (next: OpenMenu) => {
+    const before = closing.current;
+    closing.current = next.type === "add" ? next.onClose : undefined;
+    before?.(false);
+    stopGlide();
     const at = document.activeElement;
     if (!box.current?.contains(at))
       origin.current =
@@ -115,18 +133,24 @@ export function useCanvasMenu({
     const el = origin.current;
     (el?.isConnected ? el : stage.current)?.focus({ preventScroll: true });
   };
-  const close = () => {
-    focusBack();
+  /** The menu goes; a focus still in it goes back to where it came from. */
+  const dismiss = (chosen = false) => {
+    const done = closing.current;
+    // First: moving the focus comes back here, through the menu's blur.
+    closing.current = undefined;
+    if (box.current?.contains(document.activeElement)) focusBack();
     setMenu(null);
+    done?.(chosen);
   };
 
-  /** The add menu at a canvas point. */
+  /** The add menu at a canvas point; false when there is none now. */
   const openAdd = (request: AddMenuRequest) => {
-    if (blocked() || !addMenuItems(request.kinds).length) return;
+    if (blocked() || !addMenuItems(request.kinds).length) return false;
     // With cards selected, 分组 would wrap them and 生成图片 would take their
     // pictures: what is added from here is new, so nothing stays selected.
     if (live.current.selected.size) select(new Set());
     show({ type: "add", ...request });
+    return true;
   };
   const openCard = (id: string, x: number, y: number) => {
     let ids = live.current.selected;
@@ -149,7 +173,10 @@ export function useCanvasMenu({
       [...live.current.selected][0];
     const r = stage.current.getBoundingClientRect();
     const middle = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    if (!id) return openAdd({ at: pointAt(middle.x, middle.y) });
+    if (!id) {
+      openAdd({ at: pointAt(middle.x, middle.y) });
+      return;
+    }
     // By the card; a card out of view has its menu in the middle.
     const c = cardEls.current.get(id)?.getBoundingClientRect();
     const seen =
@@ -165,8 +192,8 @@ export function useCanvasMenu({
     );
   };
 
-  const api = useRef({ openAdd, openCard, pointAt, blocked });
-  api.current = { openAdd, openCard, pointAt, blocked };
+  const api = useRef({ openAdd, openCard, pointAt, blocked, dismiss });
+  api.current = { openAdd, openCard, pointAt, blocked, dismiss };
 
   useEffect(() => {
     const el = root.current;
@@ -187,7 +214,19 @@ export function useCanvasMenu({
     };
     // (The press captures the pointer, so the double click's own target says
     // nothing: what was under the two presses counts.)
+    // A press that moved as far as a drag does is no half of a double click.
+    const move = (e: PointerEvent) => {
+      const press = presses[presses.length - 1];
+      if (
+        press &&
+        e.buttons & 1 &&
+        Math.hypot(e.clientX - press.x, e.clientY - press.y) >= DRAG_SLOP
+      )
+        press.blank = false;
+    };
     const double = (e: MouseEvent) => {
+      // Shift is for selecting (box select).
+      if (e.shiftKey) return;
       const end = { x: e.clientX, y: e.clientY };
       if (e.button !== 0 || !isBlankDoubleClick(presses, end)) return;
       presses = [];
@@ -208,10 +247,12 @@ export function useCanvasMenu({
         api.current.openAdd({ at: api.current.pointAt(e.clientX, e.clientY) });
     };
     el.addEventListener("pointerdown", down, true);
+    el.addEventListener("pointermove", move, true);
     el.addEventListener("dblclick", double);
     el.addEventListener("contextmenu", context);
     return () => {
       el.removeEventListener("pointerdown", down, true);
+      el.removeEventListener("pointermove", move, true);
       el.removeEventListener("dblclick", double);
       el.removeEventListener("contextmenu", context);
     };
@@ -222,17 +263,19 @@ export function useCanvasMenu({
   const open = menu !== null;
   useEffect(() => {
     if (!open) return;
+    const gone = () => api.current.dismiss();
     const outside = (e: Event) => {
-      if (!box.current?.contains(e.target as Node)) setMenu(null);
+      if (!box.current?.contains(e.target as Node)) gone();
     };
-    const gone = () => setMenu(null);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("wheel", outside, true);
     window.addEventListener("resize", gone);
+    window.addEventListener("blur", gone);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("wheel", outside, true);
       window.removeEventListener("resize", gone);
+      window.removeEventListener("blur", gone);
     };
   }, [open]);
 
@@ -244,8 +287,8 @@ export function useCanvasMenu({
       (menu.type === "card" &&
         menu.ids !==
           idsKey(cards.flatMap((c) => (selected.has(c.id) ? [c.id] : [])))));
-  useEffect(() => {
-    if (stale) setMenu(null);
+  useLayoutEffect(() => {
+    if (stale) api.current.dismiss();
   }, [stale]);
 
   // Placed and focused as soon as it is in the page.
@@ -269,16 +312,30 @@ export function useCanvasMenu({
     );
     el.style.left = `${spot.x}px`;
     el.style.top = `${spot.y}px`;
-    el.querySelector<HTMLElement>(
-      '[role="menuitem"]:not([aria-disabled="true"])',
-    )?.focus({ preventScroll: true });
+    // The first that can be used; with none, the first: Esc still works there.
+    const first =
+      el.querySelector<HTMLElement>(
+        '[role="menuitem"]:not(.canvas-menu-is-off)',
+      ) ?? el.querySelector<HTMLElement>('[role="menuitem"]');
+    first?.focus({ preventScroll: true });
   }, [menu]);
+
+  // antd's `disabled` would take an off item out of the arrow keys' way, and its
+  // reason with it: the item stays, says aria-disabled itself and does nothing.
+  useLayoutEffect(() => {
+    for (const item of box.current?.querySelectorAll('[role="menuitem"]') ?? [])
+      if (item.classList.contains("canvas-menu-is-off"))
+        item.setAttribute("aria-disabled", "true");
+      else item.removeAttribute("aria-disabled");
+  });
 
   const run = (key: string) => {
     if (!menu) return;
+    const item = box.current?.querySelector(`[data-menu-key="${key}"]`);
+    if (item?.closest(".canvas-menu-is-off")) return;
     // Back first: a window that opens remembers where to return to, and a text
     // that opens for typing takes the focus after this.
-    close();
+    dismiss(true);
     if (menu.type === "card") onCardAction(key as SelectionBarActionId);
     else
       addCard({ kind: key as AddKind } as NewCard, {
@@ -296,15 +353,15 @@ export function useCanvasMenu({
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      close();
+      dismiss();
     } else if (e.key === "Tab") {
       // On from where the menu was opened.
-      close();
+      dismiss();
     } else if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       // (The default, so no newline lands in the text that opens.)
       const item = (e.target as HTMLElement).closest<HTMLElement>(
-        '[role="menuitem"]:not([aria-disabled="true"])',
+        '[role="menuitem"]',
       );
       if (!e.repeat) item?.click();
     } else return;
@@ -312,41 +369,53 @@ export function useCanvasMenu({
   };
 
   let element: ReactNode = null;
-  if (menu && !stale) {
+  if (menu) {
+    // An item that is off says why under its name, and so in its name too
+    // (antd puts a tooltip id of its own in `aria-describedby`).
+    const entry = (
+      key: string,
+      name: string,
+      icon: ReactNode,
+      off: string,
+      danger = false,
+    ) => ({
+      key,
+      icon,
+      danger,
+      className: off ? "canvas-menu-is-off" : undefined,
+      label: (
+        <span data-menu-key={key}>
+          {name}
+          {off && <span className="canvas-menu-off">{off}</span>}
+        </span>
+      ),
+    });
     const items =
       menu.type === "add"
         ? addMenuItems(menu.kinds).map(({ kind, labelKey }) => {
             const Icon = ICONS[kind];
-            return {
-              key: kind,
-              label: t(labelKey),
-              icon: (
-                <span className="anticon">
-                  <Icon size={14} aria-hidden="true" />
-                </span>
-              ),
-              disabled: kind === "import" && busy,
-              danger: false,
-            };
+            return entry(
+              kind,
+              t(labelKey),
+              <span className="anticon">
+                <Icon size={14} aria-hidden="true" />
+              </span>,
+              kind === "import" && busy ? t("canvas.menu.busy") : "",
+            );
           })
         : deriveSelectionBarActions(
             cards.filter((c) => selected.has(c.id)),
             links,
-          ).map((a) => ({
-            key: a.id,
-            // Off on the bar is off here, with the same reason under its name.
-            label: a.offKey ? (
-              <>
-                {t(a.labelKey)}
-                <span className="canvas-menu-off">{t(a.offKey)}</span>
-              </>
-            ) : (
-              t(a.labelKey)
+          ).map((a) =>
+            // Off on the bar is off here, for the same reason.
+            entry(
+              a.id,
+              t(a.labelKey),
+              selectionBarIcon(a.icon),
+              a.offKey ? t(a.offKey) : "",
+              !!a.danger,
             ),
-            icon: selectionBarIcon(a.icon),
-            disabled: !!a.offKey,
-            danger: !!a.danger,
-          }));
+          );
     element = (
       <div
         ref={box}
@@ -356,7 +425,7 @@ export function useCanvasMenu({
         onKeyDownCapture={onKey}
         onKeyDown={(e) => e.stopPropagation()}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null);
+          if (!e.currentTarget.contains(e.relatedTarget)) dismiss();
         }}
       >
         <Menu
@@ -379,5 +448,14 @@ export function useCanvasMenu({
     );
   }
 
-  return { element, open: !!element, openAdd, openFromKeyboard };
+  return {
+    element,
+    open: !!menu,
+    // The same function for good: a caller may keep it.
+    openAdd: useCallback(
+      (request: AddMenuRequest) => api.current.openAdd(request),
+      [],
+    ),
+    openFromKeyboard,
+  };
 }

@@ -13,6 +13,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { openAdjust, openStep } from "./script-card";
 
 test.describe.configure({ mode: "serial" });
 
@@ -74,7 +75,10 @@ const IMAGE_CARDS = [0, 1].map((i) => ({
 }));
 
 /** The canvas with these cards (the two image cards), opened afresh. */
-async function reset(more: unknown[] = []) {
+async function reset(
+  more: unknown[] = [],
+  opts: { k?: number; x?: number; before?: () => Promise<void> } = {},
+) {
   await page.goto("http://wails.localhost/#/canvas");
   await expect(stage()).toHaveCount(0);
   await page.waitForTimeout(300);
@@ -83,14 +87,16 @@ async function reset(more: unknown[] = []) {
     ...base,
     generations: [],
     links: [],
-    viewport: { x: 40, y: 40, k: 1 },
+    viewport: { x: opts.x ?? 40, y: 40, k: opts.k ?? 1 },
     cards: [
       ...IMAGE_CARDS.map((c, i) => ({ ...c, assetID: assets[i].id })),
       ...more,
     ],
   });
+  // (A change of the hash only: what `before` puts in the page stays.)
+  await opts.before?.();
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
-  await expect(cards()).toHaveCount(2 + more.length);
+  await expect(stage()).toBeVisible();
 }
 /** A blank spot of the stage, as window pixels and as a canvas point. */
 async function spot(x: number, y: number) {
@@ -287,10 +293,22 @@ test("double-click on blank opens the add menu; on a card it means what it meant
   await page.mouse.down();
   await page.mouse.up();
   await page.mouse.down({ clickCount: 2 });
-  await page.mouse.move(p.x + 60, p.y, { steps: 4 });
+  await page.mouse.move(p.x + 3, p.y);
   await page.mouse.up({ clickCount: 2 });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(600);
   await expect(menu()).toHaveCount(0);
+  // Shift is for selecting; the select mode has the menu as the hand has.
+  await page.keyboard.down("Shift");
+  await page.mouse.dblclick(p.x, p.y);
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(600);
+  await expect(menu()).toHaveCount(0);
+  await stage().focus();
+  await page.keyboard.press("v");
+  await page.mouse.dblclick(p.x, p.y);
+  await expect(items()).toHaveText(ADD);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("h");
 });
 
 test("right-click on a card: the selection bar's actions, for the card or the selection", async () => {
@@ -425,6 +443,85 @@ test("text fields keep the browser's menu; the canvas does not show it", async (
   expect((await prevented()).slice(1)).toEqual([true, true]);
 });
 
+test("a left press in a card's open field works in the field; a text not open still drags its card", async () => {
+  const text = "清晨的海边，风很轻，她沿着沙滩慢慢走。";
+  await reset([
+    { id: "s1", kind: "script", x: 0, y: 220, w: 360, h: 520, text },
+    {
+      id: "f1",
+      kind: "film",
+      scriptID: "s1",
+      x: 560,
+      y: 0,
+      w: 360,
+      h: 560,
+      musicID: "qa-music",
+      musicName: "QA",
+    },
+  ]);
+  const script = card("s1");
+  await openStep(script, "script");
+  const body = script.locator('[data-field="text"]');
+  await body.dblclick();
+  const area = script.locator("textarea");
+  await expect(area).toBeFocused();
+  await area.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(0, 0));
+  const t = (await area.boundingBox())!;
+  await page.mouse.click(t.x + 60, t.y + 8);
+  await page.waitForTimeout(300);
+  const after = (await area.count())
+    ? await area.evaluate((el: HTMLTextAreaElement) => ({
+        focused: document.activeElement === el,
+        caret: el.selectionStart,
+      }))
+    : { focused: false, caret: 0 };
+  expect.soft(after.focused, "1: the script text stays open").toBe(true);
+  expect.soft(after.caret, "1: the caret went to the press").toBeGreaterThan(0);
+
+  await stage().focus();
+  await openAdjust(script);
+  const count = script.locator("[data-count-input]");
+  await count.click();
+  await page.waitForTimeout(300);
+  expect
+    .soft(
+      await count.evaluate((el) => document.activeElement === el),
+      "2: the shot count takes the focus",
+    )
+    .toBe(true);
+
+  const slider = card("f1").locator('input[type="range"]');
+  const before = await slider.inputValue();
+  const s = (await slider.boundingBox())!;
+  const thumb = s.x + (s.width * Number(before)) / 100;
+  await page.mouse.move(thumb, s.y + s.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(s.x + s.width - 1, s.y + s.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect
+    .soft(await slider.inputValue(), `3: the volume drags from ${before}`)
+    .toBe("100");
+
+  // A text that is not open: a press selects its card, a drag moves it.
+  await stage().focus();
+  await page.keyboard.press("Escape");
+  await openStep(script, "script");
+  await saved();
+  const was = (await stored()).cards.find((c) => c.id === "s1")!;
+  const b = (await body.boundingBox())!;
+  await page.mouse.move(b.x + 40, b.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 140, b.y + 68, { steps: 6 });
+  await page.mouse.up();
+  await expect(script).toHaveClass(/is-selected/);
+  await expect(script.locator("textarea")).toHaveCount(0);
+  await saved();
+  await expect
+    .poll(async () => (await stored()).cards.find((c) => c.id === "s1")!.x)
+    .toBeGreaterThan(was.x + 50);
+});
+
 test("near the window's edges the menu stays inside", async () => {
   await reset();
   const r = (await stage().boundingBox())!;
@@ -549,6 +646,348 @@ test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pic
   await expect(cards()).toHaveCount(3);
   await saved();
   byMiddle((await stored()).cards[2]);
+});
+
+const words = JSON.parse(
+  fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/i18n/messages/canvas.json"),
+    "utf8",
+  ),
+)["zh-CN"] as Record<string, string>;
+
+/** Puts these answers in the place of the program's, until the page reloads. */
+const answer = (answers: Record<string, unknown>) =>
+  page.evaluate((answers) => {
+    const app = window.go!.main!.App! as unknown as Record<string, unknown>;
+    for (const [name, value] of Object.entries(answers))
+      app[name] = () => Promise.resolve(value);
+  }, answers);
+const unstub = async () => {
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+};
+
+/** Text against the menu's ground (WCAG). */
+const contrast = (selector: string) =>
+  page.evaluate((selector) => {
+    const light = (css: string) => {
+      const [r, g, b] = css
+        .match(/[\d.]+/g)!
+        .slice(0, 3)
+        .map((v) => {
+          const c = Number(v) / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const a = light(getComputedStyle(document.querySelector(selector)!).color);
+    const b = light(
+      getComputedStyle(document.querySelector(".canvas-menu")!).backgroundColor,
+    );
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }, selector);
+
+const SCRIPT = {
+  id: "s1",
+  kind: "script",
+  x: 0,
+  y: 240,
+  w: 340,
+  h: 420,
+  text: "清晨的海边，风很轻。",
+};
+const SHOT = {
+  id: "h1",
+  kind: "shot",
+  scriptID: "s1",
+  order: 1,
+  x: 380,
+  y: 240,
+  w: 300,
+  h: 420,
+  visual: "海浪",
+  narration: "海边。",
+  seconds: 5,
+};
+
+test("an item that is off is reached by the arrows, says why and does nothing", async () => {
+  for (const theme of ["light", "dark"]) {
+    await go("SetAppearance", theme);
+    await reset([SCRIPT, SHOT]);
+    await unstub();
+    await card("h1").click({ button: "right", position: { x: 20, y: 12 } });
+    await expect(items().nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    const off = items().first();
+    await expect(off).toBeFocused();
+    await expect(off).toHaveAttribute("aria-disabled", "true");
+    for (const said of ["canvas.viewer.view", "canvas.viewer.none"])
+      await expect(off).toHaveAccessibleName(new RegExp(words[said]));
+    expect(await contrast(".canvas-menu-off"), theme).toBeGreaterThan(4.5);
+    for (const key of ["Enter", " "]) {
+      await page.keyboard.press(key);
+      await expect(off).toBeFocused();
+    }
+    await off.click({ force: true });
+    await expect(menu()).toHaveCount(1);
+    await expect(dialog()).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu()).toHaveCount(0);
+  }
+  // 导入本机图片 while something else runs.
+  await reset();
+  await page.evaluate(() => {
+    const w = window as unknown as { __imports: number; __done: () => void };
+    w.__imports = 0;
+    window.go!.main!.App!.ImportFiles = () =>
+      new Promise((resolve) => {
+        w.__imports += 1;
+        w.__done = () => resolve([]);
+      }) as never;
+  });
+  await toolbar().getByRole("button", { name: "导入本机图片" }).click();
+  await stage().focus();
+  await page.keyboard.press("Shift+F10");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const busy = item("导入本机图片");
+  await expect(busy).toBeFocused();
+  await expect(busy).toHaveAttribute("aria-disabled", "true");
+  await expect(busy).toHaveAccessibleName(
+    new RegExp(words["canvas.menu.busy"]),
+  );
+  await page.keyboard.press("Enter");
+  await expect(menu()).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __imports: number }).__imports,
+    ),
+  ).toBe(1);
+  await page.keyboard.press("Escape");
+  await page.evaluate(() =>
+    (window as unknown as { __done: () => void }).__done(),
+  );
+  await unstub();
+});
+
+test("the wheel, a new size and leaving the window close it, and the focus goes back", async () => {
+  await reset([SCRIPT]);
+  for (const gone of [
+    async () => {
+      const p = await spot(700, 450);
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.wheel(0, 40);
+    },
+    () => page.evaluate(() => void window.dispatchEvent(new Event("resize"))),
+    () => page.evaluate(() => void window.dispatchEvent(new Event("blur"))),
+  ]) {
+    await stage().focus();
+    await page.keyboard.press("Tab");
+    const focused = page.locator(".canvas-card:focus");
+    await expect(focused).toHaveCount(1);
+    const id = (await focused.getAttribute("data-card"))!;
+    await page.keyboard.press("Shift+F10");
+    await expect(items().first()).toBeFocused();
+    await gone();
+    await expect(menu()).toHaveCount(0);
+    await expect(card(id)).toBeFocused();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("a zoomed-out face has its card's menu; the minimap, the notice and the bar have none", async () => {
+  await reset([SCRIPT], { k: 0.25 });
+  await expect(card("s1")).toHaveAttribute("data-face", "overview");
+  await card("s1").click({ button: "right" });
+  await expect(items()).toHaveText(["复制", "删除"]);
+  await page.keyboard.press("Escape");
+  await page.locator(".canvas-minimap").click({ button: "right" });
+  await expect(menu()).toHaveCount(0);
+  await reset();
+  await card("i1").click();
+  await page
+    .locator(".canvas-selection-bar")
+    .getByRole("button", { name: "复制" })
+    .click({ button: "right" });
+  await expect(menu()).toHaveCount(0);
+  await expect(card("i1")).toHaveClass(/is-selected/);
+  await reset([], { x: -6000 });
+  await page.locator(".canvas-offscreen-box p").click({ button: "right" });
+  await expect(menu()).toHaveCount(0);
+});
+
+test("删除 from a card's menu is refused as the bar refuses it: a clip or a film being made", async () => {
+  const film = {
+    id: "f1",
+    kind: "film",
+    scriptID: "s1",
+    x: 720,
+    y: 240,
+    w: 340,
+    h: 420,
+    films: ["qa-film"],
+  };
+  await reset([SCRIPT, { ...SHOT, clipRequests: ["qa-clip"] }, film], {
+    before: () =>
+      answer({
+        CanvasClipStates: [{ requestID: "qa-clip", state: "waiting" }],
+        CanvasFilmStates: [
+          {
+            id: "qa-film",
+            state: "running",
+            progress: 0.5,
+            position: 0,
+            shots: 1,
+            captions: 0,
+            fade: true,
+          },
+        ],
+      }),
+  });
+  for (const [id, key] of [
+    ["h1", "canvas.clips.busyDelete"],
+    ["f1", "canvas.film.busyDelete"],
+  ]) {
+    const said = page.locator(".ant-notification-notice", {
+      hasText: words[key].replace("{count}", "1"),
+    });
+    const on = { position: { x: 20, y: 12 } };
+    await card(id).click(on);
+    await page
+      .locator(".canvas-selection-bar")
+      .getByRole("button", { name: "删除" })
+      .click();
+    await expect(said).toHaveCount(1);
+    await card(id).click({ ...on, button: "right" });
+    await item("删除").click();
+    await expect(said).toHaveCount(2);
+    await expect(cards()).toHaveCount(5);
+    for (const close of await page
+      .locator(".ant-notification-notice-close")
+      .all())
+      await close.click();
+    await expect(said).toHaveCount(0);
+  }
+  await unstub();
+});
+
+test("the menu works while a one-click run goes", async () => {
+  const split = {
+    id: "qa-split",
+    canvasID,
+    cardID: "s1",
+    state: "running",
+    startedAt: new Date().toISOString(),
+    splitAt: "",
+  };
+  await reset([SCRIPT], {
+    before: () =>
+      answer({
+        CanvasModelsReady: { llm: true, image: true, video: true },
+        ResolveCanvasImageLine: {
+          ready: true,
+          connectionID: "c",
+          connectionName: "QA",
+          model: "m",
+          size: "1024x1792",
+          fromSettings: false,
+        },
+        ResolveCanvasVideoLine: {
+          ready: true,
+          hosted: false,
+          connectionID: "v",
+          connectionName: "QA",
+          model: "m",
+          resolution: "720p",
+          voice: "female",
+          perSecond: 0,
+          priced: false,
+          fromSettings: false,
+        },
+        HasFFmpeg: true,
+      }).then(() =>
+        // The split is listed only once it has been asked for.
+        page.evaluate((split) => {
+          const app = window.go!.main!.App! as unknown as Record<
+            string,
+            unknown
+          >;
+          let asked = false;
+          app.StartSplit = () => {
+            asked = true;
+            return Promise.resolve(split);
+          };
+          app.ListSplits = () => Promise.resolve(asked ? [split] : []);
+        }, split),
+      ),
+  });
+  await card("s1").locator("[data-auto-start]").dispatchEvent("click");
+  await dialog().locator(".ant-btn-primary").click();
+  await expect(card("s1").locator("[data-auto-state=running]")).toBeVisible();
+  await expect(dialog()).toHaveCount(0);
+  await rightClick(await spot(900, 120));
+  await expect(items()).toHaveText(ADD);
+  await item("新建分组").click();
+  await expect(page.locator(".canvas-card.is-group")).toHaveCount(1);
+  await card("s1").click({ button: "right", position: { x: 20, y: 12 } });
+  await expect(items()).toHaveText(["复制", "删除"]);
+  await page.keyboard.press("Escape");
+  await card("s1").locator("[data-auto-stop]").dispatchEvent("click");
+  await unstub();
+});
+
+/** A right-click a window lies over: the event itself, on the stage. */
+const askOnStage = () =>
+  stage().evaluate((el) =>
+    el.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: 600,
+        clientY: 400,
+      }),
+    ),
+  );
+
+test("no menu after a save conflict", async () => {
+  await reset();
+  const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  await go("SaveCanvas", base);
+  await card("i1").click();
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog()).toContainText(words["canvas.conflict.title"]);
+  await askOnStage();
+  await expect(menu()).toHaveCount(0);
+  await page.keyboard.press("Shift+F10");
+  await expect(menu()).toHaveCount(0);
+  await dialog().getByRole("button").first().click();
+  await expect(stage()).toHaveCount(0);
+});
+
+test("no menu during the 新手指引", async () => {
+  await go("SetOnboardingQA", "first", 0, []);
+  const made = (await go<{ id: string }>("CreateCanvas", "菜单指引 QA")).id;
+  await page.goto("http://wails.localhost/");
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await page.evaluate((id) => {
+    window.location.hash = `#/canvas/${id}`;
+  }, made);
+  await expect(page.locator(".canvas-tour")).toBeVisible();
+  const p = await spot(900, 120);
+  await rightClick(p);
+  await page.mouse.dblclick(p.x, p.y);
+  await stage().focus();
+  await page.keyboard.press("Shift+F10");
+  await page.waitForTimeout(300);
+  await expect(menu()).toHaveCount(0);
+  await page.locator('[data-tour="skip"]').click();
+  await expect(page.locator(".canvas-tour")).toHaveCount(0);
+  await rightClick(p);
+  await expect(menu()).toHaveCount(1);
+  await page.goto("http://wails.localhost/");
+  await go("DeleteCanvas", made);
+  await go("SetOnboardingQA", "auto-off", 0, []);
 });
 
 test("five languages, light and dark: the words fit and pass the accessibility check", async () => {

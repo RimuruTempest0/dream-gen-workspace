@@ -2981,29 +2981,35 @@ function Editor({
   });
 
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
-  const { gesturing, linkHint, onPointerDown, onPointerMove, endGesture } =
-    useCanvasPointer({
-      stage,
-      layer,
-      boxEl,
-      cardEls,
-      view,
-      hist,
-      live,
-      space,
-      pointerModeRef,
-      moveView,
-      glideTo,
-      glideBase,
-      stopGlide,
-      showView,
-      markDirty: saver.markDirty,
-      panned: tips.panned,
-      select,
-      change,
-      startEdit,
-      zoomToCard,
-    });
+  const {
+    gesturing,
+    isGesturing,
+    linkHint,
+    onPointerDown,
+    onPointerMove,
+    endGesture,
+  } = useCanvasPointer({
+    stage,
+    layer,
+    boxEl,
+    cardEls,
+    view,
+    hist,
+    live,
+    space,
+    pointerModeRef,
+    moveView,
+    glideTo,
+    glideBase,
+    stopGlide,
+    showView,
+    markDirty: saver.markDirty,
+    panned: tips.panned,
+    select,
+    change,
+    startEdit,
+    zoomToCard,
+  });
 
   // ---- right-click, double-click, Menu key (frontend/src/canvas/useCanvasMenu.tsx) ----
   const menu = useCanvasMenu({
@@ -3016,9 +3022,10 @@ function Editor({
     links: doc.links,
     selected,
     select,
+    stopGlide,
     blocked: () =>
       tour !== null ||
-      gesturing !== "" ||
+      isGesturing() ||
       opening.current ||
       hasOpenCanvasModal(live.current),
     busy: actions.busy,
@@ -3576,8 +3583,9 @@ function Editor({
           }}
           onPointerLeave={() => setHoverId("")}
           onMouseDown={(e) => {
-            // A right press in a text leaves it its focus, and so its menu.
-            if (e.button === 2 && typing(e.target)) return;
+            // A press in an open field (text, shot count, volume) is the
+            // field's: it keeps the focus, the caret, the drag and its menu.
+            if (e.button !== 1 && typing(e.target)) return;
             if (e.button === 1) e.preventDefault();
             // A click does not put the keyboard on a card (Space would then
             // select it instead of panning); the canvas keeps the focus.

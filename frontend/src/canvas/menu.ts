@@ -2,6 +2,7 @@
 // window: what the add menu offers, which keys open a menu, where it is drawn
 // and what counts as a double press.
 import type { MessageKey } from "../i18n";
+import { DRAG_SLOP } from "./geometry";
 
 /** What the add menu can put on the canvas (a NewCard of useAddCards by its kind). */
 export type AddKind = "script" | "pick" | "import" | "generate" | "group";
@@ -53,9 +54,6 @@ export function placeMenu(
   };
 }
 
-/** A press that was let go this far from where it went down was a drag. */
-export const PRESS_SLOP = 4;
-
 export type Press = { x: number; y: number; blank: boolean };
 
 /** A double click opens the add menu: both presses on blank canvas, neither a drag. */
@@ -68,6 +66,6 @@ export function isBlankDoubleClick(
     !!second &&
     first.blank &&
     second.blank &&
-    Math.hypot(end.x - second.x, end.y - second.y) <= PRESS_SLOP
+    Math.hypot(end.x - second.x, end.y - second.y) < DRAG_SLOP
   );
 }

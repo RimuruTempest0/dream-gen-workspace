@@ -3243,6 +3243,11 @@
   display: block;
   font-size: 12px;
 }
+/* Off, but it can be reached and read: muted, not faded. */
+.canvas-menu .ant-menu .ant-menu-item.canvas-menu-is-off {
+  color: var(--muted);
+  cursor: default;
+}
 @media (forced-colors: active) {
   .canvas-menu {
     border-color: CanvasText;

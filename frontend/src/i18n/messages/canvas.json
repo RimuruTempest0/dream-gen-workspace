@@ -652,7 +652,8 @@
     "canvas.offscreen.back": "回到卡片",
     "canvas.offscreen.said": "看不到卡片了。可以按“回到卡片”按钮。",
     "canvas.menu.add": "添加到这里",
-    "canvas.menu.hint": "右键或双击空白处：在那里添加；右键卡片：卡片操作（键盘：菜单键或 Shift+F10）"
+    "canvas.menu.hint": "右键或双击空白处：在那里添加；右键卡片：卡片操作（键盘：菜单键或 Shift+F10）",
+    "canvas.menu.busy": "另一项操作正在进行，做完再导入"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -1307,7 +1308,8 @@
     "canvas.offscreen.back": "Back to cards",
     "canvas.offscreen.said": "No cards in view. Use the Back to cards button.",
     "canvas.menu.add": "Add here",
-    "canvas.menu.hint": "Right-click or double-click the background: add there · right-click a card: its actions (keyboard: Menu key or Shift + F10)"
+    "canvas.menu.hint": "Right-click or double-click the background: add there · right-click a card: its actions (keyboard: Menu key or Shift + F10)",
+    "canvas.menu.busy": "Another action is still running; import when it has finished"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1962,7 +1964,8 @@
     "canvas.offscreen.back": "Quay lại các thẻ",
     "canvas.offscreen.said": "Không thấy thẻ nào. Hãy bấm nút “Quay lại các thẻ”.",
     "canvas.menu.add": "Thêm vào đây",
-    "canvas.menu.hint": "Nhấp chuột phải hoặc nhấp đúp vào chỗ trống: thêm tại đó · nhấp chuột phải vào thẻ: thao tác với thẻ (bàn phím: phím Menu hoặc Shift + F10)"
+    "canvas.menu.hint": "Nhấp chuột phải hoặc nhấp đúp vào chỗ trống: thêm tại đó · nhấp chuột phải vào thẻ: thao tác với thẻ (bàn phím: phím Menu hoặc Shift + F10)",
+    "canvas.menu.busy": "Một thao tác khác đang chạy, xong rồi hãy nhập ảnh"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -2617,7 +2620,8 @@
     "canvas.offscreen.back": "カードに戻る",
     "canvas.offscreen.said": "カードが見えません。「カードに戻る」ボタンで戻れます。",
     "canvas.menu.add": "ここに追加",
-    "canvas.menu.hint": "何もない所を右クリックかダブルクリック：そこに追加・カードを右クリック：カードの操作（キーボード：メニューキーか Shift+F10）"
+    "canvas.menu.hint": "何もない所を右クリックかダブルクリック：そこに追加／カードを右クリック：カードの操作（キーボード：メニューキーか Shift+F10）",
+    "canvas.menu.busy": "別の操作を実行中です。終わってから読み込んでください"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3272,6 +3276,7 @@
     "canvas.offscreen.back": "카드로 돌아가기",
     "canvas.offscreen.said": "카드가 보이지 않습니다. “카드로 돌아가기” 버튼을 누르세요.",
     "canvas.menu.add": "여기에 추가",
-    "canvas.menu.hint": "빈 곳을 오른쪽 클릭하거나 두 번 클릭: 그 자리에 추가 · 카드를 오른쪽 클릭: 카드 작업 (키보드: 메뉴 키 또는 Shift+F10)"
+    "canvas.menu.hint": "빈 곳을 오른쪽 클릭하거나 두 번 클릭: 그 자리에 추가 · 카드를 오른쪽 클릭: 카드 작업 (키보드: 메뉴 키 또는 Shift+F10)",
+    "canvas.menu.busy": "다른 작업이 진행 중입니다. 끝난 뒤에 가져오세요"
   }
 }
