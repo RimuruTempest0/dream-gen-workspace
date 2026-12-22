@@ -3534,6 +3534,7 @@ function Editor({
               cardAt={cardAt}
               zoom={shown.k}
               onCut={cutLink}
+              selected={selected}
             />
             {visibleCards}
             {/* The places kept for pictures that are being made: not cards (they

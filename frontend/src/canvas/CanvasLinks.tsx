@@ -4,6 +4,7 @@
 // it is drawn whenever the page is.
 import type { CanvasCard, CanvasLink } from "../api";
 import { useI18n } from "../i18n";
+import { CanvasLineage } from "./CanvasLineage";
 import { linkMidpoint, type LinkRole } from "./script";
 
 export function CanvasLinks({
@@ -11,9 +12,12 @@ export function CanvasLinks({
   cardAt,
   zoom,
   onCut,
+  selected,
 }: {
   links: CanvasLink[];
   cardAt: Map<string, CanvasCard>;
+  /** The selected cards: their lineage lines are drawn under the links. */
+  selected: ReadonlySet<string>;
   /** The zoom of the page's view: the cut button keeps its size on screen. */
   zoom: number;
   onCut: (id: string) => void;
@@ -21,6 +25,7 @@ export function CanvasLinks({
   const { t } = useI18n();
   return (
     <svg className="canvas-links" aria-hidden="true">
+      <CanvasLineage cardAt={cardAt} selected={selected} />
       {links.map((l) => {
         const a = cardAt.get(l.from);
         const b = cardAt.get(l.to);

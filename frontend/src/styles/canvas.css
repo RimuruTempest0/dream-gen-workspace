@@ -1638,6 +1638,32 @@
     opacity: 1;
   }
 }
+/* Lineage (文字稿 → 镜头 → 成片) of the selection: curved and dotted with an
+   arrowhead, unlike a link (straight, solid or dashed). Never pressed. The
+   widths and the arrowhead keep their size on screen at any zoom. */
+.canvas-lineage {
+  pointer-events: none;
+}
+.canvas-lineage path {
+  fill: none;
+  stroke: var(--muted);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-lineage-line {
+  stroke-width: 3px;
+  stroke-dasharray: 0 7;
+}
+.canvas-lineage-head {
+  stroke-width: 2px;
+  scale: calc(1 / var(--k));
+}
+@media (forced-colors: active) {
+  .canvas-lineage path {
+    stroke: CanvasText;
+  }
+}
 /* What an image being dragged over a script or shot says it would become. */
 .canvas-link-hint {
   position: absolute;
