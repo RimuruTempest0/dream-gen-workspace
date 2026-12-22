@@ -24,11 +24,18 @@ const productBrowserExe = "product-browser.exe"
 //go:embed all:frontend/dist
 var assets embed.FS
 
-// returnToApp goes back to the program's pages from any other. Files and links
-// dropped on the window are read or refused by the pages themselves
-// (frontend/src/canvas/fileDrop.ts); this is the second line. The host is
-// compared, not the origin: "wails dev" serves it on a port.
-const returnToApp = `if (location.protocol !== "about:" && location.hostname !== "wails.localhost") location.replace("http://wails.localhost/")`
+// returnToApp is a script that goes back to the program's pages from any other.
+// Files and links dropped on the window are read or refused by the pages
+// themselves (frontend/src/canvas/fileDrop.ts); this is the second line. port is
+// the one the pages are served on: none, except under "wails dev". The error
+// page is left alone, or a failing app page would be loaded again and again.
+func returnToApp(port string) string {
+	home := "http://wails.localhost/"
+	if port != "" {
+		home = "http://wails.localhost:" + port + "/"
+	}
+	return fmt.Sprintf(`if (location.protocol !== "about:" && location.protocol !== "chrome-error:" && !(location.protocol === "http:" && location.hostname === "wails.localhost" && location.port === %q)) location.replace(%q)`, port, home)
+}
 
 // bootLang is the interface language of messages shown before the data
 // directory is open (the Windows UI language, as on a first start); it follows
@@ -144,7 +151,10 @@ func launch(root, data string) {
 		},
 		// Runs after every page load: a window that was taken elsewhere (a link
 		// the page's guard did not stop) comes back to the app.
-		OnDomReady: func(ctx context.Context) { runtime.WindowExecJS(ctx, returnToApp) },
+		OnDomReady: func(ctx context.Context) {
+			port, _ := ctx.Value("assetserverport").(string)
+			runtime.WindowExecJS(ctx, returnToApp(port))
+		},
 		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
 	if e != nil {
 		fatal(bootMsg("app.boot.failed", "error", e))

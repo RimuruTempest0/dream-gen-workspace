@@ -351,6 +351,26 @@ test("a dropped link never opens: plain areas, a checkbox, fields that take no t
     "text",
   ])
     await dropLink(`#qa-${id}`);
+  // A field that can be typed in takes the text of it (an address dragged out
+  // of an editor comes this way) and goes nowhere; a bare link is refused.
+  await expect(page.locator("#qa-text")).toHaveValue(link);
+  await expect(page.locator("#qa-readonly")).toHaveValue("");
+  await expect(page.locator("#qa-area")).toHaveValue("");
+  await page.locator("#qa-text").fill("");
+  const bare = (await page.locator("#qa-text").boundingBox())!;
+  for (const type of ["dragEnter", "dragOver", "drop"] as const)
+    await session.send("Input.dispatchDragEvent", {
+      type,
+      x: bare.x + bare.width / 2,
+      y: bare.y + bare.height / 2,
+      data: {
+        items: [{ mimeType: "text/uri-list", data: link }],
+        dragOperationsMask: 1,
+      },
+    });
+  await page.waitForTimeout(600);
+  await expect(page.locator("#qa-text")).toHaveValue("");
+  expect(page.url()).toBe(url);
   await page.evaluate(() => document.getElementById("qa-fields")!.remove());
   await dropLink(".canvas-stage");
   await dropLink(".rail");
@@ -423,8 +443,10 @@ test("while files are read in: progress is said, a second drop waits, and what i
     await dropAt(await stagePoint(600, 300), ["p0", "p1", "p2"]);
     const progress = page.locator(".canvas-drop-progress");
     await expect(progress).toHaveText("正在添加第 1 张，共 3 张");
+    // A second drop is not taken: the progress stays, no invitation to let go.
     await dropAt(await stagePoint(600, 300), ["p3"]);
-    await expect(notice()).toContainText("上一批图片还在添加");
+    await expect(progress).toBeVisible();
+    await expect(hint()).toHaveCount(0);
     // The customer goes on with something else: a click on the script card.
     await page.locator('[data-card="s1"]').click({ position: { x: 8, y: 8 } });
     await expect(cards()).toHaveCount(4, { timeout: 10000 });
@@ -447,6 +469,10 @@ test("the canvas left in the middle: nothing more is saved", async () => {
       window.location.hash = "#/canvas";
     });
     await expect(stage()).toHaveCount(0);
+    // What was already read in is said to be in the library.
+    await expect(notice()).toContainText(
+      "有 1 张图片已存到“作品与素材”，但没有放到画布上",
+    );
     await page.waitForTimeout(3000);
     expect(await imports()).toBe(1);
   } finally {
@@ -454,15 +480,24 @@ test("the canvas left in the middle: nothing more is saved", async () => {
   }
 });
 
-test("at most 20 files in one drop; a long list of left-out files is cut short and stays", async () => {
+test("files that are no pictures do not count against the 20", async () => {
   await arrange();
-  const names = Array.from({ length: 23 }, (_, i) => (i < 2 ? "p0" : "text"));
+  const names = Array.from({ length: 25 }, (_, i) => (i < 20 ? "text" : "p0"));
   await dropAt(await stagePoint(400, 300), names);
-  await expect(cards()).toHaveCount(2);
-  // 18 of the first 20 are no pictures, 3 are beyond the 20.
-  await expect(notice()).toContainText("有 21 个文件没有添加");
-  await expect(notice()).toContainText("还有 13 个");
-  await expect(notice()).toContainText("一次最多添加 20 个文件，另外 3 个");
+  await expect(cards()).toHaveCount(5);
+  await expect(notice()).toContainText("有 20 个文件没有添加");
+  await expect(notice()).not.toContainText("一次最多添加");
+});
+
+test("at most 20 pictures in one drop; a long list of left-out files is cut short and stays", async () => {
+  await arrange();
+  const names = Array.from({ length: 28 }, (_, i) => (i < 6 ? "text" : "p0"));
+  await dropAt(await stagePoint(400, 300), names);
+  await expect(cards()).toHaveCount(20, { timeout: 15000 });
+  // 6 are no pictures, 2 pictures are beyond the 20.
+  await expect(notice()).toContainText("有 8 个文件没有添加");
+  await expect(notice()).toContainText("还有 1 个");
+  await expect(notice()).toContainText("一次最多添加 20 张图片，另外 2 张");
   await page.waitForTimeout(5500);
   await expect(notice()).toBeVisible();
 });

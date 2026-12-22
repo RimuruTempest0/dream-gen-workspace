@@ -3,8 +3,8 @@
 
 /** The largest picture the program takes (core.MaxImageBytes). */
 export const DROP_MAX_BYTES = 32 << 20;
-/** How many files one drop onto the canvas takes. */
-export const DROP_MAX_FILES = 20;
+/** How many pictures one drop onto the canvas takes. */
+export const DROP_MAX_PICTURES = 20;
 
 export type DroppedFile = { name: string; type: string; size: number };
 
@@ -62,8 +62,14 @@ function takesText(node: EventTarget | null) {
  * The webview takes files and links dragged from outside, and left to itself it
  * opens a dropped one: in place of the app, or in a second window. This is what
  * stops that (main.go only brings back a window that left). So whatever no part
- * of the app has taken (preventDefault) is refused here. Only plain text goes on
- * into a field that can be typed in: a drag with a link or a file never does.
+ * of the app has taken (preventDefault) is refused here. What goes on into a
+ * field that can be typed in is a drag of text, which may call itself a link too
+ * (an address dragged from an editor): the field takes it as text and goes
+ * nowhere. A drag with files, or a link with no text, never does.
+ *
+ * It listens in the bubble phase, to see defaultPrevented: no component may
+ * stopPropagation a dragover or drop, and no iframe may be added without a
+ * guard of its own.
  */
 export function installDropGuard(target: Window) {
   const started = (e: Event) => {
@@ -75,10 +81,10 @@ export function installDropGuard(target: Window) {
   };
   const refuse = (e: DragEvent) => {
     if (e.defaultPrevented || !e.dataTransfer) return;
-    const types = e.dataTransfer.types;
+    const types = Array.from(e.dataTransfer.types);
     if (
       !isFileDrag(types) &&
-      !Array.from(types).includes("text/uri-list") &&
+      (types.includes("text/plain") || !types.includes("text/uri-list")) &&
       takesText(e.target)
     )
       return;

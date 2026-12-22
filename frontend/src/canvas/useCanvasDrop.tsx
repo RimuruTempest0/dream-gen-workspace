@@ -16,7 +16,12 @@ import { call, type Asset } from "../api";
 import { useI18n } from "../i18n";
 import { addRefusal, type CanvasPoint } from "./addCard";
 import { canvasErrorText } from "./errors";
-import { DROP_MAX_FILES, isFileDrag, isInnerDrag, sortDrop } from "./fileDrop";
+import {
+  DROP_MAX_PICTURES,
+  isFileDrag,
+  isInnerDrag,
+  sortDrop,
+} from "./fileDrop";
 import { boundsOf, type Size, type View } from "./geometry";
 import type { History } from "./history";
 import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
@@ -102,7 +107,7 @@ export function useCanvasDrop({
       shown.push(t("canvas.drop.more", { count: lines.length - NAMED }));
     if (beyond)
       shown.push(
-        t("canvas.drop.tooMany", { max: DROP_MAX_FILES, count: beyond }),
+        t("canvas.drop.tooMany", { max: DROP_MAX_PICTURES, count: beyond }),
       );
     notification.warning({
       message: t("canvas.drop.skipped", { count: lines.length + beyond }),
@@ -131,9 +136,9 @@ export function useCanvasDrop({
   };
 
   const put = async (files: File[], at: CanvasPoint) => {
-    const { images, unsupported, tooLarge } = sortDrop(
-      files.slice(0, DROP_MAX_FILES),
-    );
+    const sorted = sortDrop(files);
+    const { unsupported, tooLarge } = sorted;
+    const images = sorted.images.slice(0, DROP_MAX_PICTURES);
     const skipped = [
       ...unsupported.map((f) => t("canvas.drop.unsupported", { name: f.name })),
       ...tooLarge.map((f) => t("canvas.drop.tooLarge", { name: f.name })),
@@ -154,7 +159,7 @@ export function useCanvasDrop({
       else
         for (const [i, file] of images.entries()) {
           // The page was left: nothing more goes into the library.
-          if (!mounted.current) return;
+          if (!mounted.current) break;
           setAdding({ n: i + 1, total: images.length });
           const got = await save(file);
           if (typeof got === "string") skipped.push(got);
@@ -164,8 +169,16 @@ export function useCanvasDrop({
       for (const type of OWN_MOVES) window.removeEventListener(type, own, true);
       setAdding(null);
     }
-    if (!mounted.current) return;
-    tell(skipped, Math.max(0, files.length - DROP_MAX_FILES));
+    if (!mounted.current) {
+      // (The app's own notices: they outlive the page.)
+      if (assets.length)
+        notification.warning({
+          message: t("canvas.drop.left", { count: assets.length }),
+          duration: 0,
+        });
+      return;
+    }
+    tell(skipped, sorted.images.length - images.length);
     if (!assets.length) return;
     // Something else is in hand by now: the cards are added and nothing more.
     const leave = moved || typing(document.activeElement);
@@ -202,10 +215,12 @@ export function useCanvasDrop({
     handlers: {
       onDragOver: (e: DragEvent<HTMLElement>) => {
         const yes = takes(e);
-        setOver(yes);
+        // While a drop is being read in, its progress stays and no more is
+        // taken.
+        setOver(yes && !busy.current);
         if (!yes) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect = "copy";
+        e.dataTransfer.dropEffect = busy.current ? "none" : "copy";
       },
       onDragLeave: (e: DragEvent<HTMLElement>) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null))
