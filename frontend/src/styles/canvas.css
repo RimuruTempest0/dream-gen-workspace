@@ -3064,3 +3064,46 @@
     animation: none;
   }
 }
+/* 看不到卡片了: centred above the toolbar, the minimap and the zoom controls,
+   which all sit in the lowest 200px of the stage. */
+.canvas-offscreen {
+  position: absolute;
+  inset: 0 0 200px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none;
+}
+.canvas-offscreen-box {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: 320px;
+  padding: 14px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  color: var(--text);
+  text-align: center;
+  cursor: default;
+  pointer-events: auto;
+}
+.canvas-offscreen-box p {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.canvas-offscreen-box .ant-btn {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+@media (forced-colors: active) {
+  .canvas-offscreen-box {
+    border-color: CanvasText;
+  }
+}
