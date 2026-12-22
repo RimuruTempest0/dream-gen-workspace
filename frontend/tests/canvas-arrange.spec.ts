@@ -424,6 +424,12 @@ test("leaving the canvas takes the toast with it", async () => {
 
 test("off on an empty canvas, and the keyboard can read why", async () => {
   await restore([]);
+  // The 新手指引 may start on an empty canvas and takes the focus: close it.
+  const tour = page.locator(".canvas-tour");
+  await tour.waitFor({ timeout: 3000 }).catch(() => {});
+  if (await tour.count())
+    await page.locator(".canvas-tour-head button").click();
+  await expect(tour).toHaveCount(0);
   const button = tidy();
   await expect(button).toHaveAttribute("aria-disabled", "true");
   await expect(button).toHaveAccessibleName("整理画布 — 画布上还没有卡片");
