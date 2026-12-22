@@ -131,6 +131,11 @@ import {
   pasteTextAsScript,
   type ClipboardPayload,
 } from "../canvas/clipboard";
+import {
+  CanvasLinks,
+  LinkDropHint,
+  type LinkHint,
+} from "../canvas/CanvasLinks";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
@@ -211,7 +216,6 @@ import {
   linkBetween,
   linkSlot,
   linkByDrop,
-  linkMidpoint,
   linkTarget,
   unlink,
   mergeClipRequests,
@@ -254,7 +258,6 @@ import {
   withSplitSettings,
   withFilmCard,
   yuan,
-  type LinkRole,
   type Pace,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
@@ -603,9 +606,6 @@ function Shortcuts({ className }: { className?: string }) {
 // ---- gestures ------------------------------------------------------------------
 
 type Pt = { x: number; y: number };
-// The card an image being dragged would link to: its role, and whether Alt is
-// down (the target is lit up) or not yet (it only says how).
-type LinkHint = { id: string; role: LinkRole; armed: boolean };
 // Every gesture keeps where it started in canvas units (wx, wy) and the screen
 // point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
 // position, so a zoom in the middle of it can be applied again.
@@ -4547,40 +4547,12 @@ function Editor({
         >
           <div ref={layer} className="canvas-layer" style={layerStyle}>
             {visibleGroups}
-            <svg className="canvas-links" aria-hidden="true">
-              {doc.links.map((l) => {
-                const a = cardAt.get(l.from);
-                const b = cardAt.get(l.to);
-                if (!a || !b) return null;
-                const at = {
-                  x1: a.x + a.w / 2,
-                  y1: a.y + a.h / 2,
-                  x2: b.x + b.w / 2,
-                  y2: b.y + b.h / 2,
-                };
-                const mid = linkMidpoint(a, b);
-                const r = 11 / shown.k;
-                return (
-                  <g key={l.id} className="canvas-link">
-                    <line className={`is-${l.role}`} {...at} />
-                    <line className="canvas-link-hit" {...at} />
-                    <g
-                      className="canvas-link-x"
-                      data-nodrag
-                      data-link={l.id}
-                      transform={`translate(${mid.x} ${mid.y})`}
-                      onClick={() => cutLink(l.id)}
-                    >
-                      <title>{t("canvas.link.remove")}</title>
-                      <circle r={r} />
-                      <path
-                        d={`M ${-r * 0.4} ${-r * 0.4} L ${r * 0.4} ${r * 0.4} M ${r * 0.4} ${-r * 0.4} L ${-r * 0.4} ${r * 0.4}`}
-                      />
-                    </g>
-                  </g>
-                );
-              })}
-            </svg>
+            <CanvasLinks
+              links={doc.links}
+              cardAt={cardAt}
+              zoom={shown.k}
+              onCut={cutLink}
+            />
             {visibleCards}
             {/* The places kept for pictures that are being made: not cards (they
                 cannot be selected or linked); a press goes through to the canvas. */}
@@ -4603,32 +4575,7 @@ function Editor({
                 />
               ));
             })}
-            {linkHint &&
-              (() => {
-                const c = cardAt.get(linkHint.id);
-                if (!c) return null;
-                return (
-                  <div
-                    className={
-                      "canvas-link-hint" + (linkHint.armed ? " is-armed" : "")
-                    }
-                    aria-hidden="true"
-                    style={{
-                      transform: `translate(${c.x}px, ${c.y}px)`,
-                      width: c.w,
-                      height: c.h,
-                    }}
-                  >
-                    <span>
-                      {t(
-                        linkHint.role === "character"
-                          ? "canvas.link.dropCharacter"
-                          : "canvas.link.dropReference",
-                      )}
-                    </span>
-                  </div>
-                );
-              })()}
+            {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           {!cards.length && (
