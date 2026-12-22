@@ -59,7 +59,6 @@ import {
   type Canvas,
   type CanvasCard,
   type CanvasGeneration,
-  type CanvasGroupCard,
   type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
@@ -117,12 +116,10 @@ import {
   type View,
 } from "../canvas/geometry";
 import {
-  GROUP_DEFAULT_SIZE,
   isGroupCard,
   membersOfGroup,
   normalizeGroupTitle,
   resizeGroupFromCorner,
-  resolveGroupAction,
 } from "../canvas/group";
 import {
   buildCopyPayload,
@@ -137,6 +134,8 @@ import {
   type LinkHint,
 } from "../canvas/CanvasLinks";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
+import type { CanvasPoint } from "../canvas/addCard";
+import { useAddCards } from "../canvas/useAddCards";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
@@ -220,7 +219,6 @@ import {
   unlink,
   mergeClipRequests,
   mergeRequestsCounted,
-  newScriptCard,
   paceOf,
   clampShotCount,
   shotCountOf,
@@ -235,8 +233,6 @@ import {
   recordRequests,
   removeCards,
   SCRIPT_SIZE,
-  scriptFootprint,
-  newScriptSpot,
   takenSpace,
   shotsMaking,
   shotsHoldingClips,
@@ -719,6 +715,7 @@ function Editor({
   const [genDialog, setGenDialog] = useState<{
     selected: string[];
     again?: CanvasGeneration;
+    at?: CanvasPoint;
   } | null>(null);
   const [generations, setGenerationsState] = useState<CanvasGeneration[]>(
     initial.generations ?? [],
@@ -1204,50 +1201,47 @@ function Editor({
     }
   }, [notification, t]);
 
-  /** New image cards for works, placed around the middle of the view. */
-  const imageCardsFor = useCallback(
-    (assets: Asset[], existing: CanvasCard[]): CanvasCard[] => {
-      const v = view.current;
-      const area = live.current.size;
-      const long = newCardLongSide(v.k);
-      const sizes = assets.map((a) => cardSize(a.width, a.height, long));
-      const spots = placeCards(
-        sizes,
-        centerOf(v, area),
-        existing,
-        Math.max(long * 2, (area.w / v.k) * 0.8),
-      );
-      return assets.map((a, i) => ({
-        id: crypto.randomUUID(),
-        kind: "image",
-        x: spots[i].x,
-        y: spots[i].y,
-        w: sizes[i].w,
-        h: sizes[i].h,
-        assetID: a.id,
-      }));
+  /** The shots of a script that is being split again are about to be replaced. */
+  const isSplitting = (card: CanvasCard | undefined) =>
+    card?.kind === "shot" && splitsRef.current.has(card.scriptID);
+  const startEdit = useCallback(
+    (id: string, field: Field) => {
+      const card = hist.current.present.cards.find((c) => c.id === id);
+      if (!card || card.kind === "image" || isSplitting(card)) return;
+      editSession.current = "";
+      select(new Set([id]));
+      setEditing({ id, field });
     },
-    [],
+    [select],
   );
-  /** The canvas is full: no more cards (the one message every way of adding a card gives). */
-  const warnCardsMax = useCallback(
-    () =>
-      notification.warning({
-        message: t("canvas.cardsMax", { max: MAX_CARDS }),
-      }),
-    [notification, t],
-  );
-  const addAssets = useCallback(
-    (assets: Asset[]) => {
-      if (!assets.length) return;
-      const d = hist.current.present;
-      if (d.cards.length + assets.length > MAX_CARDS) return warnCardsMax();
-      const added = imageCardsFor(assets, d.cards);
-      change({ ...d, cards: [...d.cards, ...added] });
-      select(new Set(added.map((c) => c.id)));
-    },
-    [change, select, warnCardsMax, imageCardsFor],
-  );
+  // ---- adding cards (frontend/src/canvas/useAddCards.ts) ----
+  const {
+    addCard,
+    addAssets,
+    addPicked,
+    addScript,
+    createGroup,
+    imageCardsFor,
+    importLocal,
+    openGenerate,
+    warnCardsMax,
+  } = useAddCards({
+    hist,
+    view,
+    live,
+    lineRef,
+    saverRef,
+    opening,
+    notification,
+    t,
+    actions,
+    change,
+    select,
+    glideTo,
+    startEdit,
+    setPicker,
+    setGenDialog,
+  });
 
   const pasteFromPayload = useCallback(
     (payload: ClipboardPayload) => {
@@ -1397,10 +1391,6 @@ function Editor({
     },
     [slotTarget, change, warnCardsMax, t, imageCardsFor],
   );
-  const importLocal = async () => {
-    const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
-    if (assets?.length) addAssets(assets);
-  };
   const zoomRef = useRef<HTMLDivElement>(null);
   const [minimapCollapsed, setMinimapCollapsed] = useState<boolean>(() => {
     try {
@@ -1423,19 +1413,6 @@ function Editor({
   const zoomWidth = useElementWidth(zoomRef);
 
   // ---- 文字稿 and 镜头: editing ----
-  /** The shots of a script that is being split again are about to be replaced. */
-  const isSplitting = (card: CanvasCard | undefined) =>
-    card?.kind === "shot" && splitsRef.current.has(card.scriptID);
-  const startEdit = useCallback(
-    (id: string, field: Field) => {
-      const card = hist.current.present.cards.find((c) => c.id === id);
-      if (!card || card.kind === "image" || isSplitting(card)) return;
-      editSession.current = "";
-      select(new Set([id]));
-      setEditing({ id, field });
-    },
-    [select],
-  );
   // Every keystroke goes into the document (so a close in the middle of typing
   // still saves it); the first one is an undo step and the rest are part of it.
   const editChange = useCallback(
@@ -1490,46 +1467,6 @@ function Editor({
     },
     [change],
   );
-  const createGroup = useCallback(() => {
-    const d = hist.current.present;
-    if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
-    const action = resolveGroupAction(d.cards, live.current.selected);
-    if (action.kind === "only-groups") {
-      notification.info({
-        message: t("canvas.group.noNesting"),
-        duration: 3,
-      });
-      return;
-    }
-    let rect: Rect;
-    if (action.kind === "empty") {
-      const mid = centerOf(view.current, live.current.size);
-      const [spot] = placeCards(
-        [GROUP_DEFAULT_SIZE],
-        mid,
-        d.cards,
-        GROUP_DEFAULT_SIZE.w * 2,
-      );
-      rect = {
-        x: spot.x,
-        y: spot.y,
-        w: GROUP_DEFAULT_SIZE.w,
-        h: GROUP_DEFAULT_SIZE.h,
-      };
-    } else {
-      rect = action.rect;
-    }
-    const card: CanvasGroupCard = {
-      id: crypto.randomUUID(),
-      kind: "group",
-      x: rect.x,
-      y: rect.y,
-      w: rect.w,
-      h: rect.h,
-    };
-    change({ ...d, cards: [...d.cards, card] });
-    select(new Set([card.id]));
-  }, [change, notification, select, t, warnCardsMax]);
   const choose = useCallback(
     (id: string, assetID: string) => {
       const d = hist.current.present;
@@ -1549,57 +1486,6 @@ function Editor({
       });
     },
     [change],
-  );
-
-  // `middle`: the card itself is in the middle of what the window shows (the
-  // entry of an empty canvas); otherwise it sits to the left with room for its
-  // shots on the right (the toolbar button).
-  const addScript = useCallback(
-    (middle = false) => {
-      const d = hist.current.present;
-      if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
-        notification.warning({
-          message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-        });
-        return;
-      }
-      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
-      const v = view.current;
-      const area = live.current.size;
-      const ratio = lineRef.current.ratio;
-      const foot = scriptFootprint(ratio);
-      const mid = centerOf(v, area);
-      // Room for the script and the shots to its right: the script itself sits
-      // near the left edge of the view, clear of the cards and of the shot rows
-      // the scripts already there keep (0.9.14).
-      const wide = area.w / v.k;
-      const spot = middle
-        ? placeCards(
-            [SCRIPT_SIZE],
-            mid,
-            takenSpace(d.cards, ratio),
-            SCRIPT_SIZE.w * 2,
-          )[0]
-        : newScriptSpot(
-            d.cards,
-            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
-            ratio,
-          );
-      const card = newScriptCard(crypto.randomUUID(), spot);
-      change({ ...d, cards: [...d.cards, card] });
-      // Below the scripts already there it may be out of the window: the
-      // window goes to it, so what is typed is seen.
-      const shown = visibleRect(v, area, 0);
-      if (
-        card.x < shown.x ||
-        card.y < shown.y ||
-        card.x + card.w > shown.x + shown.w ||
-        card.y + card.h > shown.y + shown.h
-      )
-        glideTo(focusView(v, [card], area));
-      startEdit(card.id, "text");
-    },
-    [change, glideTo, notification, startEdit, warnCardsMax],
   );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
@@ -2106,7 +1992,7 @@ function Editor({
   // images that were not sent are stopped, and it draws into the same places when
   // it asks for as many images in the same 画面比例.
   const submitGenerate = useCallback(
-    async (a: GenerateAnswer, again?: CanvasGeneration) => {
+    async (a: GenerateAnswer, again?: CanvasGeneration, at?: CanvasPoint) => {
       const d = hist.current.present;
       const others = gensRef.current.filter((g) => g.id !== again?.id);
       if (others.length >= MAX_GENERATIONS) {
@@ -2140,6 +2026,7 @@ function Editor({
           size: a.plan.size,
           view: view.current,
           area: live.current.size,
+          at,
           cards: d.cards,
           generations: others,
         });
@@ -2205,21 +2092,6 @@ function Editor({
     opening.current = true;
     await saverRef.current.flush();
     setGenDialog({ selected: g.references ?? [], again: g });
-  }, []);
-  /** Open the window: the selected image cards are the 参考图 it starts with. */
-  const openGenerate = useCallback(async () => {
-    opening.current = true;
-    // The canvas's 生成设置 are read from the saved canvas.
-    await saverRef.current.flush();
-    const assets: string[] = [];
-    for (const c of hist.current.present.cards)
-      if (
-        c.kind === "image" &&
-        live.current.selected.has(c.id) &&
-        !assets.includes(c.assetID)
-      )
-        assets.push(c.assetID);
-    setGenDialog({ selected: assets });
   }, []);
   /** Shots that are not waiting for images. */
   const idle = (cards: CanvasCard[], ids: string[]) =>
@@ -4416,7 +4288,7 @@ function Editor({
       case "addScript":
         return addScript();
       case "pick":
-        return setPicker(true);
+        return addCard({ kind: "pick" });
       case "generate":
         return void openGenerate();
       case "group":
@@ -4609,7 +4481,7 @@ function Editor({
                     data-onboarding="entry-images"
                     aria-labelledby="canvas-entry-images-title"
                     aria-describedby="canvas-entry-images-desc"
-                    onClick={() => setPicker(true)}
+                    onClick={() => addCard({ kind: "pick" })}
                   >
                     <PictureOutlined aria-hidden="true" />
                     <strong id="canvas-entry-images-title">
@@ -4908,13 +4780,13 @@ function Editor({
         onConfirm={(answer) => {
           const again = genDialog?.again;
           setGenDialog(null);
-          void submitGenerate(answer, again);
+          void submitGenerate(answer, again, genDialog?.at);
         }}
       />
       <AssetPicker
         open={picker}
         onClose={() => setPicker(false)}
-        onAdd={addAssets}
+        onAdd={addPicked}
         onCanvas={onCanvas}
       />
       <LinkPicker
