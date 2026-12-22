@@ -15,6 +15,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { callsSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -1358,6 +1359,7 @@ test("every text is in the language chosen, in the list and in the editor", asyn
   for (const [lang, want] of Object.entries(expectations)) {
     await go("SetInterfaceLanguage", lang);
     await page.goto("http://wails.localhost/#/canvas");
+    await callsSettled(page);
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(
@@ -1853,6 +1855,7 @@ test("switching the language inside the editor changes every text without a relo
   });
   await go("SetInterfaceLanguage", "en");
   await page.goto("http://wails.localhost/#/canvas");
+  await callsSettled(page);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   const tile = page.locator(".canvas-tile", { hasText: "单张" });
