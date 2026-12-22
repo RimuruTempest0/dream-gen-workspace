@@ -57,6 +57,22 @@ test("places are kept near the middle of the view, one for each picture", () => 
       expect(intersects(rectOf(slots[i]), rectOf(slots[j]))).toBe(false);
 });
 
+test("with a canvas point, the places are kept round it", () => {
+  const slots = reserveSlots({
+    count: 2,
+    size: "1024x1024",
+    view,
+    area,
+    at: { x: 3000, y: 2000 },
+    cards: [],
+    generations: [],
+  });
+  expect(slots).toEqual([
+    { x: 2688, y: 1850, w: 300, h: 300 },
+    { x: 3012, y: 1850, w: 300, h: 300 },
+  ]);
+});
+
 test("places keep clear of the cards that are there", () => {
   // A wall of cards over the middle of the view.
   const cards = [card("a", 300, 150, 600, 500), card("b", 100, 100, 200, 200)];
