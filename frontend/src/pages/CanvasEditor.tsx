@@ -89,7 +89,6 @@ import { useI18n, type MessageKey } from "../i18n";
 import {
   ZOOM_STEP,
   cardSize,
-  centerOf,
   fitView,
   focusView,
   gridStyle,
@@ -98,7 +97,6 @@ import {
   neighbourInDirection,
   newCardLongSide,
   pickTier,
-  placeCards,
   pushZoom,
   rectFrom,
   resizeFromCorner,
@@ -122,13 +120,6 @@ import {
   resizeGroupFromCorner,
 } from "../canvas/group";
 import {
-  buildCopyPayload,
-  classifyPasteInput,
-  pasteCanvasPayload,
-  pasteTextAsScript,
-  type ClipboardPayload,
-} from "../canvas/clipboard";
-import {
   CanvasLinks,
   LinkDropHint,
   type LinkHint,
@@ -136,6 +127,8 @@ import {
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
 import type { CanvasPoint } from "../canvas/addCard";
 import { useAddCards } from "../canvas/useAddCards";
+import { useCanvasClipboard } from "../canvas/useCanvasClipboard";
+import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
@@ -158,7 +151,6 @@ import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
 import {
-  isCanvasModalOpen,
   resolveBlankPointerAction,
   resolvePointerShortcut,
   type PointerMode,
@@ -192,7 +184,6 @@ import {
   MAX_CARDS,
   MAX_CANDIDATES,
   MAX_CLIPS,
-  MAX_SCRIPTS,
   UnsentTracker,
   addFilm,
   addFrameCard,
@@ -232,8 +223,6 @@ import {
   safeExportFilename,
   recordRequests,
   removeCards,
-  SCRIPT_SIZE,
-  takenSpace,
   shotsMaking,
   shotsHoldingClips,
   shotsMakingClips,
@@ -1174,33 +1163,6 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
-  const clipboardRef = useRef<ClipboardPayload | null>(null);
-
-  const copySelected = useCallback(() => {
-    const d = hist.current.present;
-    const res = buildCopyPayload(d.cards, d.links, live.current.selected);
-    if (res.kind === "empty") return;
-    if (res.kind === "refused") {
-      notification.warning({
-        message: t("canvas.clipboard.cannotCopyDependent"),
-      });
-      return;
-    }
-    clipboardRef.current = res.payload;
-    navigator.clipboard?.writeText?.(res.payload.marker).catch(() => {});
-    if (res.skippedCount > 0) {
-      notification.info({
-        message: t("canvas.clipboard.copiedSkipped", {
-          count: res.skippedCount,
-        }),
-      });
-    } else {
-      setAnnouncement(
-        t("canvas.clipboard.copied", { count: res.payload.cards.length }),
-      );
-    }
-  }, [notification, t]);
-
   /** The shots of a script that is being split again are about to be replaced. */
   const isSplitting = (card: CanvasCard | undefined) =>
     card?.kind === "shot" && splitsRef.current.has(card.scriptID);
@@ -1243,97 +1205,23 @@ function Editor({
     setGenDialog,
   });
 
-  const pasteFromPayload = useCallback(
-    (payload: ClipboardPayload) => {
-      const res = pasteCanvasPayload(hist.current.present, payload, () =>
-        crypto.randomUUID(),
-      );
-      if (!res.ok) {
-        if (res.reason === "cards-max") warnCardsMax();
-        else if (res.reason === "scripts-max") {
-          notification.warning({
-            message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-          });
-        }
-        return;
-      }
-      clipboardRef.current = { ...payload, pasteCount: res.nextPasteCount };
-      change(res.doc);
-      select(new Set(res.addedIds));
-    },
-    [change, notification, select, t, warnCardsMax],
-  );
+  // ---- copy and paste (frontend/src/canvas/useCanvasClipboard.ts) ----
+  const { copySelected } = useCanvasClipboard({
+    canvasID: initial.id,
+    root,
+    hist,
+    view,
+    live,
+    lineRef,
+    notification,
+    t,
+    change,
+    select,
+    addAssets,
+    warnCardsMax,
+    announce: setAnnouncement,
+  });
 
-  const pastePlainText = useCallback(
-    (text: string) => {
-      const d = hist.current.present;
-      const v = view.current;
-      const area = live.current.size;
-      const mid = centerOf(v, area);
-      const [spot] = placeCards(
-        [SCRIPT_SIZE],
-        mid,
-        takenSpace(d.cards, lineRef.current.ratio),
-        SCRIPT_SIZE.w * 2,
-      );
-      const res = pasteTextAsScript(d, text, spot, () => crypto.randomUUID());
-      if (!res.ok) {
-        if (res.reason === "text-too-long") {
-          notification.warning({
-            message: t("canvas.clipboard.textTooLong", {
-              length: res.length,
-              max: res.max,
-            }),
-          });
-        } else if (res.reason === "scripts-max") {
-          notification.warning({
-            message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-          });
-        } else if (res.reason === "cards-max") {
-          warnCardsMax();
-        }
-        return;
-      }
-      change(res.doc);
-      select(new Set([res.addedId]));
-    },
-    [change, notification, select, t, warnCardsMax],
-  );
-
-  const pasteImageFile = useCallback(
-    async (file: File) => {
-      if (hist.current.present.cards.length + 1 > MAX_CARDS) {
-        warnCardsMax();
-        return;
-      }
-      try {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            typeof reader.result === "string"
-              ? resolve(reader.result)
-              : reject(new Error("unreadable"));
-          reader.onerror = () =>
-            reject(reader.error ?? new Error("unreadable"));
-          reader.readAsDataURL(file);
-        });
-        const asset = await call<Asset>(
-          "ImportCanvasImage",
-          initial.id,
-          file.name || "clipboard.png",
-          dataUrl,
-        );
-        addAssets([asset]);
-        setAnnouncement(t("canvas.clipboard.imagePasted"));
-      } catch (e) {
-        notification.error({
-          message: t("canvas.clipboard.imageFailed"),
-          description: e instanceof Error ? e.message : String(e),
-        });
-      }
-    },
-    [addAssets, initial.id, notification, t, warnCardsMax],
-  );
   // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
   const pickLink = useCallback((id: string) => setSlotTarget(id), []);
   const unlinkSlot = useCallback(
@@ -3229,22 +3117,11 @@ function Editor({
   }, [genDialog, settings]);
 
   useEffect(() => {
-    // A target that is no element (the document, the window) is not typing.
-    const typing = (el: EventTarget | null) =>
-      el instanceof Element &&
-      !!el.closest("input, textarea, select, [contenteditable='true']");
-    const hasOpenModal = () => {
-      const l = live.current;
-      return isCanvasModalOpen(
-        l.picker || l.conflict || l.asking || l.settings,
-        document.querySelectorAll(".ant-modal-wrap"),
-      );
-    };
     const mine = (e: KeyboardEvent) => {
       const target = e.target as Element | null;
       // While a window opens the focus is still on the button that opened it:
       // the keys are the window's, not the cards' behind it.
-      if (opening.current || hasOpenModal()) return false;
+      if (opening.current || hasOpenCanvasModal(live.current)) return false;
       if (!target || typing(target)) return false;
       return target === document.body || !!root.current?.contains(target);
     };
@@ -3396,56 +3273,12 @@ function Editor({
       space.current = false;
       setPanMode(false);
     };
-    const onPaste = (e: ClipboardEvent) => {
-      if (hasOpenModal()) return;
-      const target = e.target ?? document.activeElement;
-      if (!(target instanceof Element) || typing(target)) return;
-      if (target !== document.body && !root.current?.contains(target)) return;
-
-      const dt = e.clipboardData;
-      if (!dt) return;
-      let imageFile: File | null = null;
-      if (dt.items) {
-        for (const item of Array.from(dt.items)) {
-          if (item.kind === "file" && item.type.startsWith("image/")) {
-            imageFile = item.getAsFile();
-            if (imageFile) break;
-          }
-        }
-      }
-      if (!imageFile && dt.files) {
-        for (const file of Array.from(dt.files)) {
-          if (file.type.startsWith("image/")) {
-            imageFile = file;
-            break;
-          }
-        }
-      }
-      const text = dt.getData("text/plain") ?? "";
-      const kind = classifyPasteInput({
-        hasImage: !!imageFile,
-        text,
-        memoryPayload: clipboardRef.current,
-      });
-      if (kind === "image" && imageFile) {
-        e.preventDefault();
-        void pasteImageFile(imageFile);
-      } else if (kind === "canvas" && clipboardRef.current) {
-        e.preventDefault();
-        pasteFromPayload(clipboardRef.current);
-      } else if (kind === "text") {
-        e.preventDefault();
-        pastePlainText(text);
-      }
-    };
     document.addEventListener("keydown", onDown);
     document.addEventListener("keyup", onUp);
-    document.addEventListener("paste", onPaste);
     window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("keydown", onDown);
       document.removeEventListener("keyup", onUp);
-      document.removeEventListener("paste", onPaste);
       window.removeEventListener("blur", onBlur);
     };
   }, [
@@ -3453,9 +3286,6 @@ function Editor({
     doRedo,
     createGroup,
     copySelected,
-    pasteFromPayload,
-    pastePlainText,
-    pasteImageFile,
     removeSelected,
     select,
     zoomIn,
