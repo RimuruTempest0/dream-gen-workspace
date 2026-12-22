@@ -10,6 +10,7 @@ import {
 } from "./geometry";
 import { amend, commit, type Doc, type History } from "./history";
 import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
+import { isMenuKey } from "./menu";
 import { TOAST_CLASS } from "./useArrange";
 import type { Field } from "./TextCards";
 import { resolvePointerShortcut, type PointerMode } from "./toolbar";
@@ -44,6 +45,7 @@ export function useCanvasKeyboard({
   zoomReset,
   zoomFit,
   zoomToCard,
+  openMenu,
 }: {
   /** The editor: keys with the focus outside it are not the canvas's. */
   root: RefObject<HTMLElement | null>;
@@ -75,6 +77,8 @@ export function useCanvasKeyboard({
   zoomReset: () => void;
   zoomFit: () => void;
   zoomToCard: (id: string) => void;
+  /** The Menu key or Shift + F10 (useCanvasMenu). */
+  openMenu: (target: Element) => void;
 }) {
   // Arrow keys move the selected cards; a run of presses is one undo step.
   function nudge(ids: Set<string>, dx: number, dy: number, by: number) {
@@ -142,6 +146,11 @@ export function useCanvasKeyboard({
       if (nextPointerMode) {
         e.preventDefault();
         setPointerMode(nextPointerMode);
+        return;
+      }
+      if (isMenuKey(e)) {
+        e.preventDefault();
+        if (!e.repeat) openMenu(target);
         return;
       }
       const onCard = target.closest<HTMLElement>("[data-card]");

@@ -15,6 +15,7 @@ import {
 } from "react";
 import type { LinkHint } from "./CanvasLinks";
 import {
+  DRAG_SLOP,
   intersects,
   isPinch,
   pushZoom,
@@ -34,8 +35,6 @@ import type { Field } from "./TextCards";
 import { resolveBlankPointerAction, type PointerMode } from "./toolbar";
 import { paintView } from "./useZoomGlide";
 
-/** A press must move this far (screen pixels) to count as a drag. */
-const DRAG_SLOP = 3;
 /** Two presses on the same text this close together open it for editing. */
 const DOUBLE_CLICK_MS = 450;
 
@@ -611,8 +610,12 @@ export function useCanvasPointer({
   const canvasPointAt = (e: { clientX: number; clientY: number }) =>
     world(point(e));
 
+  /** A drag is under way now (`gesturing` is what the last render saw). */
+  const isGesturing = () => gesture.current !== null;
+
   return {
     gesturing,
+    isGesturing,
     linkHint,
     onPointerDown,
     onPointerMove,

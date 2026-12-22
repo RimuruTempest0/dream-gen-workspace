@@ -5,6 +5,9 @@
 //   screen = world * k + (x, y)
 // where {x, y, k} is the viewport saved with the canvas.
 
+/** A press that moved this far (screen pixels) is a drag. */
+export const DRAG_SLOP = 3;
+
 export type View = { x: number; y: number; k: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Size = { w: number; h: number };
