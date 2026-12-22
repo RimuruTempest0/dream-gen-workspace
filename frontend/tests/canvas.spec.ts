@@ -294,6 +294,7 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
     "撤销",
     "重做",
     "居中聚焦",
+    "整理画布 — 画布上还没有卡片",
     "导入本机图片",
     "添加文字稿",
     "从作品添加",

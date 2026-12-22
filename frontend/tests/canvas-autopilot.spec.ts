@@ -1007,6 +1007,14 @@ test("while it runs the ways to cut the shots again are shut, and say why", asyn
     await expect(o).toBeDisabled();
   await expect(scriptCard().locator("[data-count-input]")).toBeDisabled();
   await expect(scriptCard()).toContainText("先点“停下”才能改镜头");
+  // 整理画布 rests while a run is going, and says why (0.9.16).
+  const tidy = page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: "整理画布" });
+  await expect(tidy).toHaveAttribute("aria-disabled", "true");
+  await expect(tidy).toHaveAccessibleName(
+    "整理画布 — 一键做成视频正在进行，做完或点“停下”后再整理",
+  );
   await stop().click();
   await expect(stopped()).toBeVisible();
   knob.imageDelay = 0;
@@ -1252,16 +1260,21 @@ const zoomNow = () =>
 async function wheelTo(done: (k: number) => boolean, dir: 1 | -1) {
   const stage = (await page.locator(".canvas-stage").boundingBox())!;
   await page.mouse.move(stage.x + stage.width / 2, stage.y + 6);
-  for (let i = 0; i < 30 && !done(await zoomNow()); i++)
+  // The view glides after a notch: the zoom is read once it is still, or more
+  // notches go out than are needed and the card ends up far smaller than meant.
+  const still = async () => {
+    let last = -1;
+    for (let i = 0; i < 40; i++) {
+      const k = await zoomNow();
+      if (Math.abs(k - last) < 1e-6) break;
+      last = k;
+      await page.waitForTimeout(150);
+    }
+    return zoomNow();
+  };
+  for (let i = 0; i < 30 && !done(await still()); i++)
     await page.mouse.wheel(0, 120 * dir);
-  expect(done(await zoomNow())).toBe(true);
-  // The view glides after the last notch: measure once it is still.
-  for (let i = 0, last = -1; i < 40; i++) {
-    const k = await zoomNow();
-    if (Math.abs(k - last) < 1e-6) break;
-    last = k;
-    await page.waitForTimeout(150);
-  }
+  expect(done(await still())).toBe(true);
 }
 const faceRun = () => scriptCard().locator("[data-face-run]");
 const faceStop = () => scriptCard().locator(".canvas-face-stop");
