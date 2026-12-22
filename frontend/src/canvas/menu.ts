@@ -1,0 +1,73 @@
+// The rules of the canvas menu (right-click, double-click, Menu key), without a
+// window: what the add menu offers, which keys open a menu, where it is drawn
+// and what counts as a double press.
+import type { MessageKey } from "../i18n";
+
+/** What the add menu can put on the canvas (a NewCard of useAddCards by its kind). */
+export type AddKind = "script" | "pick" | "import" | "generate" | "group";
+
+const ADD_ITEMS: ReadonlyArray<{ kind: AddKind; labelKey: MessageKey }> = [
+  { kind: "script", labelKey: "canvas.addScript" },
+  { kind: "pick", labelKey: "canvas.add" },
+  { kind: "import", labelKey: "canvas.import" },
+  { kind: "generate", labelKey: "canvas.generateImage" },
+  { kind: "group", labelKey: "canvas.addGroup" },
+];
+
+/** The add menu's items, in their one order; `kinds` leaves only those. */
+export function addMenuItems(kinds?: ReadonlyArray<AddKind>) {
+  return kinds ? ADD_ITEMS.filter((i) => kinds.includes(i.kind)) : ADD_ITEMS;
+}
+
+/** The Menu key, or Shift + F10. */
+export function isMenuKey(e: {
+  key: string;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+}) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  return e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
+}
+
+export const MENU_MARGIN = 8;
+
+/**
+ * The top left corner of the menu (window pixels): at the point; to the left of
+ * it or above it when there is no room, and never outside the window.
+ */
+export function placeMenu(
+  point: { x: number; y: number },
+  menu: { w: number; h: number },
+  area: { w: number; h: number },
+  margin = MENU_MARGIN,
+) {
+  const axis = (at: number, size: number, room: number) => {
+    const before = at + size + margin > room ? at - size : at;
+    return Math.max(margin, Math.min(before, room - size - margin));
+  };
+  return {
+    x: axis(point.x, menu.w, area.w),
+    y: axis(point.y, menu.h, area.h),
+  };
+}
+
+/** A press that was let go this far from where it went down was a drag. */
+export const PRESS_SLOP = 4;
+
+export type Press = { x: number; y: number; blank: boolean };
+
+/** A double click opens the add menu: both presses on blank canvas, neither a drag. */
+export function isBlankDoubleClick(
+  presses: ReadonlyArray<Press>,
+  end: { x: number; y: number },
+) {
+  const [first, second] = presses.slice(-2);
+  return (
+    !!second &&
+    first.blank &&
+    second.blank &&
+    Math.hypot(end.x - second.x, end.y - second.y) <= PRESS_SLOP
+  );
+}

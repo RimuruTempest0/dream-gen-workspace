@@ -3118,3 +3118,45 @@
     border-color: CanvasText;
   }
 }
+/* The canvas menu (right-click, double-click, Menu key): over everything on the
+   canvas, at window coordinates (canvas/menu.ts places it). */
+.canvas-menu {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+}
+.canvas-menu .ant-menu {
+  padding: 4px 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.canvas-menu .ant-menu .ant-menu-item {
+  height: auto;
+  min-height: 34px;
+  margin-block: 0;
+  padding-block: 6px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.canvas-menu .ant-menu .ant-menu-item .ant-menu-title-content {
+  white-space: normal;
+}
+/* antd's red is under 4.5:1 on the dark surface: the app's own. */
+.canvas-menu .ant-menu .ant-menu-item.ant-menu-item-danger {
+  color: var(--danger);
+}
+@media (forced-colors: active) {
+  .canvas-menu {
+    border-color: CanvasText;
+  }
+}

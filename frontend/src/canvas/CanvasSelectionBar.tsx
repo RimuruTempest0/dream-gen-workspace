@@ -20,7 +20,7 @@ import {
   type SelectionBarIcon,
 } from "./selectionBar";
 
-function renderIcon(icon: SelectionBarIcon) {
+export function selectionBarIcon(icon: SelectionBarIcon) {
   switch (icon) {
     case "generate":
       return <ThunderboltOutlined aria-hidden="true" />;
@@ -113,7 +113,7 @@ export function SelectionBar({
               type="text"
               danger={action.danger}
               className={action.active ? "is-active" : undefined}
-              icon={renderIcon(action.icon)}
+              icon={selectionBarIcon(action.icon)}
               aria-label={label}
               onClick={() => onAction(action.id)}
             />
