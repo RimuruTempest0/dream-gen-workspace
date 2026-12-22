@@ -2,7 +2,14 @@
 // without a window.
 import { test, expect } from "@playwright/test";
 import type { CanvasCard } from "../src/api";
-import { lineageLines, lineagePath, styledRect } from "../src/canvas/lineage";
+import {
+  filmFeeders,
+  filmPath,
+  lineageLines,
+  lineagePath,
+  shotPath,
+  styledRect,
+} from "../src/canvas/lineage";
 
 const box = { x: 0, y: 0, w: 100, h: 100 };
 const script = (id: string): CanvasCard => ({ ...box, id, kind: "script" });
@@ -105,6 +112,52 @@ test("cards that overlap or sit on each other: a plain line, no arrowhead", () =
     expect(p.head).toBeNull();
     expect(p.d).not.toMatch(/NaN|Infinity/);
   }
+});
+
+// A script and a split's two rows: four shots, then two, and the 成片 card.
+const scriptAt = { x: 0, y: 0, w: 380, h: 448 };
+const place = (i: number) => ({
+  x: 436 + (i % 4) * 364,
+  y: Math.floor(i / 4) * 624,
+  w: 340,
+  h: 600,
+});
+const six = [0, 1, 2, 3, 4, 5].map((i) => ({ id: `h${i}`, rect: place(i) }));
+const filmAt = { x: 1924, y: 0, w: 380, h: 640 };
+
+test("script to shot: a spine, a rail above the row and a drop into the shot", () => {
+  expect(shotPath(scriptAt, place(1))).toEqual({
+    d: "M 380 224 H 408 V -14 H 970 V 0",
+    head: { x: 970, y: 0, angle: 90 },
+  });
+  // The second row has its rail in the strip between the rows.
+  expect(shotPath(scriptAt, place(5)).d).toBe(
+    "M 380 224 H 408 V 610 H 970 V 624",
+  );
+  // A shot dragged to the left of its script: a curve.
+  const left = { x: -500, y: 0, w: 340, h: 600 };
+  expect(shotPath(scriptAt, left)).toEqual(lineagePath(scriptAt, left));
+});
+
+test("only the right-most shot of each row leads to the final video", () => {
+  expect([...filmFeeders(six, filmAt)]).toEqual(["h3", "h5"]);
+  // Shots that are not level with each other are rows of their own.
+  const apart = [0, 1].map((i) => ({
+    id: `a${i}`,
+    rect: { x: i * 364, y: i * 700, w: 340, h: 600 },
+  }));
+  expect(filmFeeders(apart, filmAt).size).toBe(2);
+});
+
+test("shot to final video: along the row into its side", () => {
+  expect(filmPath(place(3), filmAt)).toEqual({
+    d: "M 1868 300 H 1896 V 300 H 1924",
+    head: { x: 1924, y: 300, angle: 0 },
+  });
+  // A row below the card enters it near its bottom corner.
+  expect(filmPath(place(5), filmAt).d).toBe("M 1140 924 H 1896 V 600 H 1924");
+  const below = { x: 0, y: 2000, w: 380, h: 640 };
+  expect(filmPath(place(0), below)).toEqual(lineagePath(place(0), below));
 });
 
 test("the place a drag writes on a card element is read back", () => {

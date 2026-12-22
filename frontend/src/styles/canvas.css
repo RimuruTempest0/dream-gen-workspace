@@ -1722,29 +1722,36 @@
     opacity: 1;
   }
 }
-/* Lineage (文字稿 → 镜头 → 成片) of the selection: curved and dotted with an
-   arrowhead, unlike a link (straight, solid or dashed). Never pressed. The
-   widths and the arrowhead keep their size on screen at any zoom. */
+/* Lineage (文字稿 → 镜头 → 成片) of the selection: a dotted tree with arrowheads
+   and a ring round each card of the family, unlike a link (straight, solid or
+   dashed). Never pressed. The zoom is a scale on .canvas-layer, outside this
+   svg, so what keeps its size on screen is divided by --k. */
 .canvas-lineage {
   pointer-events: none;
 }
-.canvas-lineage path {
+.canvas-lineage path,
+.canvas-lineage rect {
   fill: none;
   stroke: var(--muted);
   stroke-linecap: round;
   stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
 }
 .canvas-lineage-line {
-  stroke-width: 3px;
-  stroke-dasharray: 0 7;
+  stroke-width: calc(3px / var(--k));
+  stroke-dasharray: 0 calc(7px / var(--k));
 }
+.canvas-lineage rect {
+  stroke-width: calc(2px / var(--k));
+  stroke-dasharray: 0 calc(5px / var(--k));
+}
+/* Scaled as a whole, its stroke with it. */
 .canvas-lineage-head {
   stroke-width: 2px;
   scale: calc(1 / var(--k));
 }
 @media (forced-colors: active) {
-  .canvas-lineage path {
+  .canvas-lineage path,
+  .canvas-lineage rect {
     stroke: CanvasText;
   }
 }
