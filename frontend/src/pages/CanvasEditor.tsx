@@ -13,8 +13,9 @@
 // cards (Shift: farther), Ctrl + arrow moves the focus to the next card,
 // Ctrl + Shift + arrow resizes the selected cards.
 //
-// Gestures keep their start in canvas units (not screen pixels), so zooming
-// with the wheel while dragging cannot throw the maths off.
+// Where things are: pointer gestures and the wheel (canvas/useCanvasPointer),
+// keys (useCanvasKeyboard), copy and paste (useCanvasClipboard), adding cards
+// (useAddCards, addCard), the links layer (CanvasLinks).
 import {
   memo,
   useCallback,
@@ -24,7 +25,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
@@ -59,7 +59,6 @@ import {
   type Canvas,
   type CanvasCard,
   type CanvasGeneration,
-  type CanvasGroupCard,
   type CanvasScriptCard,
   type CanvasImageLine,
   type CanvasModels,
@@ -90,49 +89,30 @@ import { useI18n, type MessageKey } from "../i18n";
 import {
   ZOOM_STEP,
   cardSize,
-  centerOf,
   fitView,
   focusView,
   gridStyle,
   intersects,
-  isPinch,
-  neighbourInDirection,
   newCardLongSide,
   pickTier,
-  placeCards,
-  pushZoom,
-  rectFrom,
-  resizeFromCorner,
   sameView,
   viewTransform,
-  scaleCard,
   visibleRect,
-  wheelIntent,
   zoomAround,
-  type Corner,
-  type Direction,
-  type Rect,
   type Size,
   type Tier,
   type View,
 } from "../canvas/geometry";
-import {
-  GROUP_DEFAULT_SIZE,
-  isGroupCard,
-  membersOfGroup,
-  normalizeGroupTitle,
-  resizeGroupFromCorner,
-  resolveGroupAction,
-} from "../canvas/group";
-import {
-  buildCopyPayload,
-  classifyPasteInput,
-  pasteCanvasPayload,
-  pasteTextAsScript,
-  type ClipboardPayload,
-} from "../canvas/clipboard";
+import { isGroupCard, normalizeGroupTitle } from "../canvas/group";
+import { CanvasLinks, LinkDropHint } from "../canvas/CanvasLinks";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
 import { useCardViewer } from "../canvas/CardViewer";
+import type { CanvasPoint } from "../canvas/addCard";
+import { useAddCards } from "../canvas/useAddCards";
+import { useCanvasClipboard } from "../canvas/useCanvasClipboard";
+import { useCanvasKeyboard } from "../canvas/useCanvasKeyboard";
+import { same } from "../canvas/sameSet";
+import { useCanvasPointer } from "../canvas/useCanvasPointer";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
@@ -155,13 +135,7 @@ import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
 import { CanvasOffscreen } from "../canvas/CanvasOffscreen";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
-import {
-  isCanvasModalOpen,
-  resolveBlankPointerAction,
-  resolvePointerShortcut,
-  type PointerMode,
-  type ToolbarButtonId,
-} from "../canvas/toolbar";
+import { type PointerMode, type ToolbarButtonId } from "../canvas/toolbar";
 import {
   CanvasCardView,
   type FilmInfo,
@@ -190,7 +164,6 @@ import {
   MAX_CARDS,
   MAX_CANDIDATES,
   MAX_CLIPS,
-  MAX_SCRIPTS,
   UnsentTracker,
   addFilm,
   addFrameCard,
@@ -212,13 +185,9 @@ import {
   isShot,
   linkBetween,
   linkSlot,
-  linkByDrop,
-  linkMidpoint,
-  linkTarget,
   unlink,
   mergeClipRequests,
   mergeRequestsCounted,
-  newScriptCard,
   paceOf,
   clampShotCount,
   shotCountOf,
@@ -232,10 +201,6 @@ import {
   safeExportFilename,
   recordRequests,
   removeCards,
-  SCRIPT_SIZE,
-  scriptFootprint,
-  newScriptSpot,
-  takenSpace,
   shotsMaking,
   shotsHoldingClips,
   shotsMakingClips,
@@ -256,7 +221,6 @@ import {
   withSplitSettings,
   withFilmCard,
   yuan,
-  type LinkRole,
   type Pace,
 } from "../canvas/script";
 import { AssetPicker } from "../canvas/AssetPicker";
@@ -296,21 +260,14 @@ const dismissSplit = (id: string) =>
 
 /** Screen pixels around the viewport in which cards are still rendered. */
 const CULL_MARGIN = 480;
-/** A press must move this far (screen pixels) to count as a drag. */
-const DRAG_SLOP = 3;
 /** The zoom must rest this long before cards ask for another image size. */
 const SETTLE_MS = 180;
-const NUDGE_MERGE_MS = 700;
-/** Two presses on the same text this close together open it for editing. */
-const DOUBLE_CLICK_MS = 450;
 /** How often the page asks for finished split jobs and images (events come sooner). */
 const POLL_MS = 4000;
 /** An event of the queue is followed by one look-up after this quiet time (many come in a row). */
 const EVENT_QUIET_MS = 400;
 /** The 画面比例 a canvas can be set to. */
 const RATIOS = ["9:16", "16:9", "1:1", "3:4", "4:3"] as const;
-/** Keyboard resizing: one press makes the selected cards this much bigger. */
-const KEY_SCALE = 1.1;
 /** The editor is narrower than this (pixels): icon-only buttons, hints in a popover. */
 const NARROW = 1000;
 /** What the page assumes about the models until it has been told. */
@@ -602,84 +559,6 @@ function Shortcuts({ className }: { className?: string }) {
   );
 }
 
-// ---- gestures ------------------------------------------------------------------
-
-type Pt = { x: number; y: number };
-// The card an image being dragged would link to: its role, and whether Alt is
-// down (the target is lit up) or not yet (it only says how).
-type LinkHint = { id: string; role: LinkRole; armed: boolean };
-// Every gesture keeps where it started in canvas units (wx, wy) and the screen
-// point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
-// position, so a zoom in the middle of it can be applied again.
-type Gesture =
-  | {
-      kind: "pan";
-      sx: number;
-      sy: number;
-      wx: number;
-      wy: number;
-      last: Pt;
-      moved: boolean;
-      clearOnClick: boolean;
-    }
-  | {
-      kind: "drag";
-      sx: number;
-      sy: number;
-      wx: number;
-      wy: number;
-      last: Pt;
-      ids: string[];
-      origin: Map<string, Pt>;
-      moved: boolean;
-      dx: number;
-      dy: number;
-      // Alt is down: letting go over a script or shot links the image.
-      alt: boolean;
-      // A click without a drag: toggle this card off / keep only this card.
-      toggleOff?: string;
-      only?: string;
-      // The second press of a double press on a face: let go without a drag, the
-      // view goes to this card.
-      zoomTo?: string;
-    }
-  | {
-      kind: "resize";
-      sx: number;
-      sy: number;
-      last: Pt;
-      id: string;
-      corner: Corner;
-      start: Rect;
-      now: Rect;
-      // Pointer to corner, in canvas units: the card does not jump to the pointer.
-      grab: Pt;
-      began: boolean;
-      free: boolean;
-    }
-  | {
-      kind: "box";
-      sx: number;
-      sy: number;
-      wx: number;
-      wy: number;
-      last: Pt;
-      base: Set<string>;
-      moved: boolean;
-      clearOnClick: boolean;
-    };
-
-const same = (a: Set<string>, b: Set<string>) =>
-  a.size === b.size && [...a].every((x) => b.has(x));
-
-const sameRect = (a: Rect, b: Rect) =>
-  a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-
-const cornerOf = (r: Rect, c: Corner): Pt => ({
-  x: c === "nw" || c === "sw" ? r.x : r.x + r.w,
-  y: c === "nw" || c === "ne" ? r.y : r.y + r.h,
-});
-
 function Editor({
   initial,
   onReload,
@@ -709,9 +588,6 @@ function Editor({
   const pointerModeRef = useRef<PointerMode>("hand");
   pointerModeRef.current = pointerMode;
   const [panMode, setPanMode] = useState(false);
-  const [gesturing, setGesturing] = useState<
-    "" | "pan" | "drag" | "resize" | "box"
-  >("");
   const [viewportMoving, setViewportMoving] = useState(false);
   const [picker, setPicker] = useState(false);
   // 生成图片: the window (with the assets of the image cards that were selected
@@ -721,6 +597,7 @@ function Editor({
   const [genDialog, setGenDialog] = useState<{
     selected: string[];
     again?: CanvasGeneration;
+    at?: CanvasPoint;
   } | null>(null);
   const [generations, setGenerationsState] = useState<CanvasGeneration[]>(
     initial.generations ?? [],
@@ -755,10 +632,6 @@ function Editor({
     null,
   );
   const editSession = useRef("");
-  // Where a press on a text was last, for the double press that opens it.
-  const lastDown = useRef<{ id: string; field: Field; at: number } | null>(
-    null,
-  );
   // Split jobs that are running, the state of the image requests on the shots,
   // and what the screen reader is told about them.
   const [splits, setSplits] = useState<Map<string, CanvasSplit>>(new Map());
@@ -821,12 +694,10 @@ function Editor({
   // 0.9.15: the faces of zoomed-out cards (canvas/overview.ts). Whether they were
   // on at the last render (the zoom threshold has a little hysteresis), the card
   // that holds the keyboard inside one of its fields (it keeps its full body), the
-  // cards with a video playing (they keep it too), and the two presses of a
-  // double press on a face.
+  // cards with a video playing (they keep it too).
   const zoomedOut = useRef(false);
   const [heldId, setHeldId] = useState("");
   const [playing, setPlaying] = useState<ReadonlySet<string>>(new Set());
-  const lastFace = useRef<{ id: string; at: number } | null>(null);
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -834,10 +705,7 @@ function Editor({
   const boxEl = useRef<HTMLDivElement>(null);
   const cardEls = useRef(new Map<string, HTMLElement>());
   const tiers = useRef(new Map<string, Tier>());
-  const gesture = useRef<Gesture | null>(null);
   const space = useRef(false);
-  const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
-  const hintRef = useRef<LinkHint | null>(null);
   const live = useRef({
     doc,
     selected,
@@ -987,77 +855,6 @@ function Editor({
     return () => ro.disconnect();
   }, []);
 
-  // ---- pointer positions ----
-  const point = (e: { clientX: number; clientY: number }): Pt => {
-    const r = stage.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-  const world = (p: Pt): Pt => ({
-    x: (p.x - view.current.x) / view.current.k,
-    y: (p.y - view.current.y) / view.current.k,
-  });
-  const screenOf = (w: Pt): Pt => ({
-    x: w.x * view.current.k + view.current.x,
-    y: w.y * view.current.k + view.current.y,
-  });
-
-  // The wheel listener is native: React's is passive and could not stop the page.
-  useEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      // A text being edited scrolls by itself.
-      if (!e.ctrlKey && (e.target as Element).closest?.("textarea")) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const v = view.current;
-      const intent = wheelIntent({
-        deltaX: e.deltaX,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-        ctrl: e.ctrlKey,
-      });
-      if (intent.kind === "pan") {
-        // A trackpad slide: the canvas follows the fingers.
-        moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
-      } else if (isPinch(e.deltaY, e.deltaMode, e.ctrlKey) || gesture.current) {
-        // A pinch follows the fingers at once, and so does a wheel step in the
-        // middle of a drag (the dragged thing is held to the pointer).
-        moveView(
-          zoomAround(
-            v,
-            v.k * intent.factor,
-            e.clientX - r.left,
-            e.clientY - r.top,
-          ),
-        );
-      } else {
-        // A wheel step glides: the target moves on from where the last one
-        // was heading, with the point under the cursor staying under it.
-        glideTo(
-          pushZoom(
-            v,
-            glideBase(),
-            intent.factor,
-            e.clientX - r.left,
-            e.clientY - r.top,
-          ),
-        );
-      }
-      // A gesture in progress follows the new view from its canvas-unit start.
-      // A background pan dragged while sliding has no start to keep any more
-      // (applying it would snap the slide back): it goes on from here.
-      const g = gesture.current;
-      if (g?.kind === "pan" && intent.kind === "pan") {
-        const k = view.current.k;
-        g.wx = (g.last.x - view.current.x) / k;
-        g.wy = (g.last.y - view.current.y) / k;
-      } else if (g) applyGesture(g, g.last);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [moveView, glideTo]);
-
   // ---- document changes ----
   const select = useCallback((next: Set<string>) => {
     live.current.selected = next;
@@ -1179,169 +976,65 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
-  const clipboardRef = useRef<ClipboardPayload | null>(null);
-
-  const copySelected = useCallback(() => {
-    const d = hist.current.present;
-    const res = buildCopyPayload(d.cards, d.links, live.current.selected);
-    if (res.kind === "empty") return;
-    if (res.kind === "refused") {
-      notification.warning({
-        message: t("canvas.clipboard.cannotCopyDependent"),
-      });
-      return;
-    }
-    clipboardRef.current = res.payload;
-    navigator.clipboard?.writeText?.(res.payload.marker).catch(() => {});
-    if (res.skippedCount > 0) {
-      notification.info({
-        message: t("canvas.clipboard.copiedSkipped", {
-          count: res.skippedCount,
-        }),
-      });
-    } else {
-      setAnnouncement(
-        t("canvas.clipboard.copied", { count: res.payload.cards.length }),
-      );
-    }
-  }, [notification, t]);
-
-  /** New image cards for works, placed around the middle of the view. */
-  const imageCardsFor = useCallback(
-    (assets: Asset[], existing: CanvasCard[]): CanvasCard[] => {
-      const v = view.current;
-      const area = live.current.size;
-      const long = newCardLongSide(v.k);
-      const sizes = assets.map((a) => cardSize(a.width, a.height, long));
-      const spots = placeCards(
-        sizes,
-        centerOf(v, area),
-        existing,
-        Math.max(long * 2, (area.w / v.k) * 0.8),
-      );
-      return assets.map((a, i) => ({
-        id: crypto.randomUUID(),
-        kind: "image",
-        x: spots[i].x,
-        y: spots[i].y,
-        w: sizes[i].w,
-        h: sizes[i].h,
-        assetID: a.id,
-      }));
+  /** The shots of a script that is being split again are about to be replaced. */
+  const isSplitting = (card: CanvasCard | undefined) =>
+    card?.kind === "shot" && splitsRef.current.has(card.scriptID);
+  const startEdit = useCallback(
+    (id: string, field: Field) => {
+      const card = hist.current.present.cards.find((c) => c.id === id);
+      if (!card || card.kind === "image" || isSplitting(card)) return;
+      editSession.current = "";
+      select(new Set([id]));
+      setEditing({ id, field });
     },
-    [],
+    [select],
   );
-  /** The canvas is full: no more cards (the one message every way of adding a card gives). */
-  const warnCardsMax = useCallback(
-    () =>
-      notification.warning({
-        message: t("canvas.cardsMax", { max: MAX_CARDS }),
-      }),
-    [notification, t],
-  );
-  const addAssets = useCallback(
-    (assets: Asset[]) => {
-      if (!assets.length) return;
-      const d = hist.current.present;
-      if (d.cards.length + assets.length > MAX_CARDS) return warnCardsMax();
-      const added = imageCardsFor(assets, d.cards);
-      change({ ...d, cards: [...d.cards, ...added] });
-      select(new Set(added.map((c) => c.id)));
-    },
-    [change, select, warnCardsMax, imageCardsFor],
-  );
+  // ---- adding cards (frontend/src/canvas/useAddCards.ts) ----
+  const {
+    addCard,
+    addAssets,
+    addPicked,
+    addScript,
+    createGroup,
+    imageCardsFor,
+    importLocal,
+    openGenerate,
+    warnCardsMax,
+  } = useAddCards({
+    hist,
+    view,
+    live,
+    lineRef,
+    saverRef,
+    opening,
+    notification,
+    t,
+    actions,
+    change,
+    select,
+    glideTo,
+    startEdit,
+    setPicker,
+    setGenDialog,
+  });
 
-  const pasteFromPayload = useCallback(
-    (payload: ClipboardPayload) => {
-      const res = pasteCanvasPayload(hist.current.present, payload, () =>
-        crypto.randomUUID(),
-      );
-      if (!res.ok) {
-        if (res.reason === "cards-max") warnCardsMax();
-        else if (res.reason === "scripts-max") {
-          notification.warning({
-            message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-          });
-        }
-        return;
-      }
-      clipboardRef.current = { ...payload, pasteCount: res.nextPasteCount };
-      change(res.doc);
-      select(new Set(res.addedIds));
-    },
-    [change, notification, select, t, warnCardsMax],
-  );
+  // ---- copy and paste (frontend/src/canvas/useCanvasClipboard.ts) ----
+  const { copySelected } = useCanvasClipboard({
+    canvasID: initial.id,
+    root,
+    hist,
+    view,
+    live,
+    lineRef,
+    notification,
+    t,
+    change,
+    select,
+    addAssets,
+    warnCardsMax,
+    announce: setAnnouncement,
+  });
 
-  const pastePlainText = useCallback(
-    (text: string) => {
-      const d = hist.current.present;
-      const v = view.current;
-      const area = live.current.size;
-      const mid = centerOf(v, area);
-      const [spot] = placeCards(
-        [SCRIPT_SIZE],
-        mid,
-        takenSpace(d.cards, lineRef.current.ratio),
-        SCRIPT_SIZE.w * 2,
-      );
-      const res = pasteTextAsScript(d, text, spot, () => crypto.randomUUID());
-      if (!res.ok) {
-        if (res.reason === "text-too-long") {
-          notification.warning({
-            message: t("canvas.clipboard.textTooLong", {
-              length: res.length,
-              max: res.max,
-            }),
-          });
-        } else if (res.reason === "scripts-max") {
-          notification.warning({
-            message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-          });
-        } else if (res.reason === "cards-max") {
-          warnCardsMax();
-        }
-        return;
-      }
-      change(res.doc);
-      select(new Set([res.addedId]));
-    },
-    [change, notification, select, t, warnCardsMax],
-  );
-
-  const pasteImageFile = useCallback(
-    async (file: File) => {
-      if (hist.current.present.cards.length + 1 > MAX_CARDS) {
-        warnCardsMax();
-        return;
-      }
-      try {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            typeof reader.result === "string"
-              ? resolve(reader.result)
-              : reject(new Error("unreadable"));
-          reader.onerror = () =>
-            reject(reader.error ?? new Error("unreadable"));
-          reader.readAsDataURL(file);
-        });
-        const asset = await call<Asset>(
-          "ImportCanvasImage",
-          initial.id,
-          file.name || "clipboard.png",
-          dataUrl,
-        );
-        addAssets([asset]);
-        setAnnouncement(t("canvas.clipboard.imagePasted"));
-      } catch (e) {
-        notification.error({
-          message: t("canvas.clipboard.imageFailed"),
-          description: e instanceof Error ? e.message : String(e),
-        });
-      }
-    },
-    [addAssets, initial.id, notification, t, warnCardsMax],
-  );
   // ---- the slots on 文字稿 and 镜头 cards: 角色图 and 参考图 ----
   const pickLink = useCallback((id: string) => setSlotTarget(id), []);
   const unlinkSlot = useCallback(
@@ -1399,10 +1092,6 @@ function Editor({
     },
     [slotTarget, change, warnCardsMax, t, imageCardsFor],
   );
-  const importLocal = async () => {
-    const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
-    if (assets?.length) addAssets(assets);
-  };
   const zoomRef = useRef<HTMLDivElement>(null);
   const [minimapCollapsed, setMinimapCollapsed] = useState<boolean>(() => {
     try {
@@ -1425,19 +1114,6 @@ function Editor({
   const zoomWidth = useElementWidth(zoomRef);
 
   // ---- 文字稿 and 镜头: editing ----
-  /** The shots of a script that is being split again are about to be replaced. */
-  const isSplitting = (card: CanvasCard | undefined) =>
-    card?.kind === "shot" && splitsRef.current.has(card.scriptID);
-  const startEdit = useCallback(
-    (id: string, field: Field) => {
-      const card = hist.current.present.cards.find((c) => c.id === id);
-      if (!card || card.kind === "image" || isSplitting(card)) return;
-      editSession.current = "";
-      select(new Set([id]));
-      setEditing({ id, field });
-    },
-    [select],
-  );
   // Every keystroke goes into the document (so a close in the middle of typing
   // still saves it); the first one is an undo step and the rest are part of it.
   const editChange = useCallback(
@@ -1492,46 +1168,6 @@ function Editor({
     },
     [change],
   );
-  const createGroup = useCallback(() => {
-    const d = hist.current.present;
-    if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
-    const action = resolveGroupAction(d.cards, live.current.selected);
-    if (action.kind === "only-groups") {
-      notification.info({
-        message: t("canvas.group.noNesting"),
-        duration: 3,
-      });
-      return;
-    }
-    let rect: Rect;
-    if (action.kind === "empty") {
-      const mid = centerOf(view.current, live.current.size);
-      const [spot] = placeCards(
-        [GROUP_DEFAULT_SIZE],
-        mid,
-        d.cards,
-        GROUP_DEFAULT_SIZE.w * 2,
-      );
-      rect = {
-        x: spot.x,
-        y: spot.y,
-        w: GROUP_DEFAULT_SIZE.w,
-        h: GROUP_DEFAULT_SIZE.h,
-      };
-    } else {
-      rect = action.rect;
-    }
-    const card: CanvasGroupCard = {
-      id: crypto.randomUUID(),
-      kind: "group",
-      x: rect.x,
-      y: rect.y,
-      w: rect.w,
-      h: rect.h,
-    };
-    change({ ...d, cards: [...d.cards, card] });
-    select(new Set([card.id]));
-  }, [change, notification, select, t, warnCardsMax]);
   const choose = useCallback(
     (id: string, assetID: string) => {
       const d = hist.current.present;
@@ -1559,57 +1195,6 @@ function Editor({
     splitting: isSplitting,
     root,
   });
-
-  // `middle`: the card itself is in the middle of what the window shows (the
-  // entry of an empty canvas); otherwise it sits to the left with room for its
-  // shots on the right (the toolbar button).
-  const addScript = useCallback(
-    (middle = false) => {
-      const d = hist.current.present;
-      if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
-        notification.warning({
-          message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
-        });
-        return;
-      }
-      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
-      const v = view.current;
-      const area = live.current.size;
-      const ratio = lineRef.current.ratio;
-      const foot = scriptFootprint(ratio);
-      const mid = centerOf(v, area);
-      // Room for the script and the shots to its right: the script itself sits
-      // near the left edge of the view, clear of the cards and of the shot rows
-      // the scripts already there keep (0.9.14).
-      const wide = area.w / v.k;
-      const spot = middle
-        ? placeCards(
-            [SCRIPT_SIZE],
-            mid,
-            takenSpace(d.cards, ratio),
-            SCRIPT_SIZE.w * 2,
-          )[0]
-        : newScriptSpot(
-            d.cards,
-            { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
-            ratio,
-          );
-      const card = newScriptCard(crypto.randomUUID(), spot);
-      change({ ...d, cards: [...d.cards, card] });
-      // Below the scripts already there it may be out of the window: the
-      // window goes to it, so what is typed is seen.
-      const shown = visibleRect(v, area, 0);
-      if (
-        card.x < shown.x ||
-        card.y < shown.y ||
-        card.x + card.w > shown.x + shown.w ||
-        card.y + card.h > shown.y + shown.h
-      )
-        glideTo(focusView(v, [card], area));
-      startEdit(card.id, "text");
-    },
-    [change, glideTo, notification, startEdit, warnCardsMax],
-  );
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
   // A result is put on the canvas once and forgotten by the program when what
@@ -2115,7 +1700,7 @@ function Editor({
   // images that were not sent are stopped, and it draws into the same places when
   // it asks for as many images in the same 画面比例.
   const submitGenerate = useCallback(
-    async (a: GenerateAnswer, again?: CanvasGeneration) => {
+    async (a: GenerateAnswer, again?: CanvasGeneration, at?: CanvasPoint) => {
       const d = hist.current.present;
       const others = gensRef.current.filter((g) => g.id !== again?.id);
       if (others.length >= MAX_GENERATIONS) {
@@ -2149,6 +1734,7 @@ function Editor({
           size: a.plan.size,
           view: view.current,
           area: live.current.size,
+          at,
           cards: d.cards,
           generations: others,
         });
@@ -2214,21 +1800,6 @@ function Editor({
     opening.current = true;
     await saverRef.current.flush();
     setGenDialog({ selected: g.references ?? [], again: g });
-  }, []);
-  /** Open the window: the selected image cards are the 参考图 it starts with. */
-  const openGenerate = useCallback(async () => {
-    opening.current = true;
-    // The canvas's 生成设置 are read from the saved canvas.
-    await saverRef.current.flush();
-    const assets: string[] = [];
-    for (const c of hist.current.present.cards)
-      if (
-        c.kind === "image" &&
-        live.current.selected.has(c.id) &&
-        !assets.includes(c.assetID)
-      )
-        assets.push(c.assetID);
-    setGenDialog({ selected: assets });
   }, []);
   /** Shots that are not waiting for images. */
   const idle = (cards: CanvasCard[], ids: string[]) =>
@@ -3374,648 +2945,58 @@ function Editor({
     opening.current = false;
   }, [genDialog, settings]);
 
-  useEffect(() => {
-    // A target that is no element (the document, the window) is not typing.
-    const typing = (el: EventTarget | null) =>
-      el instanceof Element &&
-      !!el.closest("input, textarea, select, [contenteditable='true']");
-    const hasOpenModal = () => {
-      const l = live.current;
-      return isCanvasModalOpen(
-        l.picker || l.conflict || l.asking || l.settings,
-        document.querySelectorAll(".ant-modal-wrap"),
-      );
-    };
-    const mine = (e: KeyboardEvent) => {
-      const target = e.target as Element | null;
-      // While a window opens the focus is still on the button that opened it:
-      // the keys are the window's, not the cards' behind it.
-      if (opening.current || hasOpenModal()) return false;
-      if (!target || typing(target)) return false;
-      return target === document.body || !!root.current?.contains(target);
-    };
-    const onDown = (e: KeyboardEvent) => {
-      if (!mine(e)) return;
-      const target = e.target as Element;
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const nextPointerMode = resolvePointerShortcut({
-        key,
-        ctrlKey: e.ctrlKey,
-        metaKey: e.metaKey,
-        altKey: e.altKey,
-        editing: false,
-        modalOpen: false,
-      });
-      if (nextPointerMode) {
-        e.preventDefault();
-        setPointerMode(nextPointerMode);
-        return;
-      }
-      const onCard = target.closest<HTMLElement>("[data-card]");
-      if (key === "Enter" && onCard && !target.closest("button, a")) {
-        // On a 文字稿 or 镜头 card Enter edits its text (Space selects it).
-        const card = live.current.doc.cards.find(
-          (c) => c.id === onCard.dataset.card,
-        );
-        if (card && card.kind !== "image") {
-          e.preventDefault();
-          // On a face (zoomed out) the card also comes close enough to be read.
-          if (!e.repeat && onCard.dataset.face) zoomToCard(card.id);
-          if (!e.repeat)
-            startEdit(
-              card.id,
-              card.kind === "script"
-                ? "text"
-                : card.kind === "film" || card.kind === "group"
-                  ? "title"
-                  : "visual",
-            );
-          return;
-        }
-      }
-      if (key === " " || (key === "Enter" && onCard)) {
-        // On a button Space and Enter still press the button.
-        if (target.closest("button, a")) return;
-        e.preventDefault();
-        if (onCard) {
-          // On a card: select it, or take it out of the selection.
-          if (e.repeat) return;
-          const id = onCard.dataset.card!;
-          const next = new Set(live.current.selected);
-          if (!next.delete(id)) next.add(id);
-          select(next);
-        } else if (key === " " && !space.current) {
-          space.current = true;
-          setPanMode(true);
-        }
-        return;
-      }
-      if (mod && key === "z") {
-        e.preventDefault();
-        e.shiftKey ? doRedo() : doUndo();
-      } else if (mod && key === "y") {
-        e.preventDefault();
-        doRedo();
-      } else if (mod && key === "a") {
-        e.preventDefault();
-        select(new Set(live.current.doc.cards.map((c) => c.id)));
-      } else if (
-        mod &&
-        key === "c" &&
-        !e.shiftKey &&
-        !e.altKey &&
-        live.current.selected.size > 0
-      ) {
-        e.preventDefault();
-        copySelected();
-      } else if (mod && key === "g" && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        createGroup();
-      } else if (key.startsWith("Arrow") && !target.closest("button, a")) {
-        const dir: Direction =
-          key === "ArrowLeft"
-            ? "left"
-            : key === "ArrowRight"
-              ? "right"
-              : key === "ArrowUp"
-                ? "up"
-                : "down";
-        const dx = dir === "left" ? -1 : dir === "right" ? 1 : 0;
-        const dy = dir === "up" ? -1 : dir === "down" ? 1 : 0;
-        const ids = live.current.selected;
-        if (e.altKey) return;
-        e.preventDefault();
-        if (mod && e.shiftKey) {
-          // Ctrl + Shift + arrow: the selected cards bigger (right, up) or smaller.
-          if (ids.size) resizeBy(ids, dx - dy > 0 ? KEY_SCALE : 1 / KEY_SCALE);
-        } else if (mod) {
-          // Ctrl + arrow: the keyboard moves to the next card that way.
-          const cards = live.current.doc.cards;
-          const from =
-            cards.find((c) => c.id === onCard?.dataset.card) ??
-            cards.find((c) => c.id === focusRef.current) ??
-            cards.find((c) => ids.has(c.id));
-          const to = from
-            ? neighbourInDirection(cards, from, dir)
-            : (cards[0] ?? null);
-          if (to) focusCard(to.id);
-        } else if (ids.size) {
-          nudge(ids, dx, dy, e.shiftKey ? 50 : 10);
-        } else if (onCard) {
-          // A card has the focus and nothing is selected: the arrows walk the cards.
-          const from = live.current.doc.cards.find(
-            (c) => c.id === onCard.dataset.card,
-          );
-          const to = from
-            ? neighbourInDirection(live.current.doc.cards, from, dir)
-            : null;
-          if (to) focusCard(to.id);
-        } else {
-          const v = view.current;
-          moveView({ ...v, x: v.x - dx * 80, y: v.y - dy * 80 });
-        }
-      } else if (mod || e.altKey) {
-        return;
-      } else if (key === "Delete" || key === "Backspace") {
-        e.preventDefault();
-        removeSelected();
-      } else if (key === "Escape") {
-        if (live.current.selected.size) select(new Set());
-      } else if (key === "+" || key === "=") {
-        zoomIn();
-      } else if (key === "-") {
-        zoomOut();
-      } else if (key === "0") {
-        zoomReset();
-      } else if (key === "1") {
-        zoomFit();
-      }
-    };
-    const onUp = (e: KeyboardEvent) => {
-      if (e.key === " " && space.current) {
-        space.current = false;
-        setPanMode(false);
-      }
-    };
-    const onBlur = () => {
-      space.current = false;
-      setPanMode(false);
-    };
-    const onPaste = (e: ClipboardEvent) => {
-      if (hasOpenModal()) return;
-      const target = e.target ?? document.activeElement;
-      if (!(target instanceof Element) || typing(target)) return;
-      if (target !== document.body && !root.current?.contains(target)) return;
-
-      const dt = e.clipboardData;
-      if (!dt) return;
-      let imageFile: File | null = null;
-      if (dt.items) {
-        for (const item of Array.from(dt.items)) {
-          if (item.kind === "file" && item.type.startsWith("image/")) {
-            imageFile = item.getAsFile();
-            if (imageFile) break;
-          }
-        }
-      }
-      if (!imageFile && dt.files) {
-        for (const file of Array.from(dt.files)) {
-          if (file.type.startsWith("image/")) {
-            imageFile = file;
-            break;
-          }
-        }
-      }
-      const text = dt.getData("text/plain") ?? "";
-      const kind = classifyPasteInput({
-        hasImage: !!imageFile,
-        text,
-        memoryPayload: clipboardRef.current,
-      });
-      if (kind === "image" && imageFile) {
-        e.preventDefault();
-        void pasteImageFile(imageFile);
-      } else if (kind === "canvas" && clipboardRef.current) {
-        e.preventDefault();
-        pasteFromPayload(clipboardRef.current);
-      } else if (kind === "text") {
-        e.preventDefault();
-        pastePlainText(text);
-      }
-    };
-    document.addEventListener("keydown", onDown);
-    document.addEventListener("keyup", onUp);
-    document.addEventListener("paste", onPaste);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      document.removeEventListener("keydown", onDown);
-      document.removeEventListener("keyup", onUp);
-      document.removeEventListener("paste", onPaste);
-      window.removeEventListener("blur", onBlur);
-    };
-  }, [
+  useCanvasKeyboard({
+    root,
+    opening,
+    live,
+    hist,
+    view,
+    nudged,
+    focusRef,
+    space,
+    setPanMode,
+    setPointerMode,
+    apply,
+    select,
     doUndo,
     doRedo,
+    removeSelected,
     createGroup,
     copySelected,
-    pasteFromPayload,
-    pastePlainText,
-    pasteImageFile,
-    removeSelected,
-    select,
+    startEdit,
+    focusCard,
+    moveView,
     zoomIn,
     zoomOut,
     zoomReset,
     zoomFit,
-    moveView,
-    focusCard,
-    startEdit,
     zoomToCard,
-  ]);
+  });
 
-  // Alt: an image let go over a script or shot with Alt held is linked to it.
-  // The key does nothing else: on Windows, pressing and letting go of Alt
-  // would move the focus to the window menu. The target lights up the moment
-  // Alt goes down, and goes back when it comes up.
-  useEffect(() => {
-    const onAlt = (e: KeyboardEvent) => {
-      if (e.key !== "Alt") return;
-      const target = e.target as Element | null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']"))
-        return;
-      e.preventDefault();
-      const g = gesture.current;
-      if (g?.kind === "drag") {
-        g.alt = e.type === "keydown";
-        dropHintRef.current(g);
-      }
-    };
-    document.addEventListener("keydown", onAlt);
-    document.addEventListener("keyup", onAlt);
-    return () => {
-      document.removeEventListener("keydown", onAlt);
-      document.removeEventListener("keyup", onAlt);
-    };
-  }, []);
-
-  // Arrow keys move the selected cards; a run of presses is one undo step.
-  function nudge(ids: Set<string>, dx: number, dy: number, by: number) {
-    const d = hist.current.present;
-    const next = {
-      ...d,
-      cards: d.cards.map((c) =>
-        ids.has(c.id) ? { ...c, x: c.x + dx * by, y: c.y + dy * by } : c,
-      ),
-    };
-    keyStep(`move:${[...ids].sort().join(",")}`, next);
-  }
-  // Ctrl + Shift + arrow: the selected cards bigger or smaller, about their centres.
-  function resizeBy(ids: Set<string>, factor: number) {
-    const d = hist.current.present;
-    let any = false;
-    const next = {
-      ...d,
-      cards: d.cards.map((c) => {
-        if (!ids.has(c.id)) return c;
-        const scaled = scaleCard(c, factor);
-        if (scaled !== c) any = true;
-        return scaled;
-      }),
-    };
-    if (any) keyStep(`size:${[...ids].sort().join(",")}`, next);
-  }
-  // A run of the same key action is one step in the undo history.
-  function keyStep(sig: string, next: Doc) {
-    const n = nudged.current;
-    const now = Date.now();
-    if (n.key === sig && now - n.at < NUDGE_MERGE_MS) {
-      apply(amend(hist.current, next));
-    } else {
-      apply(commit(hist.current, next));
-    }
-    nudged.current = { at: now, key: sig };
-  }
-
-  // ---- pointer ----
-  function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 && e.button !== 1) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
-    // Grabbing the canvas or a card stops a zoom glide where it is.
-    stopGlide();
-    const el = e.currentTarget;
-    const p = point(e);
-    const w = world(p);
-    const pan = e.button === 1 || space.current;
-    const handle = target.closest<HTMLElement>("[data-handle]");
-    const cardEl = target.closest<HTMLElement>("[data-card]");
-    let zoomOnRelease: string | undefined;
-    if (cardEl && !pan && !handle && e.button === 0) {
-      const now = performance.now();
-      // 0.9.15: a second press on the same face, let go without a drag, brings
-      // the card close enough to be read (the first press selected it as usual).
-      if (cardEl.dataset.face && !e.shiftKey && !e.altKey) {
-        const was = lastFace.current;
-        if (
-          was &&
-          was.id === cardEl.dataset.card &&
-          now - was.at < DOUBLE_CLICK_MS
-        ) {
-          lastFace.current = null;
-          zoomOnRelease = was.id;
-        } else lastFace.current = { id: cardEl.dataset.card!, at: now };
-      }
-      // A second press on the same text opens it for editing.
-      const field = target.closest<HTMLElement>("[data-field]")?.dataset
-        .field as Field | undefined;
-      const last = lastDown.current;
-      if (
-        field &&
-        !e.shiftKey &&
-        last &&
-        last.id === cardEl.dataset.card &&
-        last.field === field &&
-        now - last.at < DOUBLE_CLICK_MS
-      ) {
-        lastDown.current = null;
-        e.preventDefault();
-        startEdit(last.id, field);
-        return;
-      }
-      lastDown.current = field
-        ? { id: cardEl.dataset.card!, field, at: now }
-        : null;
-    }
-    const origin = { sx: p.x, sy: p.y, last: p };
-    let g: Gesture;
-    if (pan) {
-      g = {
-        kind: "pan",
-        ...origin,
-        wx: w.x,
-        wy: w.y,
-        moved: false,
-        clearOnClick: false,
-      };
-    } else if (handle && cardEl) {
-      const card = live.current.doc.cards.find(
-        (c) => c.id === cardEl.dataset.card,
-      );
-      if (!card) return;
-      const start = { x: card.x, y: card.y, w: card.w, h: card.h };
-      const corner = handle.dataset.handle as Corner;
-      const at = cornerOf(start, corner);
-      g = {
-        kind: "resize",
-        ...origin,
-        id: card.id,
-        corner,
-        start,
-        now: start,
-        grab: { x: at.x - w.x, y: at.y - w.y },
-        began: false,
-        free: isGroupCard(card),
-      };
-    } else if (cardEl) {
-      const id = cardEl.dataset.card!;
-      let sel = live.current.selected;
-      let toggleOff: string | undefined;
-      let only: string | undefined;
-      if (e.shiftKey) {
-        if (sel.has(id)) toggleOff = id;
-        else sel = new Set(sel).add(id);
-      } else if (!sel.has(id)) sel = new Set([id]);
-      else only = id;
-      if (sel !== live.current.selected) select(sel);
-      const starts = new Map<string, Pt>();
-      for (const c of live.current.doc.cards) {
-        if (!sel.has(c.id)) continue;
-        starts.set(c.id, { x: c.x, y: c.y });
-        // Snapshot non-group cards whose centers are inside the group at drag start.
-        if (isGroupCard(c)) {
-          for (const m of membersOfGroup(live.current.doc.cards, c)) {
-            if (!starts.has(m.id)) starts.set(m.id, { x: m.x, y: m.y });
-          }
-        }
-      }
-      g = {
-        kind: "drag",
-        ...origin,
-        wx: w.x,
-        wy: w.y,
-        ids: [...starts.keys()],
-        origin: starts,
-        moved: false,
-        dx: 0,
-        dy: 0,
-        alt: e.altKey,
-        toggleOff,
-        only,
-        zoomTo: zoomOnRelease,
-      };
-    } else {
-      const blank = resolveBlankPointerAction({
-        pointerMode: pointerModeRef.current,
-        shiftKey: e.shiftKey,
-        spaceHeld: space.current,
-        middleButton: e.button === 1,
-      });
-      if (blank.kind === "box") {
-        g = {
-          kind: "box",
-          ...origin,
-          wx: w.x,
-          wy: w.y,
-          base: blank.replaceSelection
-            ? new Set()
-            : new Set(live.current.selected),
-          moved: false,
-          clearOnClick: blank.replaceSelection,
-        };
-      } else {
-        g = {
-          kind: "pan",
-          ...origin,
-          wx: w.x,
-          wy: w.y,
-          moved: false,
-          clearOnClick: true,
-        };
-      }
-    }
-    gesture.current = g;
-    el.setPointerCapture(e.pointerId);
-    setGesturing(g.kind);
-  }
-
-  // An image dragged alone over a script or shot says what letting go with Alt
-  // would make of it. Only a change of target or of Alt is a render: the drag
-  // itself stays out of React.
-  function showDropHint(g: Extract<Gesture, { kind: "drag" }>) {
-    let next: LinkHint | null = null;
-    const cards = hist.current.present.cards;
-    const dragged =
-      g.moved && g.ids.length === 1
-        ? cards.find((c) => c.id === g.ids[0])
-        : undefined;
-    if (dragged) {
-      const target = linkTarget(cards, dragged, world(g.last));
-      const spec = target && linkBetween(dragged, target);
-      if (target && spec)
-        next = { id: target.id, role: spec.role, armed: g.alt };
-    }
-    const was = hintRef.current;
-    if (was?.id === next?.id && was?.armed === next?.armed) return;
-    hintRef.current = next;
-    setLinkHint(next);
-  }
-  const dropHintRef = useRef(showDropHint);
-  dropHintRef.current = showDropHint;
-
-  // Applies the pointer at p (stage pixels) to the gesture. Called for every
-  // pointer move, and again after the wheel zoomed in the middle of it.
-  function applyGesture(g: Gesture, p: Pt) {
-    g.last = p;
-    const k = view.current.k;
-    const slow = Math.hypot(p.x - g.sx, p.y - g.sy) < DRAG_SLOP;
-    if (g.kind === "pan") {
-      if (!g.moved && slow) return;
-      g.moved = true;
-      // The point that was grabbed stays under the pointer.
-      view.current = { x: p.x - g.wx * k, y: p.y - g.wy * k, k };
-      paintView(layer.current, stage.current, view.current);
-      showView();
-    } else if (g.kind === "drag") {
-      if (!g.moved && slow) return;
-      g.moved = true;
-      const w = world(p);
-      // The whole group's offset is rounded once, so the cards keep their
-      // distances and what is shown is what is saved.
-      g.dx = Math.round(w.x - g.wx);
-      g.dy = Math.round(w.y - g.wy);
-      for (const id of g.ids) {
-        const o = g.origin.get(id)!;
-        const el = cardEls.current.get(id);
-        if (el)
-          el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
-      }
-      showDropHint(g);
-    } else if (g.kind === "resize") {
-      if (!g.began && slow) return;
-      g.began = true;
-      const w = world(p);
-      const targetPt = { x: w.x + g.grab.x, y: w.y + g.grab.y };
-      g.now = g.free
-        ? resizeGroupFromCorner(g.start, g.corner, targetPt)
-        : resizeFromCorner(g.start, g.corner, targetPt, true);
-      const el = cardEls.current.get(g.id);
-      if (el) {
-        el.style.transform = `translate(${g.now.x}px, ${g.now.y}px)`;
-        el.style.width = `${g.now.w}px`;
-        el.style.height = `${g.now.h}px`;
-        // A text card scales its contents with its size.
-        const base = Number(el.dataset.base);
-        if (base) el.style.setProperty("--s", String(g.now.w / base));
-      }
-    } else if (g.kind === "box") {
-      if (!g.moved && slow) return;
-      g.moved = true;
-      const from = screenOf({ x: g.wx, y: g.wy });
-      const r = rectFrom(from, p);
-      const b = boxEl.current;
-      if (b) {
-        b.hidden = r.w < DRAG_SLOP && r.h < DRAG_SLOP;
-        b.style.transform = `translate(${r.x}px, ${r.y}px)`;
-        b.style.width = `${r.w}px`;
-        b.style.height = `${r.h}px`;
-      }
-      const wr = rectFrom({ x: g.wx, y: g.wy }, world(p));
-      const hit = new Set(g.base);
-      for (const c of live.current.doc.cards)
-        if (intersects(c, wr)) hit.add(c.id);
-      if (!same(hit, live.current.selected)) select(hit);
-    }
-  }
-
-  function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    const g = gesture.current;
-    if (g?.kind === "drag") g.alt = e.altKey;
-    if (g) applyGesture(g, point(e));
-  }
-
-  function endGesture(
-    e: ReactPointerEvent<HTMLDivElement>,
-    cancelled: boolean,
-  ) {
-    const g = gesture.current;
-    if (!g) return;
-    gesture.current = null;
-    setGesturing("");
-    if (hintRef.current) {
-      hintRef.current = null;
-      setLinkHint(null);
-    }
-    if (e.currentTarget.hasPointerCapture(e.pointerId))
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    const d = hist.current.present;
-    if (g.kind === "pan") {
-      if (g.moved) {
-        saver.markDirty();
-        // The first drag of the empty background, with a few cards about.
-        if (g.clearOnClick && !cancelled) tips.panned(d.cards.length);
-      } else if (g.clearOnClick && !cancelled && live.current.selected.size)
-        select(new Set());
-    } else if (g.kind === "drag") {
-      const putBack = () => {
-        for (const id of g.ids) {
-          const o = g.origin.get(id)!;
-          const el = cardEls.current.get(id);
-          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
-        }
-      };
-      // Let go with Alt held over a script or shot: an image that is alone is
-      // linked to it (one step) and goes back to where it was.
-      const dragged =
-        g.ids.length === 1 ? d.cards.find((c) => c.id === g.ids[0]) : undefined;
-      const target =
-        g.moved && !cancelled && e.altKey && dragged
-          ? linkTarget(d.cards, dragged, world(point(e)))
-          : null;
-      if (target && dragged) {
-        putBack();
-        const next = linkByDrop(d, dragged, target);
-        if (next !== d) change(next);
-      } else if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
-        change({
-          ...d,
-          cards: d.cards.map((c) => {
-            const o = g.origin.get(c.id);
-            return o ? { ...c, x: o.x + g.dx, y: o.y + g.dy } : c;
-          }),
-        });
-      } else if (g.moved) {
-        putBack();
-      } else if (!cancelled) {
-        if (g.zoomTo) zoomToCard(g.zoomTo);
-        if (g.toggleOff) {
-          const next = new Set(live.current.selected);
-          next.delete(g.toggleOff);
-          select(next);
-        } else if (g.only) select(new Set([g.only]));
-      }
-    } else if (g.kind === "resize") {
-      const el = cardEls.current.get(g.id);
-      // A click on a handle, or a drag that ended where it began, changes
-      // nothing and is no step in the history.
-      if (cancelled || !g.began || sameRect(g.now, g.start)) {
-        if (el) {
-          el.style.transform = `translate(${g.start.x}px, ${g.start.y}px)`;
-          el.style.width = `${g.start.w}px`;
-          el.style.height = `${g.start.h}px`;
-          const base = Number(el.dataset.base);
-          if (base) el.style.setProperty("--s", String(g.start.w / base));
-        }
-      } else {
-        const r = g.now;
-        change({
-          ...d,
-          cards: d.cards.map((c) =>
-            c.id === g.id ? { ...c, x: r.x, y: r.y, w: r.w, h: r.h } : c,
-          ),
-        });
-      }
-    } else if (g.kind === "box") {
-      if (boxEl.current) boxEl.current.hidden = true;
-      if (
-        !g.moved &&
-        g.clearOnClick &&
-        !cancelled &&
-        live.current.selected.size
-      )
-        select(new Set());
-    }
-  }
+  // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
+  const { gesturing, linkHint, onPointerDown, onPointerMove, endGesture } =
+    useCanvasPointer({
+      stage,
+      layer,
+      boxEl,
+      cardEls,
+      view,
+      hist,
+      live,
+      space,
+      pointerModeRef,
+      moveView,
+      glideTo,
+      glideBase,
+      stopGlide,
+      showView,
+      markDirty: saver.markDirty,
+      panned: tips.panned,
+      select,
+      change,
+      startEdit,
+      zoomToCard,
+    });
 
   const register = useCallback((id: string, el: HTMLElement | null) => {
     if (el) cardEls.current.set(id, el);
@@ -4434,7 +3415,7 @@ function Editor({
       case "addScript":
         return addScript();
       case "pick":
-        return setPicker(true);
+        return addCard({ kind: "pick" });
       case "generate":
         return void openGenerate();
       case "group":
@@ -4565,40 +3546,12 @@ function Editor({
         >
           <div ref={layer} className="canvas-layer" style={layerStyle}>
             {visibleGroups}
-            <svg className="canvas-links" aria-hidden="true">
-              {doc.links.map((l) => {
-                const a = cardAt.get(l.from);
-                const b = cardAt.get(l.to);
-                if (!a || !b) return null;
-                const at = {
-                  x1: a.x + a.w / 2,
-                  y1: a.y + a.h / 2,
-                  x2: b.x + b.w / 2,
-                  y2: b.y + b.h / 2,
-                };
-                const mid = linkMidpoint(a, b);
-                const r = 11 / shown.k;
-                return (
-                  <g key={l.id} className="canvas-link">
-                    <line className={`is-${l.role}`} {...at} />
-                    <line className="canvas-link-hit" {...at} />
-                    <g
-                      className="canvas-link-x"
-                      data-nodrag
-                      data-link={l.id}
-                      transform={`translate(${mid.x} ${mid.y})`}
-                      onClick={() => cutLink(l.id)}
-                    >
-                      <title>{t("canvas.link.remove")}</title>
-                      <circle r={r} />
-                      <path
-                        d={`M ${-r * 0.4} ${-r * 0.4} L ${r * 0.4} ${r * 0.4} M ${r * 0.4} ${-r * 0.4} L ${-r * 0.4} ${r * 0.4}`}
-                      />
-                    </g>
-                  </g>
-                );
-              })}
-            </svg>
+            <CanvasLinks
+              links={doc.links}
+              cardAt={cardAt}
+              zoom={shown.k}
+              onCut={cutLink}
+            />
             {visibleCards}
             {/* The places kept for pictures that are being made: not cards (they
                 cannot be selected or linked); a press goes through to the canvas. */}
@@ -4621,32 +3574,7 @@ function Editor({
                 />
               ));
             })}
-            {linkHint &&
-              (() => {
-                const c = cardAt.get(linkHint.id);
-                if (!c) return null;
-                return (
-                  <div
-                    className={
-                      "canvas-link-hint" + (linkHint.armed ? " is-armed" : "")
-                    }
-                    aria-hidden="true"
-                    style={{
-                      transform: `translate(${c.x}px, ${c.y}px)`,
-                      width: c.w,
-                      height: c.h,
-                    }}
-                  >
-                    <span>
-                      {t(
-                        linkHint.role === "character"
-                          ? "canvas.link.dropCharacter"
-                          : "canvas.link.dropReference",
-                      )}
-                    </span>
-                  </div>
-                );
-              })()}
+            {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           <CanvasOffscreen
@@ -4690,7 +3618,7 @@ function Editor({
                     data-onboarding="entry-images"
                     aria-labelledby="canvas-entry-images-title"
                     aria-describedby="canvas-entry-images-desc"
-                    onClick={() => setPicker(true)}
+                    onClick={() => addCard({ kind: "pick" })}
                   >
                     <PictureOutlined aria-hidden="true" />
                     <strong id="canvas-entry-images-title">
@@ -4990,13 +3918,13 @@ function Editor({
         onConfirm={(answer) => {
           const again = genDialog?.again;
           setGenDialog(null);
-          void submitGenerate(answer, again);
+          void submitGenerate(answer, again, genDialog?.at);
         }}
       />
       <AssetPicker
         open={picker}
         onClose={() => setPicker(false)}
-        onAdd={addAssets}
+        onAdd={addPicked}
         onCanvas={onCanvas}
       />
       <LinkPicker

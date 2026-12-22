@@ -54,6 +54,8 @@ export function reserveSlots(p: {
   size: string;
   view: View;
   area: Size;
+  /** A canvas point to place them round, instead of the middle of the view. */
+  at?: { x: number; y: number };
   cards: Rect[];
   generations: CanvasGeneration[];
 }): CanvasSlot[] {
@@ -66,7 +68,7 @@ export function reserveSlots(p: {
   ];
   const spots = placeCards(
     sizes,
-    centerOf(p.view, p.area),
+    p.at ?? centerOf(p.view, p.area),
     taken,
     Math.max(long * 2, (p.area.w / p.view.k) * 0.8),
   );
