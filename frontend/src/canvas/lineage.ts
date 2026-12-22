@@ -1,9 +1,11 @@
 // What the lineage of the selection (文字稿 → 镜头 → 成片) draws. Pure: nothing
 // here is saved, and none of it is a link.
 //
-// A ring round each card says which cards belong together. At most two arrows
-// per script say which came from which, between blocks and never shot by shot:
-// the 文字稿 to the block of its shots, and that block to the 成片 card.
+// Dotted rings say which cards belong together: one round the 文字稿, one round
+// the block of its shots, one round the 成片 card. While some other card sits
+// among the shots, a ring round the block would take it in, so each shot gets
+// its own. At most two arrows per script say which came from which: 文字稿 to
+// the shots and the shots to the 成片 card.
 import type { CanvasCard } from "../api";
 import type { Rect } from "./geometry";
 import { boundsOfCards } from "./script";
@@ -87,8 +89,6 @@ export function lineagePath(
   return null;
 }
 
-/** Below this zoom the gaps are too small for a ring round every shot. */
-export const BLOCK_RING_ZOOM = 0.5;
 /** The arrowhead is 8 units long, scaled by 1 / zoom up to this much. */
 const HEAD = 8;
 export const HEAD_SCALE_MAX = 2.4;
@@ -99,6 +99,11 @@ export const HEAD_SCALE_MAX = 2.4;
  * neighbour.
  */
 export const ringOut = (zoom: number) => Math.min(5 / zoom, 7);
+/**
+ * The ring round a block of shots runs further out, clear of the outline of a
+ * selected shot at its edge (4 screen pixels): 8 pixels, at most 20 units.
+ */
+export const blockOut = (zoom: number) => Math.min(8 / zoom, 20);
 
 const grow = (r: Rect, by: number): Rect => ({
   x: r.x - by,
@@ -106,6 +111,23 @@ const grow = (r: Rect, by: number): Rect => ({
   w: r.w + 2 * by,
   h: r.h + 2 * by,
 });
+
+const centreIn = (r: Rect, block: Rect) => {
+  const x = r.x + r.w / 2;
+  const y = r.y + r.h / 2;
+  return (
+    x >= block.x &&
+    x <= block.x + block.w &&
+    y >= block.y &&
+    y <= block.y + block.h
+  );
+};
+/** How far apart two rectangles are; 0 when they touch. */
+const apart = (a: Rect, b: Rect) =>
+  Math.hypot(
+    Math.max(0, b.x - a.x - a.w, a.x - b.x - b.w),
+    Math.max(0, b.y - a.y - a.h, a.y - b.y - b.h),
+  );
 
 export type LineageRing = { id: string; rect: Rect };
 export type LineageArrow = {
@@ -119,43 +141,70 @@ export type LineageArrow = {
 
 /**
  * The rings and arrows of some families, with their cards where `at` says.
+ * `cards` is everything on the canvas: a card outside the family (a group frame
+ * aside) with its centre inside the block of shots is among them.
  *
- * Rings: one round each card of a family, but not round a selected one (its
- * selection outline marks it); zoomed far out, one round all the shots
- * instead of one each. Arrows: script → shots → 成片 (script → 成片 while there
- * are no shots), ending just outside the rings. A pair that overlaps gets no
- * arrow; the rings carry it.
+ * Rings: the 文字稿, the shots and the 成片 card, but not round a selected card
+ * (its selection outline marks it). The shots share one ring round their block;
+ * with a card among them, one each instead. Arrows: script → shots → 成片
+ * (script → 成片 while there are no shots), between the block, or with a card
+ * among them the shot nearest the other end. They end on the rings; a pair that
+ * overlaps gets no arrow, the rings carry it.
  */
 export function lineageDrawing(
   families: Family[],
+  cards: Iterable<CanvasCard>,
   at: (id: string) => Rect,
   selected: ReadonlySet<string>,
   zoom: number,
 ): { rings: LineageRing[]; arrows: LineageArrow[] } {
   const out = ringOut(zoom);
+  const things = [...cards].filter((c) => c.kind !== "group");
   const rings: LineageRing[] = [];
   const arrows: LineageArrow[] = [];
   const ring = (id: string) => {
     if (!selected.has(id)) rings.push({ id, rect: grow(at(id), out) });
   };
-  const arrow = (from: string, a: Rect, to: string, b: Rect) => {
-    const p = lineagePath(grow(a, out), grow(b, out));
+  type End = { id: string; rect: Rect };
+  const card = (id: string): End => ({ id, rect: grow(at(id), out) });
+  const arrow = (from: End, to: End) => {
+    const p = lineagePath(from.rect, to.rect);
     if (!p) return;
     const size = HEAD * Math.min(1 / zoom, HEAD_SCALE_MAX);
-    arrows.push({ from, to, d: p.d, head: p.length >= size ? p.head : null });
+    arrows.push({
+      from: from.id,
+      to: to.id,
+      d: p.d,
+      head: p.length >= size ? p.head : null,
+    });
   };
   for (const { script, shots, film } of families) {
     ring(script);
     const block = boundsOfCards(shots.map(at));
-    const blockID = `${script}:shots`;
-    if (block && zoom < BLOCK_RING_ZOOM)
-      rings.push({ id: blockID, rect: grow(block, out) });
-    else shots.forEach(ring);
+    if (!block) {
+      if (film) {
+        ring(film);
+        arrow(card(script), card(film));
+      }
+      continue;
+    }
+    const own = new Set([script, film, ...shots]);
+    const mixed = things.some(
+      (c) => !own.has(c.id) && centreIn(at(c.id), block),
+    );
+    const whole = { id: `${script}:shots`, rect: grow(block, blockOut(zoom)) };
+    if (mixed) shots.forEach(ring);
+    else rings.push(whole);
     if (film) ring(film);
-    if (block) {
-      arrow(script, at(script), blockID, block);
-      if (film) arrow(blockID, block, film, at(film));
-    } else if (film) arrow(script, at(script), film, at(film));
+    const nearest = (to: string): End => {
+      if (!mixed) return whole;
+      const r = at(to);
+      return card(
+        shots.reduce((a, b) => (apart(at(b), r) < apart(at(a), r) ? b : a)),
+      );
+    };
+    arrow(card(script), nearest(script));
+    if (film) arrow(nearest(film), card(film));
   }
   return { rings, arrows };
 }

@@ -4,6 +4,7 @@ import { test, expect } from "@playwright/test";
 import type { CanvasCard } from "../src/api";
 import type { Rect } from "../src/canvas/geometry";
 import {
+  blockOut,
   lineageDrawing,
   lineageFamilies,
   lineagePath,
@@ -85,7 +86,9 @@ test("hundreds of shots: one family, two arrows", () => {
             w: 340,
             h: 600,
           };
-  expect(lineageDrawing(found, at, new Set(["s"]), 1).arrows).toHaveLength(2);
+  expect(
+    lineageDrawing(found, many, at, new Set(["s"]), 1).arrows,
+  ).toHaveLength(2);
 });
 
 // A script and the shots of a split, four to a row, and the 成片 card after the
@@ -105,9 +108,13 @@ const layout = (shots: number, moved: Record<string, Partial<Rect>> = {}) => {
     };
   });
   for (const [id, to] of Object.entries(moved))
-    rects[id] = { ...rects[id], ...to };
+    rects[id] = { ...box, ...rects[id], ...to };
   return {
     family: [{ script: "s", shots: ids, film: "f" }],
+    // Every card with a place; `x` is one outside the family.
+    cards: Object.keys(rects).map(
+      (id): CanvasCard => ({ ...box, id, kind: "image", assetID: "a" }),
+    ),
     at: (id: string) => rects[id],
   };
 };
@@ -115,7 +122,7 @@ const draw = (
   l: ReturnType<typeof layout>,
   zoom = 1,
   selected: string[] = ["s"],
-) => lineageDrawing(l.family, l.at, new Set(selected), zoom);
+) => lineageDrawing(l.family, l.cards, l.at, new Set(selected), zoom);
 const ends = (d: string) => {
   const n = d.match(/-?[\d.]+/g)!.map(Number);
   return { from: n.slice(0, 2), to: n.slice(-2) };
@@ -124,18 +131,18 @@ const between = (l: ReturnType<typeof layout>) =>
   draw(l).arrows.map((a) => ({ pair: `${a.from}>${a.to}`, ...ends(a.d) }));
 
 test("one, two and three rows: an arrow into the block of shots and one out of it", () => {
-  // Rings are 5 out at 100%; the arrows end on the rings.
+  // At 100% a card's ring is 5 out, the block's 8; the arrows end on the rings.
   expect(between(layout(3))).toEqual([
-    { pair: "s>s:shots", from: [385, 224], to: [431, 300] },
-    { pair: "s:shots>f", from: [1509, 300], to: [1919, 320] },
+    { pair: "s>s:shots", from: [385, 224], to: [428, 300] },
+    { pair: "s:shots>f", from: [1512, 300], to: [1919, 320] },
   ]);
   expect(between(layout(6))).toEqual([
-    { pair: "s>s:shots", from: [385, 224], to: [431, 612] },
-    { pair: "s:shots>f", from: [1873, 612], to: [1919, 320] },
+    { pair: "s>s:shots", from: [385, 224], to: [428, 612] },
+    { pair: "s:shots>f", from: [1876, 612], to: [1919, 320] },
   ]);
   expect(between(layout(10))).toEqual([
-    { pair: "s>s:shots", from: [385, 224], to: [431, 924] },
-    { pair: "s:shots>f", from: [1873, 924], to: [1919, 320] },
+    { pair: "s>s:shots", from: [385, 224], to: [428, 924] },
+    { pair: "s:shots>f", from: [1876, 924], to: [1919, 320] },
   ]);
 });
 
@@ -143,16 +150,16 @@ test("a shot dragged down grows the block and adds no arrow", () => {
   for (const down of [40, 200]) {
     const arrows = between(layout(3, { h1: { y: down } }));
     expect(arrows.map((a) => a.pair)).toEqual(["s>s:shots", "s:shots>f"]);
-    expect(arrows[0].to).toEqual([431, (600 + down) / 2]);
+    expect(arrows[0].to).toEqual([428, (600 + down) / 2]);
   }
 });
 
 test("the script right of, below or inside the shots; the film below them", () => {
   // Right of the shots (and past the film): the arrow points left.
   const right = draw(layout(3, { s: { x: 3000 } })).arrows[0];
-  expect(right.head).toMatchObject({ x: 1509, angle: 180 });
+  expect(right.head).toMatchObject({ x: 1512, angle: 180 });
   const below = draw(layout(3, { s: { x: 700, y: 1000 } })).arrows[0];
-  expect(below.head).toMatchObject({ y: 605, angle: -90 });
+  expect(below.head).toMatchObject({ y: 608, angle: -90 });
   const under = draw(layout(6, { f: { x: 900, y: 1500 } })).arrows[1];
   expect(under.head).toMatchObject({ x: 1090, y: 1495, angle: 90 });
   // Inside the block, or on it: no arrow for that pair, the rings carry it.
@@ -174,20 +181,61 @@ test("a single shot, and no shots yet", () => {
   ]);
 });
 
-test("rings: every card but a selected one; far out, one round all the shots", () => {
-  const ids = (zoom: number, selected: string[]) =>
-    draw(layout(3), zoom, selected).rings.map((r) => r.id);
-  expect(ids(1, ["s"])).toEqual(["h0", "h1", "h2", "f"]);
-  expect(ids(0.5, ["h1"])).toEqual(["s", "h0", "h2", "f"]);
-  expect(ids(0.49, ["h1"])).toEqual(["s", "s:shots", "f"]);
-  expect(draw(layout(3), 1).rings[0].rect).toEqual({
-    x: 431,
-    y: -5,
-    w: 350,
-    h: 610,
+test("rings: one round the block of shots at every zoom, none round a selected card", () => {
+  for (const zoom of [0.15, 0.45, 1, 3]) {
+    const ids = (selected: string[]) =>
+      draw(layout(3), zoom, selected).rings.map((r) => r.id);
+    expect(ids(["s"])).toEqual(["s:shots", "f"]);
+    // A selected shot has its outline inside the block's ring.
+    expect(ids(["h1"])).toEqual(["s", "s:shots", "f"]);
+  }
+  expect(draw(layout(3)).rings[0].rect).toEqual({
+    x: 428,
+    y: -8,
+    w: 1084,
+    h: 616,
   });
-  // 5 screen pixels, never more than 7 units.
+  // A card's ring: 5 screen pixels, never more than 7 units. The block's: 8
+  // pixels, never more than 20, clear of a selection outline (4 pixels).
   expect([ringOut(1), ringOut(0.3)]).toEqual([5, 7]);
+  expect([blockOut(1), blockOut(0.3)]).toEqual([8, 20]);
+  for (const zoom of [0.3, 0.45, 1, 2])
+    expect(blockOut(zoom) * zoom - 1).toBeGreaterThan(4);
+});
+
+test("a card among the shots: a ring each, and arrows to the nearest shot", () => {
+  // In the empty half of the second row.
+  const among = layout(6, { x: { x: 1300, y: 800 } });
+  expect(draw(among).rings.map((r) => r.id)).toEqual([
+    "h0",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "f",
+  ]);
+  expect(between(among)).toEqual([
+    { pair: "s>h0", from: [385, 224], to: [431, 300] },
+    { pair: "h3>f", from: [1873, 300], to: [1919, 320] },
+  ]);
+  expect(draw(among, 1, ["h3"]).rings.map((r) => r.id)).not.toContain("h3");
+  // The film below: the shot above it, not the block.
+  const under = layout(6, { x: { x: 1300, y: 800 }, f: { x: 900, y: 1500 } });
+  expect(between(under)[1].pair).toBe("h5>f");
+});
+
+test("carried among the shots and out again: the ring of the block goes and comes back", () => {
+  const ids = (at: Partial<Rect>) =>
+    draw(layout(6, { x: at })).rings.map((r) => r.id);
+  expect(ids({ x: 1300, y: 1400 })).toEqual(["s:shots", "f"]);
+  expect(ids({ x: 1300, y: 800 })).toHaveLength(7);
+  // Its centre decides: the edge alone over the block changes nothing.
+  expect(ids({ x: 1300, y: 1200 })).toEqual(["s:shots", "f"]);
+  // A group frame round the shots is not a card among them.
+  const framed = layout(6, { x: { x: 1300, y: 800 } });
+  framed.cards.find((c) => c.id === "x")!.kind = "group";
+  expect(draw(framed).rings.map((r) => r.id)).toEqual(["s:shots", "f"]);
 });
 
 test("a line shorter than its arrowhead has none", () => {

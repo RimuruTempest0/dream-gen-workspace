@@ -52,7 +52,13 @@ export const CanvasLineage = memo(function CanvasLineage({
         const el = els.get(id);
         return (el && styledRect(el.style)) || cardAt.get(id)!;
       };
-      const { rings, arrows } = lineageDrawing(families, at, selected, zoom);
+      const { rings, arrows } = lineageDrawing(
+        families,
+        cardAt.values(),
+        at,
+        selected,
+        zoom,
+      );
       g.replaceChildren(
         ...rings.map(({ id, rect }) =>
           make("rect", {
@@ -84,17 +90,10 @@ export const CanvasLineage = memo(function CanvasLineage({
       );
     };
     draw();
-    const watched = new Set(
-      families.flatMap((f) => [f.script, ...f.shots, f.film ?? f.script]),
-    );
-    if (!watched.size) return;
+    if (!families.length) return;
+    // Any card: one outside the family can be carried in among the shots.
     const watch = new MutationObserver((changes) => {
-      if (
-        changes.some((c) =>
-          watched.has((c.target as HTMLElement).dataset?.card ?? ""),
-        )
-      )
-        draw();
+      if (changes.some((c) => (c.target as HTMLElement).dataset?.card)) draw();
     });
     watch.observe(layer, {
       subtree: true,
