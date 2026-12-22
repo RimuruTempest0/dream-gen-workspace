@@ -334,9 +334,17 @@ export function useCanvasMenu({
             links,
           ).map((a) => ({
             key: a.id,
-            label: t(a.labelKey),
+            // Off on the bar is off here, with the same reason under its name.
+            label: a.offKey ? (
+              <>
+                {t(a.labelKey)}
+                <span className="canvas-menu-off">{t(a.offKey)}</span>
+              </>
+            ) : (
+              t(a.labelKey)
+            ),
             icon: selectionBarIcon(a.icon),
-            disabled: false,
+            disabled: !!a.offKey,
             danger: !!a.danger,
           }));
     element = (

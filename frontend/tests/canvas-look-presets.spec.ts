@@ -20,6 +20,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { LOOK_PRESETS, sentenceFor } from "../src/canvas/lookPresets";
+import { callsSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const docs = path.resolve(import.meta.dirname, "../../docs");
@@ -276,6 +277,8 @@ async function put(
 }
 async function open() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await callsSettled(page);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(scriptCard()).toBeVisible();

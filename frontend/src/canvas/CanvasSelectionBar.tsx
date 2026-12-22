@@ -4,7 +4,9 @@ import {
   CopyOutlined,
   DeleteOutlined,
   DisconnectOutlined,
+  DownloadOutlined,
   EditOutlined,
+  ExpandOutlined,
   GroupOutlined,
   LinkOutlined,
   ThunderboltOutlined,
@@ -22,6 +24,10 @@ import {
 
 export function selectionBarIcon(icon: SelectionBarIcon) {
   switch (icon) {
+    case "view":
+      return <ExpandOutlined aria-hidden="true" />;
+    case "save":
+      return <DownloadOutlined aria-hidden="true" />;
     case "generate":
       return <ThunderboltOutlined aria-hidden="true" />;
     case "link":
@@ -107,16 +113,47 @@ export function SelectionBar({
     >
       {actions.map((action) => {
         const label = t(action.labelKey);
-        return (
+        const off = action.offKey ? t(action.offKey) : "";
+        const offID = `canvas-selection-off-${action.id}`;
+        const button = (
+          <Button
+            type="text"
+            danger={action.danger}
+            className={
+              [action.active && "is-active", action.words && "has-words"]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            icon={selectionBarIcon(action.icon)}
+            aria-label={action.words ? undefined : label}
+            aria-disabled={off ? true : undefined}
+            aria-describedby={off ? offID : undefined}
+            onClick={() => {
+              if (!off) onAction(action.id);
+            }}
+          >
+            {action.words ? label : undefined}
+          </Button>
+        );
+        // The tooltip writes its own aria-describedby on its child: a button
+        // that is off is wrapped, so it keeps the reason as its description.
+        if (off)
+          return (
+            <Tooltip key={action.id} title={off} trigger={["hover", "focus"]}>
+              <span>
+                {button}
+                <span id={offID} className="sr-only">
+                  {off}
+                </span>
+              </span>
+            </Tooltip>
+          );
+        // Words on the button need no tooltip.
+        return action.words ? (
+          <span key={action.id}>{button}</span>
+        ) : (
           <Tooltip key={action.id} title={label}>
-            <Button
-              type="text"
-              danger={action.danger}
-              className={action.active ? "is-active" : undefined}
-              icon={selectionBarIcon(action.icon)}
-              aria-label={label}
-              onClick={() => onAction(action.id)}
-            />
+            {button}
           </Tooltip>
         );
       })}

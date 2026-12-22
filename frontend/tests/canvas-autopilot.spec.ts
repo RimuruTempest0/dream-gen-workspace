@@ -19,6 +19,7 @@ import { clipReply, isClipRequest, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { callsSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 // A whole run (a split, pictures, clips and a film) is longer than the usual 45 seconds.
 test.setTimeout(240000);
@@ -238,6 +239,8 @@ async function cancelHeld() {
 }
 async function open(id: string) {
   await page.goto(`http://wails.localhost/#/canvas/${id}`);
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await callsSettled(page);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(page.locator(".canvas-stage")).toBeVisible();

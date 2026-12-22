@@ -294,7 +294,13 @@ test("right-click on a card: the selection bar's actions, for the card or the se
   await reset();
   await card("i1").click({ button: "right" });
   await expect(menu().getByRole("menu")).toHaveAccessibleName("选中卡片操作");
-  await expect(items()).toHaveText(["生成图片", "复制", "删除"]);
+  await expect(items()).toHaveText([
+    "看大图",
+    "保存到电脑",
+    "生成图片",
+    "复制",
+    "删除",
+  ]);
   await expect(card("i1")).toHaveClass(/is-selected/);
   await expect(page.locator(".canvas-selection-bar")).toHaveCount(0);
   await shot("canvas-menu-card.png");
@@ -321,6 +327,46 @@ test("right-click on a card: the selection bar's actions, for the card or the se
   const p = await spot(700, 420);
   await page.mouse.click(p.x, p.y);
   await expect(menu()).toHaveCount(0);
+});
+
+test("看大图 from a card's menu; the focus comes back; a shot with no picture says why", async () => {
+  await reset([
+    {
+      id: "s1",
+      kind: "script",
+      x: 0,
+      y: 700,
+      w: 320,
+      h: 260,
+      text: "海边。",
+    },
+    {
+      id: "h1",
+      kind: "shot",
+      scriptID: "s1",
+      order: 1,
+      x: 0,
+      y: 240,
+      w: 300,
+      h: 320,
+      visual: "海浪",
+      narration: "海边。",
+    },
+  ]);
+  await card("i1").click({ button: "right" });
+  await item("看大图").click();
+  await expect(dialog()).toBeVisible();
+  await expect(dialog().locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog()).toBeHidden();
+  await expect(stage()).toBeFocused();
+  await card("h1").click({ button: "right", position: { x: 20, y: 12 } });
+  await expect(items()).toHaveCount(2);
+  await expect(items().first()).toContainText("看大图");
+  await expect(items().first()).toHaveAttribute("aria-disabled", "true");
+  await expect(menu().locator(".canvas-menu-off")).toBeVisible();
+  // The first item that can be used has the keyboard.
+  await expect(items().nth(1)).toBeFocused();
 });
 
 test("the keyboard opens a card's menu; a group's 重命名 takes the focus", async () => {
