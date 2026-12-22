@@ -46,6 +46,9 @@ export function lineageFamilies(
 /** Where a line arrives: the tip of its arrowhead and the way it points (degrees). */
 export type LineageHead = { x: number; y: number; angle: number };
 
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(Math.max(v, min), max);
+
 /** A control point stays at least this far out from its card (canvas units). */
 const BEND = 24;
 
@@ -53,15 +56,25 @@ const BEND = 24;
  * The curve from rectangle a to rectangle b. It leaves and arrives at the middle
  * of the sides that face each other: left to right first (the way a canvas is
  * read), else up and down. Null when they overlap: no sides face each other.
+ * The end at `slides` (a block of shots, which can be very long) is not the
+ * middle of its side but the point on it level with the other card's centre.
  */
 export function lineagePath(
   a: Rect,
   b: Rect,
+  slides?: "a" | "b",
 ): { d: string; head: LineageHead; length: number } | null {
-  const acx = a.x + a.w / 2;
-  const acy = a.y + a.h / 2;
-  const bcx = b.x + b.w / 2;
-  const bcy = b.y + b.h / 2;
+  let acx = a.x + a.w / 2;
+  let acy = a.y + a.h / 2;
+  let bcx = b.x + b.w / 2;
+  let bcy = b.y + b.h / 2;
+  if (slides === "a") {
+    acx = clamp(bcx, a.x, a.x + a.w);
+    acy = clamp(bcy, a.y, a.y + a.h);
+  } else if (slides === "b") {
+    bcx = clamp(acx, b.x, b.x + b.w);
+    bcy = clamp(acy, b.y, b.y + b.h);
+  }
   const right = b.x >= a.x + a.w;
   if (right || b.x + b.w <= a.x) {
     const s = right ? 1 : -1;
@@ -112,16 +125,8 @@ const grow = (r: Rect, by: number): Rect => ({
   h: r.h + 2 * by,
 });
 
-const centreIn = (r: Rect, block: Rect) => {
-  const x = r.x + r.w / 2;
-  const y = r.y + r.h / 2;
-  return (
-    x >= block.x &&
-    x <= block.x + block.w &&
-    y >= block.y &&
-    y <= block.y + block.h
-  );
-};
+const contains = (r: Rect, x: number, y: number) =>
+  x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 /** How far apart two rectangles are; 0 when they touch. */
 const apart = (a: Rect, b: Rect) =>
   Math.hypot(
@@ -149,7 +154,8 @@ export type LineageArrow = {
  * with a card among them, one each instead. Arrows: script → shots → 成片
  * (script → 成片 while there are no shots), between the block, or with a card
  * among them the shot nearest the other end. They end on the rings; a pair that
- * overlaps gets no arrow, the rings carry it.
+ * overlaps gets no arrow, the rings carry it. Nor does one whose tip would be
+ * under a card outside the family: it would read as pointing at that card.
  */
 export function lineageDrawing(
   families: Family[],
@@ -165,11 +171,16 @@ export function lineageDrawing(
   const ring = (id: string) => {
     if (!selected.has(id)) rings.push({ id, rect: grow(at(id), out) });
   };
-  type End = { id: string; rect: Rect };
+  type End = { id: string; rect: Rect; block?: boolean };
   const card = (id: string): End => ({ id, rect: grow(at(id), out) });
-  const arrow = (from: End, to: End) => {
-    const p = lineagePath(from.rect, to.rect);
-    if (!p) return;
+  const arrow = (from: End, to: End, others: CanvasCard[]) => {
+    const p = lineagePath(
+      from.rect,
+      to.rect,
+      from.block ? "a" : to.block ? "b" : undefined,
+    );
+    if (!p || others.some((c) => contains(at(c.id), p.head.x, p.head.y)))
+      return;
     const size = HEAD * Math.min(1 / zoom, HEAD_SCALE_MAX);
     arrows.push({
       from: from.id,
@@ -180,19 +191,25 @@ export function lineageDrawing(
   };
   for (const { script, shots, film } of families) {
     ring(script);
+    const own = new Set([script, film, ...shots]);
+    const others = things.filter((c) => !own.has(c.id));
     const block = boundsOfCards(shots.map(at));
     if (!block) {
       if (film) {
         ring(film);
-        arrow(card(script), card(film));
+        arrow(card(script), card(film), others);
       }
       continue;
     }
-    const own = new Set([script, film, ...shots]);
-    const mixed = things.some(
-      (c) => !own.has(c.id) && centreIn(at(c.id), block),
-    );
-    const whole = { id: `${script}:shots`, rect: grow(block, blockOut(zoom)) };
+    const mixed = others.some((c) => {
+      const r = at(c.id);
+      return contains(block, r.x + r.w / 2, r.y + r.h / 2);
+    });
+    const whole = {
+      id: `${script}:shots`,
+      rect: grow(block, blockOut(zoom)),
+      block: true,
+    };
     if (mixed) shots.forEach(ring);
     else rings.push(whole);
     if (film) ring(film);
@@ -203,8 +220,8 @@ export function lineageDrawing(
         shots.reduce((a, b) => (apart(at(b), r) < apart(at(a), r) ? b : a)),
       );
     };
-    arrow(card(script), nearest(script));
-    if (film) arrow(nearest(film), card(film));
+    arrow(card(script), nearest(script), others);
+    if (film) arrow(nearest(film), card(film), others);
   }
   return { rings, arrows };
 }

@@ -10,6 +10,7 @@ import {
   chromium,
   type Browser,
   type Page,
+  type Locator,
 } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import http from "node:http";
@@ -273,11 +274,16 @@ async function blockOf(ids: string[], k: number) {
     h: Math.max(...at.map((r) => r.y + r.h)) + blockOut(k) - y,
   };
 }
-/** Where the arrow into a block of shots should end: the middle of its left side. */
-async function intoBlock(ids: string[], k: number) {
+/**
+ * Where the arrow into a block of shots should end: on its left side, level
+ * with the script's centre.
+ */
+async function intoBlock(scriptID: string, ids: string[], k: number) {
   const b = await blockOf(ids, k);
+  const s = await placeOf(scriptID);
+  const y = Math.min(Math.max(s.y + s.h / 2, b.y), b.y + b.h);
   // Close: the same sums in another order.
-  return { x: expect.closeTo(b.x, 3), y: expect.closeTo(b.y + b.h / 2, 3) };
+  return { x: expect.closeTo(b.x, 3), y: expect.closeTo(y, 3) };
 }
 /** The block ring is where its shots are. */
 async function blockAround(scriptID: string, ids: string[], k: number) {
@@ -322,7 +328,7 @@ test("the lines follow a card while it is dragged and resized, before it is let 
   await reset(0.6);
   await press("s1");
   const was = await toShots();
-  expect(was).toEqual(await intoBlock(["h1", "h2"], 0.6));
+  expect(was).toEqual(await intoBlock("s1", ["h1", "h2"], 0.6));
   expect(await toFilm()).toEqual(await intoFilm("f1", 0.6));
   const b = (await card("h1").boundingBox())!;
   await page.mouse.move(b.x + 48, b.y + 10);
@@ -330,7 +336,7 @@ test("the lines follow a card while it is dragged and resized, before it is let 
   // Pressing h1 selects it: the same script, the same lines.
   await page.mouse.move(b.x + 78, b.y + 100, { steps: 4 });
   const held = await toShots();
-  expect(held).toEqual(await intoBlock(["h1", "h2"], 0.6));
+  expect(held).toEqual(await intoBlock("s1", ["h1", "h2"], 0.6));
   expect(held).not.toEqual(was);
   // The dragged shot is the selected card now: its outline inside the block's
   // ring, and the script has its ring again.
@@ -359,9 +365,10 @@ test("the lines follow a card while it is dragged and resized, before it is let 
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
   await page.mouse.move(grip.x + 60, grip.y + 90, { steps: 4 });
-  const sized = await toShots();
-  expect(sized).toEqual(await intoBlock(["h1", "h2"], 0.6));
-  expect(sized.y).not.toBe(was.y);
+  expect(await toShots()).toEqual(await intoBlock("s1", ["h1", "h2"], 0.6));
+  // The ring grew with the shot.
+  await blockAround("s1", ["h1", "h2"], 0.6);
+  expect((await placeOf("h1")).h).toBeGreaterThan(560);
   await page.mouse.up();
 });
 
@@ -419,34 +426,22 @@ test("明, 暗 and forced colours: the lines stand out; before and after picture
 });
 
 /** A script and one shot level with each other, far apart: a long level line. */
-const level = () => [
+const level = (x = 780) => [
   script("s1", 0, 0),
-  { ...shot("h1", "s1", 1, 780, 0), h: 448 },
+  { ...shot("h1", "s1", 1, x, 0), h: 448 },
 ];
 /**
- * How many screen pixels thick the line paints: the rows of a strip over it
- * that change when the line alone is hidden (the rings stay).
+ * What one drawn element paints in a strip of the screen: what changes when it
+ * alone is hidden. In screen pixels: the rows touched, and the pixels.
  */
-async function paintedWidth() {
-  const start = await pathOf("s1", "s1:shots").evaluate((el) => {
-    const path = el as SVGPathElement;
-    const p = path.getPointAtLength(0);
-    const m = path.getScreenCTM()!;
-    return { x: m.a * p.x + m.e, y: m.d * p.y + m.f };
-  });
-  const clip = {
-    x: Math.round(start.x) + 12,
-    y: Math.round(start.y) - 10,
-    width: 32,
-    height: 20,
-  };
+async function painted(
+  what: Locator,
+  clip: { x: number; y: number; width: number; height: number },
+) {
   const take = async () => (await page.screenshot({ clip })).toString("base64");
   const on = await take();
   const hide = (display: string) =>
-    pathOf("s1", "s1:shots").evaluate(
-      (el, v) => ((el as SVGElement).style.display = v),
-      display,
-    );
+    what.evaluate((el, v) => ((el as SVGElement).style.display = v), display);
   await hide("none");
   const off = await take();
   await hide("");
@@ -467,18 +462,60 @@ async function paintedWidth() {
       const a = await read(on);
       const b = await read(off);
       const rows = new Set<number>();
+      let pixels = 0;
       for (let i = 0; i < a.data.length; i += 4)
-        if (Math.abs(a.data[i] - b.data[i]) > 30)
+        if (Math.abs(a.data[i] - b.data[i]) > 30) {
+          pixels++;
           rows.add(Math.floor(i / 4 / a.width));
-      return rows.size / (a.width / width);
+        }
+      const scale = a.width / width;
+      return { rows: rows.size / scale, pixels: pixels / scale ** 2 };
     },
     { on, off, width: clip.width },
   );
 }
+/** A strip over the start of the line, clear of its ends. */
+async function paintedLine() {
+  const line = pathOf("s1", "s1:shots");
+  const start = await line.evaluate((el) => {
+    const path = el as SVGPathElement;
+    const p = path.getPointAtLength(0);
+    const m = path.getScreenCTM()!;
+    return { x: m.a * p.x + m.e, y: m.d * p.y + m.f };
+  });
+  return painted(line, {
+    x: Math.round(start.x) + 12,
+    y: Math.round(start.y) - 10,
+    width: 32,
+    height: 20,
+  });
+}
+/** A strip over the top edge of the block's ring. */
+async function paintedRing() {
+  const ring = page.locator('.canvas-lineage > rect[data-ring="s1:shots"]');
+  const box = (await ring.boundingBox())!;
+  return painted(ring, {
+    x: Math.round(box.x) + 40,
+    y: Math.round(box.y) - 6,
+    width: 32,
+    height: 12,
+  });
+}
+async function paintedHead() {
+  const head = page.locator(".canvas-lineage-head");
+  const box = (await head.boundingBox())!;
+  return painted(head, {
+    x: Math.floor(box.x) - 3,
+    y: Math.floor(box.y) - 3,
+    width: Math.ceil(box.width) + 6,
+    height: Math.ceil(box.height) + 6,
+  });
+}
 
 test("at any zoom the dots, their spacing and the arrowhead keep their size on screen", async () => {
   for (const k of [0.15, 0.6, 2]) {
-    await reset(k, level());
+    // Nearer at 200%, to have the far end on screen.
+    await reset(k, level(k > 1 ? 440 : 780));
     await press("s1");
     await expect(groups()).toHaveCount(1);
     if (k < 0.3) await expect(card("s1")).toHaveClass(/is-face/);
@@ -493,9 +530,23 @@ test("at any zoom the dots, their spacing and the arrowhead keep their size on s
     });
     expect(css.width * k, `width at ${k}`).toBeCloseTo(3, 1);
     expect(css.gap * k, `gap at ${k}`).toBeCloseTo(7, 1);
-    const painted = await paintedWidth();
-    expect(painted, `painted at ${k}`).toBeGreaterThanOrEqual(2);
-    expect(painted, `painted at ${k}`).toBeLessThanOrEqual(5);
+    const line = (await paintedLine()).rows;
+    expect(line, `line at ${k}`).toBeGreaterThanOrEqual(2);
+    expect(line, `line at ${k}`).toBeLessThanOrEqual(5);
+    const ring = (await paintedRing()).rows;
+    expect(ring, `ring at ${k}`).toBeGreaterThanOrEqual(1);
+    expect(ring, `ring at ${k}`).toBeLessThanOrEqual(4);
+    expect((await paintedHead()).pixels, `head at ${k}`).toBeGreaterThan(1);
+    // A ring is its stroke only: a fill would cover the canvas inside it.
+    expect(
+      await rings()
+        .first()
+        .evaluate((el) => {
+          const s = getComputedStyle(el);
+          const line = document.querySelector(".canvas-lineage-line")!;
+          return [s.fill, s.stroke === getComputedStyle(line).stroke];
+        }),
+    ).toEqual(["none", true]);
     // 8 px, smaller only below the limit of its scale.
     const head = await page
       .locator(".canvas-lineage-head")
@@ -515,7 +566,7 @@ test("a dragged group takes the lines of its members with it", async () => {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 20, box.y - 30, { steps: 4 });
   const held = await end();
-  expect(held).toEqual(await intoBlock(["h3", "h4"], 0.5));
+  expect(held).toEqual(await intoBlock("s2", ["h3", "h4"], 0.5));
   expect(held).not.toEqual(was);
   await blockAround("s2", ["h3", "h4"], 0.5);
   await page.mouse.up();
@@ -694,6 +745,46 @@ test("six shots in two rows: the pictures", async () => {
   await take("forced-six-fit", 0.45);
   await take("forced-picture-among", 0.45, withPicture(1200, 760), 7);
   await page.emulateMedia({ forcedColors: null });
+});
+
+test("thirty shots, eight rows: short level arrows; the pictures", async () => {
+  const thirty = [
+    script("s1", 0, 0),
+    ...Array.from({ length: 30 }, (_, i) => ({
+      ...shot(
+        `h${i + 1}`,
+        "s1",
+        i + 1,
+        436 + (i % 4) * 364,
+        Math.floor(i / 4) * 624,
+      ),
+      h: 600,
+    })),
+    film("f1", "s1", 1924, 0),
+  ];
+  for (const mode of ["light", "dark"]) {
+    await go("SetAppearance", mode);
+    await callsSettled(page);
+    await page.reload();
+    for (const [name, k] of [
+      ["100", 1],
+      ["fit", 0.15],
+    ] as const) {
+      await reset(k, thirty);
+      await press("s1");
+      await expect(groups()).toHaveCount(2);
+      await expect(rings()).toHaveCount(2);
+      // Level: it ends at the height it starts from.
+      const d = (await pathOf("s1", "s1:shots").getAttribute("d"))!
+        .match(/-?[\d.]+/g)!
+        .map(Number);
+      expect(d[d.length - 1]).toBeCloseTo(d[1], 3);
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(600);
+      if (shots)
+        await page.screenshot({ path: `${shots}/${mode}-thirty-${name}.png` });
+    }
+  }
 });
 
 test("150 shots: two arrows a script, redrawn at once when a card moves", async () => {

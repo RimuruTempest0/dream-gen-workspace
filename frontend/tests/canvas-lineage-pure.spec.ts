@@ -133,16 +133,76 @@ const between = (l: ReturnType<typeof layout>) =>
 test("one, two and three rows: an arrow into the block of shots and one out of it", () => {
   // At 100% a card's ring is 5 out, the block's 8; the arrows end on the rings.
   expect(between(layout(3))).toEqual([
-    { pair: "s>s:shots", from: [385, 224], to: [428, 300] },
-    { pair: "s:shots>f", from: [1512, 300], to: [1919, 320] },
+    { pair: "s>s:shots", from: [385, 224], to: [428, 224] },
+    { pair: "s:shots>f", from: [1512, 320], to: [1919, 320] },
   ]);
   expect(between(layout(6))).toEqual([
-    { pair: "s>s:shots", from: [385, 224], to: [428, 612] },
-    { pair: "s:shots>f", from: [1876, 612], to: [1919, 320] },
+    { pair: "s>s:shots", from: [385, 224], to: [428, 224] },
+    { pair: "s:shots>f", from: [1876, 320], to: [1919, 320] },
   ]);
   expect(between(layout(10))).toEqual([
-    { pair: "s>s:shots", from: [385, 224], to: [428, 924] },
-    { pair: "s:shots>f", from: [1876, 924], to: [1919, 320] },
+    { pair: "s>s:shots", from: [385, 224], to: [428, 224] },
+    { pair: "s:shots>f", from: [1876, 320], to: [1919, 320] },
+  ]);
+});
+
+test("the end at the block slides to be level with the other card, within the block", () => {
+  // Thirty shots, eight rows: short level arrows, not down to the middle.
+  for (const a of between(layout(30))) expect(a.from[1]).toBe(a.to[1]);
+  // A script beside the block but far below its first row: clamped to it.
+  const low = between(layout(3, { s: { y: 2000, x: -200 } }))[0];
+  expect(low.pair).toBe("s>s:shots");
+  expect(low.to[1]).toBe(608);
+});
+
+test("no arrow ends under a card outside the family", () => {
+  const pairs = (l: ReturnType<typeof layout>) => between(l).map((a) => a.pair);
+  // Over the block's left edge, its centre just outside: the ring stays whole.
+  const edge = layout(3, { x: { x: 380, y: 180 } });
+  expect(draw(edge).rings.map((r) => r.id)).toEqual(["s:shots", "f"]);
+  expect(pairs(edge)).toEqual(["s:shots>f"]);
+  // Over the end at the 成片 card.
+  expect(pairs(layout(3, { x: { x: 1870, y: 270 } }))).toEqual(["s>s:shots"]);
+  // A ring each: the same for the arrow to the nearest shot.
+  const each = layout(6, {
+    x: { x: 1300, y: 800 },
+    y: { x: 380, y: 250 },
+  });
+  expect(draw(each).rings).toHaveLength(7);
+  expect(pairs(each)).toEqual(["h3>f"]);
+  // A group frame covers nothing.
+  edge.cards.find((c) => c.id === "x")!.kind = "group";
+  expect(pairs(edge)).toEqual(["s>s:shots", "s:shots>f"]);
+});
+
+test("another script's shots among the shots: a ring each, for both", () => {
+  const rects: Record<string, Rect> = {
+    s: { x: 0, y: 0, w: 380, h: 448 },
+    t: { x: 0, y: 2000, w: 380, h: 448 },
+  };
+  const shots = { s: ["s0", "s1", "s2"], t: ["t0", "t1", "t2"] };
+  // Two splits shuffled into one row, turn and turn about.
+  [0, 1, 2].forEach((i) => {
+    rects[`s${i}`] = { x: 436 + i * 728, y: 0, w: 340, h: 600 };
+    rects[`t${i}`] = { x: 800 + i * 728, y: 0, w: 340, h: 600 };
+  });
+  const all: CanvasCard[] = [
+    script("s"),
+    script("t"),
+    ...shots.s.map((id, i) => shot(id, "s", i + 1)),
+    ...shots.t.map((id, i) => shot(id, "t", i + 1)),
+  ];
+  const drawn = lineageDrawing(
+    lineageFamilies(all, new Set(["s", "t"])),
+    all,
+    (id) => rects[id],
+    new Set(["s", "t"]),
+    1,
+  );
+  expect(drawn.rings.map((r) => r.id)).toEqual([...shots.s, ...shots.t]);
+  expect(drawn.arrows.map((a) => `${a.from}>${a.to}`)).toEqual([
+    "s>s0",
+    "t>t0",
   ]);
 });
 
@@ -150,7 +210,7 @@ test("a shot dragged down grows the block and adds no arrow", () => {
   for (const down of [40, 200]) {
     const arrows = between(layout(3, { h1: { y: down } }));
     expect(arrows.map((a) => a.pair)).toEqual(["s>s:shots", "s:shots>f"]);
-    expect(arrows[0].to).toEqual([428, (600 + down) / 2]);
+    expect(arrows[0].to).toEqual([428, 224]);
   }
 });
 

@@ -48,9 +48,16 @@ export const CanvasLineage = memo(function CanvasLineage({
         ":scope > [data-card]",
       ))
         els.set(el.dataset.card!, el);
+      // Each card is read once a draw, however many families ask about it.
+      const read = new Map<string, Rect>();
       const at = (id: string): Rect => {
-        const el = els.get(id);
-        return (el && styledRect(el.style)) || cardAt.get(id)!;
+        let rect = read.get(id);
+        if (!rect) {
+          const el = els.get(id);
+          rect = (el && styledRect(el.style)) || cardAt.get(id)!;
+          read.set(id, rect);
+        }
+        return rect;
       };
       const { rings, arrows } = lineageDrawing(
         families,
