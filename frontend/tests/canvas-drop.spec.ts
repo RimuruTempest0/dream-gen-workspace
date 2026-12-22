@@ -254,6 +254,13 @@ test("let go near an edge, the new cards are brought into view", async () => {
   await dropAt({ x: box.x + box.width - 5, y: box.y + 40 }, ["p0"]);
   await expect(cards()).toHaveCount(1);
   await expect(cards().first()).toBeInViewport({ ratio: 1 });
+  // The 看大图 window over the canvas takes no drop.
+  await page.getByRole("button", { name: "看大图" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await dropAt(await stagePoint(200, 200), ["p1"]);
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Escape");
+  await expect(cards()).toHaveCount(1);
 });
 
 test("outside the canvas, or with a window open over it, nothing happens and the page stays", async () => {
