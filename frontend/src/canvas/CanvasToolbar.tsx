@@ -9,6 +9,7 @@ import {
   Group,
   Hand,
   Image as ImageIcon,
+  LayoutGrid,
   LoaderCircle,
   LocateFixed,
   MousePointer2,
@@ -41,6 +42,7 @@ export type CanvasToolbarProps = {
   /** Selected cards a delete would take; the button shows when it is above 0. */
   deletableCount: number;
   busy: boolean;
+  arrangeBlocked?: "editing" | "autopilot";
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
@@ -79,6 +81,7 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   undo: plain(Undo2, "canvas.undo"),
   redo: plain(Redo2, "canvas.redo"),
   focus: plain(LocateFixed, "canvas.toolbar.focus"),
+  arrange: plain(LayoutGrid, "canvas.arrange.button"),
   import: {
     ...plain(Upload, "canvas.import"),
     icon: (i) => (i.busy ? LoaderCircle : Upload),
@@ -111,6 +114,7 @@ export function CanvasToolbar({
   selectedCount,
   deletableCount,
   busy,
+  arrangeBlocked,
   stageWidth,
   zoomWidth,
   onAction,
@@ -124,8 +128,17 @@ export function CanvasToolbar({
         selectedCount,
         deletableCount,
         busy,
+        arrangeBlocked,
       }),
-    [pointerMode, canUndo, canRedo, selectedCount, deletableCount, busy],
+    [
+      pointerMode,
+      canUndo,
+      canRedo,
+      selectedCount,
+      deletableCount,
+      busy,
+      arrangeBlocked,
+    ],
   );
 
   // The width all the buttons need on one row, measured from the track inside
@@ -153,6 +166,9 @@ export function CanvasToolbar({
     const view = VIEWS[item.id];
     const label = view.label(item);
     const Icon = view.icon(item);
+    const reason = item.reason
+      ? t(`canvas.arrange.blocked.${item.reason}`)
+      : undefined;
     const tip = (
       <>
         <div>
@@ -164,6 +180,7 @@ export function CanvasToolbar({
         {view.note ? (
           <div className="canvas-toolbar-note">{t(view.note)}</div>
         ) : null}
+        {reason ? <div className="canvas-toolbar-note">{reason}</div> : null}
       </>
     );
     const classes = ["canvas-toolbar-btn"];
@@ -184,8 +201,13 @@ export function CanvasToolbar({
         <button
           type="button"
           className={classes.join(" ")}
-          aria-label={label}
+          // The reason is part of the name: the tooltip takes over
+          // aria-describedby, so a description would not be read.
+          aria-label={reason ? `${label} — ${reason}` : label}
           aria-disabled={item.enabled ? undefined : true}
+          // Pressing a button that says "not while a card is being edited"
+          // must not end that edit.
+          onMouseDown={reason ? (e) => e.preventDefault() : undefined}
           aria-pressed={item.pressed}
           aria-keyshortcuts={item.shortcut ? ariaKey(item.shortcut) : undefined}
           {...view.data?.(item)}

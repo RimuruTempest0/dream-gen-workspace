@@ -1004,6 +1004,14 @@ test("while it runs the ways to cut the shots again are shut, and say why", asyn
     await expect(o).toBeDisabled();
   await expect(scriptCard().locator("[data-count-input]")).toBeDisabled();
   await expect(scriptCard()).toContainText("先点“停下”才能改镜头");
+  // 整理画布 rests while a run is going, and says why (0.9.16).
+  const tidy = page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: "整理画布" });
+  await expect(tidy).toHaveAttribute("aria-disabled", "true");
+  await expect(tidy).toHaveAccessibleName(
+    "整理画布 — 一键做成视频正在进行，做完或点“停下”后再整理",
+  );
   await stop().click();
   await expect(stopped()).toBeVisible();
   knob.imageDelay = 0;

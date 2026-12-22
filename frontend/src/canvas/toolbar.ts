@@ -8,6 +8,7 @@ export type ToolbarButtonId =
   | "undo"
   | "redo"
   | "focus"
+  | "arrange"
   | "import"
   | "addScript"
   | "pick"
@@ -25,6 +26,8 @@ export type ToolbarState = {
   deletableCount: number;
   /** An import or another transfer is under way. */
   busy: boolean;
+  /** Why 整理画布 cannot run now (none: it can). */
+  arrangeBlocked?: "editing" | "autopilot";
 };
 
 export type ToolbarButton = {
@@ -36,6 +39,8 @@ export type ToolbarButton = {
   danger?: boolean;
   /** The import button while a transfer is under way: it shows it. */
   busy?: boolean;
+  /** Why the button is off, said with it. */
+  reason?: ToolbarState["arrangeBlocked"];
   /** The delete button: how many cards it takes. */
   count?: number;
   /** The key shown (faint) after the name in the tooltip. */
@@ -46,7 +51,7 @@ export type ToolbarItem = ToolbarButton | { kind: "separator"; id: string };
 
 /**
  * The buttons and separators of the bottom toolbar, in the order they are
- * drawn: mode, history, focus and import; then what to add; then settings; and
+ * drawn: mode, history, focus, tidy and import; then what to add; then settings; and
  * the delete button last, only while there is something to delete.
  */
 export function toolbarItems(state: ToolbarState): ToolbarItem[] {
@@ -65,6 +70,7 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     button("undo", state.canUndo, { shortcut: "Ctrl+Z" }),
     button("redo", state.canRedo, { shortcut: "Ctrl+Y" }),
     button("focus", state.selectedCount > 0),
+    button("arrange", !state.arrangeBlocked, { reason: state.arrangeBlocked }),
     button("import", !state.busy, { busy: state.busy }),
     separator("add"),
     button("addScript"),

@@ -17,7 +17,7 @@ export const ZOOM_STEP = 1.25;
 export const MIN_CARD = 48;
 export const MAX_CARD = 8000;
 /** The space kept free around a card when new cards are placed. */
-const GAP = 24;
+export const GAP = 24;
 
 export function clampZoom(k: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));

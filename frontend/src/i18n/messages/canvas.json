@@ -631,7 +631,14 @@
     "canvas.overview.needModel.image": "缺少图片模型",
     "canvas.overview.needModel.video": "缺少视频模型",
     "canvas.overview.stale": "文字稿已改",
-    "canvas.overview.stop": "停下"
+    "canvas.overview.stop": "停下",
+    "canvas.arrange.button": "整理画布",
+    "canvas.arrange.done": "画布已整理好",
+    "canvas.arrange.undo": "撤销",
+    "canvas.arrange.already": "画布已经很整齐了",
+    "canvas.arrange.changedSince": "画布之后又有改动，请用工具栏的“撤销”",
+    "canvas.arrange.blocked.editing": "先完成正在编辑的卡片",
+    "canvas.arrange.blocked.autopilot": "一键做成视频正在进行，做完或点“停下”后再整理"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -1265,7 +1272,14 @@
     "canvas.overview.needModel.image": "No image model",
     "canvas.overview.needModel.video": "No video model",
     "canvas.overview.stale": "Script edited",
-    "canvas.overview.stop": "Stop"
+    "canvas.overview.stop": "Stop",
+    "canvas.arrange.button": "Tidy canvas",
+    "canvas.arrange.done": "Canvas tidied",
+    "canvas.arrange.undo": "Undo",
+    "canvas.arrange.already": "The canvas is already tidy",
+    "canvas.arrange.changedSince": "The canvas has changed since. Use Undo on the toolbar.",
+    "canvas.arrange.blocked.editing": "Finish editing the card first",
+    "canvas.arrange.blocked.autopilot": "One-click video is running: wait for it or press Stop, then tidy"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1899,7 +1913,14 @@
     "canvas.overview.needModel.image": "Thiếu mô hình ảnh",
     "canvas.overview.needModel.video": "Thiếu mô hình video",
     "canvas.overview.stale": "Kịch bản đã sửa",
-    "canvas.overview.stop": "Dừng"
+    "canvas.overview.stop": "Dừng",
+    "canvas.arrange.button": "Sắp xếp canvas",
+    "canvas.arrange.done": "Đã sắp xếp canvas",
+    "canvas.arrange.undo": "Hoàn tác",
+    "canvas.arrange.already": "Canvas đã gọn gàng rồi",
+    "canvas.arrange.changedSince": "Canvas đã thay đổi sau đó. Hãy dùng “Hoàn tác” trên thanh công cụ.",
+    "canvas.arrange.blocked.editing": "Hãy sửa xong thẻ trước",
+    "canvas.arrange.blocked.autopilot": "Video một chạm đang chạy: chờ xong hoặc nhấn “Dừng” rồi mới sắp xếp"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -2533,7 +2554,14 @@
     "canvas.overview.needModel.image": "画像モデルがありません",
     "canvas.overview.needModel.video": "動画モデルがありません",
     "canvas.overview.stale": "原稿を変更",
-    "canvas.overview.stop": "止める"
+    "canvas.overview.stop": "止める",
+    "canvas.arrange.button": "キャンバスを整理",
+    "canvas.arrange.done": "キャンバスを整理しました",
+    "canvas.arrange.undo": "元に戻す",
+    "canvas.arrange.already": "キャンバスはすでに整っています",
+    "canvas.arrange.changedSince": "その後にキャンバスが変更されました。ツールバーの「元に戻す」を使ってください",
+    "canvas.arrange.blocked.editing": "先にカードの編集を終えてください",
+    "canvas.arrange.blocked.autopilot": "ワンクリック動画の実行中です。終わるのを待つか「止める」を押してから整理してください"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3167,6 +3195,13 @@
     "canvas.overview.needModel.image": "이미지 모델 없음",
     "canvas.overview.needModel.video": "동영상 모델 없음",
     "canvas.overview.stale": "대본 수정됨",
-    "canvas.overview.stop": "멈추기"
+    "canvas.overview.stop": "멈추기",
+    "canvas.arrange.button": "캔버스 정리",
+    "canvas.arrange.done": "캔버스를 정리했습니다",
+    "canvas.arrange.undo": "실행 취소",
+    "canvas.arrange.already": "캔버스가 이미 정리되어 있습니다",
+    "canvas.arrange.changedSince": "그 뒤에 캔버스가 변경되었습니다. 도구 모음의 “실행 취소”를 사용하세요",
+    "canvas.arrange.blocked.editing": "먼저 카드 편집을 마치세요",
+    "canvas.arrange.blocked.autopilot": "원클릭 영상이 진행 중입니다. 끝난 뒤나 “멈추기”를 누른 뒤에 정리하세요"
   }
 }
