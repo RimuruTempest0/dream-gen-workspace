@@ -159,16 +159,19 @@ test("not while the view moves; once still it appears and is announced once", as
     await slide(100);
     await expect(overlay()).toHaveCount(0);
   }
+  // The view has rested, but not yet for the whole quiet time.
+  await page.waitForTimeout(300);
+  expect(await overlay().count()).toBe(0);
   await expect(overlay()).toBeVisible();
   await expect(overlay()).toContainText("看不到卡片了");
   await expect(back()).toHaveText("回到卡片");
   await expect(said()).toHaveText("看不到卡片了。可以按“回到卡片”按钮。");
-  await page.waitForTimeout(1200);
-  expect(
-    await page.evaluate(
+  const heard = () =>
+    page.evaluate(
       () => (window as unknown as { heard: string[] }).heard.length,
-    ),
-  ).toBe(1);
+    );
+  await page.waitForTimeout(1200);
+  expect(await heard()).toBe(1);
   for (const other of [".canvas-toolbar", ".canvas-minimap", ".canvas-zoom"])
     expect(await overlaps(".canvas-offscreen-box", other)).toBe(false);
   const axe = await new AxeBuilder({ page })
@@ -176,21 +179,137 @@ test("not while the view moves; once still it appears and is announced once", as
     .analyze();
   expect(axe.violations).toEqual([]);
   await shot("offscreen-dark.png");
-  // Gone as soon as a card is back in view.
-  await slide(-3800);
+  // Still searching: it shows again after the pause, and is not read again.
+  await slide(100);
   await expect(overlay()).toHaveCount(0, { timeout: 400 });
+  await expect(overlay()).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await heard()).toBe(1);
+  // Gone as soon as a card is back in view.
+  await slide(-3900);
+  await expect(overlay()).toHaveCount(0, { timeout: 400 });
+  await page.waitForTimeout(400);
+  // Lost anew: read out again.
+  await slide(3900);
+  await expect(overlay()).toBeVisible();
+  await expect.poll(heard).toBe(2);
 });
 
 test("a pointer held down never makes it appear", async () => {
   await arrange({ x: 100, y: 100, k: 1 });
   const box = (await stage().boundingBox())!;
+  // The press takes the focus from this button: its blur is not a release.
+  const button = page.locator(".canvas-toolbar-btn").first();
+  await button.focus();
   await page.mouse.move(box.x + box.width - 260, box.y + 40);
   await page.mouse.down();
+  await expect(button).not.toBeFocused();
   await page.mouse.move(box.x - 900, box.y + 40, { steps: 6 });
   await page.waitForTimeout(1400);
   await expect(overlay()).toHaveCount(0);
   await page.mouse.up();
+  // The whole wait again from the release.
+  await page.waitForTimeout(300);
+  expect(await overlay().count()).toBe(0);
   await expect(overlay()).toBeVisible();
+});
+
+test("a press on the notice is not a press on the canvas; the wheel still works over it", async () => {
+  await arrange({ x: -5000, y: -5000, k: 1 });
+  await expect(overlay()).toBeVisible();
+  await stage().focus();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("v");
+  const chosen = page.locator(".canvas-toolbar-btn.is-danger");
+  await expect(chosen).toHaveCount(1);
+  const text = overlay().locator("p");
+  const cursor = (el: Element) => getComputedStyle(el).cursor;
+  expect(await text.evaluate(cursor)).toBe("default");
+  expect(await back().evaluate(cursor)).toBe("pointer");
+  expect(await back().locator("span").evaluate(cursor)).toBe("pointer");
+  const at = (await text.boundingBox())!;
+  await page.mouse.move(at.x + 10, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 120, at.y + 90, { steps: 4 });
+  await expect(page.locator(".canvas-box")).toBeHidden();
+  await page.mouse.up();
+  await expect(chosen).toHaveCount(1);
+  await page.mouse.move(at.x + 10, at.y + at.height / 2);
+  await page.mouse.click(at.x + 10, at.y + at.height / 2);
+  await expect(chosen).toHaveCount(1);
+  await page.mouse.wheel(200, 0);
+  await expect(overlay()).toHaveCount(0, { timeout: 400 });
+  await page.keyboard.press("h");
+});
+
+test("cards too far apart to fit together: one press still finds a card", async () => {
+  const two = [0, 40000].map((x, i) => ({
+    id: `far${i}`,
+    kind: "script",
+    x,
+    y: 0,
+    w: 260,
+    h: 220,
+    text: "远",
+  }));
+  await arrange({ x: -30000, y: 100, k: 1 }, two);
+  await expect(overlay()).toBeVisible();
+  await back().click();
+  await expect(page.locator(".canvas-card")).toHaveCount(1);
+  await page.waitForTimeout(1200);
+  await expect(overlay()).toHaveCount(0);
+});
+
+test("a picture being made in view: the cards elsewhere are not missed", async () => {
+  const generation = {
+    id: "qa-offscreen-pending",
+    prompt: "海",
+    count: 1,
+    ratio: "1:1",
+    slots: [{ x: 5000, y: 0, w: 300, h: 300 }],
+  };
+  await page.goto("http://wails.localhost/");
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...base,
+    cards: CARDS,
+    links: [],
+    viewport: { x: -4800, y: 100, k: 1 },
+    generations: [generation],
+  });
+  await open(canvasID);
+  await expect(page.locator(".canvas-slot").first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(overlay()).toHaveCount(0);
+  const now = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  await go("SaveCanvas", { ...now, generations: [] });
+  await open(canvasID);
+  await expect(overlay()).toBeVisible();
+});
+
+test("it comes and goes while a card's text is typed: the typing is not disturbed", async () => {
+  await arrange({ x: 100, y: 100, k: 1 }, [CARDS[1]]);
+  const card = page.locator('.canvas-card[data-card="s1"]');
+  await card.focus();
+  await page.keyboard.press("Enter");
+  const text = card.locator("textarea");
+  await expect(text).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("甲");
+  // Just past the left edge: the card is still drawn and still being typed in.
+  await slide(450);
+  await expect(overlay()).toBeVisible();
+  await expect(text).toBeFocused();
+  await slide(-450);
+  await expect(overlay()).toHaveCount(0, { timeout: 400 });
+  await expect(text).toBeFocused();
+  await page.keyboard.type("乙");
+  await slide(450);
+  await expect(overlay()).toBeVisible();
+  await page.keyboard.type("丙");
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue("清晨的海边。甲乙丙");
 });
 
 test("the keyboard reaches the button; it brings the cards back and leaves the focus on the canvas", async () => {
@@ -270,6 +389,17 @@ test("five languages, light and dark, at the smallest window: clear of the toolb
     await go("SetInterfaceLanguage", "zh-CN");
     await go("SetAppearance", "dark");
   }
+});
+
+test("not while the save conflict has the floor", async () => {
+  await arrange({ x: 100, y: 100, k: 1 });
+  // The canvas is saved elsewhere, so this page's next save is refused.
+  await go("SaveCanvas", await go("GetCanvas", canvasID));
+  await slide(3000);
+  await expect(page.getByRole("dialog")).toBeVisible({ timeout: 8000 });
+  await page.waitForTimeout(1200);
+  await expect(overlay()).toHaveCount(0);
+  await expect(said()).toHaveText("");
 });
 
 test("not during the 新手指引", async () => {

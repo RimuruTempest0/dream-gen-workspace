@@ -1,6 +1,12 @@
 // 画布: the rule behind 看不到卡片了, tested without a window.
 import { test, expect } from "@playwright/test";
-import { MIN_SEEN_PX, cardsLost, isSeen } from "../src/canvas/offscreen";
+import { fitView } from "../src/canvas/geometry";
+import {
+  MIN_SEEN_PX,
+  backView,
+  cardsLost,
+  isSeen,
+} from "../src/canvas/offscreen";
 
 const size = { w: 800, h: 600 };
 const at = (x: number, y: number, k = 1) => ({ x, y, k });
@@ -61,4 +67,22 @@ test("a place kept for a picture that is being made counts as something in view"
   expect(cardsLost([card], [slot], at(-2900, 100), size)).toBe(false);
   // It does not make an empty canvas lost or not: that stays the empty state's.
   expect(cardsLost([], [slot], at(5000, 0), size)).toBe(false);
+});
+
+test("回到卡片 is the fit of all cards while that shows one", () => {
+  const cards = [card, { x: 900, y: 500, w: 200, h: 100 }];
+  expect(backView(cards, at(-5000, 0), size)).toEqual(fitView(cards, size));
+});
+
+test("cards too far apart to fit: the one nearest the middle of the view", () => {
+  const far = { x: 40000, y: 0, w: 200, h: 100 };
+  const cards = [card, far];
+  // The fit of both stops at the smallest zoom and looks at the empty middle.
+  expect(cardsLost(cards, [], fitView(cards, size), size)).toBe(true);
+  // Looking from the right of the middle, then from the left of it.
+  expect(backView(cards, at(-30000, 0), size)).toEqual(fitView([far], size));
+  expect(backView(cards, at(-10000, 0), size)).toEqual(fitView([card], size));
+  expect(cardsLost(cards, [], backView(cards, at(-30000, 0), size), size)).toBe(
+    false,
+  );
 });

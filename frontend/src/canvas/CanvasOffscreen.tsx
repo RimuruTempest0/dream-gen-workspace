@@ -1,34 +1,34 @@
 // 画布: when the canvas has cards and none is in view, say so and offer the way
 // back. The overlay lives inside the stage (the wheel still works over it). It
 // appears only after the view has been still for a moment and no pointer is
-// held, and goes as soon as a card is in view or the view moves.
+// held, and goes as soon as a card is in view or the view moves. It is read out
+// once until a card has been in view again.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Button } from "antd";
 import { useI18n } from "../i18n";
 import type { Rect, Size, View } from "./geometry";
-import { QUIET_MS, cardsLost } from "./offscreen";
+import { QUIET_MS, backView, cardsLost } from "./offscreen";
 
 /** True while a pointer button is down anywhere: a press may become a drag. */
 function usePointerHeld() {
-  const held = useRef(false);
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    const down = () => {
-      held.current = true;
-    };
-    const up = () => {
-      held.current = false;
-    };
+    const down = () => setHeld(true);
+    const up = () => setHeld(false);
+    // blur without capture: only the window losing focus (its release will not
+    // be heard), not the element the press took the focus from.
     const events = [
-      ["pointerdown", down],
-      ["pointerup", up],
-      ["pointercancel", up],
-      ["blur", up],
+      ["pointerdown", down, true],
+      ["pointerup", up, true],
+      ["pointercancel", up, true],
+      ["blur", up, false],
     ] as const;
-    for (const [name, on] of events) window.addEventListener(name, on, true);
+    for (const [name, on, capture] of events)
+      window.addEventListener(name, on, capture);
     return () => {
-      for (const [name, on] of events)
-        window.removeEventListener(name, on, true);
+      for (const [name, on, capture] of events)
+        window.removeEventListener(name, on, capture);
     };
   }, []);
   return held;
@@ -54,7 +54,8 @@ function Box({
     };
   }, [stage]);
   return (
-    <div ref={box} className="canvas-offscreen-box">
+    // data-nodrag: a press on the notice is not a press on the canvas.
+    <div ref={box} className="canvas-offscreen-box" data-nodrag>
       <p>{t("canvas.offscreen.title")}</p>
       <Button
         type="primary"
@@ -89,36 +90,44 @@ export function CanvasOffscreen({
   /** Something else has the floor (the 新手指引, the save conflict). */
   suppressed: boolean;
   stage: RefObject<HTMLElement | null>;
-  /** Bring the cards back (fit all). */
-  onBack: () => void;
+  /** Take the view there (where the cards are). */
+  onBack: (to: View) => void;
 }) {
   const { t } = useI18n();
   const held = usePointerHeld();
-  const blocked =
-    moving || suppressed || !cardsLost(cards, pending, view, size);
+  const lost = cardsLost(cards, pending, view, size);
+  const blocked = moving || suppressed || !lost;
   const [quiet, setQuiet] = useState(false);
+  // The full wait starts over when the pointer is let go.
   useEffect(() => {
     if (blocked) {
       setQuiet(false);
       return;
     }
-    let timer = 0;
-    const due = () => {
-      if (held.current) timer = window.setTimeout(due, QUIET_MS);
-      else setQuiet(true);
-    };
-    timer = window.setTimeout(due, QUIET_MS);
+    if (held) return;
+    const timer = window.setTimeout(() => setQuiet(true), QUIET_MS);
     return () => window.clearTimeout(timer);
-  }, [blocked, view, size, held]);
+  }, [blocked, held, view, size]);
   const on = quiet && !blocked;
+  // Searching with the arrow keys shows the notice after every pause; it is
+  // read out only the first time until a card has been in view.
+  const [told, setTold] = useState(false);
+  useEffect(() => {
+    if (on) return () => setTold(true);
+  }, [on]);
+  useEffect(() => {
+    if (!lost) setTold(false);
+  }, [lost]);
   return (
     <div className="canvas-offscreen">
       {/* Always in the page, so the text put into it is announced (a status
           is a polite live region of its own). */}
       <span className="sr-only" role="status">
-        {on ? t("canvas.offscreen.said") : ""}
+        {on && !told ? t("canvas.offscreen.said") : ""}
       </span>
-      {on && <Box stage={stage} onBack={onBack} />}
+      {on && (
+        <Box stage={stage} onBack={() => onBack(backView(cards, view, size))} />
+      )}
     </div>
   );
 }

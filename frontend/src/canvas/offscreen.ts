@@ -1,5 +1,5 @@
 // 画布: "is any card in view?" (the 看不到卡片了 overlay). Pure functions only.
-import type { Rect, Size, View } from "./geometry";
+import { centerOf, fitView, type Rect, type Size, type View } from "./geometry";
 
 /**
  * A card counts as seen when at least this many screen pixels of it are in the
@@ -44,4 +44,22 @@ export function cardsLost(
   if (!cards.length || size.w <= 0 || size.h <= 0) return false;
   const seen = (r: Rect) => isSeen(r, view, size);
   return !cards.some(seen) && !pending.some(seen);
+}
+
+/**
+ * Where 回到卡片 goes: the view that fits all cards. Cards so far apart that
+ * even that view (it stops at the smallest zoom) shows none of them: the card
+ * nearest the middle of the viewport, so that the press always finds one.
+ */
+export function backView(
+  cards: ReadonlyArray<Rect>,
+  view: View,
+  size: Size,
+): View {
+  const all = fitView([...cards], size);
+  if (!cardsLost(cards, [], all, size)) return all;
+  const from = centerOf(view, size);
+  const far = (c: Rect) =>
+    Math.hypot(c.x + c.w / 2 - from.x, c.y + c.h / 2 - from.y);
+  return fitView([cards.reduce((a, b) => (far(b) < far(a) ? b : a))], size);
 }

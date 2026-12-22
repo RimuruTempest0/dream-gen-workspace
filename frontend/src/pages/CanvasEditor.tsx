@@ -4640,7 +4640,7 @@ function Editor({
             moving={viewportMoving}
             suppressed={tour !== null || conflict}
             stage={stage}
-            onBack={zoomFit}
+            onBack={glideTo}
           />
           {!cards.length && (
             <div

@@ -3089,13 +3089,24 @@
   box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
   color: var(--text);
   text-align: center;
-  cursor: default;
   pointer-events: auto;
 }
 .canvas-offscreen-box p {
   margin: 0;
   font-weight: 600;
   line-height: 1.5;
+}
+/* Over the select mode's crosshair (.canvas-stage.is-select-mode … *). */
+.canvas-stage.canvas-stage .canvas-offscreen-box.canvas-offscreen-box,
+.canvas-stage.canvas-stage .canvas-offscreen-box.canvas-offscreen-box * {
+  cursor: default;
+}
+.canvas-stage.canvas-stage .canvas-offscreen-box.canvas-offscreen-box .ant-btn,
+.canvas-stage.canvas-stage
+  .canvas-offscreen-box.canvas-offscreen-box
+  .ant-btn
+  * {
+  cursor: pointer;
 }
 .canvas-offscreen-box .ant-btn {
   height: auto;
