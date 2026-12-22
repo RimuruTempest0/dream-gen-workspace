@@ -631,7 +631,10 @@
     "canvas.overview.needModel.image": "缺少图片模型",
     "canvas.overview.needModel.video": "缺少视频模型",
     "canvas.overview.stale": "文字稿已改",
-    "canvas.overview.stop": "停下"
+    "canvas.overview.stop": "停下",
+    "canvas.offscreen.title": "看不到卡片了",
+    "canvas.offscreen.back": "回到卡片",
+    "canvas.offscreen.said": "看不到卡片了。可以按“回到卡片”按钮。"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -1265,7 +1268,10 @@
     "canvas.overview.needModel.image": "No image model",
     "canvas.overview.needModel.video": "No video model",
     "canvas.overview.stale": "Script edited",
-    "canvas.overview.stop": "Stop"
+    "canvas.overview.stop": "Stop",
+    "canvas.offscreen.title": "No cards in view",
+    "canvas.offscreen.back": "Back to cards",
+    "canvas.offscreen.said": "No cards in view. Use the Back to cards button."
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1899,7 +1905,10 @@
     "canvas.overview.needModel.image": "Thiếu mô hình ảnh",
     "canvas.overview.needModel.video": "Thiếu mô hình video",
     "canvas.overview.stale": "Kịch bản đã sửa",
-    "canvas.overview.stop": "Dừng"
+    "canvas.overview.stop": "Dừng",
+    "canvas.offscreen.title": "Không thấy thẻ nào",
+    "canvas.offscreen.back": "Quay lại các thẻ",
+    "canvas.offscreen.said": "Không thấy thẻ nào. Hãy bấm nút “Quay lại các thẻ”."
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -2533,7 +2542,10 @@
     "canvas.overview.needModel.image": "画像モデルがありません",
     "canvas.overview.needModel.video": "動画モデルがありません",
     "canvas.overview.stale": "原稿を変更",
-    "canvas.overview.stop": "止める"
+    "canvas.overview.stop": "止める",
+    "canvas.offscreen.title": "カードが見えません",
+    "canvas.offscreen.back": "カードに戻る",
+    "canvas.offscreen.said": "カードが見えません。「カードに戻る」ボタンで戻れます。"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3167,6 +3179,9 @@
     "canvas.overview.needModel.image": "이미지 모델 없음",
     "canvas.overview.needModel.video": "동영상 모델 없음",
     "canvas.overview.stale": "대본 수정됨",
-    "canvas.overview.stop": "멈추기"
+    "canvas.overview.stop": "멈추기",
+    "canvas.offscreen.title": "카드가 보이지 않습니다",
+    "canvas.offscreen.back": "카드로 돌아가기",
+    "canvas.offscreen.said": "카드가 보이지 않습니다. “카드로 돌아가기” 버튼을 누르세요."
   }
 }
