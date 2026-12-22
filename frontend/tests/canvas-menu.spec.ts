@@ -185,6 +185,9 @@ test.afterAll(async () => {
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
   await go("ResetDesktopQA").catch(() => {});
+  // The page keeps the last test's language until it is loaded again: leave it
+  // as the next spec expects to find it.
+  await page.reload().catch(() => {});
   await browser?.close();
   server?.closeAllConnections?.();
   await new Promise<void>((r) => server?.close(() => r()));
