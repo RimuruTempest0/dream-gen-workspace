@@ -157,6 +157,7 @@ export function useCardViewer({
               // Not `disabled`: the focused button would lose the keyboard,
               // and Esc with it.
               aria-disabled={downloads.busy || undefined}
+              aria-busy={downloads.busy || undefined}
               onClick={() => {
                 if (card && !downloads.busy) download(card, item.assetID);
               }}

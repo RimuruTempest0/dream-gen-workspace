@@ -234,6 +234,19 @@ test("a candidate is viewed without being chosen, and chosen in the window as on
   const done = dialog().getByRole("button", { name: "已挑中" });
   await expect(done).toHaveAttribute("aria-disabled", "true");
   await expect(done).toBeFocused();
+  // It does nothing now, so the pointer does not light it up.
+  const look = () =>
+    done.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return [s.color, s.borderTopColor, s.backgroundColor];
+    });
+  await page.mouse.move(0, 0);
+  const resting = await look();
+  await done.hover();
+  expect(await look()).toEqual(resting);
+  await page.mouse.down();
+  expect(await look()).toEqual(resting);
+  await page.mouse.up();
   await page.keyboard.press("Escape");
   await closed();
   await expect(viewButton(1)).toBeFocused();
@@ -272,6 +285,49 @@ test("the keyboard reaches a candidate's 看大图 and stays in the window", asy
   await page.keyboard.press("Escape");
   await closed();
   await expect(viewButton(0)).toBeFocused();
+});
+
+test("an enlarged picture with nothing beside it still lets → change picture", async () => {
+  await viewButton(0).click();
+  await expect(dialog().getByRole("status")).toContainText("180 × 320");
+  await dialog().locator("img").click();
+  const toggle = dialog().getByRole("button", { name: "实际大小" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // Every text the line under the picture takes while the next one comes.
+  await dialog()
+    .getByRole("status")
+    .evaluate((e) => {
+      const said: string[] = ((window as any).said = []);
+      new MutationObserver(() => {
+        const text = e.textContent!.trim();
+        if (text && said.at(-1) !== text) said.push(text);
+      }).observe(e, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog()).toContainText("镜头 1（2 / 2）");
+  await expect(dialog().getByRole("status")).toContainText("270 × 480");
+  expect(await page.evaluate(() => (window as any).said)).toEqual([
+    "候选图 2 / 2 · 原图 270 × 480 像素",
+  ]);
+  await page.keyboard.press("Escape");
+  await closed();
+});
+
+test("with the control that opened it gone, the focus goes to the card", async () => {
+  await viewButton(0).click();
+  await expect(dialog()).toBeVisible();
+  await viewButton(0).evaluate((e) => (e.style.display = "none"));
+  await page.keyboard.press("Escape");
+  await closed();
+  await expect(shotCard()).toBeFocused();
+  await shotCard()
+    .locator(".doc-view-large")
+    .first()
+    .evaluate((e) => (e.style.display = ""));
 });
 
 test("a shot with no finished picture says so instead of opening", async () => {
@@ -498,6 +554,13 @@ test("实际大小 is a button, and the enlarged picture scrolls with the arrows
   // The click on the picture still does the same as the button.
   await dialog().locator("img").click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // Wider than the window: → scrolls it, the picture stays.
+  const from = await area.evaluate((e) => e.scrollLeft);
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(() => area.evaluate((e) => e.scrollLeft))
+    .toBeGreaterThan(from);
+  await expect(title()).toHaveText("镜头 1（2 / 3）");
   await page.keyboard.press("Escape");
   await closed();
 });
@@ -516,6 +579,7 @@ test("saving by keyboard keeps the keyboard in the window, and a failed write is
   await save.focus();
   await page.keyboard.press("Enter");
   await expect(save).toHaveAttribute("aria-disabled", "true");
+  await expect(save).toHaveAttribute("aria-busy", "true");
   await expect(save).toBeFocused();
   await page.evaluate(() => (window as any).answer(""));
   await expect(save).not.toHaveAttribute("aria-disabled", "true");

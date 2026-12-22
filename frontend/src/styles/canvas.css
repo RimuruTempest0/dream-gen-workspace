@@ -766,6 +766,19 @@
   color: var(--muted);
   cursor: progress;
 }
+/* A button that does nothing does not light up under the pointer either. */
+.image-viewer-modal .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active) {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--surface);
+}
+.image-viewer-modal
+  .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active):is(
+    .is-off,
+    :not(.canvas-viewer-choose)
+  ) {
+  color: var(--muted);
+}
 @media (prefers-reduced-motion: reduce) {
   .canvas-toolbar-btn,
   .canvas-selection-bar,

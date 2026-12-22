@@ -1002,6 +1002,19 @@ export function ImageViewer({
   const [actual, setActual] = useState(false);
   useEffect(() => setActual(false), [item?.assetID]);
   const [size, setSize] = useState({ id: "", w: 0, h: 0 });
+  // The line under the picture is filled once, so it is not read out twice: when
+  // the size is known, or after a wait if the picture does not load.
+  const [waited, setWaited] = useState("");
+  useEffect(() => {
+    const id = item?.assetID;
+    if (!id) return;
+    const timer = window.setTimeout(() => setWaited(id), 2000);
+    return () => {
+      window.clearTimeout(timer);
+      setWaited("");
+    };
+  }, [item?.assetID]);
+  const measured = !!item && size.id === item.assetID && size.w > 0;
   // Previous / next going grey at an end would drop the keyboard out of the
   // window: it moves to the other one.
   const prev = useRef<HTMLButtonElement>(null);
@@ -1012,13 +1025,19 @@ export function ImageViewer({
     else if (index === items.length - 1 && at === next.current)
       prev.current?.focus();
   }, [index, items.length]);
-  // At actual size the picture's area scrolls: with the keyboard in it, the
-  // arrows are its own.
+  // At actual size the picture's area scrolls. With the keyboard in it and more
+  // picture to the sides, ← → are its own; otherwise they still change picture.
   const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
-      if (actual && stage.current?.contains(document.activeElement)) return;
+      const area = stage.current;
+      if (
+        actual &&
+        area?.contains(document.activeElement) &&
+        area.scrollWidth > area.clientWidth
+      )
+        return;
       if (e.key === "ArrowLeft" && index! > 0) onIndex(index! - 1);
       if (e.key === "ArrowRight" && index! < items.length - 1)
         onIndex(index! + 1);
@@ -1106,14 +1125,11 @@ export function ImageViewer({
       {sizeText && (
         // The line keeps its place while the next picture loads.
         <p className="hint viewer-size" role="status">
-          {[
-            item?.position,
-            item && size.id === item.assetID && size.w > 0
-              ? sizeText(size.w, size.h)
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" · ") || "\u00a0"}
+          {(measured || waited === item?.assetID
+            ? [item?.position, measured ? sizeText(size.w, size.h) : ""]
+                .filter(Boolean)
+                .join(" · ")
+            : "") || "\u00a0"}
         </p>
       )}
       <p className="hint">
