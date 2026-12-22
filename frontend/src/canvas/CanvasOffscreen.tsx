@@ -113,8 +113,9 @@ export function CanvasOffscreen({
   const on = quiet && !blocked;
   return (
     <div className="canvas-offscreen">
-      {/* Always in the page, so the text put into it is announced. */}
-      <span className="sr-only" role="status" aria-live="polite">
+      {/* Always in the page, so the text put into it is announced (a status
+          is a polite live region of its own). */}
+      <span className="sr-only" role="status">
         {on ? t("canvas.offscreen.said") : ""}
       </span>
       {on && <Box stage={stage} onBack={onBack} />}

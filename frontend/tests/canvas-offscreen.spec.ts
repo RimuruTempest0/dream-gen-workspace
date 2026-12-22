@@ -214,8 +214,8 @@ test("the keyboard reaches the button; it brings the cards back and leaves the f
 test("the focus is not lost when the overlay goes while it holds it", async () => {
   await arrange({ x: -5000, y: -5000, k: 1 });
   await back().focus();
-  // The toolbar's zoom keys move the view: the overlay goes, the canvas takes over.
-  await page.keyboard.press("Control+-");
+  // The zoom key moves the view: the overlay goes, the canvas takes over.
+  await page.keyboard.press("-");
   await expect(stage()).toBeFocused();
 });
 
