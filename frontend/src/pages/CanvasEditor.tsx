@@ -13,8 +13,9 @@
 // cards (Shift: farther), Ctrl + arrow moves the focus to the next card,
 // Ctrl + Shift + arrow resizes the selected cards.
 //
-// Gestures keep their start in canvas units (not screen pixels), so zooming
-// with the wheel while dragging cannot throw the maths off.
+// Where things are: pointer gestures and the wheel (canvas/useCanvasPointer),
+// keys (useCanvasKeyboard), copy and paste (useCanvasClipboard), adding cards
+// (useAddCards, addCard), the links layer (CanvasLinks).
 import {
   memo,
   useCallback,
@@ -24,7 +25,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
@@ -93,39 +93,24 @@ import {
   focusView,
   gridStyle,
   intersects,
-  isPinch,
   newCardLongSide,
   pickTier,
-  pushZoom,
-  rectFrom,
-  resizeFromCorner,
   sameView,
   viewTransform,
   visibleRect,
-  wheelIntent,
   zoomAround,
-  type Corner,
-  type Rect,
   type Size,
   type Tier,
   type View,
 } from "../canvas/geometry";
-import {
-  isGroupCard,
-  membersOfGroup,
-  normalizeGroupTitle,
-  resizeGroupFromCorner,
-} from "../canvas/group";
-import {
-  CanvasLinks,
-  LinkDropHint,
-  type LinkHint,
-} from "../canvas/CanvasLinks";
+import { isGroupCard, normalizeGroupTitle } from "../canvas/group";
+import { CanvasLinks, LinkDropHint } from "../canvas/CanvasLinks";
 import { SelectionBar } from "../canvas/CanvasSelectionBar";
 import type { CanvasPoint } from "../canvas/addCard";
 import { useAddCards } from "../canvas/useAddCards";
 import { useCanvasClipboard } from "../canvas/useCanvasClipboard";
 import { useCanvasKeyboard } from "../canvas/useCanvasKeyboard";
+import { same, useCanvasPointer } from "../canvas/useCanvasPointer";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
@@ -147,11 +132,7 @@ import {
 import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
-import {
-  resolveBlankPointerAction,
-  type PointerMode,
-  type ToolbarButtonId,
-} from "../canvas/toolbar";
+import { type PointerMode, type ToolbarButtonId } from "../canvas/toolbar";
 import {
   CanvasCardView,
   type FilmInfo,
@@ -201,8 +182,6 @@ import {
   isShot,
   linkBetween,
   linkSlot,
-  linkByDrop,
-  linkTarget,
   unlink,
   mergeClipRequests,
   mergeRequestsCounted,
@@ -278,12 +257,8 @@ const dismissSplit = (id: string) =>
 
 /** Screen pixels around the viewport in which cards are still rendered. */
 const CULL_MARGIN = 480;
-/** A press must move this far (screen pixels) to count as a drag. */
-const DRAG_SLOP = 3;
 /** The zoom must rest this long before cards ask for another image size. */
 const SETTLE_MS = 180;
-/** Two presses on the same text this close together open it for editing. */
-const DOUBLE_CLICK_MS = 450;
 /** How often the page asks for finished split jobs and images (events come sooner). */
 const POLL_MS = 4000;
 /** An event of the queue is followed by one look-up after this quiet time (many come in a row). */
@@ -581,81 +556,6 @@ function Shortcuts({ className }: { className?: string }) {
   );
 }
 
-// ---- gestures ------------------------------------------------------------------
-
-type Pt = { x: number; y: number };
-// Every gesture keeps where it started in canvas units (wx, wy) and the screen
-// point it started at (sx, sy, only for the DRAG_SLOP test), and the last pointer
-// position, so a zoom in the middle of it can be applied again.
-type Gesture =
-  | {
-      kind: "pan";
-      sx: number;
-      sy: number;
-      wx: number;
-      wy: number;
-      last: Pt;
-      moved: boolean;
-      clearOnClick: boolean;
-    }
-  | {
-      kind: "drag";
-      sx: number;
-      sy: number;
-      wx: number;
-      wy: number;
-      last: Pt;
-      ids: string[];
-      origin: Map<string, Pt>;
-      moved: boolean;
-      dx: number;
-      dy: number;
-      // Alt is down: letting go over a script or shot links the image.
-      alt: boolean;
-      // A click without a drag: toggle this card off / keep only this card.
-      toggleOff?: string;
-      only?: string;
-      // The second press of a double press on a face: let go without a drag, the
-      // view goes to this card.
-      zoomTo?: string;
-    }
-  | {
-      kind: "resize";
-      sx: number;
-      sy: number;
-      last: Pt;
-      id: string;
-      corner: Corner;
-      start: Rect;
-      now: Rect;
-      // Pointer to corner, in canvas units: the card does not jump to the pointer.
-      grab: Pt;
-      began: boolean;
-      free: boolean;
-    }
-  | {
-      kind: "box";
-      sx: number;
-      sy: number;
-      wx: number;
-      wy: number;
-      last: Pt;
-      base: Set<string>;
-      moved: boolean;
-      clearOnClick: boolean;
-    };
-
-const same = (a: Set<string>, b: Set<string>) =>
-  a.size === b.size && [...a].every((x) => b.has(x));
-
-const sameRect = (a: Rect, b: Rect) =>
-  a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-
-const cornerOf = (r: Rect, c: Corner): Pt => ({
-  x: c === "nw" || c === "sw" ? r.x : r.x + r.w,
-  y: c === "nw" || c === "ne" ? r.y : r.y + r.h,
-});
-
 function Editor({
   initial,
   onReload,
@@ -685,9 +585,6 @@ function Editor({
   const pointerModeRef = useRef<PointerMode>("hand");
   pointerModeRef.current = pointerMode;
   const [panMode, setPanMode] = useState(false);
-  const [gesturing, setGesturing] = useState<
-    "" | "pan" | "drag" | "resize" | "box"
-  >("");
   const [viewportMoving, setViewportMoving] = useState(false);
   const [picker, setPicker] = useState(false);
   // 生成图片: the window (with the assets of the image cards that were selected
@@ -732,10 +629,6 @@ function Editor({
     null,
   );
   const editSession = useRef("");
-  // Where a press on a text was last, for the double press that opens it.
-  const lastDown = useRef<{ id: string; field: Field; at: number } | null>(
-    null,
-  );
   // Split jobs that are running, the state of the image requests on the shots,
   // and what the screen reader is told about them.
   const [splits, setSplits] = useState<Map<string, CanvasSplit>>(new Map());
@@ -798,12 +691,10 @@ function Editor({
   // 0.9.15: the faces of zoomed-out cards (canvas/overview.ts). Whether they were
   // on at the last render (the zoom threshold has a little hysteresis), the card
   // that holds the keyboard inside one of its fields (it keeps its full body), the
-  // cards with a video playing (they keep it too), and the two presses of a
-  // double press on a face.
+  // cards with a video playing (they keep it too).
   const zoomedOut = useRef(false);
   const [heldId, setHeldId] = useState("");
   const [playing, setPlaying] = useState<ReadonlySet<string>>(new Set());
-  const lastFace = useRef<{ id: string; at: number } | null>(null);
 
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -811,10 +702,7 @@ function Editor({
   const boxEl = useRef<HTMLDivElement>(null);
   const cardEls = useRef(new Map<string, HTMLElement>());
   const tiers = useRef(new Map<string, Tier>());
-  const gesture = useRef<Gesture | null>(null);
   const space = useRef(false);
-  const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
-  const hintRef = useRef<LinkHint | null>(null);
   const live = useRef({
     doc,
     selected,
@@ -963,77 +851,6 @@ function Editor({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-
-  // ---- pointer positions ----
-  const point = (e: { clientX: number; clientY: number }): Pt => {
-    const r = stage.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-  const world = (p: Pt): Pt => ({
-    x: (p.x - view.current.x) / view.current.k,
-    y: (p.y - view.current.y) / view.current.k,
-  });
-  const screenOf = (w: Pt): Pt => ({
-    x: w.x * view.current.k + view.current.x,
-    y: w.y * view.current.k + view.current.y,
-  });
-
-  // The wheel listener is native: React's is passive and could not stop the page.
-  useEffect(() => {
-    const el = stage.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      // A text being edited scrolls by itself.
-      if (!e.ctrlKey && (e.target as Element).closest?.("textarea")) return;
-      e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const v = view.current;
-      const intent = wheelIntent({
-        deltaX: e.deltaX,
-        deltaY: e.deltaY,
-        deltaMode: e.deltaMode,
-        ctrl: e.ctrlKey,
-      });
-      if (intent.kind === "pan") {
-        // A trackpad slide: the canvas follows the fingers.
-        moveView({ x: v.x - intent.dx, y: v.y - intent.dy, k: v.k });
-      } else if (isPinch(e.deltaY, e.deltaMode, e.ctrlKey) || gesture.current) {
-        // A pinch follows the fingers at once, and so does a wheel step in the
-        // middle of a drag (the dragged thing is held to the pointer).
-        moveView(
-          zoomAround(
-            v,
-            v.k * intent.factor,
-            e.clientX - r.left,
-            e.clientY - r.top,
-          ),
-        );
-      } else {
-        // A wheel step glides: the target moves on from where the last one
-        // was heading, with the point under the cursor staying under it.
-        glideTo(
-          pushZoom(
-            v,
-            glideBase(),
-            intent.factor,
-            e.clientX - r.left,
-            e.clientY - r.top,
-          ),
-        );
-      }
-      // A gesture in progress follows the new view from its canvas-unit start.
-      // A background pan dragged while sliding has no start to keep any more
-      // (applying it would snap the slide back): it goes on from here.
-      const g = gesture.current;
-      if (g?.kind === "pan" && intent.kind === "pan") {
-        const k = view.current.k;
-        g.wx = (g.last.x - view.current.x) / k;
-        g.wy = (g.last.y - view.current.y) / k;
-      } else if (g) applyGesture(g, g.last);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [moveView, glideTo]);
 
   // ---- document changes ----
   const select = useCallback((next: Set<string>) => {
@@ -3137,370 +2954,30 @@ function Editor({
     zoomToCard,
   });
 
-  // Alt: an image let go over a script or shot with Alt held is linked to it.
-  // The key does nothing else: on Windows, pressing and letting go of Alt
-  // would move the focus to the window menu. The target lights up the moment
-  // Alt goes down, and goes back when it comes up.
-  useEffect(() => {
-    const onAlt = (e: KeyboardEvent) => {
-      if (e.key !== "Alt") return;
-      const target = e.target as Element | null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']"))
-        return;
-      e.preventDefault();
-      const g = gesture.current;
-      if (g?.kind === "drag") {
-        g.alt = e.type === "keydown";
-        dropHintRef.current(g);
-      }
-    };
-    document.addEventListener("keydown", onAlt);
-    document.addEventListener("keyup", onAlt);
-    return () => {
-      document.removeEventListener("keydown", onAlt);
-      document.removeEventListener("keyup", onAlt);
-    };
-  }, []);
-
-  // ---- pointer ----
-  function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 && e.button !== 1) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
-    // Grabbing the canvas or a card stops a zoom glide where it is.
-    stopGlide();
-    const el = e.currentTarget;
-    const p = point(e);
-    const w = world(p);
-    const pan = e.button === 1 || space.current;
-    const handle = target.closest<HTMLElement>("[data-handle]");
-    const cardEl = target.closest<HTMLElement>("[data-card]");
-    let zoomOnRelease: string | undefined;
-    if (cardEl && !pan && !handle && e.button === 0) {
-      const now = performance.now();
-      // 0.9.15: a second press on the same face, let go without a drag, brings
-      // the card close enough to be read (the first press selected it as usual).
-      if (cardEl.dataset.face && !e.shiftKey && !e.altKey) {
-        const was = lastFace.current;
-        if (
-          was &&
-          was.id === cardEl.dataset.card &&
-          now - was.at < DOUBLE_CLICK_MS
-        ) {
-          lastFace.current = null;
-          zoomOnRelease = was.id;
-        } else lastFace.current = { id: cardEl.dataset.card!, at: now };
-      }
-      // A second press on the same text opens it for editing.
-      const field = target.closest<HTMLElement>("[data-field]")?.dataset
-        .field as Field | undefined;
-      const last = lastDown.current;
-      if (
-        field &&
-        !e.shiftKey &&
-        last &&
-        last.id === cardEl.dataset.card &&
-        last.field === field &&
-        now - last.at < DOUBLE_CLICK_MS
-      ) {
-        lastDown.current = null;
-        e.preventDefault();
-        startEdit(last.id, field);
-        return;
-      }
-      lastDown.current = field
-        ? { id: cardEl.dataset.card!, field, at: now }
-        : null;
-    }
-    const origin = { sx: p.x, sy: p.y, last: p };
-    let g: Gesture;
-    if (pan) {
-      g = {
-        kind: "pan",
-        ...origin,
-        wx: w.x,
-        wy: w.y,
-        moved: false,
-        clearOnClick: false,
-      };
-    } else if (handle && cardEl) {
-      const card = live.current.doc.cards.find(
-        (c) => c.id === cardEl.dataset.card,
-      );
-      if (!card) return;
-      const start = { x: card.x, y: card.y, w: card.w, h: card.h };
-      const corner = handle.dataset.handle as Corner;
-      const at = cornerOf(start, corner);
-      g = {
-        kind: "resize",
-        ...origin,
-        id: card.id,
-        corner,
-        start,
-        now: start,
-        grab: { x: at.x - w.x, y: at.y - w.y },
-        began: false,
-        free: isGroupCard(card),
-      };
-    } else if (cardEl) {
-      const id = cardEl.dataset.card!;
-      let sel = live.current.selected;
-      let toggleOff: string | undefined;
-      let only: string | undefined;
-      if (e.shiftKey) {
-        if (sel.has(id)) toggleOff = id;
-        else sel = new Set(sel).add(id);
-      } else if (!sel.has(id)) sel = new Set([id]);
-      else only = id;
-      if (sel !== live.current.selected) select(sel);
-      const starts = new Map<string, Pt>();
-      for (const c of live.current.doc.cards) {
-        if (!sel.has(c.id)) continue;
-        starts.set(c.id, { x: c.x, y: c.y });
-        // Snapshot non-group cards whose centers are inside the group at drag start.
-        if (isGroupCard(c)) {
-          for (const m of membersOfGroup(live.current.doc.cards, c)) {
-            if (!starts.has(m.id)) starts.set(m.id, { x: m.x, y: m.y });
-          }
-        }
-      }
-      g = {
-        kind: "drag",
-        ...origin,
-        wx: w.x,
-        wy: w.y,
-        ids: [...starts.keys()],
-        origin: starts,
-        moved: false,
-        dx: 0,
-        dy: 0,
-        alt: e.altKey,
-        toggleOff,
-        only,
-        zoomTo: zoomOnRelease,
-      };
-    } else {
-      const blank = resolveBlankPointerAction({
-        pointerMode: pointerModeRef.current,
-        shiftKey: e.shiftKey,
-        spaceHeld: space.current,
-        middleButton: e.button === 1,
-      });
-      if (blank.kind === "box") {
-        g = {
-          kind: "box",
-          ...origin,
-          wx: w.x,
-          wy: w.y,
-          base: blank.replaceSelection
-            ? new Set()
-            : new Set(live.current.selected),
-          moved: false,
-          clearOnClick: blank.replaceSelection,
-        };
-      } else {
-        g = {
-          kind: "pan",
-          ...origin,
-          wx: w.x,
-          wy: w.y,
-          moved: false,
-          clearOnClick: true,
-        };
-      }
-    }
-    gesture.current = g;
-    el.setPointerCapture(e.pointerId);
-    setGesturing(g.kind);
-  }
-
-  // An image dragged alone over a script or shot says what letting go with Alt
-  // would make of it. Only a change of target or of Alt is a render: the drag
-  // itself stays out of React.
-  function showDropHint(g: Extract<Gesture, { kind: "drag" }>) {
-    let next: LinkHint | null = null;
-    const cards = hist.current.present.cards;
-    const dragged =
-      g.moved && g.ids.length === 1
-        ? cards.find((c) => c.id === g.ids[0])
-        : undefined;
-    if (dragged) {
-      const target = linkTarget(cards, dragged, world(g.last));
-      const spec = target && linkBetween(dragged, target);
-      if (target && spec)
-        next = { id: target.id, role: spec.role, armed: g.alt };
-    }
-    const was = hintRef.current;
-    if (was?.id === next?.id && was?.armed === next?.armed) return;
-    hintRef.current = next;
-    setLinkHint(next);
-  }
-  const dropHintRef = useRef(showDropHint);
-  dropHintRef.current = showDropHint;
-
-  // Applies the pointer at p (stage pixels) to the gesture. Called for every
-  // pointer move, and again after the wheel zoomed in the middle of it.
-  function applyGesture(g: Gesture, p: Pt) {
-    g.last = p;
-    const k = view.current.k;
-    const slow = Math.hypot(p.x - g.sx, p.y - g.sy) < DRAG_SLOP;
-    if (g.kind === "pan") {
-      if (!g.moved && slow) return;
-      g.moved = true;
-      // The point that was grabbed stays under the pointer.
-      view.current = { x: p.x - g.wx * k, y: p.y - g.wy * k, k };
-      paintView(layer.current, stage.current, view.current);
-      showView();
-    } else if (g.kind === "drag") {
-      if (!g.moved && slow) return;
-      g.moved = true;
-      const w = world(p);
-      // The whole group's offset is rounded once, so the cards keep their
-      // distances and what is shown is what is saved.
-      g.dx = Math.round(w.x - g.wx);
-      g.dy = Math.round(w.y - g.wy);
-      for (const id of g.ids) {
-        const o = g.origin.get(id)!;
-        const el = cardEls.current.get(id);
-        if (el)
-          el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
-      }
-      showDropHint(g);
-    } else if (g.kind === "resize") {
-      if (!g.began && slow) return;
-      g.began = true;
-      const w = world(p);
-      const targetPt = { x: w.x + g.grab.x, y: w.y + g.grab.y };
-      g.now = g.free
-        ? resizeGroupFromCorner(g.start, g.corner, targetPt)
-        : resizeFromCorner(g.start, g.corner, targetPt, true);
-      const el = cardEls.current.get(g.id);
-      if (el) {
-        el.style.transform = `translate(${g.now.x}px, ${g.now.y}px)`;
-        el.style.width = `${g.now.w}px`;
-        el.style.height = `${g.now.h}px`;
-        // A text card scales its contents with its size.
-        const base = Number(el.dataset.base);
-        if (base) el.style.setProperty("--s", String(g.now.w / base));
-      }
-    } else if (g.kind === "box") {
-      if (!g.moved && slow) return;
-      g.moved = true;
-      const from = screenOf({ x: g.wx, y: g.wy });
-      const r = rectFrom(from, p);
-      const b = boxEl.current;
-      if (b) {
-        b.hidden = r.w < DRAG_SLOP && r.h < DRAG_SLOP;
-        b.style.transform = `translate(${r.x}px, ${r.y}px)`;
-        b.style.width = `${r.w}px`;
-        b.style.height = `${r.h}px`;
-      }
-      const wr = rectFrom({ x: g.wx, y: g.wy }, world(p));
-      const hit = new Set(g.base);
-      for (const c of live.current.doc.cards)
-        if (intersects(c, wr)) hit.add(c.id);
-      if (!same(hit, live.current.selected)) select(hit);
-    }
-  }
-
-  function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    const g = gesture.current;
-    if (g?.kind === "drag") g.alt = e.altKey;
-    if (g) applyGesture(g, point(e));
-  }
-
-  function endGesture(
-    e: ReactPointerEvent<HTMLDivElement>,
-    cancelled: boolean,
-  ) {
-    const g = gesture.current;
-    if (!g) return;
-    gesture.current = null;
-    setGesturing("");
-    if (hintRef.current) {
-      hintRef.current = null;
-      setLinkHint(null);
-    }
-    if (e.currentTarget.hasPointerCapture(e.pointerId))
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    const d = hist.current.present;
-    if (g.kind === "pan") {
-      if (g.moved) {
-        saver.markDirty();
-        // The first drag of the empty background, with a few cards about.
-        if (g.clearOnClick && !cancelled) tips.panned(d.cards.length);
-      } else if (g.clearOnClick && !cancelled && live.current.selected.size)
-        select(new Set());
-    } else if (g.kind === "drag") {
-      const putBack = () => {
-        for (const id of g.ids) {
-          const o = g.origin.get(id)!;
-          const el = cardEls.current.get(id);
-          if (el) el.style.transform = `translate(${o.x}px, ${o.y}px)`;
-        }
-      };
-      // Let go with Alt held over a script or shot: an image that is alone is
-      // linked to it (one step) and goes back to where it was.
-      const dragged =
-        g.ids.length === 1 ? d.cards.find((c) => c.id === g.ids[0]) : undefined;
-      const target =
-        g.moved && !cancelled && e.altKey && dragged
-          ? linkTarget(d.cards, dragged, world(point(e)))
-          : null;
-      if (target && dragged) {
-        putBack();
-        const next = linkByDrop(d, dragged, target);
-        if (next !== d) change(next);
-      } else if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
-        change({
-          ...d,
-          cards: d.cards.map((c) => {
-            const o = g.origin.get(c.id);
-            return o ? { ...c, x: o.x + g.dx, y: o.y + g.dy } : c;
-          }),
-        });
-      } else if (g.moved) {
-        putBack();
-      } else if (!cancelled) {
-        if (g.zoomTo) zoomToCard(g.zoomTo);
-        if (g.toggleOff) {
-          const next = new Set(live.current.selected);
-          next.delete(g.toggleOff);
-          select(next);
-        } else if (g.only) select(new Set([g.only]));
-      }
-    } else if (g.kind === "resize") {
-      const el = cardEls.current.get(g.id);
-      // A click on a handle, or a drag that ended where it began, changes
-      // nothing and is no step in the history.
-      if (cancelled || !g.began || sameRect(g.now, g.start)) {
-        if (el) {
-          el.style.transform = `translate(${g.start.x}px, ${g.start.y}px)`;
-          el.style.width = `${g.start.w}px`;
-          el.style.height = `${g.start.h}px`;
-          const base = Number(el.dataset.base);
-          if (base) el.style.setProperty("--s", String(g.start.w / base));
-        }
-      } else {
-        const r = g.now;
-        change({
-          ...d,
-          cards: d.cards.map((c) =>
-            c.id === g.id ? { ...c, x: r.x, y: r.y, w: r.w, h: r.h } : c,
-          ),
-        });
-      }
-    } else if (g.kind === "box") {
-      if (boxEl.current) boxEl.current.hidden = true;
-      if (
-        !g.moved &&
-        g.clearOnClick &&
-        !cancelled &&
-        live.current.selected.size
-      )
-        select(new Set());
-    }
-  }
+  // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
+  const { gesturing, linkHint, onPointerDown, onPointerMove, endGesture } =
+    useCanvasPointer({
+      stage,
+      layer,
+      boxEl,
+      cardEls,
+      view,
+      hist,
+      live,
+      space,
+      pointerModeRef,
+      moveView,
+      glideTo,
+      glideBase,
+      stopGlide,
+      showView,
+      markDirty: saver.markDirty,
+      panned: tips.panned,
+      select,
+      change,
+      startEdit,
+      zoomToCard,
+    });
 
   const register = useCallback((id: string, el: HTMLElement | null) => {
     if (el) cardEls.current.set(id, el);
