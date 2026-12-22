@@ -24,6 +24,12 @@ const productBrowserExe = "product-browser.exe"
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// returnToApp goes back to the program's pages from any other. Files and links
+// dropped on the window are read or refused by the pages themselves
+// (frontend/src/canvas/fileDrop.ts); this is the second line. The host is
+// compared, not the origin: "wails dev" serves it on a port.
+const returnToApp = `if (location.protocol !== "about:" && location.hostname !== "wails.localhost") location.replace("http://wails.localhost/")`
+
 // bootLang is the interface language of messages shown before the data
 // directory is open (the Windows UI language, as on a first start); it follows
 // the saved preference once a service exists.
@@ -135,20 +141,11 @@ func launch(root, data string) {
 			}
 			app.startup(ctx)
 			app.watchAppearance(ctx)
-			// Files dragged onto the window reach the page as they do in a browser
-			// (the webview's own drop is left on): the canvas and the workbench read
-			// them there, and frontend/src/canvas/fileDrop.ts refuses the rest.
-			runtime.OnFileDrop(ctx, func(x, y int, paths []string) {
-				items, err := app.importPaths(paths)
-				if err != nil {
-					runtime.EventsEmit(ctx, "files:error", err.Error())
-				}
-				if len(items) > 0 {
-					runtime.EventsEmit(ctx, "files:imported", items)
-				}
-			})
 		},
-		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{EnableFileDrop: true}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
+		// Runs after every page load: a window that was taken elsewhere (a link
+		// the page's guard did not stop) comes back to the app.
+		OnDomReady: func(ctx context.Context) { runtime.WindowExecJS(ctx, returnToApp) },
+		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
 	if e != nil {
 		fatal(bootMsg("app.boot.failed", "error", e))
 	}

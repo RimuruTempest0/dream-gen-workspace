@@ -3220,7 +3220,13 @@
   border: 2px dashed var(--primary);
   border-radius: 12px;
 }
-.canvas-drop-frame p {
+.canvas-drop-progress {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+}
+.canvas-drop-frame p,
+.canvas-drop-progress p {
   margin: 0;
   max-width: 100%;
   padding: 8px 16px;

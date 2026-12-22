@@ -1435,6 +1435,41 @@ test("a run that finishes while the card is a face still moves the view to the f
   await expect(faceRun()).toHaveCount(0);
 });
 
+test("a picture dropped on the canvas during a run is added and the run goes on", async () => {
+  reset();
+  knob.imageDelay = 1500;
+  const id = await makeCanvas("运行中拖入", { shots: 1 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  const file = path.resolve(import.meta.dirname, "fixture.png");
+  const session = await browser.contexts()[0].newCDPSession(page);
+  const box = (await page.locator(".canvas-stage").boundingBox())!;
+  for (const type of ["dragEnter", "dragOver", "drop"] as const)
+    await session.send("Input.dispatchDragEvent", {
+      type,
+      x: box.x + box.width - 80,
+      y: box.y + 80,
+      data: { items: [], files: [file], dragOperationsMask: 1 },
+    });
+  await session.detach();
+  await expect
+    .poll(
+      async () => (await stored(id)).filter((c) => c.kind === "image").length,
+    )
+    .toBe(1);
+  await expect(filmCards().locator(".doc-film-play")).toBeVisible({
+    timeout: 120000,
+  });
+  expect(seen.split).toBe(0);
+  expect(seen.image).toBe(2);
+  expect(seen.video).toBe(1);
+  await saved();
+  expect((await stored(id)).filter((c) => c.kind === "image")).toHaveLength(1);
+  knob.imageDelay = 0;
+});
+
 test("the page raised nothing", () => {
   expect(problems).toEqual([]);
 });

@@ -1017,6 +1017,7 @@ function Editor({
     startEdit,
     setPicker,
     setGenDialog,
+    reserved: () => gensRef.current.flatMap(openSlots),
   });
 
   // ---- copy and paste (frontend/src/canvas/useCanvasClipboard.ts) ----
@@ -3600,7 +3601,7 @@ function Editor({
             {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
-          <CanvasDropHint over={drop.over} />
+          <CanvasDropHint over={drop.over} adding={drop.adding} />
           <CanvasOffscreen
             cards={cards}
             pending={generations.flatMap(openSlots)}

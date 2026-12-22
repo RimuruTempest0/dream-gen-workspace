@@ -16,15 +16,19 @@ import { call, type Asset } from "../api";
 import { useI18n } from "../i18n";
 import { addRefusal, type CanvasPoint } from "./addCard";
 import { canvasErrorText } from "./errors";
-import { isFileDrag, isInnerDrag, sortDrop } from "./fileDrop";
+import { DROP_MAX_FILES, isFileDrag, isInnerDrag, sortDrop } from "./fileDrop";
 import { boundsOf, type Size, type View } from "./geometry";
 import type { History } from "./history";
-import { hasOpenCanvasModal, type CanvasWindows } from "./keyScope";
+import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
 import { revealView } from "./tour";
 import type { useAddCards } from "./useAddCards";
 
 /** Room kept round the new cards, and under them for the toolbar (pixels). */
 const ROOM = { pad: 24, below: 56 };
+/** How many skipped files a notice names. */
+const NAMED = 5;
+/** What the customer does while a drop is read in: the view is theirs then. */
+const OWN_MOVES = ["pointerdown", "wheel", "keydown"] as const;
 
 const dataURL = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -59,11 +63,20 @@ export function useCanvasDrop({
   glideTo: (next: View) => void;
   announce: (text: string) => void;
   notification: {
-    warning: (m: { message: string; description: ReactNode }) => void;
+    warning: (m: {
+      message: string;
+      description?: ReactNode;
+      duration?: number;
+    }) => void;
   };
 }) {
   const { t } = useI18n();
   const [over, setOver] = useState(false);
+  /** Which file of how many is being added. */
+  const [adding, setAdding] = useState<{ n: number; total: number } | null>(
+    null,
+  );
+  const busy = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -81,57 +94,111 @@ export function useCanvasDrop({
     !opening.current &&
     !hasOpenCanvasModal(live.current);
 
+  // Names the files a drop left out; stays until it is closed.
+  const tell = (lines: string[], beyond: number) => {
+    if (!lines.length && !beyond) return;
+    const shown = lines.slice(0, NAMED);
+    if (lines.length > NAMED)
+      shown.push(t("canvas.drop.more", { count: lines.length - NAMED }));
+    if (beyond)
+      shown.push(
+        t("canvas.drop.tooMany", { max: DROP_MAX_FILES, count: beyond }),
+      );
+    notification.warning({
+      message: t("canvas.drop.skipped", { count: lines.length + beyond }),
+      description: shown.map((line, i) => <div key={i}>{line}</div>),
+      duration: 0,
+    });
+  };
+
+  /** The file as a data URL, saved as a work; a line about it when it is not. */
+  const save = async (file: File): Promise<Asset | string> => {
+    let data: string;
+    try {
+      data = await dataURL(file);
+    } catch {
+      // A folder with a picture's name, a file that is locked or has gone.
+      return t("canvas.drop.unreadable", { name: file.name });
+    }
+    try {
+      return await call<Asset>("ImportCanvasImage", canvasID, file.name, data);
+    } catch (e) {
+      return t("canvas.drop.refused", {
+        name: file.name,
+        reason: canvasErrorText(e),
+      });
+    }
+  };
+
   const put = async (files: File[], at: CanvasPoint) => {
-    const { images, unsupported, tooLarge } = sortDrop(files);
+    const { images, unsupported, tooLarge } = sortDrop(
+      files.slice(0, DROP_MAX_FILES),
+    );
     const skipped = [
       ...unsupported.map((f) => t("canvas.drop.unsupported", { name: f.name })),
       ...tooLarge.map((f) => t("canvas.drop.tooLarge", { name: f.name })),
     ];
     const assets: Asset[] = [];
-    // Asked before anything is saved: all of them fit, or none is taken.
-    if (images.length && addRefusal(hist.current.present.cards, images.length))
-      warnCardsMax();
-    else
-      for (const file of images) {
-        try {
-          assets.push(
-            await call<Asset>(
-              "ImportCanvasImage",
-              canvasID,
-              file.name,
-              await dataURL(file),
-            ),
-          );
-        } catch (e) {
-          skipped.push(
-            t("canvas.drop.refused", {
-              name: file.name,
-              reason: canvasErrorText(e),
-            }),
-          );
+    let moved = false;
+    const own = () => {
+      moved = true;
+    };
+    for (const type of OWN_MOVES) window.addEventListener(type, own, true);
+    try {
+      // Asked before anything is saved: all of them fit, or none is taken.
+      if (
+        images.length &&
+        addRefusal(hist.current.present.cards, images.length)
+      )
+        warnCardsMax();
+      else
+        for (const [i, file] of images.entries()) {
+          // The page was left: nothing more goes into the library.
+          if (!mounted.current) return;
+          setAdding({ n: i + 1, total: images.length });
+          const got = await save(file);
+          if (typeof got === "string") skipped.push(got);
+          else assets.push(got);
         }
-      }
-    // The page was left meanwhile: the pictures are in the library.
+    } finally {
+      for (const type of OWN_MOVES) window.removeEventListener(type, own, true);
+      setAdding(null);
+    }
     if (!mounted.current) return;
-    if (skipped.length)
-      notification.warning({
-        message: t("canvas.drop.skipped", { count: skipped.length }),
-        description: skipped.map((line, i) => <div key={i}>{line}</div>),
-      });
+    tell(skipped, Math.max(0, files.length - DROP_MAX_FILES));
     if (!assets.length) return;
-    const ids = addCard({ kind: "images", assets }, { at });
+    // Something else is in hand by now: the cards are added and nothing more.
+    const leave = moved || typing(document.activeElement);
+    const ids = addCard(
+      { kind: "images", assets },
+      { at, keepSelection: leave },
+    );
     if (!ids) return;
     announce(t("canvas.drop.added", { count: ids.length }));
     const added = boundsOf(
       hist.current.present.cards.filter((c) => ids.includes(c.id)),
     );
-    if (!added) return;
+    if (leave || !added) return;
     const next = revealView(view.current, live.current.size, added, ROOM);
     if (next !== view.current) glideTo(next);
   };
 
+  const dropped = async (files: File[], at: CanvasPoint) => {
+    if (!files.length)
+      return notification.warning({ message: t("canvas.drop.empty") });
+    if (busy.current)
+      return notification.warning({ message: t("canvas.drop.busy") });
+    busy.current = true;
+    try {
+      await put(files, at);
+    } finally {
+      busy.current = false;
+    }
+  };
+
   return {
     over,
+    adding,
     handlers: {
       onDragOver: (e: DragEvent<HTMLElement>) => {
         const yes = takes(e);
@@ -149,21 +216,36 @@ export function useCanvasDrop({
         if (!takes(e)) return;
         e.preventDefault();
         // The point is read now: the view may move while the files are saved.
-        void put(Array.from(e.dataTransfer.files), canvasPointAt(e));
+        void dropped(Array.from(e.dataTransfer.files), canvasPointAt(e));
       },
     },
   };
 }
 
-/** What the canvas says while files are over it (drawn inside the stage). */
-export function CanvasDropHint({ over }: { over: boolean }) {
+/**
+ * What the canvas says while files are over it and while they are being added
+ * (drawn inside the stage).
+ */
+export function CanvasDropHint({
+  over,
+  adding,
+}: {
+  over: boolean;
+  adding: { n: number; total: number } | null;
+}) {
   const { t } = useI18n();
   return (
     <div className="canvas-drop" role="status">
-      {over && (
+      {over ? (
         <div className="canvas-drop-frame">
           <p>{t("canvas.drop.hint")}</p>
         </div>
+      ) : (
+        adding && (
+          <div className="canvas-drop-progress">
+            <p>{t("canvas.drop.adding", adding)}</p>
+          </div>
+        )
       )}
     </div>
   );

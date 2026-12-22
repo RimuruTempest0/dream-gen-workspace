@@ -3,6 +3,8 @@
 
 /** The largest picture the program takes (core.MaxImageBytes). */
 export const DROP_MAX_BYTES = 32 << 20;
+/** How many files one drop onto the canvas takes. */
+export const DROP_MAX_FILES = 20;
 
 export type DroppedFile = { name: string; type: string; size: number };
 
@@ -35,11 +37,33 @@ let inner = false;
 /** The drag under way began inside the page (a picture of a window, say). */
 export const isInnerDrag = () => inner;
 
+// Input types that take dropped text. (Not a checkbox, a radio or a range: a
+// link dropped there opens it.)
+const TEXT_INPUTS = /^(text|search|url|email|tel|password|number)$/;
+
+/** Dropped text would be typed in here: not a read-only or disabled field. */
+function takesText(node: EventTarget | null) {
+  const el =
+    node instanceof Element ? node : (node as Node | null)?.parentElement;
+  if (!el) return false;
+  if (el instanceof HTMLElement && el.isContentEditable) return true;
+  const field = el.closest("input, textarea");
+  if (field instanceof HTMLTextAreaElement)
+    return !field.readOnly && !field.matches(":disabled");
+  return (
+    field instanceof HTMLInputElement &&
+    TEXT_INPUTS.test(field.type) &&
+    !field.readOnly &&
+    !field.matches(":disabled")
+  );
+}
+
 /**
- * The program lets files be dragged onto the page (main.go), and a page left to
- * itself opens a dropped file or link in place of the app. So whatever no part
- * of the app has taken (preventDefault) is refused here; text dragged into a
- * box for typing still goes in.
+ * The webview takes files and links dragged from outside, and left to itself it
+ * opens a dropped one: in place of the app, or in a second window. This is what
+ * stops that (main.go only brings back a window that left). So whatever no part
+ * of the app has taken (preventDefault) is refused here. Only plain text goes on
+ * into a field that can be typed in: a drag with a link or a file never does.
  */
 export function installDropGuard(target: Window) {
   const started = (e: Event) => {
@@ -51,11 +75,11 @@ export function installDropGuard(target: Window) {
   };
   const refuse = (e: DragEvent) => {
     if (e.defaultPrevented || !e.dataTransfer) return;
-    const el = e.target;
+    const types = e.dataTransfer.types;
     if (
-      !isFileDrag(e.dataTransfer.types) &&
-      el instanceof Element &&
-      el.closest("input, textarea, [contenteditable='true']")
+      !isFileDrag(types) &&
+      !Array.from(types).includes("text/uri-list") &&
+      takesText(e.target)
     )
       return;
     e.preventDefault();

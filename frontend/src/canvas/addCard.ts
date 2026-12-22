@@ -64,7 +64,10 @@ export function putCards(
   return { doc: next, ids: added.map((c) => c.id) };
 }
 
-/** New image cards for works, side by side. */
+/**
+ * New image cards for works, side by side. `reserved`: places kept for pictures
+ * still being made (generate.ts openSlots), taken as much as a card's own.
+ */
 export function imageCardsAt(
   assets: Asset[],
   existing: CanvasCard[],
@@ -72,13 +75,14 @@ export function imageCardsAt(
   area: Size,
   makeID: () => string,
   at?: CanvasPoint,
+  reserved: Rect[] = [],
 ): CanvasCard[] {
   const long = newCardLongSide(view.k);
   const sizes = assets.map((a) => cardSize(a.width, a.height, long));
   const spots = placeCards(
     sizes,
     at ?? centerOf(view, area),
-    existing,
+    [...existing, ...reserved],
     Math.max(long * 2, (area.w / view.k) * 0.8),
   );
   return assets.map((a, i) => ({

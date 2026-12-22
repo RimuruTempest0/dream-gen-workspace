@@ -60,6 +60,8 @@ export type AddCardOptions = {
    * the two go together (linkBetween); otherwise they are added unlinked.
    */
   linkFrom?: string;
+  /** Image cards only: what is selected stays selected. */
+  keepSelection?: boolean;
 };
 
 type Notifier = {
@@ -83,6 +85,7 @@ export function useAddCards({
   startEdit,
   setPicker,
   setGenDialog,
+  reserved,
 }: {
   hist: MutableRefObject<History>;
   view: MutableRefObject<View>;
@@ -99,6 +102,8 @@ export function useAddCards({
   startEdit: (id: string, field: "text") => void;
   setPicker: (open: boolean) => void;
   setGenDialog: (d: { selected: string[]; at?: CanvasPoint }) => void;
+  /** The places kept for pictures still being made. */
+  reserved: () => Rect[];
 }) {
   // Where the library window's picks are to go and what they are linked with
   // (set each time it is opened).
@@ -114,6 +119,7 @@ export function useAddCards({
         live.current.size,
         () => crypto.randomUUID(),
         at,
+        reserved(),
       ),
     [],
   );
@@ -126,7 +132,7 @@ export function useAddCards({
     [notification, t],
   );
   const addAssets = useCallback(
-    (assets: Asset[], { at, linkFrom }: AddCardOptions = {}) => {
+    (assets: Asset[], { at, linkFrom, keepSelection }: AddCardOptions = {}) => {
       if (!assets.length) return [];
       const d = hist.current.present;
       const refuse = () => {
@@ -139,7 +145,7 @@ export function useAddCards({
       const put = putCards(d, added, linkFrom, () => crypto.randomUUID());
       if (!put) return refuse();
       change(put.doc);
-      select(new Set(put.ids));
+      if (!keepSelection) select(new Set(put.ids));
       return put.ids;
     },
     [change, select, warnCardsMax, imageCardsFor],

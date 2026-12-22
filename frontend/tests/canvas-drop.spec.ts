@@ -304,6 +304,193 @@ test("a full canvas takes none of them and says so", async () => {
   expect((await saved()).length).toBe(MAX_CARDS - 1);
 });
 
+test("a dropped link never opens: plain areas, a checkbox, fields that take no text, a select", async () => {
+  await arrange();
+  const link = "http://127.0.0.1:9/elsewhere";
+  const url = page.url();
+  const pages = browser.contexts()[0].pages().length;
+  // Controls of the page's own kind, put over it for the drop.
+  await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.id = "qa-fields";
+    box.style.cssText =
+      "position:fixed;left:200px;top:100px;z-index:9999;display:grid;gap:8px;background:#fff;padding:8px";
+    box.innerHTML =
+      '<p id="qa-plain">plain</p><input id="qa-check" type="checkbox">' +
+      '<input id="qa-range" type="range"><input id="qa-readonly" readonly>' +
+      '<input id="qa-disabled" disabled><textarea id="qa-area" readonly></textarea>' +
+      '<input id="qa-text">';
+    document.body.append(box);
+  });
+  const dropLink = async (selector: string) => {
+    const box = (await page.locator(selector).first().boundingBox())!;
+    for (const type of ["dragEnter", "dragOver", "drop"] as const)
+      await session.send("Input.dispatchDragEvent", {
+        type,
+        x: box.x + box.width / 2,
+        y: box.y + box.height / 2,
+        data: {
+          items: [
+            { mimeType: "text/uri-list", data: link },
+            { mimeType: "text/plain", data: link },
+          ],
+          dragOperationsMask: 1,
+        },
+      });
+    await page.waitForTimeout(600);
+    expect(page.url(), selector).toBe(url);
+    expect(browser.contexts()[0].pages().length, selector).toBe(pages);
+  };
+  for (const id of [
+    "plain",
+    "check",
+    "range",
+    "readonly",
+    "disabled",
+    "area",
+    "text",
+  ])
+    await dropLink(`#qa-${id}`);
+  await page.evaluate(() => document.getElementById("qa-fields")!.remove());
+  await dropLink(".canvas-stage");
+  await dropLink(".rail");
+  await page.evaluate(() => {
+    window.location.hash = "#/settings";
+  });
+  const select = page.locator(".ant-select").first();
+  await expect(select).toBeVisible();
+  const settings = page.url();
+  const box = (await select.boundingBox())!;
+  for (const type of ["dragEnter", "dragOver", "drop"] as const)
+    await session.send("Input.dispatchDragEvent", {
+      type,
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      data: {
+        items: [{ mimeType: "text/uri-list", data: link }],
+        dragOperationsMask: 1,
+      },
+    });
+  await page.waitForTimeout(600);
+  expect(page.url()).toBe(settings);
+  expect(browser.contexts()[0].pages().length).toBe(pages);
+});
+
+test("a window taken elsewhere comes back to the app", async () => {
+  await page.goto("data:text/html,<p>elsewhere</p>").catch(() => {});
+  await page.waitForURL("http://wails.localhost/**", { timeout: 10000 });
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+/** The program's import, slowed down and counted. */
+async function slowImport(ms: number) {
+  await page.evaluate((ms) => {
+    const app = window.go!.main!.App!;
+    const w = window as unknown as {
+      imports: number;
+      real?: (...a: unknown[]) => Promise<unknown>;
+    };
+    w.imports = 0;
+    w.real ??= app.ImportCanvasImage as never;
+    app.ImportCanvasImage = (async (...a: unknown[]) => {
+      w.imports++;
+      await new Promise((r) => setTimeout(r, ms));
+      return w.real!(...a);
+    }) as never;
+  }, ms);
+}
+const imports = () =>
+  page.evaluate(() => (window as unknown as { imports: number }).imports);
+const realImport = () =>
+  page.evaluate(() => {
+    const w = window as unknown as { real?: never };
+    if (w.real) window.go!.main!.App!.ImportCanvasImage = w.real;
+  });
+
+test("while files are read in: progress is said, a second drop waits, and what is in hand is left alone", async () => {
+  const script = {
+    id: "s1",
+    kind: "script",
+    x: 0,
+    y: 0,
+    w: 260,
+    h: 220,
+    text: "清晨的海边。",
+  };
+  await arrange({ x: 40, y: 40, k: 1 }, [script]);
+  await slowImport(900);
+  try {
+    await dropAt(await stagePoint(600, 300), ["p0", "p1", "p2"]);
+    const progress = page.locator(".canvas-drop-progress");
+    await expect(progress).toHaveText("正在添加第 1 张，共 3 张");
+    await dropAt(await stagePoint(600, 300), ["p3"]);
+    await expect(notice()).toContainText("上一批图片还在添加");
+    // The customer goes on with something else: a click on the script card.
+    await page.locator('[data-card="s1"]').click({ position: { x: 8, y: 8 } });
+    await expect(cards()).toHaveCount(4, { timeout: 10000 });
+    await expect(progress).toHaveCount(0);
+    await expect(page.locator(".canvas-card.is-selected")).toHaveCount(1);
+    await expect(page.locator('[data-card="s1"]')).toHaveClass(/is-selected/);
+    expect(await imports()).toBe(3);
+  } finally {
+    await realImport();
+  }
+});
+
+test("the canvas left in the middle: nothing more is saved", async () => {
+  await arrange();
+  await slowImport(700);
+  try {
+    await dropAt(await stagePoint(300, 200), ["p0", "p1", "p2", "p3"]);
+    await expect.poll(imports).toBe(1);
+    await page.evaluate(() => {
+      window.location.hash = "#/canvas";
+    });
+    await expect(stage()).toHaveCount(0);
+    await page.waitForTimeout(3000);
+    expect(await imports()).toBe(1);
+  } finally {
+    await realImport();
+  }
+});
+
+test("at most 20 files in one drop; a long list of left-out files is cut short and stays", async () => {
+  await arrange();
+  const names = Array.from({ length: 23 }, (_, i) => (i < 2 ? "p0" : "text"));
+  await dropAt(await stagePoint(400, 300), names);
+  await expect(cards()).toHaveCount(2);
+  // 18 of the first 20 are no pictures, 3 are beyond the 20.
+  await expect(notice()).toContainText("有 21 个文件没有添加");
+  await expect(notice()).toContainText("还有 13 个");
+  await expect(notice()).toContainText("一次最多添加 20 个文件，另外 3 个");
+  await page.waitForTimeout(5500);
+  await expect(notice()).toBeVisible();
+});
+
+test("a folder with a picture's name, and a drag that brings no file", async () => {
+  files.folder = path.join(dir, "folder.png");
+  fs.mkdirSync(files.folder, { recursive: true });
+  await arrange();
+  await dropAt(await stagePoint(400, 300), ["folder"]);
+  await expect(notice()).toContainText("folder.png：");
+  await expect(notice()).not.toContainText(/[A-Za-z]{4,} [A-Za-z]{4,}/);
+  await arrange();
+  // A drag that says Files and delivers none cannot be made with CDP.
+  await page.evaluate(() => {
+    const at = document.querySelector(".canvas-stage")!;
+    const data = {
+      types: ["Files"],
+      files: [],
+      dropEffect: "none",
+    };
+    const e = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: data });
+    Object.assign(e, { clientX: 500, clientY: 300 });
+    at.dispatchEvent(e);
+  });
+  await expect(notice()).toContainText("没有读到文件");
+});
+
 test("during the 新手指引 a picture ends the walk, as the import button does", async () => {
   await page.goto("http://wails.localhost/");
   await page.waitForFunction(() => !!window.go?.main?.App);
