@@ -102,8 +102,8 @@ const family = () => [
   script("s3", 0, 1500),
   { id: "i1", kind: "image", x: 1200, y: 820, w: 200, h: 150, assetID },
 ];
-const FIRST = ["h1>f1", "h2>f1", "s1>h1", "s1>h2"];
-const SECOND = ["s2>h3", "s2>h4"];
+const FIRST = ["s1:shots>f1", "s1>s1:shots"];
+const SECOND = ["s2>s2:shots"];
 
 /** The canvas with these cards at this zoom, opened afresh. */
 async function reset(k: number, cards: Card[] = family()) {
@@ -200,7 +200,9 @@ test("the lines of the selected script show, and only then; nothing is saved", a
 test("they are not links: never pressed or cut, under the links, hidden from assistive technology", async () => {
   await reset(0.6);
   await press("s1");
-  await expect(groups()).toHaveCount(4);
+  await expect(groups()).toHaveCount(2);
+  // The selected script has its outline; its shots and 成片 card have rings.
+  await expect(rings()).toHaveCount(3);
   await expect(page.locator(".canvas-links")).toHaveAttribute(
     "aria-hidden",
     "true",
@@ -219,7 +221,7 @@ test("they are not links: never pressed or cut, under the links, hidden from ass
       .evaluate((svg) => svg.firstElementChild!.getAttribute("class")),
   ).toBe("canvas-lineage");
   // Where a line shows between two cards, the pointer finds the canvas.
-  const hit = await pathOf("s1", "h1").evaluate((el) => {
+  const hit = await pathOf("s1", "s1:shots").evaluate((el) => {
     const path = el as SVGPathElement;
     const p = path.getPointAtLength(path.getTotalLength() / 2);
     const m = path.getScreenCTM()!;
@@ -242,19 +244,38 @@ test("they are not links: never pressed or cut, under the links, hidden from ass
   });
 });
 
-/** Where a line into a shot should end, from where the card element is now. */
-const endOf = (id: string) =>
+const lineEnd = async (from: string, to: string) => {
+  const n = (await pathOf(from, to).getAttribute("d"))!
+    .match(/-?[\d.]+/g)!
+    .map(Number);
+  return { x: n[n.length - 2], y: n[n.length - 1] };
+};
+/** Where a card element is now, in canvas units. */
+const placeOf = (id: string) =>
   card(id).evaluate((el) => {
     const s = (el as HTMLElement).style;
     const [x, y] = s.transform.match(/-?[\d.]+(?=px)/g)!.map(Number);
-    return { x: x + parseFloat(s.width) / 2, y };
+    return { x, y, w: parseFloat(s.width), h: parseFloat(s.height) };
   });
-const tipOf = async (from: string, to: string) => {
-  const d = (await pathOf(from, to).getAttribute("d"))!;
-  // "… H x V y": the shot's middle and its top.
-  const [, x, y] = d.match(/H (-?[\d.]+) V (-?[\d.]+)$/)!;
-  return { x: Number(x), y: Number(y) };
-};
+/** How far outside a card its ring runs at this zoom. */
+const out = (k: number) => Math.min(5 / k, 7);
+/** Where the arrow into a block of shots should end: the middle of its left side. */
+async function intoBlock(ids: string[], k: number) {
+  const at = await Promise.all(ids.map(placeOf));
+  const top = Math.min(...at.map((r) => r.y));
+  const bottom = Math.max(...at.map((r) => r.y + r.h));
+  return {
+    x: Math.min(...at.map((r) => r.x)) - out(k),
+    y: (top + bottom) / 2,
+  };
+}
+/** Where the arrow into the 成片 card should end. */
+async function intoFilm(id: string, k: number) {
+  const f = await placeOf(id);
+  return { x: f.x - out(k), y: f.y + f.h / 2 };
+}
+const toShots = () => lineEnd("s1", "s1:shots");
+const toFilm = () => lineEnd("s1:shots", "f1");
 const rings = () => page.locator(".canvas-lineage > rect");
 /** A family ring sits just outside its card, wherever the card is now. */
 const ringAround = async (id: string) => {
@@ -262,45 +283,59 @@ const ringAround = async (id: string) => {
   const r = (await page
     .locator(`.canvas-lineage > rect[data-ring="${id}"]`)
     .boundingBox())!;
-  for (const out of [
+  for (const gap of [
     c.x - r.x,
     c.y - r.y,
     r.x + r.width - c.x - c.width,
     r.y + r.height - c.y - c.height,
   ]) {
-    expect(out).toBeGreaterThan(1);
-    expect(out).toBeLessThan(8);
+    expect(gap).toBeGreaterThan(1);
+    expect(gap).toBeLessThan(8);
   }
 };
 
 test("the lines follow a card while it is dragged and resized, before it is let go", async () => {
   await reset(0.6);
   await press("s1");
-  const was = await tipOf("s1", "h1");
-  expect(was).toEqual(await endOf("h1"));
+  const was = await toShots();
+  expect(was).toEqual(await intoBlock(["h1", "h2"], 0.6));
+  expect(await toFilm()).toEqual(await intoFilm("f1", 0.6));
   const b = (await card("h1").boundingBox())!;
   await page.mouse.move(b.x + 48, b.y + 10);
   await page.mouse.down();
   // Pressing h1 selects it: the same script, the same lines.
   await page.mouse.move(b.x + 78, b.y + 100, { steps: 4 });
-  const held = await tipOf("s1", "h1");
-  expect(held).toEqual(await endOf("h1"));
+  const held = await toShots();
+  expect(held).toEqual(await intoBlock(["h1", "h2"], 0.6));
   expect(held).not.toEqual(was);
-  await expect(rings()).toHaveCount(4);
-  await ringAround("h1");
+  // The dragged card is the selected one: its outline, no ring.
+  await expect(rings()).toHaveCount(3);
+  await ringAround("h2");
   await page.mouse.up();
-  await expect.poll(() => tipOf("s1", "h1")).toEqual(held);
+  await expect.poll(toShots).toEqual(held);
   await page.keyboard.press("Control+z");
-  await expect.poll(() => tipOf("s1", "h1")).toEqual(was);
+  await expect.poll(toShots).toEqual(was);
+
+  // The 成片 card dragged: its arrow ends on it before it is let go.
+  const f = (await card("f1").boundingBox())!;
+  const before = await toFilm();
+  await page.mouse.move(f.x + 48, f.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(f.x + 68, f.y + 70, { steps: 4 });
+  const film = await toFilm();
+  expect(film).toEqual(await intoFilm("f1", 0.6));
+  expect(film).not.toEqual(before);
+  await page.mouse.up();
+  await page.keyboard.press("Control+z");
 
   await press("h1");
   const grip = (await card("h1").locator('[data-handle="se"]').boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await page.mouse.down();
   await page.mouse.move(grip.x + 60, grip.y + 90, { steps: 4 });
-  const sized = await tipOf("s1", "h1");
-  expect(sized).toEqual(await endOf("h1"));
-  expect(sized.x).not.toBe(was.x);
+  const sized = await toShots();
+  expect(sized).toEqual(await intoBlock(["h1", "h2"], 0.6));
+  expect(sized.y).not.toBe(was.y);
   await page.mouse.up();
 });
 
@@ -315,10 +350,10 @@ test("明, 暗 and forced colours: the lines stand out; before and after picture
     await page.waitForTimeout(500);
     if (shots) await page.screenshot({ path: `${shots}/${mode}-before.png` });
     await press("s1");
-    await expect(groups()).toHaveCount(4);
+    await expect(groups()).toHaveCount(2);
     await page.waitForTimeout(500);
     if (shots) await page.screenshot({ path: `${shots}/${mode}-after.png` });
-    const ratio = await pathOf("s1", "h1").evaluate((path) => {
+    const ratio = await pathOf("s1", "s1:shots").evaluate((path) => {
       const c = document
         .createElement("canvas")
         .getContext("2d", { willReadFrequently: true })!;
@@ -344,7 +379,7 @@ test("明, 暗 and forced colours: the lines stand out; before and after picture
     expect(ratio, mode).toBeGreaterThan(3);
   }
   await page.emulateMedia({ forcedColors: "active" });
-  const colours = await pathOf("s1", "h1").evaluate((path) => {
+  const colours = await pathOf("s1", "s1:shots").evaluate((path) => {
     const probe = document.createElement("span");
     probe.style.color = "CanvasText";
     document.body.append(probe);
@@ -357,25 +392,38 @@ test("明, 暗 and forced colours: the lines stand out; before and after picture
   await page.emulateMedia({ forcedColors: null });
 });
 
+/** A script and one shot level with each other, far apart: a long level line. */
+const level = () => [
+  script("s1", 0, 0),
+  { ...shot("h1", "s1", 1, 780, 0), h: 448 },
+];
 /**
- * How many screen pixels across the line's spine paints: the rows of a strip
- * over it that change when the lines are hidden.
+ * How many screen pixels thick the line paints: the rows of a strip over it
+ * that change when the line alone is hidden (the rings stay).
  */
-async function paintedWidth(k: number) {
-  const stage = (await page.locator(".canvas-stage").boundingBox())!;
-  // The spine of s1 → h1 runs at x 408, from y -14 to 224 (canvas units).
+async function paintedWidth() {
+  const start = await pathOf("s1", "s1:shots").evaluate((el) => {
+    const path = el as SVGPathElement;
+    const p = path.getPointAtLength(0);
+    const m = path.getScreenCTM()!;
+    return { x: m.a * p.x + m.e, y: m.d * p.y + m.f };
+  });
   const clip = {
-    x: Math.round(stage.x + 48 + 408 * k) - 8,
-    y: Math.round(stage.y + 40 + 60 * k),
-    width: 16,
-    height: Math.round(100 * k),
+    x: Math.round(start.x) + 12,
+    y: Math.round(start.y) - 10,
+    width: 32,
+    height: 20,
   };
   const take = async () => (await page.screenshot({ clip })).toString("base64");
   const on = await take();
-  const layer = page.locator(".canvas-lineage");
-  await layer.evaluate((el) => ((el as SVGElement).style.display = "none"));
+  const hide = (display: string) =>
+    pathOf("s1", "s1:shots").evaluate(
+      (el, v) => ((el as SVGElement).style.display = v),
+      display,
+    );
+  await hide("none");
   const off = await take();
-  await layer.evaluate((el) => ((el as SVGElement).style.display = ""));
+  await hide("");
   return page.evaluate(
     async ({ on, off, width }) => {
       const read = async (b64: string) => {
@@ -392,11 +440,11 @@ async function paintedWidth(k: number) {
       };
       const a = await read(on);
       const b = await read(off);
-      const columns = new Set<number>();
+      const rows = new Set<number>();
       for (let i = 0; i < a.data.length; i += 4)
         if (Math.abs(a.data[i] - b.data[i]) > 30)
-          columns.add((i / 4) % a.width);
-      return columns.size / (a.width / width);
+          rows.add(Math.floor(i / 4 / a.width));
+      return rows.size / (a.width / width);
     },
     { on, off, width: clip.width },
   );
@@ -404,13 +452,13 @@ async function paintedWidth(k: number) {
 
 test("at any zoom the dots, their spacing and the arrowhead keep their size on screen", async () => {
   for (const k of [0.15, 0.6, 2]) {
-    await reset(k);
+    await reset(k, level());
     await press("s1");
-    await expect(groups()).toHaveCount(4);
+    await expect(groups()).toHaveCount(1);
     if (k < 0.3) await expect(card("s1")).toHaveClass(/is-face/);
     await page.mouse.move(0, 0);
     await page.waitForTimeout(600);
-    const css = await pathOf("s1", "h1").evaluate((el) => {
+    const css = await pathOf("s1", "s1:shots").evaluate((el) => {
       const s = getComputedStyle(el);
       return {
         width: parseFloat(s.strokeWidth),
@@ -419,48 +467,56 @@ test("at any zoom the dots, their spacing and the arrowhead keep their size on s
     });
     expect(css.width * k, `width at ${k}`).toBeCloseTo(3, 1);
     expect(css.gap * k, `gap at ${k}`).toBeCloseTo(7, 1);
-    const painted = await paintedWidth(k);
+    const painted = await paintedWidth();
     expect(painted, `painted at ${k}`).toBeGreaterThanOrEqual(2);
     expect(painted, `painted at ${k}`).toBeLessThanOrEqual(5);
+    // 8 px, smaller only below the limit of its scale.
     const head = await page
-      .locator('.canvas-lineage > g[data-to="h1"] .canvas-lineage-head')
+      .locator(".canvas-lineage-head")
       .evaluate((el) => el.getBoundingClientRect().width);
-    expect(head, `head at ${k}`).toBeGreaterThan(8);
-    expect(head, `head at ${k}`).toBeLessThan(13);
+    expect(head, `head at ${k}`).toBeCloseTo(Math.min(8, 8 * 2.4 * k), 0);
   }
+  // Far out, one ring round all the shots.
+  await reset(0.3);
+  await press("s1");
+  await expect(rings()).toHaveCount(2);
+  await expect(
+    page.locator('.canvas-lineage > rect[data-ring="s1:shots"]'),
+  ).toHaveCount(1);
 });
 
 test("a dragged group takes the lines of its members with it", async () => {
   await reset(0.5);
   await press("s2");
   await press("g1", true);
-  const was = await tipOf("s2", "h3");
+  const end = () => lineEnd("s2", "s2:shots");
+  const was = await end();
   const box = (await card("g1").boundingBox())!;
   await page.mouse.move(box.x + box.width - 60, box.y + 8);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 20, box.y - 30, { steps: 4 });
-  const held = await tipOf("s2", "h3");
-  expect(held).toEqual(await endOf("h3"));
+  const held = await end();
+  expect(held).toEqual(await intoBlock(["h3", "h4"], 0.5));
   expect(held).not.toEqual(was);
   await ringAround("h4");
   await page.mouse.up();
-  await expect.poll(() => tipOf("s2", "h3")).toEqual(held);
+  await expect.poll(end).toEqual(held);
 });
 
 test("a cancelled drag puts the lines back; deleting the script takes them away", async () => {
   await reset(0.6);
   await press("s1");
-  const was = await tipOf("s1", "h1");
+  const was = await toShots();
   const box = (await card("h1").boundingBox())!;
   await page.mouse.move(box.x + 48, box.y + 10);
   await page.mouse.down();
   await page.mouse.move(box.x + 90, box.y + 110, { steps: 4 });
-  expect(await tipOf("s1", "h1")).not.toEqual(was);
+  expect(await toShots()).not.toEqual(was);
   await page
     .locator(".canvas-stage")
     .dispatchEvent("pointercancel", { pointerId: 1, bubbles: true });
-  await expect.poll(() => tipOf("s1", "h1")).toEqual(was);
-  await ringAround("h1");
+  await expect.poll(toShots).toEqual(was);
+  await ringAround("h2");
   await page.mouse.up();
 
   await press("s1");
@@ -522,9 +578,9 @@ test("splitting again while the script is selected: the old lines go with the ol
     await expect(card("h1")).toHaveCount(0, { timeout: 25000 });
     await expect(groups()).toHaveCount(0);
     await press("s1");
-    // Three new shots: a line to each and one on from each.
-    await expect(groups()).toHaveCount(6);
-    await expect(rings()).toHaveCount(5);
+    // Three new shots: the same two arrows, a ring each and the 成片 card's.
+    await expect(groups()).toHaveCount(2);
+    await expect(rings()).toHaveCount(4);
   } finally {
     release();
     server.closeAllConnections?.();
@@ -533,7 +589,7 @@ test("splitting again while the script is selected: the old lines go with the ol
 });
 
 /** A split as the program lays it out: rows of four, the 成片 card after the first. */
-const split = () => [
+const split = (filmAt = { x: 1924, y: 0 }, down = 0) => [
   script("s1", 0, 0),
   ...[0, 1, 2, 3, 4, 5].map((i) => ({
     ...shot(
@@ -541,19 +597,21 @@ const split = () => [
       "s1",
       i + 1,
       436 + (i % 4) * 364,
-      Math.floor(i / 4) * 624,
+      Math.floor(i / 4) * 624 + (i === 1 ? down : 0),
     ),
     h: 600,
   })),
-  film("f1", "s1", 1924, 0),
+  film("f1", "s1", filmAt.x, filmAt.y),
 ];
 
 test("six shots in two rows: the pictures", async () => {
   if (shots) mkdirSync(shots, { recursive: true });
-  const take = async (name: string, k: number) => {
-    await reset(k, split());
+  const take = async (name: string, k: number, cards: Card[] = split()) => {
+    await reset(k, cards);
     await press("s1");
-    await expect(rings()).toHaveCount(8);
+    await expect(groups()).toHaveCount(2);
+    // At 100% a ring per shot and one for the 成片 card; far out, the block's.
+    await expect(rings()).toHaveCount(k < 0.5 ? 2 : 7);
     await page.mouse.move(0, 0);
     await page.waitForTimeout(600);
     if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
@@ -564,6 +622,8 @@ test("six shots in two rows: the pictures", async () => {
     await page.reload();
     await take(`${mode}-six-100`, 1);
     await take(`${mode}-six-fit`, 0.45);
+    await take(`${mode}-shot-dragged-down`, 0.45, split(undefined, 200));
+    await take(`${mode}-film-below`, 0.36, split({ x: 1000, y: 1360 }));
   }
   await page.emulateMedia({ forcedColors: "active" });
   await take("forced-six-100", 1);
@@ -571,7 +631,7 @@ test("six shots in two rows: the pictures", async () => {
   await page.emulateMedia({ forcedColors: null });
 });
 
-test("150 shots: all the lines, and a card moved redraws them at once", async () => {
+test("150 shots: two arrows a script, redrawn at once when a card moves", async () => {
   const many: Card[] = [];
   for (let s = 0; s < 5; s++) {
     const y = s * 700 * 8;
@@ -591,21 +651,26 @@ test("150 shots: all the lines, and a card moved redraws them at once", async ()
   await reset(0.3, many);
   await page.locator(".canvas-stage").focus();
   await page.keyboard.press("Control+a");
-  await expect(groups()).toHaveCount(300);
+  // Two arrows a script; every card is selected, so only the blocks have rings.
+  await expect(groups()).toHaveCount(10);
+  await expect(rings()).toHaveCount(5);
   const ms = await card("s0").evaluate(async (el) => {
     const s = (el as HTMLElement).style;
-    const path = document.querySelector(".canvas-lineage-line")!;
-    const was = path.getAttribute("d");
+    const d = () =>
+      document
+        .querySelector('[data-from="s0"] .canvas-lineage-line')
+        ?.getAttribute("d");
+    const was = d();
     const at = performance.now();
     s.transform = "translate(10px, 20px)";
     // The observer has run by the end of the task.
     await new Promise((r) => queueMicrotask(() => r(null)));
     const took = performance.now() - at;
-    const moved = path.getAttribute("d") !== was;
+    const moved = d() !== was;
     s.transform = "translate(0px, 0px)";
     return moved ? took : -1;
   });
-  console.log(`redraw of 300 lineage lines: ${ms.toFixed(1)} ms`);
+  console.log(`redraw of the lineage of 160 cards: ${ms.toFixed(1)} ms`);
   // Redrawn within the same task (the time is only logged: a shared machine).
   expect(ms).toBeGreaterThanOrEqual(0);
   expect(problems).toEqual([]);

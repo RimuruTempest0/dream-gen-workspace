@@ -2,12 +2,12 @@
 // without a window.
 import { test, expect } from "@playwright/test";
 import type { CanvasCard } from "../src/api";
+import type { Rect } from "../src/canvas/geometry";
 import {
-  filmFeeders,
-  filmPath,
-  lineageLines,
+  lineageDrawing,
+  lineageFamilies,
   lineagePath,
-  shotPath,
+  ringOut,
   styledRect,
 } from "../src/canvas/lineage";
 
@@ -43,121 +43,172 @@ const cards: CanvasCard[] = [
   { ...box, id: "i1", kind: "image", assetID: "a" },
   { ...box, id: "g1", kind: "group" },
 ];
-const lines = (...ids: string[]) =>
-  lineageLines(cards, new Set(ids)).map((l) => `${l.from}>${l.to}`);
+const families = (...ids: string[]) => lineageFamilies(cards, new Set(ids));
+const first = { script: "s1", shots: ["h1", "h2"], film: "f1" };
 
-const first = ["s1>h1", "s1>h2", "h1>f1", "h2>f1"];
-
-test("the script, one of its shots and its final video show the same lines", () => {
-  for (const id of ["s1", "h1", "h2", "f1"]) expect(lines(id)).toEqual(first);
+test("the script, one of its shots and its final video show the same family", () => {
+  for (const id of ["s1", "h1", "h2", "f1"])
+    expect(families(id)).toEqual([first]);
 });
 
 test("several cards: each script once, different scripts together", () => {
-  expect(lines("s1", "h1", "h2", "f1")).toEqual(first);
-  expect(lines("h1", "h3", "i1")).toEqual([...first, "s2>h3"]);
+  expect(families("s1", "h1", "h2", "f1")).toEqual([first]);
+  expect(families("h1", "h3", "i1")).toEqual([
+    first,
+    { script: "s2", shots: ["h3"] },
+  ]);
 });
 
-test("nothing selected, a picture or a group: no lines", () => {
-  expect(lines()).toEqual([]);
-  expect(lines("i1", "g1")).toEqual([]);
-  expect(lines("gone")).toEqual([]);
-});
-
-test("a script not split has no lines; with a final video it goes straight to it", () => {
-  expect(lines("unsplit")).toEqual([]);
-  expect(lines("filmed")).toEqual(["filmed>f4"]);
-  expect(lines("f4")).toEqual(["filmed>f4"]);
-});
-
-test("a shot or a final video whose script is not there shows nothing", () => {
+test("nothing selected, a picture, a group or an unsplit script: nothing", () => {
+  expect(families()).toEqual([]);
+  expect(families("i1", "g1", "gone", "unsplit")).toEqual([]);
+  expect(families("filmed")).toEqual([
+    { script: "filmed", shots: [], film: "f4" },
+  ]);
   const lost = [shot("h", "none", 1), film("f", "none")];
-  expect(lineageLines(lost, new Set(["h", "f"]))).toEqual([]);
+  expect(lineageFamilies(lost, new Set(["h", "f"]))).toEqual([]);
 });
 
-test("hundreds of shots: a line each way, in one pass", () => {
+test("hundreds of shots: one family, two arrows", () => {
   const many: CanvasCard[] = [script("s"), film("f", "s")];
   for (let i = 0; i < 600; i++) many.push(shot(`h${i}`, "s", i + 1));
-  const out = lineageLines(many, new Set(many.map((c) => c.id)));
-  expect(out).toHaveLength(1200);
+  const found = lineageFamilies(many, new Set(["s"]));
+  expect(found[0].shots).toHaveLength(600);
+  const at = (id: string): Rect =>
+    id === "s"
+      ? { x: 0, y: 0, w: 380, h: 448 }
+      : id === "f"
+        ? { x: 2000, y: 0, w: 380, h: 640 }
+        : {
+            x: 436 + (Number(id.slice(1)) % 4) * 364,
+            y: Math.floor(Number(id.slice(1)) / 4) * 624,
+            w: 340,
+            h: 600,
+          };
+  expect(lineageDrawing(found, at, new Set(["s"]), 1).arrows).toHaveLength(2);
+});
+
+// A script and the shots of a split, four to a row, and the 成片 card after the
+// first row (the places applySplit gives).
+const layout = (shots: number, moved: Record<string, Partial<Rect>> = {}) => {
+  const rects: Record<string, Rect> = {
+    s: { x: 0, y: 0, w: 380, h: 448 },
+    f: { x: 1924, y: 0, w: 380, h: 640 },
+  };
+  const ids = Array.from({ length: shots }, (_, i) => `h${i}`);
+  ids.forEach((id, i) => {
+    rects[id] = {
+      x: 436 + (i % 4) * 364,
+      y: Math.floor(i / 4) * 624,
+      w: 340,
+      h: 600,
+    };
+  });
+  for (const [id, to] of Object.entries(moved))
+    rects[id] = { ...rects[id], ...to };
+  return {
+    family: [{ script: "s", shots: ids, film: "f" }],
+    at: (id: string) => rects[id],
+  };
+};
+const draw = (
+  l: ReturnType<typeof layout>,
+  zoom = 1,
+  selected: string[] = ["s"],
+) => lineageDrawing(l.family, l.at, new Set(selected), zoom);
+const ends = (d: string) => {
+  const n = d.match(/-?[\d.]+/g)!.map(Number);
+  return { from: n.slice(0, 2), to: n.slice(-2) };
+};
+const between = (l: ReturnType<typeof layout>) =>
+  draw(l).arrows.map((a) => ({ pair: `${a.from}>${a.to}`, ...ends(a.d) }));
+
+test("one, two and three rows: an arrow into the block of shots and one out of it", () => {
+  // Rings are 5 out at 100%; the arrows end on the rings.
+  expect(between(layout(3))).toEqual([
+    { pair: "s>s:shots", from: [385, 224], to: [431, 300] },
+    { pair: "s:shots>f", from: [1509, 300], to: [1919, 320] },
+  ]);
+  expect(between(layout(6))).toEqual([
+    { pair: "s>s:shots", from: [385, 224], to: [431, 612] },
+    { pair: "s:shots>f", from: [1873, 612], to: [1919, 320] },
+  ]);
+  expect(between(layout(10))).toEqual([
+    { pair: "s>s:shots", from: [385, 224], to: [431, 924] },
+    { pair: "s:shots>f", from: [1873, 924], to: [1919, 320] },
+  ]);
+});
+
+test("a shot dragged down grows the block and adds no arrow", () => {
+  for (const down of [40, 200]) {
+    const arrows = between(layout(3, { h1: { y: down } }));
+    expect(arrows.map((a) => a.pair)).toEqual(["s>s:shots", "s:shots>f"]);
+    expect(arrows[0].to).toEqual([431, (600 + down) / 2]);
+  }
+});
+
+test("the script right of, below or inside the shots; the film below them", () => {
+  // Right of the shots (and past the film): the arrow points left.
+  const right = draw(layout(3, { s: { x: 3000 } })).arrows[0];
+  expect(right.head).toMatchObject({ x: 1509, angle: 180 });
+  const below = draw(layout(3, { s: { x: 700, y: 1000 } })).arrows[0];
+  expect(below.head).toMatchObject({ y: 605, angle: -90 });
+  const under = draw(layout(6, { f: { x: 900, y: 1500 } })).arrows[1];
+  expect(under.head).toMatchObject({ x: 1090, y: 1495, angle: 90 });
+  // Inside the block, or on it: no arrow for that pair, the rings carry it.
+  expect(
+    between(layout(6, { s: { x: 1200, y: 700 } })).map((a) => a.pair),
+  ).toEqual(["s:shots>f"]);
+  expect(between(layout(6, { f: { x: 1600 } })).map((a) => a.pair)).toEqual([
+    "s>s:shots",
+  ]);
+});
+
+test("a single shot, and no shots yet", () => {
+  expect(between(layout(1)).map((a) => a.pair)).toEqual([
+    "s>s:shots",
+    "s:shots>f",
+  ]);
+  expect(between(layout(0))).toEqual([
+    { pair: "s>f", from: [385, 224], to: [1919, 320] },
+  ]);
+});
+
+test("rings: every card but a selected one; far out, one round all the shots", () => {
+  const ids = (zoom: number, selected: string[]) =>
+    draw(layout(3), zoom, selected).rings.map((r) => r.id);
+  expect(ids(1, ["s"])).toEqual(["h0", "h1", "h2", "f"]);
+  expect(ids(0.5, ["h1"])).toEqual(["s", "h0", "h2", "f"]);
+  expect(ids(0.49, ["h1"])).toEqual(["s", "s:shots", "f"]);
+  expect(draw(layout(3), 1).rings[0].rect).toEqual({
+    x: 431,
+    y: -5,
+    w: 350,
+    h: 610,
+  });
+  // 5 screen pixels, never more than 7 units.
+  expect([ringOut(1), ringOut(0.3)]).toEqual([5, 7]);
+});
+
+test("a line shorter than its arrowhead has none", () => {
+  // The script's ring 4 units from the block's, then a full gap, at 100%.
+  const near = draw(layout(3, { s: { x: 42, y: 76 } }));
+  expect(near.arrows[0].head).toBeNull();
+  expect(draw(layout(3)).arrows[0].head).not.toBeNull();
 });
 
 test("the curve leaves and arrives at the sides that face each other", () => {
   const at = (x: number, y: number) => ({ x, y, w: 100, h: 100 });
   const from = at(0, 0);
-  const right = lineagePath(from, at(300, 40));
+  const right = lineagePath(from, at(300, 40))!;
   expect(right.d).toBe("M 100 50 C 200 50 200 90 300 90");
   expect(right.head).toEqual({ x: 300, y: 90, angle: 0 });
-  expect(lineagePath(from, at(-300, 0)).head).toEqual({
-    x: -200,
-    y: 50,
-    angle: 180,
-  });
-  expect(lineagePath(from, at(20, 300)).head).toEqual({
-    x: 70,
-    y: 300,
-    angle: 90,
-  });
-  expect(lineagePath(from, at(0, -300)).head).toEqual({
-    x: 50,
-    y: -200,
-    angle: -90,
-  });
-  // Far apart is still a finite path.
-  expect(lineagePath(from, at(1e6, -1e6)).d).not.toMatch(/NaN|Infinity/);
-});
-
-test("cards that overlap or sit on each other: a plain line, no arrowhead", () => {
-  for (const to of [box, { x: 50, y: 50, w: 100, h: 100 }]) {
-    const p = lineagePath(box, to);
-    expect(p.head).toBeNull();
-    expect(p.d).not.toMatch(/NaN|Infinity/);
-  }
-});
-
-// A script and a split's two rows: four shots, then two, and the 成片 card.
-const scriptAt = { x: 0, y: 0, w: 380, h: 448 };
-const place = (i: number) => ({
-  x: 436 + (i % 4) * 364,
-  y: Math.floor(i / 4) * 624,
-  w: 340,
-  h: 600,
-});
-const six = [0, 1, 2, 3, 4, 5].map((i) => ({ id: `h${i}`, rect: place(i) }));
-const filmAt = { x: 1924, y: 0, w: 380, h: 640 };
-
-test("script to shot: a spine, a rail above the row and a drop into the shot", () => {
-  expect(shotPath(scriptAt, place(1))).toEqual({
-    d: "M 380 224 H 408 V -14 H 970 V 0",
-    head: { x: 970, y: 0, angle: 90 },
-  });
-  // The second row has its rail in the strip between the rows.
-  expect(shotPath(scriptAt, place(5)).d).toBe(
-    "M 380 224 H 408 V 610 H 970 V 624",
-  );
-  // A shot dragged to the left of its script: a curve.
-  const left = { x: -500, y: 0, w: 340, h: 600 };
-  expect(shotPath(scriptAt, left)).toEqual(lineagePath(scriptAt, left));
-});
-
-test("only the right-most shot of each row leads to the final video", () => {
-  expect([...filmFeeders(six, filmAt)]).toEqual(["h3", "h5"]);
-  // Shots that are not level with each other are rows of their own.
-  const apart = [0, 1].map((i) => ({
-    id: `a${i}`,
-    rect: { x: i * 364, y: i * 700, w: 340, h: 600 },
-  }));
-  expect(filmFeeders(apart, filmAt).size).toBe(2);
-});
-
-test("shot to final video: along the row into its side", () => {
-  expect(filmPath(place(3), filmAt)).toEqual({
-    d: "M 1868 300 H 1896 V 300 H 1924",
-    head: { x: 1924, y: 300, angle: 0 },
-  });
-  // A row below the card enters it near its bottom corner.
-  expect(filmPath(place(5), filmAt).d).toBe("M 1140 924 H 1896 V 600 H 1924");
-  const below = { x: 0, y: 2000, w: 380, h: 640 };
-  expect(filmPath(place(0), below)).toEqual(lineagePath(place(0), below));
+  expect(lineagePath(from, at(-300, 0))!.head.angle).toBe(180);
+  expect(lineagePath(from, at(20, 300))!.head.angle).toBe(90);
+  expect(lineagePath(from, at(0, -300))!.head.angle).toBe(-90);
+  expect(lineagePath(from, at(1e6, -1e6))!.d).not.toMatch(/NaN|Infinity/);
+  // Overlapping: no sides face each other.
+  expect(lineagePath(from, at(50, 50))).toBeNull();
 });
 
 test("the place a drag writes on a card element is read back", () => {

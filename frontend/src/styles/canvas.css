@@ -1722,8 +1722,8 @@
     opacity: 1;
   }
 }
-/* Lineage (文字稿 → 镜头 → 成片) of the selection: a dotted tree with arrowheads
-   and a ring round each card of the family, unlike a link (straight, solid or
+/* Lineage (文字稿 → 镜头 → 成片) of the selection: dotted rings round the cards
+   of a script and dotted arrows between them, unlike a link (straight, solid or
    dashed). Never pressed. The zoom is a scale on .canvas-layer, outside this
    svg, so what keeps its size on screen is divided by --k. */
 .canvas-lineage {
@@ -1744,10 +1744,10 @@
   stroke-width: calc(2px / var(--k));
   stroke-dasharray: 0 calc(5px / var(--k));
 }
-/* Scaled as a whole, its stroke with it. */
+/* Scaled as a whole, its stroke with it; the limit is HEAD_SCALE_MAX. */
 .canvas-lineage-head {
   stroke-width: 2px;
-  scale: calc(1 / var(--k));
+  scale: min(2.4, 1 / var(--k));
 }
 @media (forced-colors: active) {
   .canvas-lineage path,
