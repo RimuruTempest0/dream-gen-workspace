@@ -229,6 +229,7 @@ import {
   type GenerateAnswer,
 } from "../canvas/GenerateImageDialog";
 import { GenerationSlot } from "../canvas/GenerationSlot";
+import { useArrange } from "../canvas/useArrange";
 import {
   MAX_GENERATIONS,
   addMade,
@@ -3399,6 +3400,24 @@ function Editor({
     nav("/canvas");
   };
 
+  // 整理画布 (0.9.16).
+  const arrange = useArrange({
+    hist,
+    present: doc,
+    generations: gensRef,
+    ratio: line.ratio,
+    size,
+    change,
+    undo: doUndo,
+    glideTo,
+  });
+  const arrangeBlocked = !cards.length
+    ? "empty"
+    : editing !== null
+      ? "editing"
+      : cards.some((c) => c.kind === "script" && auto.api.going(c.id))
+        ? "autopilot"
+        : undefined;
   const handleToolbarAction = (id: ToolbarButtonId) => {
     switch (id) {
       case "mode":
@@ -3410,6 +3429,8 @@ function Editor({
         return doRedo();
       case "focus":
         return focusSelected();
+      case "arrange":
+        return arrange();
       case "import":
         return void importLocal();
       case "addScript":
@@ -3668,6 +3689,7 @@ function Editor({
           selectedCount={selected.size}
           deletableCount={selected.size}
           busy={actions.busy}
+          arrangeBlocked={arrangeBlocked}
           stageWidth={size.w}
           zoomWidth={zoomWidth}
           onAction={handleToolbarAction}

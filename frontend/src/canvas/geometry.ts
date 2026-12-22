@@ -17,7 +17,7 @@ export const ZOOM_STEP = 1.25;
 export const MIN_CARD = 48;
 export const MAX_CARD = 8000;
 /** The space kept free around a card when new cards are placed. */
-const GAP = 24;
+export const GAP = 24;
 
 export function clampZoom(k: number) {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
@@ -444,7 +444,9 @@ export function slideDown(want: Rect, taken: Rect[]): { x: number; y: number } {
     };
     const hit = taken.filter((o) => intersects(r, o));
     if (!hit.length) return { x: want.x, y };
-    y = Math.max(...hit.map((o) => o.y + o.h)) + GAP;
+    // Always further down: with fractions, bottom + GAP - GAP can come out a
+    // hair above the bottom and meet the same card for ever.
+    y = Math.max(y + 0.001, Math.max(...hit.map((o) => o.y + o.h)) + GAP);
   }
 }
 
