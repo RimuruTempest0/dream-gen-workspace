@@ -417,3 +417,63 @@ test("the toast's 撤销: still the last step, undone already, or changed since"
   expect(back.slice(0, -1)).toEqual(cards);
   expect(back.at(-1)).toEqual(img("new", 5000, 5000));
 });
+
+test("every script not split yet in one group keeps its room", () => {
+  const cards = [
+    group("g", 0, 0, 500, 1100),
+    script("s1", 40, 60),
+    script("s2", 40, 560),
+    img("loose", 2000, 0),
+  ];
+  const out = arrangeCards(cards, [])!;
+  const c = byID(out);
+  // The second script's shots go below the first's: the loose image below both.
+  const room = 600;
+  expect(c.get("loose")!.y).toBeGreaterThan(c.get("g")!.y + 2 * room);
+  const one = byID(
+    arrangeCards(
+      cards.filter((x) => x.id !== "s2"),
+      [],
+    )!,
+  );
+  expect(c.get("loose")!.y).toBeGreaterThan(one.get("loose")!.y);
+  expect(arrangeCards(out, [])).toBeNull();
+});
+
+test("2000 random canvases, fractional places and reserved slots: a second run moves nothing", () => {
+  let seed = 12345;
+  const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const num = (lo: number, hi: number) => lo + rand((hi - lo) * 1000) / 1000;
+  for (let round = 0; round < 2000; round++) {
+    const cards: CanvasCard[] = [];
+    const links: CanvasLink[] = [];
+    // Few distinct places, so rows that are level within a unit happen often.
+    const at = () =>
+      rand(3)
+        ? ([num(-800, 800), num(-800, 800)] as const)
+        : ([rand(4) * 200 + num(0, 2), rand(4) * 200 + num(0, 2)] as const);
+    for (let s = 0; s < rand(4); s++) {
+      cards.push(script(`s${s}`, ...at()));
+      for (let i = 0; i < rand(5); i++)
+        cards.push(shot(`s${s}-${i}`, `s${s}`, i + 1, ...at()));
+      if (rand(2)) cards.push(film(`f${s}`, `s${s}`, ...at()));
+    }
+    for (let i = 0; i < 1 + rand(7); i++) {
+      const to = cards[rand(Math.max(1, cards.length))];
+      cards.push(img(`i${i}`, ...at(), num(50, 500), num(50, 500)));
+      if (to?.kind === "script" || to?.kind === "shot")
+        links.push(link(`i${i}`, to.id));
+    }
+    for (let i = 0; i < rand(3); i++)
+      cards.push(group(`g${i}`, ...at(), num(200, 900), num(200, 900)));
+    const slots: Rect[] = Array.from({ length: rand(3) }, () => ({
+      x: num(-900, 900),
+      y: num(-900, 900),
+      w: num(100, 600),
+      h: num(100, 600),
+    }));
+    const out = arrangeCards(cards, links, "9:16", slots) ?? cards;
+    const again = arrangeCards(out, links, "9:16", slots);
+    expect(again, `round ${round}`).toBeNull();
+  }
+});

@@ -444,7 +444,9 @@ export function slideDown(want: Rect, taken: Rect[]): { x: number; y: number } {
     };
     const hit = taken.filter((o) => intersects(r, o));
     if (!hit.length) return { x: want.x, y };
-    y = Math.max(...hit.map((o) => o.y + o.h)) + GAP;
+    // Always further down: with fractions, bottom + GAP - GAP can come out a
+    // hair above the bottom and meet the same card for ever.
+    y = Math.max(y + 0.001, Math.max(...hit.map((o) => o.y + o.h)) + GAP);
   }
 }
 

@@ -45,18 +45,40 @@ const TALL = 900_000;
 
 /**
  * Top to bottom, then left to right. Cards of a tidied row may be half a unit
- * apart in height, so that much counts as level.
+ * apart in height, so rows are found first (a gap of more than that starts the
+ * next one) and then ordered by row, x and id: one strict order.
  */
-function reading(a: Rect, b: Rect) {
-  const down = a.y - b.y;
-  return Math.abs(down) > 1.01 ? down : a.x - b.x;
+function inReadingOrder<T>(
+  items: T[],
+  box: (item: T) => Rect,
+  tie: (a: T, b: T) => number,
+): T[] {
+  const byY = [...items].sort((a, b) => box(a).y - box(b).y);
+  const row = new Map<T, number>();
+  let n = 0;
+  byY.forEach((item, i) => {
+    if (i && box(item).y - box(byY[i - 1]).y > 1.01) n++;
+    row.set(item, n);
+  });
+  return byY.sort(
+    (a, b) => row.get(a)! - row.get(b)! || box(a).x - box(b).x || tie(a, b),
+  );
 }
+
+const byFirstID = (a: Unit, b: Unit) =>
+  a.cards[0].id.localeCompare(b.cards[0].id);
 
 /**
  * The offset to a place, in whole units, so a card and the 分组 around it move
  * by exactly the same amount. Within half a unit is in place already.
  */
 const offset = (d: number) => (Math.abs(d) <= 0.501 ? 0 : Math.round(d));
+
+/**
+ * Whole units, upwards. The float noise of a sum goes first: a box of the same
+ * cards moved elsewhere must come to the same size, or a second run would move.
+ */
+const up = (v: number) => Math.ceil(Math.round(v * 1e6) / 1e6);
 
 /** The unit of every card, by card id. Groups that share a card are one unit. */
 function unitsOf(cards: CanvasCard[]) {
@@ -86,13 +108,7 @@ function unitsOf(cards: CanvasCard[]) {
   const units = new Map<string, Unit>();
   for (const set of sets.values()) {
     const box = boundsOf(set)!;
-    // A hair of rounding error must not count as one more unit of width.
-    const unit = {
-      cards: set,
-      box,
-      w: Math.ceil(box.w - 0.01),
-      h: Math.ceil(box.h - 0.01),
-    };
+    const unit = { cards: set, box, w: up(box.w), h: up(box.h) };
     for (const c of set) units.set(c.id, unit);
   }
   return units;
@@ -149,14 +165,18 @@ export function arrangeCards(
   if (!cards.length) return null;
   const units = unitsOf(cards);
   const unitOf = (c: CanvasCard) => units.get(c.id)!;
-  const scripts = cards
-    .filter(isScript)
-    .sort(
-      (a, b) =>
-        reading(unitOf(a).box, unitOf(b).box) ||
-        reading(a, b) ||
-        a.id.localeCompare(b.id),
-    );
+  // Scripts of one 分组 in their order inside it, the units in theirs.
+  const inside = inReadingOrder(
+    cards.filter(isScript),
+    (c) => c,
+    (a, b) => a.id.localeCompare(b.id),
+  );
+  const rank = new Map(inside.map((c, i) => [c, i]));
+  const scripts = inReadingOrder(
+    inside,
+    (c) => unitOf(c).box,
+    (a, b) => rank.get(a)! - rank.get(b)!,
+  );
 
   // Who goes where: every script's own unit first, so a 分组 holding a script
   // stands where the script does; then the shots and the 成片 card.
@@ -191,31 +211,29 @@ export function arrangeCards(
   });
 
   // An image a card uses goes under it (the first that does, in layout order).
-  const images = [...new Set(units.values())]
-    .filter(
-      (u) =>
-        !used.has(u) && u.cards.length === 1 && u.cards[0].kind === "image",
-    )
-    .sort(
-      (a, b) =>
-        reading(a.box, b.box) || a.cards[0].id.localeCompare(b.cards[0].id),
-    );
+  const images = new Map(
+    [...new Set(units.values())]
+      .filter(
+        (u) =>
+          !used.has(u) && u.cards.length === 1 && u.cards[0].kind === "image",
+      )
+      .map((u) => [u.cards[0].id, u]),
+  );
   // Looked up by the card a link ends at: thousands of links stay quick.
-  const imageAt = new Map(images.map((u, i) => [u.cards[0].id, i]));
-  const linkedTo = new Map<string, number[]>();
+  const linkedTo = new Map<string, Unit[]>();
   for (const l of links) {
-    const i = imageAt.get(l.from);
-    if (i === undefined) continue;
+    const image = images.get(l.from);
+    if (!image) continue;
     const list = linkedTo.get(l.to);
-    if (list) list.push(i);
-    else linkedTo.set(l.to, [i]);
+    if (list) list.push(image);
+    else linkedTo.set(l.to, [image]);
   }
   const withRefs = (unit: Unit): Layout => {
-    const refs = unit.cards
-      .flatMap((c) => linkedTo.get(c.id) ?? [])
-      .sort((a, b) => a - b)
-      .map((i) => images[i])
-      .filter(claim);
+    const refs = inReadingOrder(
+      unit.cards.flatMap((c) => linkedTo.get(c.id) ?? []),
+      (u) => u.box,
+      byFirstID,
+    ).filter(claim);
     const under = flow(refs, unit.w);
     return {
       puts: [
@@ -267,30 +285,36 @@ export function arrangeCards(
       w = Math.max(w, x + film.w);
       h = Math.max(h, film.h);
     }
-    // A script not split yet keeps the room its shots will need: where its
-    // split would put them, which in a 分组 is past the group's other cards.
-    if (!block.split && head && block.left?.cards.includes(block.script)) {
-      const { script, left: unit } = block;
-      const x = script.x - unit.box.x;
-      const y = script.y - unit.box.y;
-      const room = scriptRoom(script, ratio);
-      const want = {
-        x: x + script.w + SCRIPT_GAP,
-        y,
-        w: room.w - script.w - SCRIPT_GAP,
-        h: room.h,
-      };
-      const taken = [
-        ...unit.cards
-          .filter((c) => c !== script)
-          .map((c) => ({ ...c, x: c.x - unit.box.x, y: c.y - unit.box.y })),
-        ...head.puts
-          .slice(1)
-          .map((p) => ({ x: p.x, y: p.y, w: p.unit.w, h: p.unit.h })),
-      ];
-      const at = slideDown(want, taken);
-      w = Math.max(w, Math.ceil(at.x + want.w - 0.01));
-      h = Math.max(h, Math.ceil(at.y + want.h - 0.01));
+    // Every script not split yet keeps the room its shots will need: where its
+    // split would put them, past whatever lies there (the rest of its 分组,
+    // the rooms found before). Its own 成片 card moves then, so is no bar.
+    if (head) {
+      const unit = block.left!;
+      const rooms: Rect[] = [];
+      for (const script of inside) {
+        if (unitOf(script) !== unit || shotsBy.has(script.id)) continue;
+        const room = scriptRoom(script, ratio);
+        const want = {
+          x: script.x - unit.box.x + script.w + SCRIPT_GAP,
+          y: script.y - unit.box.y,
+          w: room.w - script.w - SCRIPT_GAP,
+          h: room.h,
+        };
+        const film = filmBy.get(script.id);
+        const taken = [
+          ...unit.cards
+            .filter((c) => c !== script && c !== film)
+            .map((c) => ({ ...c, x: c.x - unit.box.x, y: c.y - unit.box.y })),
+          ...own
+            .filter((p) => p.unit !== unit && !p.unit.cards.includes(film!))
+            .map((p) => ({ x: p.x, y: p.y, w: p.unit.w, h: p.unit.h })),
+          ...rooms,
+        ];
+        const at = slideDown(want, taken);
+        rooms.push({ ...want, ...at });
+        w = Math.max(w, Math.ceil(at.x + want.w - 0.01));
+        h = Math.max(h, Math.ceil(at.y + want.h - 0.01));
+      }
     }
     blocks.push({ puts: own, w, h });
   }
@@ -300,12 +324,11 @@ export function arrangeCards(
     shifted(p.item.puts, p.x, p.y),
   );
 
-  const rest = [...new Set(units.values())]
-    .filter((u) => !used.has(u))
-    .sort(
-      (a, b) =>
-        reading(a.box, b.box) || a.cards[0].id.localeCompare(b.cards[0].id),
-    );
+  const rest = inReadingOrder(
+    [...new Set(units.values())].filter((u) => !used.has(u)),
+    (u) => u.box,
+    byFirstID,
+  );
   const loose = fit(rest, scriptFootprint(ratio).w);
   const below = blocks.length ? stacked.h + GAP : 0;
   for (const p of loose.puts)
@@ -327,9 +350,12 @@ export function arrangeCards(
     },
     keepClear,
   );
-  const inside = (v: number, long: number) =>
+  const within = (v: number, long: number) =>
     Math.max(-LIMIT, Math.min(v, LIMIT - long));
-  const at = { x: inside(clear.x, size.w), y: inside(clear.y, size.h) };
+  // Below a place kept clear: whole units down from the first card, never up
+  // into it, so a second run finds itself clear already.
+  const down = first.y + Math.ceil(clear.y - first.y - 1e-6);
+  const at = { x: within(clear.x, size.w), y: within(down, size.h) };
 
   const moved = new Map<string, CanvasCard>();
   for (const p of puts) {

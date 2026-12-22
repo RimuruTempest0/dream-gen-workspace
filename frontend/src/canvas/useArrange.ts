@@ -9,6 +9,7 @@ import {
   type MutableRefObject,
 } from "react";
 import { App as AntApp, Button } from "antd";
+import type { ArgsProps } from "antd/es/notification";
 import type { CanvasCard, CanvasGeneration } from "../api";
 import { t } from "../i18n";
 import { arrangeCards, tidyStep } from "./arrange";
@@ -17,6 +18,19 @@ import { openSlots } from "./generate";
 import type { Doc, History } from "./history";
 
 const KEY = "canvas-arrange";
+/** The toast's class (useCanvasKeyboard.ts lets Ctrl+Z through from inside it). */
+export const TOAST_CLASS = "canvas-arrange-toast";
+/** How long the toast with 撤销 stays when nobody is on it. */
+const DONE_MS = 8000;
+const STEP_MS = 200;
+
+const toastEl = () => document.querySelector<HTMLElement>(`.${TOAST_CLASS}`);
+
+/** The keyboard is in the toast, which is going: it goes to 整理画布. */
+function keepFocus() {
+  if (toastEl()?.contains(document.activeElement))
+    document.querySelector<HTMLElement>("[data-arrange]")?.focus();
+}
 
 /** The last tidy that its toast can still take back. */
 type Tidy = { before: CanvasCard[]; after: CanvasCard[]; open: boolean };
@@ -49,10 +63,12 @@ export function useArrange({
   // The toast belongs to this editor. Left behind, its button would undo on a
   // page that is gone and save that page's old canvas over the new one.
   const gone = useRef(false);
+  const timer = useRef(0);
   useEffect(() => {
     gone.current = false;
     return () => {
       gone.current = true;
+      window.clearInterval(timer.current);
       notification.destroy(KEY);
     };
   }, [notification]);
@@ -61,9 +77,28 @@ export function useArrange({
     const tidy = last.current;
     if (tidy && tidyStep(hist.current, tidy.before, tidy.after) === "undone") {
       last.current = null;
+      window.clearInterval(timer.current);
+      keepFocus();
       notification.destroy(KEY);
     }
   }, [present, hist, notification]);
+  /** One toast at a time; however it is closed, the keyboard is not lost. */
+  const show = useCallback(
+    (kind: "info" | "success", props: Omit<ArgsProps, "key">) => {
+      window.clearInterval(timer.current);
+      notification[kind]({
+        ...props,
+        key: KEY,
+        className: TOAST_CLASS,
+        onClose: () => {
+          if (gone.current) return;
+          keepFocus();
+          props.onClose?.();
+        },
+      });
+    },
+    [notification],
+  );
 
   return useCallback(() => {
     const doc = hist.current.present;
@@ -84,8 +119,7 @@ export function useArrange({
       )
         return;
       last.current = null;
-      notification.info({
-        key: KEY,
+      show("info", {
         message: t("canvas.arrange.already"),
         actions: null,
       });
@@ -112,28 +146,39 @@ export function useArrange({
       const step = tidyStep(hist.current, before, after);
       last.current = null;
       if (step === "changed")
-        notification.info({
-          key: KEY,
+        show("info", {
           message: t("canvas.arrange.changedSince"),
           actions: null,
         });
       else {
+        window.clearInterval(timer.current);
         notification.destroy(KEY);
         if (step === "undo") undoRef.current();
       }
     };
-    notification.success({
-      key: KEY,
+    const closed = () => {
+      tidy.open = false;
+      window.clearInterval(timer.current);
+    };
+    show("success", {
       message: t("canvas.arrange.done"),
-      duration: 8,
-      onClose: () => {
-        tidy.open = false;
-      },
+      // Timed here: it must not go while the keyboard or the pointer is on it.
+      duration: 0,
+      onClose: closed,
       actions: createElement(
         Button,
         { size: "small", onClick: undoArrange },
         t("canvas.arrange.undo"),
       ),
     });
-  }, [hist, generations, ratio, size, change, glideTo, notification]);
+    let left = DONE_MS;
+    timer.current = window.setInterval(() => {
+      const el = toastEl();
+      if (el?.contains(document.activeElement) || el?.matches(":hover")) return;
+      left -= STEP_MS;
+      if (left > 0) return;
+      closed();
+      notification.destroy(KEY);
+    }, STEP_MS);
+  }, [hist, generations, ratio, size, change, glideTo, show, notification]);
 }

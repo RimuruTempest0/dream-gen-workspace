@@ -2,7 +2,7 @@
 // icon-only buttons in groups. It only draws what the page hands it and calls
 // back; the items and where the bar sits come from the pure helpers in
 // `toolbar.ts`, no canvas state lives here.
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Tooltip } from "antd";
 import {
@@ -33,6 +33,7 @@ import {
   type ToolbarState,
 } from "./toolbar";
 import { useElementWidth } from "./useElementWidth";
+import { useTabbed } from "./useTabbed";
 
 export type CanvasToolbarProps = {
   pointerMode: PointerMode;
@@ -150,6 +151,19 @@ export function CanvasToolbar({
   const trackRef = useRef<HTMLDivElement>(null);
   const contentWidth = useElementWidth(trackRef, 2);
 
+  // Which button's tooltip is open: under the pointer, or under the keyboard
+  // after Tab (not whenever focus comes back to a button, where it would lie
+  // over other things).
+  const [tipFor, setTipFor] = useState<ToolbarButtonId | null>(null);
+  const tabbed = useTabbed();
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setTipFor(null);
+    };
+    document.addEventListener("keydown", close, true);
+    return () => document.removeEventListener("keydown", close, true);
+  }, []);
+
   const layout = toolbarLayout({ stageWidth, contentWidth, zoomWidth });
   const style: CSSProperties | undefined = layout
     ? { left: layout.left, width: layout.width, transform: "none" }
@@ -196,8 +210,10 @@ export function CanvasToolbar({
         key={item.id}
         title={tip}
         placement="top"
-        // On focus too: a keyboard user reads why a button is off.
-        trigger={["hover", "focus"]}
+        open={tipFor === item.id}
+        onOpenChange={(open) =>
+          setTipFor((now) => (open ? item.id : now === item.id ? null : now))
+        }
         mouseEnterDelay={0.2}
         mouseLeaveDelay={0}
       >
@@ -216,6 +232,12 @@ export function CanvasToolbar({
           aria-pressed={item.pressed}
           aria-keyshortcuts={item.shortcut ? ariaKey(item.shortcut) : undefined}
           {...view.data?.(item)}
+          // A keyboard user reads here why a button is off.
+          onFocus={(e) => {
+            if (tabbed.current && e.currentTarget.matches(":focus-visible"))
+              setTipFor(item.id);
+          }}
+          onBlur={() => setTipFor((now) => (now === item.id ? null : now))}
           onClick={() => {
             if (item.enabled) onAction(item.id);
           }}

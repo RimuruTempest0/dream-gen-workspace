@@ -444,4 +444,88 @@ test("off on an empty canvas, and the keyboard can read why", async () => {
       .locator(".ant-tooltip:not(.ant-tooltip-hidden)")
       .filter({ hasText: "画布上还没有卡片" }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tooltips()).toHaveCount(0);
+});
+
+const tooltips = () =>
+  page.locator(".ant-tooltip:not(.ant-tooltip-hidden):visible");
+const stageHasFocus = () =>
+  page.evaluate(
+    () => !!document.activeElement?.classList.contains("canvas-stage"),
+  );
+
+test("撤销 by mouse leaves the focus on the stage", async () => {
+  const { before } = await tidied();
+  await offer().click();
+  await expect.poll(places).toEqual(before);
+  await expect.poll(stageHasFocus).toBe(true);
+});
+
+test("a second tidy with the toast open: its 撤销 takes back only that one", async () => {
+  await tidied();
+  await page.locator('[data-card="loose"]').click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.waitForTimeout(1200);
+  const nudged = await places();
+  await tidy().click();
+  await expect.poll(places).not.toEqual(nudged);
+  await expect(done()).toHaveCount(1);
+  await offer().click();
+  await expect.poll(places).toEqual(nudged);
+  await expect(done()).toHaveCount(0);
+});
+
+test("the toast stays while the keyboard is on it, and closing it keeps the focus", async () => {
+  await tidied();
+  await page.mouse.move(2, 2);
+  await offer().focus();
+  await page.waitForTimeout(9500);
+  await expect(done()).toBeVisible();
+  // Enter on ×: the focus goes to 整理画布, not nowhere.
+  await done().locator(".ant-notification-notice-close").focus();
+  await page.keyboard.press("Enter");
+  await expect(done()).toHaveCount(0);
+  await expect(tidy()).toBeFocused();
+  // Left alone it goes by itself.
+  await tidied();
+  await page.mouse.move(2, 2);
+  await expect(done()).toHaveCount(0, { timeout: 12000 });
+});
+
+test("Ctrl+Z works from inside the toast, and the focus is kept", async () => {
+  const { before } = await tidied();
+  await offer().focus();
+  await page.keyboard.press("Control+z");
+  await expect.poll(places).toEqual(before);
+  await expect(done()).toHaveCount(0);
+  await expect(tidy()).toBeFocused();
+});
+
+test("no tooltip when a closed window hands the focus back", async () => {
+  await restore();
+  await toolbar().getByRole("button", { name: "生成设置" }).click();
+  const dialog = page.locator(".ant-modal-wrap:visible");
+  await expect(dialog).toHaveCount(1);
+  await dialog.locator(".ant-modal-close").click();
+  await expect(dialog).toHaveCount(0);
+  await page.mouse.move(2, 2);
+  await page.waitForTimeout(800);
+  await expect(tooltips()).toHaveCount(0);
+});
+
+test("the replayed 新手指引 focuses 添加文字稿 without opening its tooltip", async () => {
+  await restore();
+  // With the keyboard all the way: the case where focus looks like the user's.
+  await page.getByRole("button", { name: "操作提示" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "重新开始新手指引" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".canvas-tour")).toBeVisible();
+  await expect(page.locator('[data-onboarding="add-script"]')).toBeFocused();
+  await page.waitForTimeout(800);
+  await expect(tooltips()).toHaveCount(0);
+  await page.locator(".canvas-tour-head button").click();
+  await expect(page.locator(".canvas-tour")).toHaveCount(0);
 });
