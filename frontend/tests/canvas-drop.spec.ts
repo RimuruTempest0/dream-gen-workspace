@@ -267,10 +267,7 @@ test("outside the canvas, or with a window open over it, nothing happens and the
   };
   for (const selector of [".canvas-toolbar", ".canvas-bar", ".rail"])
     await outside(selector);
-  await page
-    .getByRole("button", { name: /从素材库/ })
-    .first()
-    .click();
+  await page.locator('[data-onboarding="entry-images"]').click();
   await expect(page.getByRole("dialog")).toBeVisible();
   const at = await stagePoint(40, 40);
   await dropAt(at, ["p0"]);
@@ -293,12 +290,14 @@ test("a full canvas takes none of them and says so", async () => {
   }));
   await arrange({ x: 0, y: 0, k: 1 }, many);
   await dropAt(await stagePoint(300, 200), ["p0", "p1"]);
-  await expect(notice()).toContainText(`一块画布最多放 ${MAX_CARDS} 张卡片`);
+  await expect(notice()).toContainText(
+    `一块画布最多放 ${MAX_CARDS.toLocaleString("zh-CN")} 张卡片`,
+  );
   await page.waitForTimeout(800);
   expect((await saved()).length).toBe(MAX_CARDS - 1);
 });
 
-test("during the 新手指引 it works as the import button does", async () => {
+test("during the 新手指引 a picture ends the walk, as the import button does", async () => {
   await page.goto("http://wails.localhost/");
   await page.waitForFunction(() => !!window.go?.main?.App);
   await go("SetOnboardingEnabled", true);
@@ -310,7 +309,8 @@ test("during the 新手指引 it works as the import button does", async () => {
   await expect(page.locator(".canvas-tour")).toBeVisible();
   await dropAt(await stagePoint(60, 60), ["p0"]);
   await expect(cards()).toHaveCount(1);
-  await expect(page.locator(".canvas-tour")).toBeVisible();
+  // Pictures instead of a 文字稿: the walk is over (CanvasTour.tsx).
+  await expect(page.locator(".canvas-tour")).toHaveCount(0);
   await go("SetOnboardingEnabled", false);
 });
 
@@ -353,7 +353,9 @@ test("five languages: the hint fits the smallest window and passes axe", async (
             path: path.join(shots, `drop-${lang}-${mode}.png`),
           });
         }
-        await drag("dragCancel", at, ["p0"]);
+        // Out of the window again. (CDP's dragCancel alone fires no dragleave.)
+        await drag("dragOver", { x: -10, y: -10 }, ["p0"]);
+        await drag("dragCancel", { x: -10, y: -10 }, ["p0"]);
         await expect(hint()).toHaveCount(0);
       }
     }

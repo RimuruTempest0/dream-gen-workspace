@@ -639,7 +639,8 @@
     "canvas.drop.added": "已添加 {count} 张图片卡片",
     "canvas.drop.skipped": "有 {count} 个文件没有添加",
     "canvas.drop.unsupported": "{name}：只能添加 PNG、JPEG 或 WebP 图片",
-    "canvas.drop.tooLarge": "{name}：图片超过 32 MB"
+    "canvas.drop.tooLarge": "{name}：图片超过 32 MB",
+    "canvas.drop.refused": "{name}：{reason}"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -1281,7 +1282,8 @@
     "canvas.drop.added": "Image cards added: {count}",
     "canvas.drop.skipped": "Files not added: {count}",
     "canvas.drop.unsupported": "{name}: only PNG, JPEG or WebP images can be added",
-    "canvas.drop.tooLarge": "{name}: the image is larger than 32 MB"
+    "canvas.drop.tooLarge": "{name}: the image is larger than 32 MB",
+    "canvas.drop.refused": "{name}: {reason}"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1923,7 +1925,8 @@
     "canvas.drop.added": "Đã thêm {count} thẻ ảnh",
     "canvas.drop.skipped": "Chưa thêm được {count} tệp",
     "canvas.drop.unsupported": "{name}: chỉ thêm được ảnh PNG, JPEG hoặc WebP",
-    "canvas.drop.tooLarge": "{name}: ảnh lớn hơn 32 MB"
+    "canvas.drop.tooLarge": "{name}: ảnh lớn hơn 32 MB",
+    "canvas.drop.refused": "{name}: {reason}"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -2565,7 +2568,8 @@
     "canvas.drop.added": "画像カードを {count} 枚追加しました",
     "canvas.drop.skipped": "{count} 件のファイルを追加できませんでした",
     "canvas.drop.unsupported": "{name}：追加できるのは PNG、JPEG、WebP の画像だけです",
-    "canvas.drop.tooLarge": "{name}：画像が 32 MB を超えています"
+    "canvas.drop.tooLarge": "{name}：画像が 32 MB を超えています",
+    "canvas.drop.refused": "{name}：{reason}"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3207,6 +3211,7 @@
     "canvas.drop.added": "이미지 카드 {count}장을 추가했습니다",
     "canvas.drop.skipped": "파일 {count}개를 추가하지 못했습니다",
     "canvas.drop.unsupported": "{name}: PNG, JPEG, WebP 이미지만 추가할 수 있습니다",
-    "canvas.drop.tooLarge": "{name}: 이미지가 32MB를 넘습니다"
+    "canvas.drop.tooLarge": "{name}: 이미지가 32MB를 넘습니다",
+    "canvas.drop.refused": "{name}: {reason}"
   }
 }

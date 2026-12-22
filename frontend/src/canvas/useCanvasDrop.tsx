@@ -103,7 +103,12 @@ export function useCanvasDrop({
             ),
           );
         } catch (e) {
-          skipped.push(`${file.name}: ${canvasErrorText(e)}`);
+          skipped.push(
+            t("canvas.drop.refused", {
+              name: file.name,
+              reason: canvasErrorText(e),
+            }),
+          );
         }
       }
     // The page was left meanwhile: the pictures are in the library.
