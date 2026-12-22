@@ -10,6 +10,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { callsSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -78,6 +79,8 @@ async function openCanvasWithCards(cards: Record<string, unknown>[]) {
   const doc = await go<Stored>("GetCanvas", canvasID);
   await go("SaveCanvas", { ...doc, cards, links: [] });
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await callsSettled(page);
   // Same address as before is no navigation: load the saved document afresh.
   await page.reload();
   await page.waitForLoadState("networkidle");

@@ -18,6 +18,7 @@ import { clipReply, isClipRequest, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { callsSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const docs = path.resolve(import.meta.dirname, "../../docs");
@@ -896,6 +897,8 @@ test("the 下一步 line and the notes on words: the time of a picture only when
   };
   const open = async () => {
     await page.goto(`http://wails.localhost/#/canvas/${c.id}`);
+    await expect(page.locator(".canvas-stage")).toBeVisible();
+    await callsSettled(page);
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(scriptCard()).toBeVisible();
