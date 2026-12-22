@@ -152,6 +152,7 @@ import {
 } from "../canvas/useCanvasSaver";
 import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
+import { CanvasOffscreen } from "../canvas/CanvasOffscreen";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
 import {
   isCanvasModalOpen,
@@ -4631,6 +4632,16 @@ function Editor({
               })()}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
+          <CanvasOffscreen
+            cards={cards}
+            pending={generations.flatMap(openSlots)}
+            view={shown}
+            size={size}
+            moving={viewportMoving}
+            suppressed={tour !== null || conflict}
+            stage={stage}
+            onBack={glideTo}
+          />
           {!cards.length && (
             <div
               className="canvas-blank"
