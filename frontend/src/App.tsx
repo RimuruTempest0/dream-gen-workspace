@@ -248,17 +248,10 @@ export default function App() {
         }
       },
     );
-    const err = window.runtime?.EventsOn("files:error", (message: string) =>
-      notification.error({
-        message: t("shell.drop.failed"),
-        description: message,
-      }),
-    );
     return () => {
       off?.();
       close?.();
       flushCanvas?.();
-      err?.();
     };
   }, []);
   return (
