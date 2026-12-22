@@ -355,12 +355,14 @@ export function SecretInput(props: ComponentProps<typeof Input>) {
 export function useImageDownloads() {
   const actions = useActions();
   const { notification } = AntApp.useApp();
-  async function downloadAsset(id: string) {
+  /** `name`: what the save dialog offers instead of the file's own name, without its extension. */
+  async function downloadAsset(id: string, name?: string) {
     await actions.run(async () => {
       const asset = await call<Asset>("GetExportAsset", id);
+      const file = asset.path.split("/").pop() ?? "";
       const path = await call<string>(
         "ChooseExportPath",
-        asset.path.split("/").pop(),
+        name ? name + (/\.[^.]+$/.exec(file)?.[0] ?? "") : file,
       );
       if (!path) return;
       await call("ExportAssetToPath", id, path);
@@ -914,7 +916,14 @@ export function withViewTransition(update: () => void) {
   }
   doc.startViewTransition(() => flushSync(update));
 }
-export type ViewerItem = { assetID: string; label: string };
+export type ViewerItem = {
+  assetID: string;
+  label: string;
+  /** The picture's own name, when `label` is shared by several. */
+  alt?: string;
+  /** Said with the size line: which of them is shown. */
+  position?: string;
+};
 
 // The original, loaded by address while a spinner shows; it stays out of sight
 // (not removed, or it would never load) until it is complete.
@@ -1003,16 +1012,20 @@ export function ImageViewer({
     else if (index === items.length - 1 && at === next.current)
       prev.current?.focus();
   }, [index, items.length]);
+  // At actual size the picture's area scrolls: with the keyboard in it, the
+  // arrows are its own.
+  const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
+      if (actual && stage.current?.contains(document.activeElement)) return;
       if (e.key === "ArrowLeft" && index! > 0) onIndex(index! - 1);
       if (e.key === "ArrowRight" && index! < items.length - 1)
         onIndex(index! + 1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open, index, items.length, onIndex]);
+  }, [open, actual, index, items.length, onIndex]);
   return (
     <Modal
       title={
@@ -1034,25 +1047,34 @@ export function ImageViewer({
       footer={
         item && (
           <div className="viewer-footer">
-            {/* Nothing to move between when there is one image. */}
-            {items.length > 1 && (
-              <Space>
-                <Button
-                  ref={prev}
-                  disabled={index === 0}
-                  onClick={() => onIndex(index! - 1)}
-                >
-                  {t("ui.viewer.prev")}
-                </Button>
-                <Button
-                  ref={next}
-                  disabled={index === items.length - 1}
-                  onClick={() => onIndex(index! + 1)}
-                >
-                  {t("ui.viewer.next")}
-                </Button>
-              </Space>
-            )}
+            <Space wrap>
+              {/* Nothing to move between when there is one image. */}
+              {items.length > 1 && (
+                <>
+                  <Button
+                    ref={prev}
+                    disabled={index === 0}
+                    onClick={() => onIndex(index! - 1)}
+                  >
+                    {t("ui.viewer.prev")}
+                  </Button>
+                  <Button
+                    ref={next}
+                    disabled={index === items.length - 1}
+                    onClick={() => onIndex(index! + 1)}
+                  >
+                    {t("ui.viewer.next")}
+                  </Button>
+                </>
+              )}
+              <Button
+                className="viewer-actual"
+                aria-pressed={actual}
+                onClick={() => setActual((v) => !v)}
+              >
+                {t("ui.viewer.actualSize")}
+              </Button>
+            </Space>
             <Space wrap className="viewer-actions">
               {actions?.(item)}
             </Space>
@@ -1061,12 +1083,20 @@ export function ImageViewer({
       }
       className="image-viewer-modal"
     >
-      <div className={actual ? "image-viewer actual" : "image-viewer"}>
+      <div
+        ref={stage}
+        className={actual ? "image-viewer actual" : "image-viewer"}
+        // Out of the Tab order when it does not scroll, but still able to keep
+        // the keyboard if it had it.
+        tabIndex={actual ? 0 : -1}
+        role={actual ? "region" : undefined}
+        aria-label={actual ? t("ui.viewer.scroll") : undefined}
+      >
         {item && (
           <ViewerImage
             key={item.assetID}
             id={item.assetID}
-            alt={item.label || t("ui.viewer.image")}
+            alt={item.alt || item.label || t("ui.viewer.image")}
             title={t(actual ? "ui.viewer.fit" : "ui.viewer.actual")}
             onClick={() => setActual((v) => !v)}
             onSize={(w, h) => setSize({ id: item.assetID, w, h })}
@@ -1076,9 +1106,14 @@ export function ImageViewer({
       {sizeText && (
         // The line keeps its place while the next picture loads.
         <p className="hint viewer-size" role="status">
-          {item && size.id === item.assetID && size.w > 0
-            ? sizeText(size.w, size.h)
-            : "\u00a0"}
+          {[
+            item?.position,
+            item && size.id === item.assetID && size.w > 0
+              ? sizeText(size.w, size.h)
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || "\u00a0"}
         </p>
       )}
       <p className="hint">

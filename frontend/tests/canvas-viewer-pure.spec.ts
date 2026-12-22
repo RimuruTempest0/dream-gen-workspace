@@ -5,6 +5,7 @@ import {
   firstViewOf,
   picturesOf,
   savableOf,
+  saveNameOf,
   shownChosen,
 } from "../src/canvas/viewer";
 
@@ -62,6 +63,22 @@ test("a single candidate is the picture, as the card shows it", () => {
   const card = shot({ candidates: ["a"] });
   expect(savableOf(card)).toBe("a");
   expect(shownChosen(card, "a")).toBe(true);
+});
+
+test("a save from the canvas is named after the shot and the candidate", () => {
+  const two = shot({ candidates: ["a", "b"] });
+  expect(saveNameOf(two, "b", "镜头 1")).toBe("镜头 1-2");
+  expect(saveNameOf(shot({ candidates: ["a"] }), "a", "镜头 1")).toBe("镜头 1");
+  const image: CanvasCard = {
+    id: "i",
+    kind: "image",
+    x: 0,
+    y: 0,
+    w: 1,
+    h: 1,
+    assetID: "a",
+  };
+  expect(saveNameOf(image, "a", "镜头 1")).toBeUndefined();
 });
 
 test("pictures being made or failed are nothing to view", () => {

@@ -742,15 +742,29 @@
 .doc-thumbs.is-many .doc-view-large {
   top: 0;
   right: 0;
-  min-height: 18px;
-  padding: 0 3px;
-  font-size: 10px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 12px;
 }
 .viewer-size {
   margin-bottom: 0;
 }
 .canvas-viewer-choose[aria-disabled="true"] {
   cursor: default;
+}
+.canvas-viewer-choose.is-off {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.canvas-viewer-why {
+  max-width: 360px;
+  color: var(--text);
+  font-size: 12px;
+}
+.image-viewer-modal .ant-btn[aria-disabled="true"]:not(.canvas-viewer-choose) {
+  color: var(--muted);
+  cursor: progress;
 }
 @media (prefers-reduced-motion: reduce) {
   .canvas-toolbar-btn,

@@ -9,6 +9,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -338,4 +339,260 @@ test("five languages fit, and light and dark pass axe", async () => {
     await page.keyboard.press("Escape");
     await closed();
   }
+});
+
+// A 16:9 canvas with three wide candidates, and a fake AI model to cut the
+// script again while the window is open.
+const WIDE_SCRIPT = "清晨的海边，风很轻。";
+let server: http.Server;
+let wideID = "";
+let wide: { id: string; b64: string }[] = [];
+let llmDelay = 0;
+
+async function openWide() {
+  await page.goto(`${new URL(page.url()).origin}/#/canvas/${wideID}`);
+  await page.reload();
+  await expect(page.locator('[data-card="wide-1"] .doc-thumb')).toHaveCount(3);
+}
+const wideCard = () => page.locator('[data-card="wide-1"]');
+const wideThumb = (i: number) => wideCard().locator(".doc-thumb").nth(i);
+const wideView = (i: number) => wideCard().locator(".doc-view-large").nth(i);
+const title = () => page.locator(".ant-modal-title");
+
+test("three candidates on a 16:9 canvas: a click chooses, the icon opens", async () => {
+  server = http.createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      const answer = {
+        look: "暖色胶片感",
+        shots: [{ narration: WIDE_SCRIPT, visual: "海边，镜头缓缓推进" }],
+      };
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            content: [{ type: "text", text: JSON.stringify(answer) }],
+            usage: { input_tokens: 30, output_tokens: 20 },
+          }),
+        );
+      }, llmDelay);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  await go("SetAppearance", "dark");
+  await go("SaveConnection", {
+    kind: "llm",
+    name: "QA 语言模型",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/llm/v1`,
+    model: "qa-llm",
+    key: "qa-llm-key",
+  });
+  wide = await seed([
+    [2400, 1350],
+    [1600, 900],
+    [1280, 720],
+  ]);
+  const created = await go<{ id: string; revision: number }>(
+    "CreateCanvas",
+    "Viewer QA 16:9",
+  );
+  wideID = created.id;
+  await go("SaveCanvas", {
+    id: wideID,
+    name: "Viewer QA 16:9",
+    revision: created.revision,
+    ratio: "16:9",
+    viewport: { x: 30, y: 90, k: 0.8 },
+    cards: [
+      {
+        id: "script-1",
+        kind: "script",
+        x: 20,
+        y: 20,
+        w: 380,
+        h: 448,
+        text: WIDE_SCRIPT,
+        splitAt: await go("ScriptFingerprint", WIDE_SCRIPT),
+      },
+      {
+        ...shot("wide-1", 1, 430, { candidates: wide.map((a) => a.id) }),
+        h: 467,
+      },
+    ],
+    links: [],
+  });
+  await openWide();
+  // The icon keeps a 24 px square of the design and leaves the middle free.
+  await expect(wideView(0)).toHaveText("");
+  await expect(wideView(0)).toHaveAccessibleName("看大图：候选图 1");
+  await wideThumb(1).click();
+  await expect(wideThumb(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog()).toHaveCount(0);
+  await wideView(2).click();
+  await expect(title()).toHaveText("镜头 1（3 / 3）");
+  await expect(dialog().getByRole("status")).toHaveText(
+    "候选图 3 / 3 · 原图 1,280 × 720 像素",
+  );
+  await expect(dialog().locator("img")).toHaveAccessibleName(
+    "镜头 1 · 候选图 3",
+  );
+  await expect(wideThumb(1)).toHaveAttribute("aria-pressed", "true");
+  const box = (await dialog().locator("img").boundingBox())!;
+  const stage = (await dialog().locator(".image-viewer").boundingBox())!;
+  expect(box.width).toBeLessThanOrEqual(stage.width + 1);
+  expect(box.height).toBeLessThanOrEqual(stage.height + 1);
+  const a11y = await new AxeBuilder({ page })
+    .include(".image-viewer-modal")
+    .analyze();
+  expect(a11y.violations).toEqual([]);
+});
+
+test("the wheel and a drag over the open window leave the canvas where it is", async () => {
+  const layer = () =>
+    page
+      .locator(".canvas-layer")
+      .evaluate((e) => (e as HTMLElement).style.transform);
+  const before = await layer();
+  const img = (await dialog().locator("img").boundingBox())!;
+  for (const [x, y] of [
+    [img.x + img.width / 2, img.y + img.height / 2],
+    [8, 8],
+  ]) {
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 400);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -400);
+    await page.keyboard.up("Control");
+  }
+  await page.mouse.move(img.x + 20, img.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(img.x + 200, img.y + 120, { steps: 4 });
+  await page.mouse.up();
+  await expect(dialog()).toBeVisible();
+  expect(await layer()).toBe(before);
+});
+
+test("实际大小 is a button, and the enlarged picture scrolls with the arrows", async () => {
+  const toggle = dialog().getByRole("button", { name: "实际大小" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const area = dialog().getByRole("region", {
+    name: "放大的图片（方向键滚动）",
+  });
+  await area.focus();
+  await expect(area).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  await expect
+    .poll(() => area.evaluate((e) => e.scrollLeft > 0 && e.scrollTop > 0))
+    .toBe(true);
+  await page.keyboard.press("ArrowLeft");
+  await expect(title()).toHaveText("镜头 1（3 / 3）");
+  // Outside the area the arrows change the picture again.
+  await toggle.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(title()).toHaveText("镜头 1（2 / 3）");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // The click on the picture still does the same as the button.
+  await dialog().locator("img").click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await closed();
+});
+
+test("saving by keyboard keeps the keyboard in the window, and a failed write is said", async () => {
+  await wideView(0).click();
+  const save = dialog().getByRole("button", { name: "保存到电脑" });
+  await page.evaluate(() => {
+    const w = window as any;
+    w.pickerBefore = window.go!.main!.App!.ChooseExportPath;
+    window.go!.main!.App!.ChooseExportPath = (async (name: string) => {
+      w.offered = name;
+      return new Promise<string>((r) => (w.answer = r));
+    }) as never;
+  });
+  await save.focus();
+  await page.keyboard.press("Enter");
+  await expect(save).toHaveAttribute("aria-disabled", "true");
+  await expect(save).toBeFocused();
+  await page.evaluate(() => (window as any).answer(""));
+  await expect(save).not.toHaveAttribute("aria-disabled", "true");
+  await expect(save).toBeFocused();
+  // The name offered is the shot's, with the candidate's number.
+  expect(await page.evaluate(() => (window as any).offered)).toBe(
+    "镜头 1-1.png",
+  );
+  await expect(page.getByText("操作未完成")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await closed();
+  await wideView(0).click();
+  await page.evaluate(
+    (p) => {
+      window.go!.main!.App!.ChooseExportPath = async () => p;
+    },
+    path.join(output, "missing-folder", "x.png"),
+  );
+  await save.click();
+  await expect(page.getByText("操作未完成", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.go!.main!.App!.ChooseExportPath = (window as any).pickerBefore;
+  });
+  // The keyboard is still in the window: Esc closes it.
+  await expect(save).toBeFocused();
+  await page.keyboard.press("Escape");
+  await closed();
+  await page.locator(".ant-notification-notice-close").click();
+});
+
+test("the window's own words fit in five languages", async () => {
+  for (const code of ["en", "vi", "ja", "ko", "zh-CN"]) {
+    await go("SetInterfaceLanguage", code);
+    await openWide();
+    await wideView(1).click();
+    // Numbers are grouped the interface language's way.
+    await expect(dialog().getByRole("status")).toContainText(
+      /1[.,\s]?600 × 900/,
+    );
+    const clipped = await page
+      .locator(
+        ".image-viewer-modal .ant-btn, .image-viewer-modal .ant-modal-title, .image-viewer-modal p, .viewer-footer",
+      )
+      .evaluateAll((els) =>
+        els
+          .filter((e) => e.scrollWidth > e.clientWidth + 1)
+          .map((e) => e.textContent),
+      );
+    expect(clipped, code).toEqual([]);
+    await page.keyboard.press("Escape");
+    await closed();
+  }
+});
+
+test("a split that lands closes the window for good; 用这张 is off meanwhile", async () => {
+  llmDelay = 6000;
+  const script = page.locator('[data-card="script-1"]');
+  await script.getByRole("button", { name: "更多" }).click();
+  await page.getByRole("menuitem", { name: "重新拆镜头" }).click();
+  await dialog().getByRole("button", { name: "拆成镜头" }).click();
+  await expect(wideCard()).toContainText("正在重新拆镜头");
+  await closed();
+  await wideView(0).click();
+  const choose = dialog().getByRole("button", { name: "用这张" });
+  await expect(choose).toHaveAttribute("aria-disabled", "true");
+  await expect(choose).toHaveAccessibleDescription(/正在重新拆镜头/);
+  await expect(dialog()).toContainText("这个镜头会被换掉");
+  await choose.click({ force: true });
+  await expect(dialog().getByRole("button", { name: "已挑中" })).toHaveCount(0);
+  // The shot goes: the window closes, the keyboard goes to the canvas.
+  await expect(wideCard()).toHaveCount(0, { timeout: 20000 });
+  await closed();
+  await expect(page.locator(".canvas-stage")).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(wideCard()).toHaveCount(1);
+  await expect(dialog()).toHaveCount(0);
+  llmDelay = 0;
+  server.closeAllConnections?.();
+  await new Promise<void>((r) => server.close(() => r()));
 });

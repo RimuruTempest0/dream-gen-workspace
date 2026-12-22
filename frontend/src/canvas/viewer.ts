@@ -27,6 +27,23 @@ export function savableOf(card: CanvasCard): string {
   return firstViewOf(card);
 }
 
+/**
+ * The name a save from the canvas offers, without extension: a shot's own
+ * title, with the candidate's number when there are several. None for an image
+ * card, which has no title: its file keeps its name.
+ */
+export function saveNameOf(
+  card: CanvasCard,
+  assetID: string,
+  shotTitle: string,
+): string | undefined {
+  if (card.kind !== "shot") return undefined;
+  const all = picturesOf(card);
+  return all.length > 1
+    ? `${shotTitle}-${all.indexOf(assetID) + 1}`
+    : shotTitle;
+}
+
 /** Whether the card marks this picture as the chosen one. */
 export function shownChosen(card: CanvasShotCard, assetID: string) {
   return !needsPick(card) && chosenOf(card) === assetID;

@@ -22,6 +22,7 @@ import {
   CheckOutlined,
   DownOutlined,
   EditOutlined,
+  ExpandOutlined,
   LoadingOutlined,
   PictureOutlined,
   PlayCircleOutlined,
@@ -855,10 +856,19 @@ export const ShotDoc = memo(function ShotDoc({
                 type="button"
                 className="doc-view-large"
                 aria-label={t("canvas.viewer.viewNth", { n: i + 1 })}
+                // Three or more to a shot are small: an icon leaves most of the
+                // picture for choosing.
+                title={
+                  candidates.length > 2 ? t("canvas.viewer.view") : undefined
+                }
                 tabIndex={tab}
                 onClick={(e) => ops.view(card.id, id, e.currentTarget)}
               >
-                {t("canvas.viewer.view")}
+                {candidates.length > 2 ? (
+                  <ExpandOutlined aria-hidden="true" />
+                ) : (
+                  t("canvas.viewer.view")
+                )}
               </button>
             </div>
           ))}
