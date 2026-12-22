@@ -1,7 +1,14 @@
 // 整理画布 (0.9.16): the layout rule, without a browser.
 import { expect, test } from "@playwright/test";
 import type { CanvasCard, CanvasLink } from "../src/api";
-import { arrangeCards } from "../src/canvas/arrange";
+import { arrangeCards, tidyStep } from "../src/canvas/arrange";
+import {
+  commit,
+  mapAll,
+  redo,
+  startHistory,
+  undo,
+} from "../src/canvas/history";
 import { intersects, type Rect } from "../src/canvas/geometry";
 import { isCenterInGroup } from "../src/canvas/group";
 import { applySplit } from "../src/canvas/script";
@@ -281,4 +288,132 @@ test("many cards: a second run still moves nothing", () => {
     const out = arrangeCards(cards, links) ?? cards;
     expect(arrangeCards(out, links)).toBeNull();
   }
+});
+
+test("fractional positions: a second run moves nothing, and a card on a group's edge stays in it", () => {
+  const { cards, links } = messy();
+  for (const shift of [0.001, 0.25, 0.499, 0.5, 0.501, 0.75, 0.999]) {
+    const odd = cards.map((c, i) => ({
+      ...c,
+      x: c.x + shift * ((i % 3) - 1),
+      y: c.y + shift * ((i % 5) - 2) * 0.5,
+    }));
+    const once = arrangeCards(odd, links) ?? odd;
+    expect(arrangeCards(once, links), String(shift)).toBeNull();
+  }
+  // The card's centre is exactly on the group's right and bottom edges.
+  const edge = [
+    img("loose", 0.3, 0.7),
+    group("g", 1000.1, 1000.2, 480, 360),
+    img("on", 1380.1, 1285.2),
+  ];
+  const out = arrangeCards(edge, [])!;
+  const c = byID(out);
+  expect(isCenterInGroup(c.get("on")!, c.get("g")!)).toBe(true);
+  for (const [i, card] of out.entries()) {
+    expect(Number.isInteger(Math.round((card.x - edge[i].x) * 1e6) / 1e6)).toBe(
+      true,
+    );
+  }
+  expect(arrangeCards(out, [])).toBeNull();
+});
+
+test("a script not split yet keeps its room inside a group too", () => {
+  const cards = [
+    group("g", 0, 0, 900, 700),
+    script("s1", 40, 60),
+    img("in", 500, 100),
+    img("loose", 2000, 0),
+  ];
+  const out = arrangeCards(cards, [])!;
+  const c = byID(out);
+  // Its split puts the shots right of it, past the group: the loose image
+  // goes below that place, not just below the group.
+  expect(c.get("loose")!.y).toBeGreaterThan(c.get("g")!.y + 700 + 600);
+  expect(arrangeCards(out, [])).toBeNull();
+});
+
+test("thousands of scripts stay where the program can save them", () => {
+  const cards = Array.from({ length: 2000 }, (_, i) =>
+    script(`s${i}`, (i % 50) * 400, 999_000 - Math.floor(i / 50) * 10),
+  );
+  const out = arrangeCards(cards, [])!;
+  for (const c of out) {
+    expect(Math.abs(c.x)).toBeLessThanOrEqual(1_000_000);
+    expect(Math.abs(c.y)).toBeLessThanOrEqual(1_000_000);
+  }
+  const rows = [...out].sort((a, b) => a.y - b.y || a.x - b.x);
+  for (let i = 0; i < rows.length; i++)
+    for (let j = i + 1; j < rows.length && rows[j].y < rows[i].y + 448; j++)
+      expect(intersects(rows[i], rows[j])).toBe(false);
+  expect(arrangeCards(out, [])).toBeNull();
+});
+
+test("tall loose images widen their rows instead of running off the canvas", () => {
+  const cards = Array.from({ length: 600 }, (_, i) =>
+    img(`i${i}`, (i % 20) * 10, i, 6000, 8000),
+  );
+  const out = arrangeCards(cards, [])!;
+  for (const c of out) expect(Math.abs(c.y)).toBeLessThanOrEqual(1_000_000);
+  expect(arrangeCards(out, [])).toBeNull();
+});
+
+test("the largest canvases are tidied well inside a second", () => {
+  const timed = (name: string, cards: CanvasCard[], links: CanvasLink[]) => {
+    const start = performance.now();
+    arrangeCards(cards, links);
+    const ms = performance.now() - start;
+    console.log(`arrange ${name}: ${Math.round(ms)} ms`);
+    expect(ms, name).toBeLessThan(1000);
+  };
+  const scripts = (n: number) =>
+    Array.from({ length: n }, (_, i) => script(`s${i}`, i % 40, i));
+  timed("1000 scripts", scripts(1000), []);
+  timed("2000 scripts", scripts(2000), []);
+  const cards = scripts(100);
+  const links: CanvasLink[] = [];
+  for (let i = 0; i < 900; i++) {
+    cards.push(shot(`h${i}`, `s${i % 100}`, Math.floor(i / 100) + 1, i, i));
+    cards.push(img(`i${i}`, i * 3, i * 7));
+    for (let j = 0; j < 4; j++)
+      links.push(link(`i${i}`, `h${(i + j * 7) % 900}`));
+  }
+  timed("100 scripts, 900 shots, 900 images, 3600 links", cards, links);
+  const groups = Array.from({ length: 1000 }, (_, i) =>
+    group(`g${i}`, (i % 30) * 600, Math.floor(i / 30) * 500),
+  );
+  for (let i = 0; i < 1000; i++)
+    groups.push(
+      img(`m${i}`, (i % 30) * 600 + 20, Math.floor(i / 30) * 500 + 60),
+    );
+  timed("1000 groups, 1000 images", groups, []);
+});
+
+test("the toast's 撤销: still the last step, undone already, or changed since", () => {
+  const { cards, links } = messy();
+  const tidied = arrangeCards(cards, links)!;
+  const after = tidied.filter((c, i) => c !== cards[i]);
+  const ids = new Set(after.map((c) => c.id));
+  const before = cards.filter((c) => ids.has(c.id));
+  const start = startHistory({ cards, links });
+  const tidy = commit(start, { cards: tidied, links });
+  const step = (h: typeof tidy) => tidyStep(h, before, after);
+  expect(step(tidy)).toBe("undo");
+  // Ctrl+Z or the toolbar took it back; redo brings it, and the offer, back.
+  expect(step(undo(tidy))).toBe("undone");
+  expect(step(redo(undo(tidy)))).toBe("undo");
+  // Something else was done since.
+  const later = commit(tidy, { cards: tidied.slice(1), links });
+  expect(step(later)).toBe("changed");
+  expect(step(undo(later))).toBe("undo");
+
+  // A picture arrives: it is in every step, so 撤销 keeps it and moves the rest.
+  const arrived = mapAll(tidy, (d) => ({
+    ...d,
+    cards: [...d.cards, img("new", 5000, 5000)],
+  }));
+  expect(step(arrived)).toBe("undo");
+  const back = undo(arrived).present.cards;
+  expect(back.slice(0, -1)).toEqual(cards);
+  expect(back.at(-1)).toEqual(img("new", 5000, 5000));
 });

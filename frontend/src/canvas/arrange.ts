@@ -11,31 +11,52 @@
 //
 // The result depends only on sizes, links, shot order and the reading order of
 // the cards, all of which the layout keeps, so a second run changes nothing.
-import type { CanvasCard, CanvasLink, CanvasScriptCard } from "../api";
+import type {
+  CanvasCard,
+  CanvasLink,
+  CanvasScriptCard,
+  CanvasShotCard,
+} from "../api";
 import { boundsOf, GAP, slideDown, type Rect, type Size } from "./geometry";
 import { isCenterInGroup, isGroupCard, membersOfGroup } from "./group";
 import {
   FILM_GAP,
-  filmCardOf,
+  isFilm,
   isScript,
+  isShot,
   SCRIPT_GAP,
   SCRIPT_SIZE,
   scriptFootprint,
   scriptRoom,
   SHOT_GAP,
   SHOTS_PER_ROW,
-  shotsOf,
 } from "./script";
+import type { History } from "./history";
 
 /** What moves together: one card, or a 分组 with its cards. */
 type Unit = Size & { cards: CanvasCard[]; box: Rect };
 type Put = { unit: Unit; x: number; y: number };
 type Layout = Size & { puts: Put[] };
 
-/** Top to bottom, then left to right. */
+/** The program refuses to save a card further out (internal/core/canvas.go). */
+const LIMIT = 1_000_000;
+/** How tall the blocks, or the loose cards, may get before rows widen. */
+const TALL = 900_000;
+
+/**
+ * Top to bottom, then left to right. Cards of a tidied row may be half a unit
+ * apart in height, so that much counts as level.
+ */
 function reading(a: Rect, b: Rect) {
-  return Math.round(a.y) - Math.round(b.y) || Math.round(a.x) - Math.round(b.x);
+  const down = a.y - b.y;
+  return Math.abs(down) > 1.01 ? down : a.x - b.x;
 }
+
+/**
+ * The offset to a place, in whole units, so a card and the 分组 around it move
+ * by exactly the same amount. Within half a unit is in place already.
+ */
+const offset = (d: number) => (Math.abs(d) <= 0.501 ? 0 : Math.round(d));
 
 /** The unit of every card, by card id. Groups that share a card are one unit. */
 function unitsOf(cards: CanvasCard[]) {
@@ -77,25 +98,38 @@ function unitsOf(cards: CanvasCard[]) {
   return units;
 }
 
-/** Units in rows, their tops level, no row wider than `maxRow` (one unit may be). */
-function flow(units: Unit[], maxRow: number): Layout {
-  const puts: Put[] = [];
+/** Items in rows, their tops level, no row wider than `maxRow` (one item may be). */
+function flow<T extends Size>(items: T[], maxRow: number) {
+  const puts: { item: T; x: number; y: number }[] = [];
   let x = 0;
   let y = 0;
   let rowH = 0;
   let w = 0;
-  for (const unit of units) {
-    if (x > 0 && x + unit.w > maxRow) {
+  for (const item of items) {
+    if (x > 0 && x + item.w > maxRow) {
       y += rowH + GAP;
       x = 0;
       rowH = 0;
     }
-    puts.push({ unit, x, y });
-    w = Math.max(w, x + unit.w);
-    x += unit.w + GAP;
-    rowH = Math.max(rowH, unit.h);
+    puts.push({ item, x, y });
+    w = Math.max(w, x + item.w);
+    x += item.w + GAP;
+    rowH = Math.max(rowH, item.h);
   }
   return { puts, w, h: puts.length ? y + rowH : 0 };
+}
+
+/**
+ * The same, with the rows widened as far as it takes to stay inside the canvas
+ * (thousands of cards). Rows, not columns: the reading order stays.
+ */
+function fit<T extends Size>(items: T[], maxRow: number) {
+  let out = flow(items, maxRow);
+  for (let wide = Math.max(maxRow, 1024); out.h > TALL && wide < LIMIT; ) {
+    wide *= 2;
+    out = flow(items, wide);
+  }
+  return out;
 }
 
 const shifted = (puts: Put[], dx: number, dy: number) =>
@@ -134,10 +168,19 @@ export function arrangeCards(
   };
   const left = new Map<CanvasScriptCard, Unit>();
   for (const s of scripts) if (claim(unitOf(s))) left.set(s, unitOf(s));
-  const blocks = scripts.map((script) => {
-    const shots = shotsOf(cards, script.id);
+  const shotsBy = new Map<string, CanvasShotCard[]>();
+  for (const c of cards.filter(isShot)) {
+    const list = shotsBy.get(c.scriptID);
+    if (list) list.push(c);
+    else shotsBy.set(c.scriptID, [c]);
+  }
+  const filmBy = new Map(cards.filter(isFilm).map((c) => [c.scriptID, c]));
+  const owned = scripts.map((script) => {
+    const shots = (shotsBy.get(script.id) ?? []).sort(
+      (a, b) => a.order - b.order,
+    );
     const cells = shots.map(unitOf).filter(claim);
-    const film = filmCardOf(cards, script.id);
+    const film = filmBy.get(script.id);
     return {
       script,
       split: shots.length > 0,
@@ -157,24 +200,39 @@ export function arrangeCards(
       (a, b) =>
         reading(a.box, b.box) || a.cards[0].id.localeCompare(b.cards[0].id),
     );
+  // Looked up by the card a link ends at: thousands of links stay quick.
+  const imageAt = new Map(images.map((u, i) => [u.cards[0].id, i]));
+  const linkedTo = new Map<string, number[]>();
+  for (const l of links) {
+    const i = imageAt.get(l.from);
+    if (i === undefined) continue;
+    const list = linkedTo.get(l.to);
+    if (list) list.push(i);
+    else linkedTo.set(l.to, [i]);
+  }
   const withRefs = (unit: Unit): Layout => {
-    const ids = new Set(unit.cards.map((c) => c.id));
-    const refs = images.filter(
-      (u) =>
-        links.some((l) => l.from === u.cards[0].id && ids.has(l.to)) &&
-        claim(u),
-    );
+    const refs = unit.cards
+      .flatMap((c) => linkedTo.get(c.id) ?? [])
+      .sort((a, b) => a - b)
+      .map((i) => images[i])
+      .filter(claim);
     const under = flow(refs, unit.w);
     return {
-      puts: [{ unit, x: 0, y: 0 }, ...shifted(under.puts, 0, unit.h + GAP)],
+      puts: [
+        { unit, x: 0, y: 0 },
+        ...under.puts.map((p) => ({
+          unit: p.item,
+          x: p.x,
+          y: unit.h + GAP + p.y,
+        })),
+      ],
       w: Math.max(unit.w, under.w),
       h: unit.h + (refs.length ? GAP + under.h : 0),
     };
   };
 
-  const puts: Put[] = [];
-  const placed: Rect[] = [];
-  for (const block of blocks) {
+  const blocks: Layout[] = [];
+  for (const block of owned) {
     if (!block.left && !block.cells.length && !block.film) continue;
     const own: Put[] = [];
     const head = block.left && withRefs(block.left);
@@ -209,16 +267,38 @@ export function arrangeCards(
       w = Math.max(w, x + film.w);
       h = Math.max(h, film.h);
     }
-    // A script not split yet keeps the room its shots will need.
-    if (!block.split && block.left?.cards.length === 1) {
-      const room = scriptRoom(block.script, ratio);
-      w = Math.max(w, room.w);
-      h = Math.max(h, room.h);
+    // A script not split yet keeps the room its shots will need: where its
+    // split would put them, which in a 分组 is past the group's other cards.
+    if (!block.split && head && block.left?.cards.includes(block.script)) {
+      const { script, left: unit } = block;
+      const x = script.x - unit.box.x;
+      const y = script.y - unit.box.y;
+      const room = scriptRoom(script, ratio);
+      const want = {
+        x: x + script.w + SCRIPT_GAP,
+        y,
+        w: room.w - script.w - SCRIPT_GAP,
+        h: room.h,
+      };
+      const taken = [
+        ...unit.cards
+          .filter((c) => c !== script)
+          .map((c) => ({ ...c, x: c.x - unit.box.x, y: c.y - unit.box.y })),
+        ...head.puts
+          .slice(1)
+          .map((p) => ({ x: p.x, y: p.y, w: p.unit.w, h: p.unit.h })),
+      ];
+      const at = slideDown(want, taken);
+      w = Math.max(w, Math.ceil(at.x + want.w - 0.01));
+      h = Math.max(h, Math.ceil(at.y + want.h - 0.01));
     }
-    const at = slideDown({ x: 0, y: 0, w, h }, placed);
-    placed.push({ ...at, w, h });
-    puts.push(...shifted(own, at.x, at.y));
+    blocks.push({ puts: own, w, h });
   }
+  // One block to a row, in the order of the scripts.
+  const stacked = fit(blocks, 0);
+  const puts: Put[] = stacked.puts.flatMap((p) =>
+    shifted(p.item.puts, p.x, p.y),
+  );
 
   const rest = [...new Set(units.values())]
     .filter((u) => !used.has(u))
@@ -226,27 +306,62 @@ export function arrangeCards(
       (a, b) =>
         reading(a.box, b.box) || a.cards[0].id.localeCompare(b.cards[0].id),
     );
-  const below = placed.length
-    ? Math.max(...placed.map((r) => r.y + r.h)) + GAP
-    : 0;
-  puts.push(...shifted(flow(rest, scriptFootprint(ratio).w).puts, 0, below));
+  const loose = fit(rest, scriptFootprint(ratio).w);
+  const below = blocks.length ? stacked.h + GAP : 0;
+  for (const p of loose.puts)
+    puts.push({ unit: p.item, x: p.x, y: below + p.y });
 
-  // The layout starts where the cards start now, so the canvas does not drift.
+  // The layout starts where the cards start now, so the canvas does not drift:
+  // counted from the first unit, so a second run finds the very same start.
   const now = boundsOf(cards)!;
+  const first = puts[0].unit.box;
   const size = boundsOf(
     puts.map((p) => ({ x: p.x, y: p.y, w: p.unit.w, h: p.unit.h })),
   )!;
-  const at = slideDown({ x: now.x, y: now.y, w: size.w, h: size.h }, keepClear);
+  const clear = slideDown(
+    {
+      x: first.x + offset(now.x - first.x),
+      y: first.y + offset(now.y - first.y),
+      w: size.w,
+      h: size.h,
+    },
+    keepClear,
+  );
+  const inside = (v: number, long: number) =>
+    Math.max(-LIMIT, Math.min(v, LIMIT - long));
+  const at = { x: inside(clear.x, size.w), y: inside(clear.y, size.h) };
 
   const moved = new Map<string, CanvasCard>();
   for (const p of puts) {
-    let dx = at.x + p.x - p.unit.box.x;
-    let dy = at.y + p.y - p.unit.box.y;
-    if (Math.abs(dx) < 0.01) dx = 0;
-    if (Math.abs(dy) < 0.01) dy = 0;
+    const dx = offset(at.x + p.x - p.unit.box.x);
+    const dy = offset(at.y + p.y - p.unit.box.y);
     if (dx || dy)
       for (const c of p.unit.cards)
         moved.set(c.id, { ...c, x: c.x + dx, y: c.y + dy });
   }
   return moved.size ? cards.map((c) => moved.get(c.id) ?? c) : null;
+}
+
+/**
+ * Where the tidy step stands, for the toast that offers to take it back: still
+ * the last step ("undo"), taken back already ("undone"), or followed by other
+ * changes ("changed"). `before` and `after` are the cards that moved.
+ */
+export function tidyStep(
+  history: History,
+  before: CanvasCard[],
+  after: CanvasCard[],
+): "undo" | "undone" | "changed" {
+  const at = (cards: CanvasCard[], places: CanvasCard[]) => {
+    const now = new Map(cards.map((c) => [c.id, c]));
+    return places.every((p) => {
+      const c = now.get(p.id);
+      return !!c && c.x === p.x && c.y === p.y;
+    });
+  };
+  const last = history.past[history.past.length - 1];
+  if (at(history.present.cards, before)) return "undone";
+  return last && at(history.present.cards, after) && at(last.cards, before)
+    ? "undo"
+    : "changed";
 }

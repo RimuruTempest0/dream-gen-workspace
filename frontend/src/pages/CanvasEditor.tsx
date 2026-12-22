@@ -4405,6 +4405,7 @@ function Editor({
   // 整理画布 (0.9.16).
   const arrange = useArrange({
     hist,
+    present: doc,
     generations: gensRef,
     ratio: line.ratio,
     size,
@@ -4412,8 +4413,9 @@ function Editor({
     undo: doUndo,
     glideTo,
   });
-  const arrangeBlocked =
-    editing !== null
+  const arrangeBlocked = !cards.length
+    ? "empty"
+    : editing !== null
       ? "editing"
       : cards.some((c) => c.kind === "script" && auto.api.going(c.id))
         ? "autopilot"

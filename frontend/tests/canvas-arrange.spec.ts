@@ -63,6 +63,11 @@ const undo = () => toolbar().getByRole("button", { name: "撤销", exact: true }
 const toast = (text: string) =>
   page.locator(".ant-notification-notice").filter({ hasText: text });
 
+/** Close the toast: while it offers 撤销, another press leaves it as it is. */
+async function dismiss() {
+  await page.locator(".ant-notification-notice-close").click();
+  await expect(page.locator(".ant-notification-notice")).toHaveCount(0);
+}
 async function openCanvas() {
   await page.evaluate((id) => {
     window.location.hash = `#/canvas/${id}`;
@@ -237,6 +242,8 @@ test("the keyboard tidies the canvas, and the toast's 撤销 puts every card bac
   await page.keyboard.press("Enter");
   await expect.poll(places).toEqual(before);
   await expect(toast("画布已整理好")).toHaveCount(0);
+  // The button went with the toast: the keyboard is on 整理画布.
+  await expect(tidy()).toBeFocused();
   await expect(undo()).toBeDisabled();
 });
 
@@ -247,6 +254,7 @@ test("one undo step; a tidy canvas is said to be tidy and gets no step", async (
   await expect(toast("画布已整理好")).toBeVisible();
   await expect.poll(places).not.toEqual(before);
   const tidied = await places();
+  await dismiss();
   await tidy().click();
   await expect(toast("画布已经很整齐了")).toBeVisible();
   await page.waitForTimeout(1200);
@@ -312,6 +320,7 @@ test("five languages: the button and both toasts fit", async () => {
         ),
       ).toBe(true);
       await shot(`arrange-${lang}-${text === done ? "done" : "already"}.png`);
+      await dismiss();
     }
   }
   await go("SetInterfaceLanguage", "zh-CN");
@@ -333,4 +342,100 @@ test("dark and light pass axe with the toast open", async () => {
     expect(results.violations).toEqual([]);
     await shot(`arrange-toast-${mode}.png`);
   }
+});
+
+const done = () => toast("画布已整理好");
+const offer = () => done().getByRole("button", { name: /撤\s?销/ });
+async function tidied() {
+  await restore();
+  const before = await places();
+  await tidy().click();
+  await expect(done()).toBeVisible();
+  await expect.poll(places).not.toEqual(before);
+  return { before, after: await places() };
+}
+
+test("undone elsewhere, the toast goes: toolbar undo, Ctrl+Z, and redo does not bring it back", async () => {
+  for (const how of ["button", "keys"]) {
+    const { before, after } = await tidied();
+    if (how === "button") await undo().click();
+    else {
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Control+z");
+    }
+    await expect.poll(places).toEqual(before);
+    await expect(done()).toHaveCount(0);
+    await toolbar().getByRole("button", { name: "重做" }).click();
+    await expect.poll(places).toEqual(after);
+    await expect(done()).toHaveCount(0);
+  }
+});
+
+test("a double press keeps the 撤销, and after another change it takes nothing back", async () => {
+  await restore();
+  const before = await places();
+  await tidy().dblclick();
+  await expect(offer()).toBeVisible();
+  await expect(toast("画布已经很整齐了")).toHaveCount(0);
+  await expect.poll(places).not.toEqual(before);
+  const after = await places();
+  await page.locator('[data-card="loose"]').click();
+  await page.keyboard.press("Delete");
+  await expect.poll(async () => (await stored()).cards.length).toBe(8);
+  await offer().click();
+  await expect(toast("画布之后又有改动")).toBeVisible();
+  await page.waitForTimeout(1200);
+  const left = { ...after };
+  delete left.loose;
+  expect(await places()).toEqual(left);
+});
+
+test("already tidy still brings the cards into view", async () => {
+  await tidied();
+  await dismiss();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(stage.x + 20, stage.y + 20);
+  await page.keyboard.down(" ");
+  await page.mouse.down();
+  await page.mouse.move(stage.x + 1100, stage.y + 700, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up(" ");
+  const card = page.locator('[data-card="s"]');
+  const seen = async () => {
+    if (!(await card.count())) return false;
+    const b = (await card.boundingBox())!;
+    return b.x >= stage.x && b.x + b.width <= stage.x + stage.width;
+  };
+  await expect.poll(seen).toBe(false);
+  await tidy().click();
+  await expect(toast("画布已经很整齐了")).toBeVisible();
+  await expect.poll(seen).toBe(true);
+});
+
+test("leaving the canvas takes the toast with it", async () => {
+  const { after } = await tidied();
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(page.locator(".canvas-stage")).toHaveCount(0);
+  await expect(done()).toHaveCount(0);
+  await openCanvas();
+  await expect(done()).toHaveCount(0);
+  expect(await places()).toEqual(after);
+});
+
+test("off on an empty canvas, and the keyboard can read why", async () => {
+  await restore([]);
+  const button = tidy();
+  await expect(button).toHaveAttribute("aria-disabled", "true");
+  await expect(button).toHaveAccessibleName("整理画布 — 画布上还没有卡片");
+  await page.mouse.move(2, 2);
+  await undo().focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  await expect(
+    page
+      .locator(".ant-tooltip:not(.ant-tooltip-hidden)")
+      .filter({ hasText: "画布上还没有卡片" }),
+  ).toBeVisible();
 });

@@ -27,7 +27,7 @@ export type ToolbarState = {
   /** An import or another transfer is under way. */
   busy: boolean;
   /** Why 整理画布 cannot run now (none: it can). */
-  arrangeBlocked?: "editing" | "autopilot";
+  arrangeBlocked?: "empty" | "editing" | "autopilot";
 };
 
 export type ToolbarButton = {

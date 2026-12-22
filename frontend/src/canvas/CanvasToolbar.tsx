@@ -30,6 +30,7 @@ import {
   type ToolbarButton,
   type ToolbarButtonId,
   type ToolbarItem,
+  type ToolbarState,
 } from "./toolbar";
 import { useElementWidth } from "./useElementWidth";
 
@@ -42,7 +43,7 @@ export type CanvasToolbarProps = {
   /** Selected cards a delete would take; the button shows when it is above 0. */
   deletableCount: number;
   busy: boolean;
-  arrangeBlocked?: "editing" | "autopilot";
+  arrangeBlocked?: ToolbarState["arrangeBlocked"];
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
@@ -81,7 +82,9 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   undo: plain(Undo2, "canvas.undo"),
   redo: plain(Redo2, "canvas.redo"),
   focus: plain(LocateFixed, "canvas.toolbar.focus"),
-  arrange: plain(LayoutGrid, "canvas.arrange.button"),
+  arrange: plain(LayoutGrid, "canvas.arrange.button", {
+    data: () => ({ "data-arrange": "" }),
+  }),
   import: {
     ...plain(Upload, "canvas.import"),
     icon: (i) => (i.busy ? LoaderCircle : Upload),
@@ -193,6 +196,8 @@ export function CanvasToolbar({
         key={item.id}
         title={tip}
         placement="top"
+        // On focus too: a keyboard user reads why a button is off.
+        trigger={["hover", "focus"]}
         mouseEnterDelay={0.2}
         mouseLeaveDelay={0}
       >
