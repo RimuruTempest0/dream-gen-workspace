@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   type ReactNode,
@@ -354,12 +355,14 @@ export function SecretInput(props: ComponentProps<typeof Input>) {
 export function useImageDownloads() {
   const actions = useActions();
   const { notification } = AntApp.useApp();
-  async function downloadAsset(id: string) {
+  /** `name`: what the save dialog offers instead of the file's own name, without its extension. */
+  async function downloadAsset(id: string, name?: string) {
     await actions.run(async () => {
       const asset = await call<Asset>("GetExportAsset", id);
+      const file = asset.path.split("/").pop() ?? "";
       const path = await call<string>(
         "ChooseExportPath",
-        asset.path.split("/").pop(),
+        name ? name + (/\.[^.]+$/.exec(file)?.[0] ?? "") : file,
       );
       if (!path) return;
       await call("ExportAssetToPath", id, path);
@@ -913,7 +916,14 @@ export function withViewTransition(update: () => void) {
   }
   doc.startViewTransition(() => flushSync(update));
 }
-export type ViewerItem = { assetID: string; label: string };
+export type ViewerItem = {
+  assetID: string;
+  label: string;
+  /** The picture's own name, when `label` is shared by several. */
+  alt?: string;
+  /** Said with the size line: which of them is shown. */
+  position?: string;
+};
 
 // The original, loaded by address while a spinner shows; it stays out of sight
 // (not removed, or it would never load) until it is complete.
@@ -922,11 +932,14 @@ function ViewerImage({
   alt,
   title,
   onClick,
+  onSize,
 }: {
   id: string;
   alt: string;
   title: string;
   onClick: () => void;
+  /** The real pixel size of the original, once it has loaded. */
+  onSize: (width: number, height: number) => void;
 }) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const { url, failed, retry } = useImageRetry(mediaURL(id, "full"), () =>
@@ -949,7 +962,10 @@ function ViewerImage({
           title={title}
           hidden={state === "loading"}
           decoding="async"
-          onLoad={() => setState("ready")}
+          onLoad={(e) => {
+            setState("ready");
+            onSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
+          }}
           onError={failed}
           onClick={onClick}
         />
@@ -966,27 +982,69 @@ export function ImageViewer({
   onIndex,
   onClose,
   actions,
+  sizeText,
+  getContainer,
+  afterClose,
 }: {
   items: ViewerItem[];
   index: number | null;
   onIndex: (index: number) => void;
   onClose: () => void;
   actions?: (item: ViewerItem) => ReactNode;
+  /** When given, the original's pixel size is stated under it. */
+  sizeText?: (width: number, height: number) => string;
+  getContainer?: () => HTMLElement;
+  /** After the window has gone (focus back to what opened it). */
+  afterClose?: () => void;
 }) {
   const open = index !== null && index >= 0 && index < items.length;
   const item = open ? items[index] : undefined;
   const [actual, setActual] = useState(false);
   useEffect(() => setActual(false), [item?.assetID]);
+  const [size, setSize] = useState({ id: "", w: 0, h: 0 });
+  // The line under the picture is filled once, so it is not read out twice: when
+  // the size is known, or after a wait if the picture does not load.
+  const [waited, setWaited] = useState("");
+  useEffect(() => {
+    const id = item?.assetID;
+    if (!id) return;
+    const timer = window.setTimeout(() => setWaited(id), 2000);
+    return () => {
+      window.clearTimeout(timer);
+      setWaited("");
+    };
+  }, [item?.assetID]);
+  const measured = !!item && size.id === item.assetID && size.w > 0;
+  // Previous / next going grey at an end would drop the keyboard out of the
+  // window: it moves to the other one.
+  const prev = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (index === 0 && at === prev.current) next.current?.focus();
+    else if (index === items.length - 1 && at === next.current)
+      prev.current?.focus();
+  }, [index, items.length]);
+  // At actual size the picture's area scrolls. With the keyboard in it and more
+  // picture to the sides, ← → are its own; otherwise they still change picture.
+  const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
+      const area = stage.current;
+      if (
+        actual &&
+        area?.contains(document.activeElement) &&
+        area.scrollWidth > area.clientWidth
+      )
+        return;
       if (e.key === "ArrowLeft" && index! > 0) onIndex(index! - 1);
       if (e.key === "ArrowRight" && index! < items.length - 1)
         onIndex(index! + 1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open, index, items.length, onIndex]);
+  }, [open, actual, index, items.length, onIndex]);
   return (
     <Modal
       title={
@@ -1003,26 +1061,39 @@ export function ImageViewer({
       width="min(1200px, 94vw)"
       centered
       destroyOnHidden
+      getContainer={getContainer}
+      afterClose={afterClose}
       footer={
         item && (
           <div className="viewer-footer">
-            {/* Nothing to move between when there is one image. */}
-            {items.length > 1 && (
-              <Space>
-                <Button
-                  disabled={index === 0}
-                  onClick={() => onIndex(index! - 1)}
-                >
-                  {t("ui.viewer.prev")}
-                </Button>
-                <Button
-                  disabled={index === items.length - 1}
-                  onClick={() => onIndex(index! + 1)}
-                >
-                  {t("ui.viewer.next")}
-                </Button>
-              </Space>
-            )}
+            <Space wrap>
+              {/* Nothing to move between when there is one image. */}
+              {items.length > 1 && (
+                <>
+                  <Button
+                    ref={prev}
+                    disabled={index === 0}
+                    onClick={() => onIndex(index! - 1)}
+                  >
+                    {t("ui.viewer.prev")}
+                  </Button>
+                  <Button
+                    ref={next}
+                    disabled={index === items.length - 1}
+                    onClick={() => onIndex(index! + 1)}
+                  >
+                    {t("ui.viewer.next")}
+                  </Button>
+                </>
+              )}
+              <Button
+                className="viewer-actual"
+                aria-pressed={actual}
+                onClick={() => setActual((v) => !v)}
+              >
+                {t("ui.viewer.actualSize")}
+              </Button>
+            </Space>
             <Space wrap className="viewer-actions">
               {actions?.(item)}
             </Space>
@@ -1031,17 +1102,36 @@ export function ImageViewer({
       }
       className="image-viewer-modal"
     >
-      <div className={actual ? "image-viewer actual" : "image-viewer"}>
+      <div
+        ref={stage}
+        className={actual ? "image-viewer actual" : "image-viewer"}
+        // Out of the Tab order when it does not scroll, but still able to keep
+        // the keyboard if it had it.
+        tabIndex={actual ? 0 : -1}
+        role={actual ? "region" : undefined}
+        aria-label={actual ? t("ui.viewer.scroll") : undefined}
+      >
         {item && (
           <ViewerImage
             key={item.assetID}
             id={item.assetID}
-            alt={item.label || t("ui.viewer.image")}
+            alt={item.alt || item.label || t("ui.viewer.image")}
             title={t(actual ? "ui.viewer.fit" : "ui.viewer.actual")}
             onClick={() => setActual((v) => !v)}
+            onSize={(w, h) => setSize({ id: item.assetID, w, h })}
           />
         )}
       </div>
+      {sizeText && (
+        // The line keeps its place while the next picture loads.
+        <p className="hint viewer-size" role="status">
+          {(measured || waited === item?.assetID
+            ? [item?.position, measured ? sizeText(size.w, size.h) : ""]
+                .filter(Boolean)
+                .join(" · ")
+            : "") || "\u00a0"}
+        </p>
+      )}
       <p className="hint">
         {t(items.length > 1 ? "ui.viewer.hintMany" : "ui.viewer.hint")}
       </p>
