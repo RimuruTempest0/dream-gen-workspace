@@ -351,6 +351,7 @@ test("看大图 from a card's menu; the focus comes back; a shot with no picture
       h: 320,
       visual: "海浪",
       narration: "海边。",
+      seconds: 5,
     },
   ]);
   await card("i1").click({ button: "right" });
