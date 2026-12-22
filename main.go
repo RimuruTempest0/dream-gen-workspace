@@ -135,6 +135,9 @@ func launch(root, data string) {
 			}
 			app.startup(ctx)
 			app.watchAppearance(ctx)
+			// Files dragged onto the window reach the page as they do in a browser
+			// (the webview's own drop is left on): the canvas and the workbench read
+			// them there, and frontend/src/canvas/fileDrop.ts refuses the rest.
 			runtime.OnFileDrop(ctx, func(x, y int, paths []string) {
 				items, err := app.importPaths(paths)
 				if err != nil {
@@ -145,7 +148,7 @@ func launch(root, data string) {
 				}
 			})
 		},
-		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
+		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{EnableFileDrop: true}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
 	if e != nil {
 		fatal(bootMsg("app.boot.failed", "error", e))
 	}

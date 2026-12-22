@@ -109,6 +109,7 @@ import { SelectionBar } from "../canvas/CanvasSelectionBar";
 import type { CanvasPoint } from "../canvas/addCard";
 import { useAddCards } from "../canvas/useAddCards";
 import { useCanvasClipboard } from "../canvas/useCanvasClipboard";
+import { CanvasDropHint, useCanvasDrop } from "../canvas/useCanvasDrop";
 import { useCanvasKeyboard } from "../canvas/useCanvasKeyboard";
 import { same } from "../canvas/sameSet";
 import { useCanvasPointer } from "../canvas/useCanvasPointer";
@@ -2957,29 +2958,50 @@ function Editor({
   });
 
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
-  const { gesturing, linkHint, onPointerDown, onPointerMove, endGesture } =
-    useCanvasPointer({
-      stage,
-      layer,
-      boxEl,
-      cardEls,
-      view,
-      hist,
-      live,
-      space,
-      pointerModeRef,
-      moveView,
-      glideTo,
-      glideBase,
-      stopGlide,
-      showView,
-      markDirty: saver.markDirty,
-      panned: tips.panned,
-      select,
-      change,
-      startEdit,
-      zoomToCard,
-    });
+  const {
+    gesturing,
+    linkHint,
+    onPointerDown,
+    onPointerMove,
+    endGesture,
+    canvasPointAt,
+  } = useCanvasPointer({
+    stage,
+    layer,
+    boxEl,
+    cardEls,
+    view,
+    hist,
+    live,
+    space,
+    pointerModeRef,
+    moveView,
+    glideTo,
+    glideBase,
+    stopGlide,
+    showView,
+    markDirty: saver.markDirty,
+    panned: tips.panned,
+    select,
+    change,
+    startEdit,
+    zoomToCard,
+  });
+
+  // ---- files dropped on the canvas (frontend/src/canvas/useCanvasDrop.tsx) ----
+  const drop = useCanvasDrop({
+    canvasID: initial.id,
+    live,
+    opening,
+    hist,
+    view,
+    canvasPointAt,
+    addCard,
+    warnCardsMax,
+    glideTo,
+    announce: setAnnouncement,
+    notification,
+  });
 
   const register = useCallback((id: string, el: HTMLElement | null) => {
     if (el) cardEls.current.set(id, el);
@@ -3526,6 +3548,7 @@ function Editor({
           }}
           onAuxClick={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
+          {...drop.handlers}
         >
           <div ref={layer} className="canvas-layer" style={layerStyle}>
             {visibleGroups}
@@ -3560,6 +3583,7 @@ function Editor({
             {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
+          <CanvasDropHint over={drop.over} />
           <CanvasOffscreen
             cards={cards}
             pending={generations.flatMap(openSlots)}
