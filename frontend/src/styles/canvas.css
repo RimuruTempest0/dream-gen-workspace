@@ -1722,6 +1722,39 @@
     opacity: 1;
   }
 }
+/* Lineage (文字稿 → 镜头 → 成片) of the selection: dotted rings round the cards
+   of a script and dotted arrows between them, unlike a link (straight, solid or
+   dashed). Never pressed. The zoom is a scale on .canvas-layer, outside this
+   svg, so what keeps its size on screen is divided by --k. */
+.canvas-lineage {
+  pointer-events: none;
+}
+.canvas-lineage path,
+.canvas-lineage rect {
+  fill: none;
+  stroke: var(--muted);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.canvas-lineage-line {
+  stroke-width: calc(3px / var(--k));
+  stroke-dasharray: 0 calc(7px / var(--k));
+}
+.canvas-lineage rect {
+  stroke-width: calc(2px / var(--k));
+  stroke-dasharray: 0 calc(5px / var(--k));
+}
+/* Scaled as a whole, its stroke with it; the limit is HEAD_SCALE_MAX. */
+.canvas-lineage-head {
+  stroke-width: 2px;
+  scale: min(2.4, 1 / var(--k));
+}
+@media (forced-colors: active) {
+  .canvas-lineage path,
+  .canvas-lineage rect {
+    stroke: CanvasText;
+  }
+}
 /* What an image being dragged over a script or shot says it would become. */
 .canvas-link-hint {
   position: absolute;

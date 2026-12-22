@@ -338,6 +338,28 @@ test("while a split runs neither can be changed", async () => {
   await expect(field()).toBeEnabled();
 });
 
+// The question fades and zooms in, and its text is there from the first frame:
+// colours read before it has stopped are not the ones it has.
+const opened = () =>
+  expect
+    .poll(() =>
+      dialog().evaluate((el) => {
+        const root = el.closest(".ant-modal-root")!;
+        let opacity = 1;
+        for (let e: Element | null = el; e; e = e.parentElement)
+          opacity *= Number(getComputedStyle(e).opacity);
+        return {
+          opacity,
+          // The dialog and its mask.
+          animations: root.getAnimations({ subtree: true }).length,
+          entering: root.querySelectorAll(
+            '[class*="-appear"], [class*="-enter"]',
+          ).length,
+        };
+      }),
+    )
+    .toEqual({ opacity: 1, animations: 0, entering: 0 });
+
 test("both appearances and the five languages of the question, with the accessibility check", async () => {
   await openAdjust(script());
   for (const mode of ["dark", "light"]) {
@@ -345,6 +367,7 @@ test("both appearances and the five languages of the question, with the accessib
     await reopen();
     await option("compact").click();
     await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
+    await opened();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
@@ -381,6 +404,7 @@ test("both appearances and the five languages of the question, with the accessib
     const text = await dialog().innerText();
     if (lang !== "ja") expect(text, lang).not.toMatch(han);
     expect(text).not.toMatch(/canvas\.|\{[a-z]+\}/);
+    await opened();
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
