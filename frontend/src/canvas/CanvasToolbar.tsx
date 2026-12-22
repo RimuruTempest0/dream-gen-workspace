@@ -156,9 +156,15 @@ export function CanvasToolbar({
   // over other things).
   const [tipFor, setTipFor] = useState<ToolbarButtonId | null>(null);
   const tabbed = useTabbed();
+  // The open tooltip was opened by focus: Escape then only closes it, and does
+  // not also reach the canvas (which would drop the selection).
+  const byFocus = useRef(false);
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setTipFor(null);
+      if (e.key !== "Escape") return;
+      if (byFocus.current) e.stopPropagation();
+      byFocus.current = false;
+      setTipFor(null);
     };
     document.addEventListener("keydown", close, true);
     return () => document.removeEventListener("keydown", close, true);
@@ -211,9 +217,12 @@ export function CanvasToolbar({
         title={tip}
         placement="top"
         open={tipFor === item.id}
-        onOpenChange={(open) =>
-          setTipFor((now) => (open ? item.id : now === item.id ? null : now))
-        }
+        onOpenChange={(open) => {
+          // Under the pointer, or gone: either way not the keyboard's any more.
+          if (open ? tipFor !== item.id : tipFor === item.id)
+            byFocus.current = false;
+          setTipFor((now) => (open ? item.id : now === item.id ? null : now));
+        }}
         mouseEnterDelay={0.2}
         mouseLeaveDelay={0}
       >
@@ -234,10 +243,15 @@ export function CanvasToolbar({
           {...view.data?.(item)}
           // A keyboard user reads here why a button is off.
           onFocus={(e) => {
-            if (tabbed.current && e.currentTarget.matches(":focus-visible"))
+            if (tabbed.current && e.currentTarget.matches(":focus-visible")) {
+              byFocus.current = true;
               setTipFor(item.id);
+            }
           }}
-          onBlur={() => setTipFor((now) => (now === item.id ? null : now))}
+          onBlur={() => {
+            if (tipFor === item.id) byFocus.current = false;
+            setTipFor((now) => (now === item.id ? null : now));
+          }}
           onClick={() => {
             if (item.enabled) onAction(item.id);
           }}

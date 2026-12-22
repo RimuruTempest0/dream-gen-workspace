@@ -529,3 +529,29 @@ test("the replayed 新手指引 focuses 添加文字稿 without opening its tool
   await page.locator(".canvas-tour-head button").click();
   await expect(page.locator(".canvas-tour")).toHaveCount(0);
 });
+
+test("closing the toast with the mouse leaves the focus on the stage", async () => {
+  await tidied();
+  await done().locator(".ant-notification-notice-close").click();
+  await expect(done()).toHaveCount(0);
+  await expect.poll(stageHasFocus).toBe(true);
+});
+
+test("Escape on a tooltip the keyboard opened keeps the selection", async () => {
+  await restore();
+  const selected = page.locator("[data-card].is-selected");
+  await page.locator('[data-card="loose"]').click();
+  await expect(selected).toHaveCount(1);
+  const remove = toolbar().getByRole("button", { name: "删除" });
+  await toolbar().getByRole("button").first().focus();
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press("Tab");
+    if (await remove.evaluate((el) => el === document.activeElement)) break;
+  }
+  await expect(remove).toBeFocused();
+  await page.mouse.move(2, 2);
+  await expect(tooltips()).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(tooltips()).toHaveCount(0);
+  await expect(selected).toHaveCount(1);
+});

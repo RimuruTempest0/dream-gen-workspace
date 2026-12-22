@@ -26,10 +26,18 @@ const STEP_MS = 200;
 
 const toastEl = () => document.querySelector<HTMLElement>(`.${TOAST_CLASS}`);
 
-/** The keyboard is in the toast, which is going: it goes to 整理画布. */
-function keepFocus() {
+/**
+ * The focus is in the toast, which is going. After a key it goes to 整理画布;
+ * after a pointer press to the stage, or a held Space (to pan) would press the
+ * button again.
+ */
+function keepFocus(byPointer: boolean) {
   if (toastEl()?.contains(document.activeElement))
-    document.querySelector<HTMLElement>("[data-arrange]")?.focus();
+    document
+      .querySelector<HTMLElement>(
+        byPointer ? ".canvas-stage" : "[data-arrange]",
+      )
+      ?.focus();
 }
 
 /** The last tidy that its toast can still take back. */
@@ -64,9 +72,21 @@ export function useArrange({
   // page that is gone and save that page's old canvas over the new one.
   const gone = useRef(false);
   const timer = useRef(0);
+  // What the user did last: a press of the pointer, or of a key.
+  const byPointer = useRef(false);
   useEffect(() => {
     gone.current = false;
+    const pointer = () => {
+      byPointer.current = true;
+    };
+    const key = () => {
+      byPointer.current = false;
+    };
+    document.addEventListener("pointerdown", pointer, true);
+    document.addEventListener("keydown", key, true);
     return () => {
+      document.removeEventListener("pointerdown", pointer, true);
+      document.removeEventListener("keydown", key, true);
       gone.current = true;
       window.clearInterval(timer.current);
       notification.destroy(KEY);
@@ -78,7 +98,7 @@ export function useArrange({
     if (tidy && tidyStep(hist.current, tidy.before, tidy.after) === "undone") {
       last.current = null;
       window.clearInterval(timer.current);
-      keepFocus();
+      keepFocus(byPointer.current);
       notification.destroy(KEY);
     }
   }, [present, hist, notification]);
@@ -92,7 +112,7 @@ export function useArrange({
         className: TOAST_CLASS,
         onClose: () => {
           if (gone.current) return;
-          keepFocus();
+          keepFocus(byPointer.current);
           props.onClose?.();
         },
       });

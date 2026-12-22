@@ -34,7 +34,8 @@ import {
 import type { History } from "./history";
 
 /** What moves together: one card, or a 分组 with its cards. */
-type Unit = Size & { cards: CanvasCard[]; box: Rect };
+/** `id` is the smallest card id in it. */
+type Unit = Size & { id: string; cards: CanvasCard[]; box: Rect };
 type Put = { unit: Unit; x: number; y: number };
 type Layout = Size & { puts: Put[] };
 
@@ -65,8 +66,8 @@ function inReadingOrder<T>(
   );
 }
 
-const byFirstID = (a: Unit, b: Unit) =>
-  a.cards[0].id.localeCompare(b.cards[0].id);
+/** By the smallest card id: the same however the cards are stacked (z order). */
+const byFirstID = (a: Unit, b: Unit) => a.id.localeCompare(b.id);
 
 /**
  * The offset to a place, in whole units, so a card and the 分组 around it move
@@ -108,7 +109,8 @@ function unitsOf(cards: CanvasCard[]) {
   const units = new Map<string, Unit>();
   for (const set of sets.values()) {
     const box = boundsOf(set)!;
-    const unit = { cards: set, box, w: up(box.w), h: up(box.h) };
+    const id = set.reduce((m, c) => (c.id < m ? c.id : m), set[0].id);
+    const unit = { id, cards: set, box, w: up(box.w), h: up(box.h) };
     for (const c of set) units.set(c.id, unit);
   }
   return units;
@@ -165,17 +167,26 @@ export function arrangeCards(
   if (!cards.length) return null;
   const units = unitsOf(cards);
   const unitOf = (c: CanvasCard) => units.get(c.id)!;
-  // Scripts of one 分组 in their order inside it, the units in theirs.
-  const inside = inReadingOrder(
-    cards.filter(isScript),
-    (c) => c,
-    (a, b) => a.id.localeCompare(b.id),
-  );
-  const rank = new Map(inside.map((c, i) => [c, i]));
+  // Scripts of one 分组 in their order inside it (rows found among those alone:
+  // a script outside must not join two of them into one row), the units in
+  // theirs.
+  const together = new Map<Unit, CanvasScriptCard[]>();
+  for (const c of cards.filter(isScript)) {
+    const list = together.get(unitOf(c));
+    if (list) list.push(c);
+    else together.set(unitOf(c), [c]);
+  }
+  const rank = new Map<CanvasScriptCard, number>();
+  for (const list of together.values())
+    inReadingOrder(
+      list,
+      (c) => c,
+      (a, b) => a.id.localeCompare(b.id),
+    ).forEach((c, i) => rank.set(c, i));
   const scripts = inReadingOrder(
-    inside,
+    cards.filter(isScript),
     (c) => unitOf(c).box,
-    (a, b) => rank.get(a)! - rank.get(b)!,
+    (a, b) => byFirstID(unitOf(a), unitOf(b)) || rank.get(a)! - rank.get(b)!,
   );
 
   // Who goes where: every script's own unit first, so a 分组 holding a script
@@ -291,8 +302,10 @@ export function arrangeCards(
     if (head) {
       const unit = block.left!;
       const rooms: Rect[] = [];
-      for (const script of inside) {
-        if (unitOf(script) !== unit || shotsBy.has(script.id)) continue;
+      const unsplit = scripts.filter(
+        (s) => unitOf(s) === unit && !shotsBy.has(s.id),
+      );
+      for (const script of unsplit) {
         const room = scriptRoom(script, ratio);
         const want = {
           x: script.x - unit.box.x + script.w + SCRIPT_GAP,
@@ -308,12 +321,20 @@ export function arrangeCards(
           ...own
             .filter((p) => p.unit !== unit && !p.unit.cards.includes(film!))
             .map((p) => ({ x: p.x, y: p.y, w: p.unit.w, h: p.unit.h })),
+          // As applySplit sees the others: their rooms where the scripts are,
+          // whichever of them is split first.
+          ...unsplit
+            .filter((s) => s !== script)
+            .map((s) => {
+              const r = scriptRoom(s, ratio);
+              return { ...r, x: r.x - unit.box.x, y: r.y - unit.box.y };
+            }),
           ...rooms,
         ];
         const at = slideDown(want, taken);
         rooms.push({ ...want, ...at });
-        w = Math.max(w, Math.ceil(at.x + want.w - 0.01));
-        h = Math.max(h, Math.ceil(at.y + want.h - 0.01));
+        w = Math.max(w, up(at.x + want.w));
+        h = Math.max(h, up(at.y + want.h));
       }
     }
     blocks.push({ puts: own, w, h });
@@ -341,21 +362,31 @@ export function arrangeCards(
   const size = boundsOf(
     puts.map((p) => ({ x: p.x, y: p.y, w: p.unit.w, h: p.unit.h })),
   )!;
-  const clear = slideDown(
-    {
-      x: first.x + offset(now.x - first.x),
-      y: first.y + offset(now.y - first.y),
-      w: size.w,
-      h: size.h,
-    },
-    keepClear,
-  );
+  const want = {
+    x: first.x + offset(now.x - first.x),
+    y: first.y + offset(now.y - first.y),
+    w: size.w,
+    h: size.h,
+  };
+  // A hair smaller: a layout moved just below one by a fraction of a unit less
+  // than GAP, through rounding, is clear of it on the next run too.
+  const slots = keepClear.map((r) => ({
+    x: r.x + 0.01,
+    y: r.y + 0.01,
+    w: r.w - 0.02,
+    h: r.h - 0.02,
+  }));
+  // Below the places kept clear: whole units down from the first card, never up
+  // into one. Looked at again after rounding up, which may reach a further one.
+  let down = want.y;
+  for (;;) {
+    const clear = slideDown({ ...want, y: down }, slots);
+    if (clear.y - down <= 0.005) break;
+    down = first.y + Math.ceil(clear.y - first.y - 0.005);
+  }
   const within = (v: number, long: number) =>
     Math.max(-LIMIT, Math.min(v, LIMIT - long));
-  // Below a place kept clear: whole units down from the first card, never up
-  // into it, so a second run finds itself clear already.
-  const down = first.y + Math.ceil(clear.y - first.y - 1e-6);
-  const at = { x: within(clear.x, size.w), y: within(down, size.h) };
+  const at = { x: within(want.x, size.w), y: within(down, size.h) };
 
   const moved = new Map<string, CanvasCard>();
   for (const p of puts) {

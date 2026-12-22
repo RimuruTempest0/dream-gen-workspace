@@ -477,3 +477,55 @@ test("2000 random canvases, fractional places and reserved slots: a second run m
     expect(again, `round ${round}`).toBeNull();
   }
 });
+
+test("two unsplit scripts in a group: split in either order, the shots stay above the loose row", () => {
+  const cards = [
+    group("g", 0, 0, 500, 1100),
+    script("s1", 40, 60),
+    script("s2", 40, 560),
+    img("loose", 2000, 0),
+  ];
+  const tidy = arrangeCards(cards, [])!;
+  const loose = byID(tidy).get("loose")!;
+  const job = (cardID: string) =>
+    ({
+      id: `j-${cardID}`,
+      cardID,
+      canvasID: "c1",
+      startedAt: "2026-01-01T00:00:00Z",
+      state: "done",
+      splitAt: "2026-01-01T00:00:00Z",
+      shots: [{ narration: "旁白", visual: "画面", seconds: 5 }],
+    }) as Parameters<typeof applySplit>[1];
+  for (const order of [
+    ["s1", "s2"],
+    ["s2", "s1"],
+  ]) {
+    let n = 0;
+    let doc = { cards: tidy, links: [] as CanvasLink[] };
+    for (const id of order)
+      doc = applySplit(doc, job(id), () => `${id}-shot${n++}`)!;
+    for (const c of doc.cards.filter((c) => c.kind === "shot"))
+      expect(c.y + c.h, `${order} ${c.id}`).toBeLessThanOrEqual(loose.y);
+  }
+});
+
+test("a script outside a group does not reorder the two inside it", () => {
+  const cards = [
+    group("g", -139, -611, 369, 1157),
+    script("s0", 1, 200),
+    script("s1", 0, 202),
+    script("s3", 200, 201),
+  ];
+  const out = arrangeCards(cards, []) ?? cards;
+  expect(arrangeCards(out, [])).toBeNull();
+});
+
+test("loose cards in one place are ordered by id, however they are stacked", () => {
+  const cards = [img("b", 0, 0), img("a", 0, 0)];
+  const places = (list: CanvasCard[]) => {
+    const c = byID(arrangeCards(list, [])!);
+    return ["a", "b"].map((id) => [c.get(id)!.x, c.get(id)!.y]);
+  };
+  expect(places(cards)).toEqual(places([...cards].reverse()));
+});
