@@ -1406,29 +1406,23 @@ export function addFrameCard(
     h: number;
   },
   linkID: string,
-): { doc: Doc; to?: CanvasShotCard } | null {
+): { doc: Doc; to?: CanvasShotCard; full?: CanvasShotCard } | null {
   const shot = doc.cards.find((c) => c.id === shotID);
   if (!shot || shot.kind !== "shot") return null;
   if (doc.cards.length + 1 > MAX_CARDS) return null;
   const next = nextShotOf(doc.cards, shot);
-  if (shouldAutoLinkFrame(kind, Boolean(next)) && next) {
-    return {
-      to: next,
-      doc: {
-        cards: [...doc.cards, { ...card, kind: "image" }],
-        links: [
-          ...doc.links,
-          { id: linkID, from: card.id, to: next.id, role: "reference" },
-        ],
-      },
-    };
-  }
-  return {
-    doc: {
-      cards: [...doc.cards, { ...card, kind: "image" }],
-      links: doc.links,
-    },
+  const placed: Doc = {
+    cards: [...doc.cards, { ...card, kind: "image" }],
+    links: doc.links,
   };
+  if (shouldAutoLinkFrame(kind, Boolean(next)) && next) {
+    // The same cap as every link: a full slot leaves the picture unlinked.
+    const linked = addLinks(placed, next.id, [card.id], () => linkID);
+    return linked === placed
+      ? { doc: placed, full: next }
+      : { doc: linked, to: next };
+  }
+  return { doc: placed };
 }
 
 /**

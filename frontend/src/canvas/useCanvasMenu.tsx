@@ -148,7 +148,9 @@ export function useCanvasMenu({
     if (blocked() || !addMenuItems(request.kinds).length) return false;
     // With cards selected, 分组 would wrap them and 生成图片 would take their
     // pictures: what is added from here is new, so nothing stays selected.
-    if (live.current.selected.size) select(new Set());
+    // (A linked card's menu keeps the selection: closed without a choice, the
+    // focus goes back to the handle of the card that is still selected.)
+    if (!request.linkFrom && live.current.selected.size) select(new Set());
     show({ type: "add", ...request });
     return true;
   };
@@ -336,6 +338,8 @@ export function useCanvasMenu({
     // Back first: a window that opens remembers where to return to, and a text
     // that opens for typing takes the focus after this.
     dismiss(true);
+    if (menu.type === "add" && menu.linkFrom && live.current.selected.size)
+      select(new Set());
     if (menu.type === "card") onCardAction(key as SelectionBarActionId);
     else
       addCard({ kind: key as AddKind } as NewCard, {

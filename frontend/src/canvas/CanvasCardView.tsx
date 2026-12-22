@@ -86,6 +86,13 @@ export type CardViewProps = {
   selected: boolean;
   /** Show the corner handles: this is the only selected card. */
   handles: boolean;
+  /** This is the only selected card: its link handle is in the Tab order. */
+  only?: boolean;
+  /**
+   * The card has its link handle now; "cramped": not for the pointer at this
+   * zoom (connect.ts handleCramped).
+   */
+  link?: "shown" | "cramped";
   /** The one card in the Tab order (roving tabindex); the others are reached
    *  with the arrow keys. */
   tabbable: boolean;
@@ -117,6 +124,8 @@ export const CanvasCardView = memo(function CanvasCardView({
   n,
   selected,
   handles,
+  only,
+  link,
   tabbable,
   tier,
   register,
@@ -267,7 +276,9 @@ export const CanvasCardView = memo(function CanvasCardView({
           ops={ops}
         />
       )}
-      {canLinkFrom(card) && <LinkHandle tab={selected && handles ? 0 : -1} />}
+      {link && canLinkFrom(card) && (
+        <LinkHandle tab={only ? 0 : -1} cramped={link === "cramped"} />
+      )}
       {handles &&
         corners.map((c) => (
           <span

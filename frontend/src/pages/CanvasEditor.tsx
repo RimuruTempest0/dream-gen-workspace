@@ -114,6 +114,8 @@ import { CanvasDropHint, useCanvasDrop } from "../canvas/useCanvasDrop";
 import { useCanvasKeyboard } from "../canvas/useCanvasKeyboard";
 import { useCanvasMenu } from "../canvas/useCanvasMenu";
 import { useCanvasConnect, type ConnectApi } from "../canvas/useCanvasConnect";
+import { handleCramped } from "../canvas/connect";
+import { useStageScroll } from "../canvas/useStageScroll";
 import { same } from "../canvas/sameSet";
 import { useCanvasPointer } from "../canvas/useCanvasPointer";
 import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
@@ -1009,6 +1011,7 @@ function Editor({
     warnCardsMax,
   } = useAddCards({
     announce: setAnnouncement,
+    splits: splitsRef,
     hist,
     view,
     live,
@@ -2233,6 +2236,10 @@ function Editor({
         if (!res) return warnCardsMax();
         change(res.doc);
         select(new Set([cardID]));
+        if (res.full)
+          notification.info({
+            message: t("canvas.connect.frameFull", { n: res.full.order }),
+          });
         setAnnouncement(
           res.to
             ? t("canvas.clip.lastFrameDone", { n: res.to.order })
@@ -2982,6 +2989,8 @@ function Editor({
     openMenu: useCallback((el: Element) => menuKey.current(el), []),
   });
 
+  useStageScroll(stage, view, moveView);
+
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
   const {
     gesturing,
@@ -3406,6 +3415,16 @@ function Editor({
         n={n}
         selected={selected.has(c.id)}
         handles={(selected.has(c.id) && single) || hoverId === c.id}
+        only={selected.has(c.id) && single}
+        link={
+          // The card under the pointer, the one selected card, or the
+          // keyboard's: the others have no handle at all.
+          hoverId === c.id || (selected.has(c.id) ? single : c.id === tabId)
+            ? handleCramped(c, cards, shown.k)
+              ? "cramped"
+              : "shown"
+            : undefined
+        }
         tabbable={c.id === tabId}
         tier={nextTiers.get(c.id)!}
         register={register}

@@ -116,3 +116,69 @@ export function cardUnder(
   }
   return other;
 }
+
+/** A card smaller than this on screen (either way) has no handle for the pointer. */
+const HANDLE_ROOM = 60;
+/** The handle on screen (canvas.css): this big, half on each side of the edge. */
+const HANDLE = 28;
+
+/**
+ * This card's handle is not for the pointer at this zoom: the card is too small
+ * on screen, or the handle would lie over a card beside it and take its clicks.
+ * The keyboard still has it. A card that holds the whole of this one (it lies
+ * on it) is its background, not a neighbour; so is a 分组.
+ */
+export function handleCramped(
+  card: CanvasCard,
+  cards: ReadonlyArray<CanvasCard>,
+  k: number,
+): boolean {
+  if (card.w * k < HANDLE_ROOM || card.h * k < HANDLE_ROOM) return true;
+  const half = HANDLE / 2 / k;
+  const x = card.x + card.w;
+  const y = card.y + card.h / 2;
+  return cards.some(
+    (o) =>
+      o.id !== card.id &&
+      o.kind !== "group" &&
+      o.x < x + half &&
+      o.x + o.w > x - half &&
+      o.y < y + half &&
+      o.y + o.h > y - half &&
+      !(
+        o.x <= card.x &&
+        o.y <= card.y &&
+        o.x + o.w >= x &&
+        o.y + o.h >= card.y + card.h
+      ),
+  );
+}
+
+/**
+ * Says it in a live region even when the words are the ones already there: the
+ * region is emptied first.
+ */
+export function announceAfresh(
+  announce: (words: string) => void,
+  words: string,
+) {
+  announce("");
+  window.setTimeout(() => announce(words), 100);
+}
+
+/**
+ * The card new pictures were to be linked with, judged again when they land
+ * (the library window or an import may have taken a while): gone, or a 镜头
+ * about to be replaced by a new split.
+ */
+export function sourceStanding(
+  doc: Doc,
+  linkFrom: string,
+  splitting: (scriptID: string) => boolean,
+): "gone" | "splitting" | "ok" {
+  const source = doc.cards.find((c) => c.id === linkFrom);
+  if (!source) return "gone";
+  return source.kind === "shot" && splitting(source.scriptID)
+    ? "splitting"
+    : "ok";
+}

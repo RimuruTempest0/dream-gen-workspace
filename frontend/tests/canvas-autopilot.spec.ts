@@ -1483,6 +1483,52 @@ test("a picture dropped on the canvas during a run is added and the run goes on"
   knob.imageDelay = 0;
 });
 
+test("linking a picture while it runs sends nothing of its own", async () => {
+  reset();
+  knob.imageDelay = 6000;
+  const id = await makeCanvas("连线时", { shots: 2 });
+  const now = await go<{ cards: Stored[] } & Record<string, unknown>>(
+    "GetCanvas",
+    id,
+  );
+  await go("SaveCanvas", {
+    ...now,
+    cards: [
+      ...now.cards,
+      { id: "p1", kind: "image", x: 0, y: 480, w: 200, h: 150, assetID },
+    ],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toHaveAttribute("data-auto-run", "images");
+  // All that the step sends is out before the link is made.
+  await expect.poll(() => seen.image, { timeout: 20000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  const before = { ...seen };
+  const picture = page.locator('[data-card="p1"]');
+  await picture.click();
+  const from = (await picture.locator("[data-link-handle]").boundingBox())!;
+  const to = (await scriptCard().boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await saved();
+  const links = await go<{ links: { from: string; to: string }[] }>(
+    "GetCanvas",
+    id,
+  ).then((c) => c.links);
+  expect(links).toMatchObject([{ from: "p1", to: "s1" }]);
+  await page.waitForTimeout(1000);
+  expect(seen).toEqual(before);
+  await stop().click();
+  knob.imageDelay = 0;
+});
+
 test("the page raised nothing", () => {
   expect(problems).toEqual([]);
 });

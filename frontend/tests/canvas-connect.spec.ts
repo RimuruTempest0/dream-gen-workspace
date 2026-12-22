@@ -53,6 +53,7 @@ const card = (id: string) => page.locator(`[data-card="${id}"]`);
 const handle = (id: string) => card(id).locator("[data-link-handle]");
 const mark = (id: string) => page.locator(`[data-connect="${id}"]`);
 const menu = () => page.locator(".canvas-menu");
+const tail = () => page.locator(".canvas-connect-tail");
 const items = () => menu().getByRole("menuitem");
 const notice = () => page.locator(".ant-notification-notice");
 const said = () =>
@@ -83,7 +84,13 @@ const shotCard = {
 
 /** Images i1 to i5, a 文字稿 and a 镜头, opened afresh. */
 async function reset(
-  opts: { k?: number; links?: unknown[]; many?: boolean } = {},
+  opts: {
+    k?: number;
+    links?: unknown[];
+    many?: boolean;
+    /** These cards instead of the usual ones. */
+    cards?: unknown[];
+  } = {},
 ) {
   await page.goto("http://wails.localhost/#/canvas");
   await expect(stage()).toHaveCount(0);
@@ -103,11 +110,11 @@ async function reset(
     generations: [],
     links: opts.links ?? [],
     viewport: { x: 40, y: 40, k: opts.k ?? 1 },
-    cards: [...images, script, shotCard],
+    cards: opts.cards ?? [...images, script, shotCard],
   });
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(stage()).toBeVisible();
-  await expect(cards()).toHaveCount(images.length + 2);
+  await expect(cards()).toHaveCount(opts.cards?.length ?? images.length + 2);
 }
 
 const middle = async (locator: ReturnType<typeof card>) => {
@@ -193,19 +200,29 @@ test("the handle shows on hover, selection and focus, 24 px or more at any zoom"
   // Several selected: the bar over them links, no handle on each.
   await card("i2").click({ modifiers: ["Shift"] });
   await page.mouse.move(2, 2);
-  await expect(handle("i1")).toHaveCSS("opacity", "0");
-  await expect(handle("i2")).toHaveCSS("opacity", "0");
-  for (const k of [0.3, 1, 2]) {
+  await expect(handle("i1")).toHaveCount(0);
+  await expect(handle("i2")).toHaveCount(0);
+  for (const k of [0.5, 1, 2]) {
     await reset({ k });
-    await card("i1").click({ position: { x: 10, y: 10 } });
+    await card("i1").click({ position: { x: 30, y: 24 } });
+    await page.mouse.move(2, 2);
+    await expect(handle("i1")).toHaveCSS("opacity", "1");
     const b = (await handle("i1").boundingBox())!;
     expect(b.width).toBeGreaterThanOrEqual(24);
     expect(b.height).toBeGreaterThanOrEqual(24);
     expect(b.width).toBeLessThan(32);
   }
+  // Under 60 px on screen there is none for the pointer; the keyboard has it.
   await reset({ k: 0.3 });
-  await card("i1").hover();
+  await card("i1").click({ position: { x: 30, y: 24 } });
+  await expect(handle("i1")).toHaveCSS("opacity", "0");
+  await expect(handle("i1")).toHaveCSS("pointer-events", "none");
   await shot("light-zoomed-out.png");
+  await handle("i1").focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(handle("i1")).toBeFocused();
+  await expect(handle("i1")).toHaveCSS("opacity", "1");
 });
 
 test("drag to a card: the takers are marked, the whole card takes it, one undo", async () => {
@@ -214,13 +231,13 @@ test("drag to a card: the takers are marked, the whole card takes it, one undo",
   const h = (await card("h1").boundingBox())!;
   await drag("i1", { x: h.x + h.width - 8, y: h.y + h.height - 8 });
   await expect(mark("h1")).toHaveClass(/is-target.*is-over/);
-  await expect(mark("h1")).toContainText("松开：设为参考图");
+  await expect(tail()).toHaveText("松开：设为参考图");
   await expect(mark("s1")).toHaveClass(/is-target/);
   await expect(mark("i2")).toHaveClass(/is-off/);
   await shot("light-drag-target.png");
   const other = await middle(card("i2"));
   await page.mouse.move(other.x, other.y, { steps: 4 });
-  await expect(mark("i2")).toContainText("图片只能连到文字稿或镜头");
+  await expect(tail()).toHaveText("图片只能连到文字稿或镜头");
   await shot("light-drag-not-target.png");
   // Let go there: the reason, and nothing changes.
   await page.mouse.up();
@@ -236,7 +253,7 @@ test("drag to a card: the takers are marked, the whole card takes it, one undo",
   await shot("light-linked.png");
   // Again: said to be there already.
   await drag("i1", await middle(card("h1")));
-  await expect(mark("h1")).toContainText("这两张已经连过了");
+  await expect(tail()).toHaveText("这两张已经连过了");
   await page.mouse.up();
   expect(await links()).toEqual(["i1>h1:reference"]);
   await page.keyboard.press("Control+z");
@@ -244,7 +261,7 @@ test("drag to a card: the takers are marked, the whole card takes it, one undo",
 
   // Backwards, from the script to the picture: the same link.
   await drag("s1", await middle(card("i2")));
-  await expect(mark("i2")).toContainText("松开：设为角色图");
+  await expect(tail()).toHaveText("松开：设为角色图");
   await expect(mark("h1")).toHaveClass(/is-off/);
   await page.mouse.up();
   expect(await links()).toEqual(["i2>s1:character"]);
@@ -261,7 +278,7 @@ test("a full slot refuses in words: by the handle, on blank, by Alt-drop and by 
   const words = "已满，一次最多带 4 张";
   await drag("i5", await middle(card("h1")));
   await expect(mark("h1")).toHaveClass(/is-off.*is-over/);
-  await expect(mark("h1")).toContainText(words);
+  await expect(tail()).toHaveText(words);
   await page.mouse.up();
   await expect(notice().first()).toContainText(words);
   expect((await links()).length).toBe(4);
@@ -285,6 +302,16 @@ test("a full slot refuses in words: by the handle, on blank, by Alt-drop and by 
   await card("h1").click({ position: { x: 12, y: 12 } });
   await card("i5").click({ modifiers: ["Shift"] });
   await page.getByRole("button", { name: "设为参考图" }).click();
+  expect((await links()).length).toBe(4);
+  await reset({ many: true, links: full });
+  // (Notices outlive a change of page: only a new load has none.)
+  await page.reload();
+  await expect(cards()).toHaveCount(7);
+  await expect(notice()).toHaveCount(0);
+  await card("h1").click({ position: { x: 12, y: 12 } });
+  await card("i5").click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "设为参考图" }).click();
+  await expect(notice()).toContainText(words);
   expect((await links()).length).toBe(4);
 });
 
@@ -339,6 +366,22 @@ test("let go on blank: only what can follow, made linked, as one undo step", asy
   await stage().focus();
   await page.keyboard.press("Control+z");
   await expect(cards()).toHaveCount(4);
+  expect(await links()).toEqual([]);
+
+  // The window closed without a pick: a later one from the toolbar links nothing.
+  await drag("h1", p);
+  await page.mouse.up();
+  await items().first().click();
+  await dialog.locator(".ant-modal-close").click();
+  await expect(dialog).toBeHidden();
+  await page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: "从作品添加" })
+    .click();
+  await dialog.locator(".canvas-pick").first().click();
+  await dialog.locator(".ant-modal-footer .ant-btn-primary").click();
+  await expect(cards()).toHaveCount(5);
+  expect(await links()).toEqual([]);
 });
 
 test("more pictures picked than the slot holds: the rest are added, and it says so", async () => {
@@ -389,6 +432,12 @@ test("Esc and a right press give the drag up; letting go on a bar does nothing",
   await expect(menu()).toHaveCount(1);
   await page.keyboard.press("Escape");
 
+  for (const bar of [".canvas-toolbar", ".canvas-minimap"]) {
+    await drag("i1", await middle(page.locator(bar)));
+    await expect(tail().locator("span")).toHaveCount(0);
+    await expect(page.locator(".canvas-connect-mark.is-over")).toHaveCount(0);
+    await page.mouse.up();
+  }
   await drag("i1", await middle(page.locator(".canvas-toolbar")));
   await page.mouse.up();
   await expect(menu()).toHaveCount(0);
@@ -416,11 +465,13 @@ test("the keyboard: Tab to the handle, Enter for a linked card; a press does the
   }
   await expect(handle(id)).toBeFocused();
   await expect(handle(id)).toHaveAccessibleName("从这张卡片连线");
+  await expect(handle(id)).toHaveAttribute("aria-haspopup", "menu");
   await shot("light-handle-focus.png");
   await page.keyboard.press("Enter");
   await expect(items().first()).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(handle(id)).toBeFocused();
+  await expect(card(id)).toHaveClass(/is-selected/);
   await page.keyboard.press(" ");
   await expect(items().first()).toBeFocused();
   await page.keyboard.press("Escape");
@@ -462,4 +513,228 @@ test("dark: the marks and the handle, and nothing for axe to say", async () => {
   await page.mouse.up();
   await shot("dark-menu.png");
   await page.keyboard.press("Escape");
+});
+
+const at = (id: string, x: number, y: number, n = 0, w = 220, h = 160) => ({
+  id,
+  kind: "image",
+  x,
+  y,
+  w,
+  h,
+  assetID: assets[n].id,
+});
+
+test("a picture lying on a 文字稿 stays clickable and draggable after the pointer crosses the card", async () => {
+  await go("SetAppearance", "light");
+  await page.goto("http://wails.localhost/");
+  await reset({
+    cards: [{ ...script, x: 0, y: 0 }, at("i1", 60, 280, 0, 120, 90)],
+  });
+  const big = (await card("s1").boundingBox())!;
+  await page.mouse.move(big.x + 200, big.y + 40);
+  const small = await middle(card("i1"));
+  await page.mouse.move(small.x, small.y, { steps: 8 });
+  const top = await page.evaluate(
+    ({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-card]")
+        ?.dataset.card,
+    small,
+  );
+  expect(top).toBe("i1");
+  await page.mouse.down();
+  await page.mouse.move(small.x + 60, small.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(card("i1")).toHaveClass(/is-selected/);
+  await saved();
+  expect((await stored()).cards.find((c) => c.id === "i1")!.x).toBe(120);
+});
+
+test("the handle is never in a neighbour's way; the keyboard still has it", async () => {
+  await reset({ cards: [at("i1", 0, 0), at("i2", 228, 0, 1)] });
+  await card("i1").hover({ position: { x: 100, y: 80 } });
+  await expect(handle("i1")).toHaveCSS("pointer-events", "none");
+  // The neighbour's left edge is the neighbour's.
+  const n = (await card("i2").boundingBox())!;
+  await page.mouse.click(n.x + 3, n.y + n.height / 2);
+  await expect(card("i2")).toHaveClass(/is-selected/);
+  await expect(menu()).toHaveCount(0);
+  await card("i1").click({ position: { x: 100, y: 80 } });
+  await stage().focus();
+  await handle("i1").focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(handle("i1")).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(items()).toHaveText(["添加文字稿"]);
+});
+
+test("Tab to a handle or a button past the window edge: the view moves, the stage does not scroll", async () => {
+  const scrolled = () =>
+    stage().evaluate((el) => [el.scrollLeft, el.scrollTop]);
+  const inside = async (target: ReturnType<typeof card>) => {
+    const s = (await stage().boundingBox())!;
+    const b = (await target.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(s.x + s.width + 1);
+  };
+  const tabTo = async (target: ReturnType<typeof card>) => {
+    for (let i = 0; i < 14; i++) {
+      await page.keyboard.press("Tab");
+      if (await target.evaluate((el) => el === document.activeElement)) return;
+    }
+  };
+  await reset({ cards: [at("i1", 1050, 100), at("i2", 0, 0, 1)] });
+  await card("i1").click({ position: { x: 8, y: 8 } });
+  await tabTo(handle("i1"));
+  await expect(handle("i1")).toBeFocused();
+  await expect.poll(scrolled).toEqual([0, 0]);
+  await inside(handle("i1"));
+  // A press lands where it is aimed.
+  const p = await middle(card("i2"));
+  await page.mouse.click(p.x, p.y);
+  await expect(card("i2")).toHaveClass(/is-selected/);
+
+  // Off the left side the browser cannot scroll at all: the view brings it in.
+  await reset({ cards: [at("i1", -250, 100), at("i2", 300, 0, 1)] });
+  await card("i1").click({ position: { x: 215, y: 30 } });
+  await card("i1").focus();
+  await page.keyboard.press("Tab");
+  await expect(handle("i1")).toBeFocused();
+  await expect
+    .poll(async () => (await handle("i1").boundingBox())!.x)
+    .toBeGreaterThan((await stage().boundingBox())!.x);
+
+  // A button inside a card had the same before the handle was there.
+  await reset({ cards: [script, { ...shotCard, x: 1140 }] });
+  await card("h1").click({ position: { x: 8, y: 8 } });
+  const edit = card("h1").locator(".doc-edit").first();
+  await tabTo(edit);
+  await expect(edit).toBeFocused();
+  await expect.poll(scrolled).toEqual([0, 0]);
+  await inside(edit);
+});
+
+test("the same result twice is announced twice", async () => {
+  await reset();
+  await said().evaluate((el) => {
+    const w = window as unknown as { __said: string[] };
+    w.__said = [];
+    new MutationObserver(() => w.__said.push(el.textContent ?? "")).observe(
+      el,
+      {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      },
+    );
+  });
+  const heard = () =>
+    page.evaluate(() =>
+      (window as unknown as { __said: string[] }).__said.filter(
+        (s) => s === "已连上：设为参考图",
+      ),
+    );
+  await drag("i1", await middle(card("h1")));
+  await page.mouse.up();
+  await expect.poll(async () => (await heard()).length).toBe(1);
+  await stage().focus();
+  await page.keyboard.press("Control+z");
+  await drag("i1", await middle(card("h1")));
+  await page.mouse.up();
+  await expect.poll(async () => (await heard()).length).toBe(2);
+});
+
+test("five links on one shot (made before the cap) load, can be cut, and save", async () => {
+  const five = [1, 2, 3, 4, 5].map((n) => ({
+    id: `l${n}`,
+    from: `i${n}`,
+    to: "h1",
+    role: "reference",
+  }));
+  await reset({ many: true, links: five });
+  await expect(card("h1").locator(".doc-slot-thumb")).toHaveCount(5);
+  await expect(page.locator(".canvas-link")).toHaveCount(5);
+  await card("h1").click({ position: { x: 12, y: 12 } });
+  await card("h1").locator(".doc-slot-x").first().click();
+  expect((await links()).length).toBe(4);
+  await reset({ many: true, links: five });
+  await card("i1").click();
+  await page.keyboard.press("ArrowDown");
+  await saved();
+  const now = await stored();
+  expect(now.links).toHaveLength(5);
+  expect(now.cards.find((c) => c.id === "i1")!.y).toBe(10);
+});
+
+test("the wheel during a link drag, and a window that loses the pointer", async () => {
+  await reset();
+  const to = await middle(card("h1"));
+  await drag("i1", to);
+  await page.mouse.wheel(0, -120);
+  await expect(page.locator(".canvas-zoom")).not.toContainText("100%");
+  // The line still ends under the pointer, and the card there is the target.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const l = document.querySelector<SVGLineElement>(
+          ".canvas-connect-line line",
+        )!;
+        const m = l.getScreenCTM()!;
+        const p = new DOMPoint(l.x2.baseVal.value, l.y2.baseVal.value);
+        const s = p.matrixTransform(m);
+        return [Math.round(s.x), Math.round(s.y)];
+      }),
+    )
+    .toEqual([Math.round(to.x), Math.round(to.y)]);
+  const under = await page.evaluate(
+    ({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-card]")
+        ?.dataset.card ?? "",
+    to,
+  );
+  if (under)
+    await expect(page.locator(".canvas-connect-mark.is-over")).toHaveAttribute(
+      "data-connect",
+      under,
+    );
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(page.locator(".canvas-connect-line")).toHaveCount(0);
+  await page.mouse.up();
+  await expect(menu()).toHaveCount(0);
+  expect(await links()).toEqual([]);
+});
+
+test("no link drag during the 新手指引 or under the save conflict window", async () => {
+  await reset();
+  await page.getByRole("button", { name: "操作提示" }).click();
+  await page.locator('[data-onboarding="replay"]').click();
+  await expect(stage()).toHaveClass(/no-linking/);
+  await card("i1").hover();
+  await expect(handle("i1")).toBeHidden();
+  const b = (await card("i1").boundingBox())!;
+  await page.mouse.move(b.x + b.width, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width + 80, b.y + 200, { steps: 4 });
+  await expect(page.locator(".canvas-connect-line")).toHaveCount(0);
+  await page.mouse.up();
+
+  // Changed elsewhere, and found out while a line is out.
+  await reset();
+  const other = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  await go("SaveCanvas", other);
+  await card("i2").click();
+  await page.keyboard.press("ArrowDown");
+  const to = await middle(card("h1"));
+  await drag("i1", to);
+  await expect(page.getByText("这块画布在别处被改过")).toBeVisible({
+    timeout: 8000,
+  });
+  await page.mouse.up();
+  await expect(page.locator(".canvas-link")).toHaveCount(0);
+  await expect(page.locator(".canvas-connect-line")).toHaveCount(0);
+  await expect(stage()).toHaveClass(/no-linking/);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "返回画布列表" })
+    .click();
 });

@@ -15,6 +15,7 @@ import type { CanvasCard } from "../api";
 import { useI18n } from "../i18n";
 import type { CanvasPoint } from "./addCard";
 import {
+  announceAfresh,
   canLinkFrom,
   cardUnder,
   closedSlot,
@@ -31,8 +32,8 @@ import type { AddMenuRequest } from "./useCanvasMenu";
 export type ConnectApi = {
   /** A press on the handle of this card: false when no link can start now. */
   begin: (id: string) => boolean;
-  /** The line's end is at this canvas point. */
-  move: (p: CanvasPoint) => void;
+  /** The line's end is at this canvas point; `inside` as for `end`. */
+  move: (p: CanvasPoint, inside: boolean) => void;
   /**
    * The pointer was let go. `moved`: it was dragged (else it was a press on the
    * handle). `inside`: over the canvas, not over a bar lying on it.
@@ -46,7 +47,15 @@ export type ConnectApi = {
 };
 
 /** `over`: the card under the end; `menu`: the line waits for the add menu. */
-type Drawn = { source: string; over: string; blank: boolean; menu: boolean };
+type Drawn = {
+  source: string;
+  over: string;
+  blank: boolean;
+  menu: boolean;
+  /** The words by the pointer go to its left, or above it: no room otherwise. */
+  left?: boolean;
+  up?: boolean;
+};
 
 /** Where a link starts: the handle, in the middle of the card's right edge. */
 const startOf = (c: CanvasCard) => ({ x: c.x + c.w, y: c.y + c.h / 2 });
@@ -128,7 +137,8 @@ export function useCanvasConnect({
     const v = judgeLink(d, a, b, splitting);
     if (!v.ok) return tell(v);
     change(linkByDrop(d, cardOf(a)!, cardOf(b)!));
-    announce(
+    announceAfresh(
+      announce,
       t(
         v.role === "character"
           ? "canvas.connect.doneCharacter"
@@ -167,26 +177,29 @@ export function useCanvasConnect({
       draw(null);
       return true;
     },
-    move: (p) => {
+    move: (p, inside) => {
       end.current = p;
       const d = hist.current.present;
       const id = source.current;
-      const under = cardUnder(
-        d.cards,
-        p,
-        (c) => judgeLink(d, id, c.id, splitting).ok,
-      );
+      const under = inside
+        ? cardUnder(d.cards, p, (c) => judgeLink(d, id, c.id, splitting).ok)
+        : null;
+      const v = view.current;
       const next = {
         source: id,
         over: under && under.id !== id ? under.id : "",
-        blank: !under,
+        blank: inside && !under,
         menu: false,
+        left: p.x * v.k + v.x > live.current.size.w - 290,
+        up: p.y * v.k + v.y > live.current.size.h - 90,
       };
       const was = shown.current;
       if (
         !was ||
         was.over !== next.over ||
         was.blank !== next.blank ||
+        was.left !== next.left ||
+        was.up !== next.up ||
         was.menu
       )
         draw(next);
@@ -201,7 +214,8 @@ export function useCanvasConnect({
       const d = hist.current.present;
       const card = cardOf(id);
       draw(null);
-      if (!card) return;
+      // (A window may have opened while the line was out: a save conflict.)
+      if (!card || blocked()) return;
       if (!moved) return fromHandle(id);
       if (!inside) return;
       const under = cardUnder(
@@ -254,35 +268,42 @@ export function useCanvasConnect({
     return () => el.removeEventListener("click", onClick);
   }, [root]);
 
+  // The words by the pointer: what letting go here does, or why nothing.
+  const say = (d: Drawn) => {
+    if (d.blank) return { words: t("canvas.connect.dropNew"), off: false };
+    if (!d.over) return null;
+    const v = judgeLink(doc, d.source, d.over, splitting);
+    if (!v.ok) return { words: words(v), off: true };
+    return {
+      words: t(
+        v.role === "character"
+          ? "canvas.connect.dropCharacter"
+          : "canvas.connect.dropReference",
+      ),
+      off: false,
+    };
+  };
+
   // Drawn inside the canvas layer (canvas units).
   let element: ReactNode = null;
   const from = drawn && doc.cards.find((c) => c.id === drawn.source);
   if (drawn && from) {
     const a = startOf(from);
     const b = end.current;
+    const label = drawn.menu ? null : say(drawn);
     element = (
       <>
         {!drawn.menu &&
           doc.cards.map((c) => {
             if (c.id === from.id || c.kind === "group") return null;
-            const v = judgeLink(doc, from.id, c.id, splitting);
-            const over = drawn.over === c.id;
-            const label = !over
-              ? ""
-              : v.ok
-                ? t(
-                    v.role === "character"
-                      ? "canvas.connect.dropCharacter"
-                      : "canvas.connect.dropReference",
-                  )
-                : words(v);
+            const ok = judgeLink(doc, from.id, c.id, splitting).ok;
             return (
               <div
                 key={c.id}
                 className={
                   "canvas-connect-mark " +
-                  (v.ok ? "is-target" : "is-off") +
-                  (over ? " is-over" : "")
+                  (ok ? "is-target" : "is-off") +
+                  (drawn.over === c.id ? " is-over" : "")
                 }
                 data-connect={c.id}
                 aria-hidden="true"
@@ -291,9 +312,7 @@ export function useCanvasConnect({
                   width: c.w,
                   height: c.h,
                 }}
-              >
-                {label && <span>{label}</span>}
-              </div>
+              />
             );
           })}
         <svg className="canvas-connect-line" aria-hidden="true">
@@ -302,11 +321,19 @@ export function useCanvasConnect({
         {!drawn.menu && (
           <div
             ref={tail}
-            className="canvas-connect-tail"
+            className={
+              "canvas-connect-tail" +
+              (drawn.left ? " is-left" : "") +
+              (drawn.up ? " is-up" : "")
+            }
             aria-hidden="true"
             style={{ transform: `translate(${b.x}px, ${b.y}px)` }}
           >
-            {drawn.blank && <span>{t("canvas.connect.dropNew")}</span>}
+            {label && (
+              <span className={label.off ? "is-off" : undefined}>
+                {label.words}
+              </span>
+            )}
           </div>
         )}
       </>

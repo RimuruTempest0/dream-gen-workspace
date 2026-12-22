@@ -1743,6 +1743,15 @@
   outline-width: calc(3px / var(--k));
   background: color-mix(in srgb, var(--primary) 20%, transparent);
 }
+.canvas-link-hint.is-off {
+  outline-color: var(--muted);
+  background: color-mix(in srgb, var(--background) 60%, transparent);
+}
+.canvas-link-hint.is-off span {
+  border: calc(1px / var(--k)) solid var(--muted);
+  background: var(--surface);
+  color: var(--text);
+}
 .canvas-link-hint span {
   box-sizing: border-box;
   max-width: 100%;
@@ -3296,13 +3305,13 @@
 }
 
 /* ---- linking by the handle (0.9.16; canvas/useCanvasConnect.tsx) ---- */
-/* In the middle of the card's right edge, clear of the four resize corners;
-   28 px on screen at any zoom. */
+/* Half over the middle of the card's right edge, clear of the four resize
+   corners; 28 px on screen at any zoom (connect.ts crampedHandles). */
 .canvas-link-handle {
   position: absolute;
   z-index: 3;
   top: calc(50% - 14px / var(--k));
-  left: calc(100% - 2px / var(--k));
+  left: calc(100% - 14px / var(--k));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3329,14 +3338,8 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* Several selected: the bar over them links; no handle on each of them. */
-.canvas-card.is-selected
-  ~ .canvas-card.is-selected:not(:hover):not(:focus-within)
-  > .canvas-link-handle,
-.canvas-card.is-selected:not(:hover):not(:focus-within):has(
-    ~ .canvas-card.is-selected
-  )
-  > .canvas-link-handle {
+/* Too small a card, or a neighbour in the way: for the keyboard only. */
+.canvas-card > .canvas-link-handle.is-off:not(:focus-visible) {
   opacity: 0;
   pointer-events: none;
 }
@@ -3348,11 +3351,6 @@
 .canvas-link-handle:focus-visible {
   outline: calc(3px / var(--k)) solid var(--text);
   outline-offset: calc(2px / var(--k));
-}
-/* The handle reaches past the card: the card under the pointer lies over the
-   one beside it, so the handle can be taken. */
-.canvas-card:not(.is-group):hover {
-  z-index: 2;
 }
 .canvas-stage.is-linking,
 .canvas-stage.is-linking * {
@@ -3383,9 +3381,6 @@
   pointer-events: none;
 }
 .canvas-connect-mark {
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
   box-sizing: border-box;
   border-radius: 8px;
 }
@@ -3405,39 +3400,36 @@
 .canvas-connect-mark.is-off.is-over {
   outline: calc(2px / var(--k)) solid var(--muted);
 }
-.canvas-connect-mark span,
+.canvas-connect-tail {
+  z-index: 5;
+}
+/* By the pointer: what letting go does, or why nothing. */
 .canvas-connect-tail span {
-  flex: none;
+  position: absolute;
+  top: calc(16px / var(--k));
+  left: calc(12px / var(--k));
   box-sizing: border-box;
   width: max-content;
   max-width: calc(260px / var(--k));
   padding: calc(5px / var(--k)) calc(10px / var(--k));
   border-radius: calc(12px / var(--k));
+  background: var(--primary);
+  color: var(--background);
   font-size: calc(13px / var(--k));
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
 }
-.canvas-connect-mark span {
-  margin-bottom: calc(10px / var(--k));
+.canvas-connect-tail.is-left span {
+  right: calc(12px / var(--k));
+  left: auto;
 }
-.canvas-connect-mark.is-target span {
-  background: var(--primary);
-  color: var(--background);
+.canvas-connect-tail.is-up span {
+  top: auto;
+  bottom: calc(12px / var(--k));
 }
-.canvas-connect-mark.is-off span {
+.canvas-connect-tail span.is-off {
   border: calc(1px / var(--k)) solid var(--muted);
-  background: var(--surface);
-  color: var(--text);
-}
-.canvas-connect-tail {
-  z-index: 5;
-}
-.canvas-connect-tail span {
-  position: absolute;
-  top: calc(16px / var(--k));
-  left: calc(12px / var(--k));
-  border: calc(1px / var(--k)) solid var(--border);
   background: var(--surface);
   color: var(--text);
 }
@@ -3452,7 +3444,6 @@
   .canvas-connect-mark.is-target {
     outline-color: Highlight;
   }
-  .canvas-connect-mark span,
   .canvas-connect-tail span {
     border: 1px solid CanvasText;
   }

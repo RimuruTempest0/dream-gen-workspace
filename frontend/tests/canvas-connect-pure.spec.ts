@@ -5,11 +5,13 @@ import {
   canLinkFrom,
   cardUnder,
   closedSlot,
+  handleCramped,
   judgeLink,
   linkableKinds,
+  sourceStanding,
 } from "../src/canvas/connect";
 import type { Doc } from "../src/canvas/history";
-import { linkByDrop, MAX_REFERENCES } from "../src/canvas/script";
+import { addFrameCard, linkByDrop, MAX_REFERENCES } from "../src/canvas/script";
 
 const box = { x: 0, y: 0, w: 100, h: 100 };
 const image = (id: string, assetID = id): CanvasCard => ({
@@ -129,4 +131,45 @@ test("the card under the line's end: a taker first, else the top card; a group i
   expect(cardUnder(cards, p, () => false)?.id).toBe("top");
   expect(cardUnder([group], p, () => true)).toBeNull();
   expect(cardUnder(cards, { x: 500, y: 500 }, () => true)).toBeNull();
+});
+
+test("the handle is not for the pointer on a small card or beside a neighbour", () => {
+  const at = (id: string, x: number, y: number, w = 200, h = 150) =>
+    ({ ...image(id), x, y, w, h }) as CanvasCard;
+  const of = (cards: CanvasCard[], k = 1) =>
+    cards
+      .filter((c) => c.kind === "image" && handleCramped(c, cards, k))
+      .map((c) => c.id);
+  // The canvas's own gap (24) leaves room; 10 does not.
+  expect(of([at("a", 0, 0), at("b", 224, 0)])).toEqual([]);
+  expect(of([at("a", 0, 0), at("b", 210, 0)])).toEqual(["a"]);
+  // Zoomed out the same gap is smaller on screen; then the cards are too.
+  expect(of([at("a", 0, 0), at("b", 224, 0)], 0.5)).toEqual(["a"]);
+  expect(of([at("a", 0, 0)], 0.3)).toEqual(["a"]);
+  // A picture lying on a 文字稿 keeps its handle; a 分组 is background.
+  const under = { ...script, x: -50, y: -50, w: 600, h: 500 } as CanvasCard;
+  expect(of([under, at("a", 0, 0)])).toEqual([]);
+  expect(of([at("a", 0, 0), { ...group, x: 190, w: 400 }])).toEqual([]);
+  // Beside a card further down: nothing is in the way.
+  expect(of([at("a", 0, 0), at("b", 210, 200)])).toEqual([]);
+});
+
+test("new pictures: a source that went, or a shot being split, is not linked", () => {
+  const no = () => false;
+  expect(sourceStanding(doc, "h", no)).toBe("ok");
+  expect(sourceStanding(doc, "nowhere", no)).toBe("gone");
+  expect(sourceStanding(doc, "h", () => true)).toBe("splitting");
+  expect(sourceStanding(doc, "s", () => true)).toBe("ok");
+});
+
+test("the cut-out last frame keeps to the cap: a full next shot gets no link", () => {
+  const next = { ...shot, id: "h2", order: 2 } as CanvasCard;
+  const links = full("h2", "reference").links;
+  const d: Doc = { cards: [...doc.cards, next], links };
+  const frame = { ...box, id: "n", assetID: "new" };
+  const res = addFrameCard(d, "h", "last", frame, "lx")!;
+  expect(res.full?.id).toBe("h2");
+  expect(res.to).toBeUndefined();
+  expect(res.doc.links).toBe(d.links);
+  expect(res.doc.cards).toHaveLength(d.cards.length + 1);
 });

@@ -21,6 +21,7 @@ import {
   scriptSpotAt,
 } from "./addCard";
 import type { CanvasPoint } from "./addCard";
+import { announceAfresh, sourceStanding } from "./connect";
 import {
   focusView,
   visibleRect,
@@ -93,6 +94,7 @@ export function useAddCards({
   setGenDialog,
   reserved,
   announce,
+  splits,
 }: {
   hist: MutableRefObject<History>;
   view: MutableRefObject<View>;
@@ -113,6 +115,8 @@ export function useAddCards({
   reserved: () => Rect[];
   /** For screen readers: what was linked. */
   announce: (words: string) => void;
+  /** The scripts being split now, by id: their 镜头 are about to be replaced. */
+  splits: MutableRefObject<ReadonlyMap<string, unknown>>;
 }) {
   // Where the library window's picks are to go and what they are linked with
   // (set each time it is opened).
@@ -141,6 +145,28 @@ export function useAddCards({
     [notification, t],
   );
   /**
+   * `linkFrom` as it stands when the cards land (the library window or an import
+   * may have taken a while); a link that has to be given up is told.
+   */
+  const linkStanding = useCallback(
+    (d: Doc, linkFrom?: string) => {
+      if (!linkFrom) return undefined;
+      const standing = sourceStanding(d, linkFrom, (id) =>
+        splits.current.has(id),
+      );
+      if (standing === "ok") return linkFrom;
+      notification.warning({
+        message: t(
+          standing === "gone"
+            ? "canvas.connect.sourceGone"
+            : "canvas.connect.splitDropped",
+        ),
+      });
+      return undefined;
+    },
+    [notification, splits, t],
+  );
+  /**
    * What came of `linkFrom`: said when all the new cards are linked, shown when
    * the slot had room for fewer.
    */
@@ -160,7 +186,8 @@ export function useAddCards({
           }),
         });
       else
-        announce(
+        announceAfresh(
+          announce,
           t(
             pairs[0].role === "character"
               ? "canvas.connect.doneCharacter"
@@ -181,14 +208,15 @@ export function useAddCards({
       // Asked before placing: placing that many cards is not free.
       if (addRefusal(d.cards, assets.length)) return refuse();
       const added = imageCardsFor(assets, d.cards, at);
-      const put = putCards(d, added, linkFrom, () => crypto.randomUUID());
+      const link = linkStanding(d, linkFrom);
+      const put = putCards(d, added, link, () => crypto.randomUUID());
       if (!put) return refuse();
       change(put.doc);
-      tellLinked(d, put.doc, added, linkFrom);
+      tellLinked(d, put.doc, added, link);
       if (!keepSelection) select(new Set(put.ids));
       return put.ids;
     },
-    [change, select, warnCardsMax, imageCardsFor, tellLinked],
+    [change, select, warnCardsMax, imageCardsFor, linkStanding, tellLinked],
   );
   const importAt = async (opts?: AddCardOptions) => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -270,10 +298,11 @@ export function useAddCards({
         at,
       });
       const card = newScriptCard(crypto.randomUUID(), spot);
-      const put = putCards(d, [card], linkFrom, () => crypto.randomUUID());
+      const link = linkStanding(d, linkFrom);
+      const put = putCards(d, [card], link, () => crypto.randomUUID());
       if (!put) return null;
       change(put.doc);
-      tellLinked(d, put.doc, [card], linkFrom);
+      tellLinked(d, put.doc, [card], link);
       // Below the scripts already there it may be out of the window: the
       // window goes to it, so what is typed is seen.
       const shown = visibleRect(v, area, 0);
@@ -287,7 +316,15 @@ export function useAddCards({
       startEdit(card.id, "text");
       return put.ids;
     },
-    [change, glideTo, notification, startEdit, tellLinked, warnCardsMax],
+    [
+      change,
+      glideTo,
+      linkStanding,
+      notification,
+      startEdit,
+      tellLinked,
+      warnCardsMax,
+    ],
   );
 
   /** Open the window: the selected image cards are the 参考图 it starts with. */

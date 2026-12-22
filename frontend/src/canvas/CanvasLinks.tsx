@@ -79,7 +79,10 @@ export function LinkDropHint({
   if (!c) return null;
   return (
     <div
-      className={"canvas-link-hint" + (hint.armed ? " is-armed" : "")}
+      className={
+        "canvas-link-hint" +
+        (hint.off ? " is-off" : hint.armed ? " is-armed" : "")
+      }
       aria-hidden="true"
       style={{
         transform: `translate(${c.x}px, ${c.y}px)`,

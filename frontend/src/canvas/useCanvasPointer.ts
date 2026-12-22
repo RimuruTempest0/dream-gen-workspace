@@ -489,7 +489,11 @@ export function useCanvasPointer({
     } else if (g.kind === "link") {
       if (!g.moved && slow) return;
       g.moved = true;
-      connect.current?.move(world(p));
+      // Over a bar lying on the canvas, or outside it, letting go does nothing:
+      // no card lights up there.
+      const r = stage.current!.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + p.x, r.top + p.y);
+      connect.current?.move(world(p), !!stage.current!.contains(at));
     } else if (g.kind === "resize") {
       if (!g.began && slow) return;
       g.began = true;
