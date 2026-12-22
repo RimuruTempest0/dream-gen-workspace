@@ -11,6 +11,7 @@ import {
 import { amend, commit, type Doc, type History } from "./history";
 import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
 import { isMenuKey } from "./menu";
+import { TOAST_CLASS } from "./useArrange";
 import type { Field } from "./TextCards";
 import { resolvePointerShortcut, type PointerMode } from "./toolbar";
 
@@ -124,6 +125,9 @@ export function useCanvasKeyboard({
       // the keys are the window's, not the cards' behind it.
       if (opening.current || hasOpenCanvasModal(live.current)) return false;
       if (!target || typing(target)) return false;
+      // From 整理画布's toast, only undo and redo.
+      if (target.closest(`.${TOAST_CLASS}`))
+        return (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
       return target === document.body || !!root.current?.contains(target);
     };
     const onDown = (e: KeyboardEvent) => {

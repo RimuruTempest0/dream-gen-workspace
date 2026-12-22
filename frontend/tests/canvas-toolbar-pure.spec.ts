@@ -35,6 +35,7 @@ test("toolbarItems lists the groups in their fixed order", () => {
     "undo",
     "redo",
     "focus",
+    "arrange",
     "import",
     "|",
     "addScript",
@@ -284,4 +285,16 @@ test("isCanvasModalOpen ignores hidden Ant Design modal wrappers left in DOM", (
     true,
   );
   expect(isCanvasModalOpen(true, [hiddenWrap], getDisplay)).toBe(true);
+});
+
+test("toolbarItems turns 整理画布 off with its reason while it cannot run", () => {
+  expect(button(toolbarItems(IDLE), "arrange").enabled).toBe(true);
+  for (const why of ["editing", "autopilot"] as const) {
+    const off = button(
+      toolbarItems({ ...IDLE, arrangeBlocked: why }),
+      "arrange",
+    );
+    expect(off.enabled).toBe(false);
+    expect(off.reason).toBe(why);
+  }
 });

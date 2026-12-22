@@ -2,13 +2,14 @@
 // icon-only buttons in groups. It only draws what the page hands it and calls
 // back; the items and where the bar sits come from the pure helpers in
 // `toolbar.ts`, no canvas state lives here.
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { Tooltip } from "antd";
 import {
   Group,
   Hand,
   Image as ImageIcon,
+  LayoutGrid,
   LoaderCircle,
   LocateFixed,
   MousePointer2,
@@ -29,8 +30,10 @@ import {
   type ToolbarButton,
   type ToolbarButtonId,
   type ToolbarItem,
+  type ToolbarState,
 } from "./toolbar";
 import { useElementWidth } from "./useElementWidth";
+import { useTabbed } from "./useTabbed";
 
 export type CanvasToolbarProps = {
   pointerMode: PointerMode;
@@ -41,6 +44,7 @@ export type CanvasToolbarProps = {
   /** Selected cards a delete would take; the button shows when it is above 0. */
   deletableCount: number;
   busy: boolean;
+  arrangeBlocked?: ToolbarState["arrangeBlocked"];
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
@@ -79,6 +83,9 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   undo: plain(Undo2, "canvas.undo"),
   redo: plain(Redo2, "canvas.redo"),
   focus: plain(LocateFixed, "canvas.toolbar.focus"),
+  arrange: plain(LayoutGrid, "canvas.arrange.button", {
+    data: () => ({ "data-arrange": "" }),
+  }),
   import: {
     ...plain(Upload, "canvas.import"),
     icon: (i) => (i.busy ? LoaderCircle : Upload),
@@ -111,6 +118,7 @@ export function CanvasToolbar({
   selectedCount,
   deletableCount,
   busy,
+  arrangeBlocked,
   stageWidth,
   zoomWidth,
   onAction,
@@ -124,8 +132,17 @@ export function CanvasToolbar({
         selectedCount,
         deletableCount,
         busy,
+        arrangeBlocked,
       }),
-    [pointerMode, canUndo, canRedo, selectedCount, deletableCount, busy],
+    [
+      pointerMode,
+      canUndo,
+      canRedo,
+      selectedCount,
+      deletableCount,
+      busy,
+      arrangeBlocked,
+    ],
   );
 
   // The width all the buttons need on one row, measured from the track inside
@@ -133,6 +150,25 @@ export function CanvasToolbar({
   // border on both sides of the bar.
   const trackRef = useRef<HTMLDivElement>(null);
   const contentWidth = useElementWidth(trackRef, 2);
+
+  // Which button's tooltip is open: under the pointer, or under the keyboard
+  // after Tab (not whenever focus comes back to a button, where it would lie
+  // over other things).
+  const [tipFor, setTipFor] = useState<ToolbarButtonId | null>(null);
+  const tabbed = useTabbed();
+  // The open tooltip was opened by focus: Escape then only closes it, and does
+  // not also reach the canvas (which would drop the selection).
+  const byFocus = useRef(false);
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (byFocus.current) e.stopPropagation();
+      byFocus.current = false;
+      setTipFor(null);
+    };
+    document.addEventListener("keydown", close, true);
+    return () => document.removeEventListener("keydown", close, true);
+  }, []);
 
   const layout = toolbarLayout({ stageWidth, contentWidth, zoomWidth });
   const style: CSSProperties | undefined = layout
@@ -153,6 +189,9 @@ export function CanvasToolbar({
     const view = VIEWS[item.id];
     const label = view.label(item);
     const Icon = view.icon(item);
+    const reason = item.reason
+      ? t(`canvas.arrange.blocked.${item.reason}`)
+      : undefined;
     const tip = (
       <>
         <div>
@@ -164,6 +203,7 @@ export function CanvasToolbar({
         {view.note ? (
           <div className="canvas-toolbar-note">{t(view.note)}</div>
         ) : null}
+        {reason ? <div className="canvas-toolbar-note">{reason}</div> : null}
       </>
     );
     const classes = ["canvas-toolbar-btn"];
@@ -176,6 +216,13 @@ export function CanvasToolbar({
         key={item.id}
         title={tip}
         placement="top"
+        open={tipFor === item.id}
+        onOpenChange={(open) => {
+          // Under the pointer, or gone: either way not the keyboard's any more.
+          if (open ? tipFor !== item.id : tipFor === item.id)
+            byFocus.current = false;
+          setTipFor((now) => (open ? item.id : now === item.id ? null : now));
+        }}
         mouseEnterDelay={0.2}
         mouseLeaveDelay={0}
       >
@@ -184,11 +231,27 @@ export function CanvasToolbar({
         <button
           type="button"
           className={classes.join(" ")}
-          aria-label={label}
+          // The reason is part of the name: the tooltip takes over
+          // aria-describedby, so a description would not be read.
+          aria-label={reason ? `${label} — ${reason}` : label}
           aria-disabled={item.enabled ? undefined : true}
+          // Pressing a button that says "not while a card is being edited"
+          // must not end that edit.
+          onMouseDown={reason ? (e) => e.preventDefault() : undefined}
           aria-pressed={item.pressed}
           aria-keyshortcuts={item.shortcut ? ariaKey(item.shortcut) : undefined}
           {...view.data?.(item)}
+          // A keyboard user reads here why a button is off.
+          onFocus={(e) => {
+            if (tabbed.current && e.currentTarget.matches(":focus-visible")) {
+              byFocus.current = true;
+              setTipFor(item.id);
+            }
+          }}
+          onBlur={() => {
+            if (tipFor === item.id) byFocus.current = false;
+            setTipFor((now) => (now === item.id ? null : now));
+          }}
           onClick={() => {
             if (item.enabled) onAction(item.id);
           }}
