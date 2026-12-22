@@ -15,6 +15,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { callsSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -333,6 +334,7 @@ test("both tips read right in five languages and both appearances, and pass axe"
     await go("SetInterfaceLanguage", lang);
     await go("SetAppearance", i % 2 ? "light" : "dark");
     await page.goto("http://wails.localhost/#/canvas");
+    await callsSettled(page);
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await reset("auto-off");

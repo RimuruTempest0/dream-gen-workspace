@@ -240,6 +240,15 @@
   margin-left: auto;
   justify-content: flex-end;
 }
+.image-viewer:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.viewer-footer .viewer-actual[aria-pressed="true"] {
+  border-color: var(--text);
+  background: var(--soft);
+  font-weight: 600;
+}
 .refine-preview {
   max-width: 220px;
   margin-bottom: 12px;
