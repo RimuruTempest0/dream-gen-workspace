@@ -112,8 +112,10 @@ import { useAddCards } from "../canvas/useAddCards";
 import { useCanvasClipboard } from "../canvas/useCanvasClipboard";
 import { CanvasDropHint, useCanvasDrop } from "../canvas/useCanvasDrop";
 import { useCanvasKeyboard } from "../canvas/useCanvasKeyboard";
+import { useCanvasMenu } from "../canvas/useCanvasMenu";
 import { same } from "../canvas/sameSet";
 import { useCanvasPointer } from "../canvas/useCanvasPointer";
+import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
@@ -557,6 +559,7 @@ function Shortcuts({ className }: { className?: string }) {
       <li>{t("canvas.hint.move")}</li>
       <li>{t("canvas.hint.edit")}</li>
       <li>{t("canvas.hint.delete")}</li>
+      <li>{t("canvas.menu.hint")}</li>
     </ul>
   );
 }
@@ -2948,6 +2951,8 @@ function Editor({
     opening.current = false;
   }, [genDialog, settings]);
 
+  // The menu is made below, after the pointer hook; the keys reach it through this.
+  const menuKey = useRef<(target: Element) => void>(() => {});
   useCanvasKeyboard({
     root,
     opening,
@@ -2974,11 +2979,13 @@ function Editor({
     zoomReset,
     zoomFit,
     zoomToCard,
+    openMenu: useCallback((el: Element) => menuKey.current(el), []),
   });
 
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
   const {
     gesturing,
+    isGesturing,
     linkHint,
     onPointerDown,
     onPointerMove,
@@ -3007,6 +3014,28 @@ function Editor({
     zoomToCard,
   });
 
+  // ---- right-click, double-click, Menu key (frontend/src/canvas/useCanvasMenu.tsx) ----
+  const menu = useCanvasMenu({
+    root,
+    stage,
+    view,
+    cardEls,
+    live,
+    cards: doc.cards,
+    links: doc.links,
+    selected,
+    select,
+    stopGlide,
+    blocked: () =>
+      tour !== null ||
+      isGesturing() ||
+      opening.current ||
+      hasOpenCanvasModal(live.current),
+    busy: actions.busy,
+    addCard,
+    onCardAction: handleSelectionBarAction,
+  });
+  menuKey.current = menu.openFromKeyboard;
   // ---- files dropped on the canvas (frontend/src/canvas/useCanvasDrop.tsx) ----
   const drop = useCanvasDrop({
     canvasID: initial.id,
@@ -3571,6 +3600,9 @@ function Editor({
           }}
           onPointerLeave={() => setHoverId("")}
           onMouseDown={(e) => {
+            // A press in an open field (text, shot count, volume) is the
+            // field's: it keeps the focus, the caret, the drag and its menu.
+            if (e.button !== 1 && typing(e.target)) return;
             if (e.button === 1) e.preventDefault();
             // A click does not put the keyboard on a card (Space would then
             // select it instead of panning); the canvas keeps the focus.
@@ -3704,10 +3736,12 @@ function Editor({
             picker ||
             !!openSlot ||
             conflict ||
-            asking
+            asking ||
+            menu.open
           }
           onAction={handleSelectionBarAction}
         />
+        {menu.element}
         <CanvasToolbar
           pointerMode={pointerMode}
           canUndo={!!steps.undo}

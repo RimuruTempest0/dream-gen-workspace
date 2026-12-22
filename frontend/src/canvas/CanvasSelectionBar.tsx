@@ -22,7 +22,7 @@ import {
   type SelectionBarIcon,
 } from "./selectionBar";
 
-function renderIcon(icon: SelectionBarIcon) {
+export function selectionBarIcon(icon: SelectionBarIcon) {
   switch (icon) {
     case "view":
       return <ExpandOutlined aria-hidden="true" />;
@@ -124,7 +124,7 @@ export function SelectionBar({
                 .filter(Boolean)
                 .join(" ") || undefined
             }
-            icon={renderIcon(action.icon)}
+            icon={selectionBarIcon(action.icon)}
             aria-label={action.words ? undefined : label}
             aria-disabled={off ? true : undefined}
             aria-describedby={off ? offID : undefined}
