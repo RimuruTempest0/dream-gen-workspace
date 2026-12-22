@@ -18,10 +18,11 @@ import {
   pasteTextAsScript,
   type ClipboardPayload,
 } from "./clipboard";
-import { centerOf, placeCards, type Size, type View } from "./geometry";
+import { scriptSpotAt } from "./addCard";
+import type { Size, View } from "./geometry";
 import type { Doc, History } from "./history";
 import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
-import { MAX_CARDS, MAX_SCRIPTS, SCRIPT_SIZE, takenSpace } from "./script";
+import { MAX_CARDS, MAX_SCRIPTS } from "./script";
 
 type Notifier = {
   info: (m: { message: string }) => void;
@@ -111,15 +112,13 @@ export function useCanvasClipboard({
   const pastePlainText = useCallback(
     (text: string) => {
       const d = hist.current.present;
-      const v = view.current;
-      const area = live.current.size;
-      const mid = centerOf(v, area);
-      const [spot] = placeCards(
-        [SCRIPT_SIZE],
-        mid,
-        takenSpace(d.cards, lineRef.current.ratio),
-        SCRIPT_SIZE.w * 2,
-      );
+      const spot = scriptSpotAt({
+        cards: d.cards,
+        ratio: lineRef.current.ratio,
+        view: view.current,
+        area: live.current.size,
+        middle: true,
+      });
       const res = pasteTextAsScript(d, text, spot, () => crypto.randomUUID());
       if (!res.ok) {
         if (res.reason === "text-too-long") {

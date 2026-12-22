@@ -1,7 +1,8 @@
-// Adding cards to the canvas. `addCard(what, at)` is the one way to ask for a
-// new card of any kind at a canvas point (canvas units); with no point each kind
-// goes where it always has (addCard.ts). The other functions returned are the
-// same ways in, for the callers that had them by name.
+// Adding cards to the canvas. `addCard(what, { at, linkFrom })` is the one way
+// to ask for a new card of any kind: at a canvas point (canvas units; with none
+// each kind goes where it always has, addCard.ts), linked to a card that is
+// there. The other functions returned are the same ways in, for the callers
+// that had them by name.
 import { useCallback, useRef, type MutableRefObject } from "react";
 import {
   call,
@@ -12,7 +13,13 @@ import {
 } from "../api";
 import type { useActions } from "../ui";
 import type { useI18n } from "../i18n";
-import { emptyGroupAt, imageCardsAt, scriptSpotAt } from "./addCard";
+import {
+  addRefusal,
+  emptyGroupAt,
+  imageCardsAt,
+  putCards,
+  scriptSpotAt,
+} from "./addCard";
 import type { CanvasPoint } from "./addCard";
 import {
   focusView,
@@ -23,7 +30,7 @@ import {
 } from "./geometry";
 import { resolveGroupAction } from "./group";
 import type { Doc, History } from "./history";
-import { MAX_CARDS, MAX_SCRIPTS, isScript, newScriptCard } from "./script";
+import { MAX_CARDS, MAX_SCRIPTS, newScriptCard } from "./script";
 
 export type NewCard =
   /** A 文字稿 card, opened for typing. `middle`: see scriptSpotAt. */
@@ -34,10 +41,26 @@ export type NewCard =
   | { kind: "import" }
   /** Works picked from the library window. */
   | { kind: "pick" }
-  /** The 生成图片 window; its pictures go round the point. */
+  /**
+   * The 生成图片 window; its pictures go round the point. `linkFrom` is ignored:
+   * the reference pictures of a generation are chosen in its window.
+   */
   | { kind: "generate" }
-  /** A group: round the selected cards, or an empty one (only then at the point). */
+  /**
+   * A group: round the selected cards, or an empty one (only then at the point).
+   * A group is linked to nothing.
+   */
   | { kind: "group" };
+
+export type AddCardOptions = {
+  /** A canvas point. */
+  at?: CanvasPoint;
+  /**
+   * The id of a card to link the new cards with, in the same undo step, when
+   * the two go together (linkBetween); otherwise they are added unlinked.
+   */
+  linkFrom?: string;
+};
 
 type Notifier = {
   info: (m: { message: string; duration?: number }) => void;
@@ -77,8 +100,9 @@ export function useAddCards({
   setPicker: (open: boolean) => void;
   setGenDialog: (d: { selected: string[]; at?: CanvasPoint }) => void;
 }) {
-  // Where the library window's picks are to go (set each time it is opened).
-  const pickAt = useRef<CanvasPoint | undefined>(undefined);
+  // Where the library window's picks are to go and what they are linked with
+  // (set each time it is opened).
+  const pickAt = useRef<AddCardOptions>({});
 
   /** New image cards for works, placed round a point or the middle of the view. */
   const imageCardsFor = useCallback(
@@ -102,25 +126,33 @@ export function useAddCards({
     [notification, t],
   );
   const addAssets = useCallback(
-    (assets: Asset[], at?: CanvasPoint) => {
-      if (!assets.length) return;
+    (assets: Asset[], { at, linkFrom }: AddCardOptions = {}) => {
+      if (!assets.length) return [];
       const d = hist.current.present;
-      if (d.cards.length + assets.length > MAX_CARDS) return warnCardsMax();
+      const refuse = () => {
+        warnCardsMax();
+        return null;
+      };
+      // Asked before placing: placing that many cards is not free.
+      if (addRefusal(d.cards, assets.length)) return refuse();
       const added = imageCardsFor(assets, d.cards, at);
-      change({ ...d, cards: [...d.cards, ...added] });
-      select(new Set(added.map((c) => c.id)));
+      const put = putCards(d, added, linkFrom, () => crypto.randomUUID());
+      if (!put) return refuse();
+      change(put.doc);
+      select(new Set(put.ids));
+      return put.ids;
     },
     [change, select, warnCardsMax, imageCardsFor],
   );
-  const importAt = async (at?: CanvasPoint) => {
+  const importAt = async (opts?: AddCardOptions) => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
-    if (assets?.length) addAssets(assets, at);
+    if (assets?.length) addAssets(assets, opts);
   };
   // (A click handler: its event is not a point.)
   const importLocal = () => importAt();
 
-  const openPicker = (at?: CanvasPoint) => {
-    pickAt.current = at;
+  const openPicker = (opts: AddCardOptions = {}) => {
+    pickAt.current = opts;
     setPicker(true);
   };
   const addPicked = useCallback(
@@ -131,14 +163,17 @@ export function useAddCards({
   const createGroup = useCallback(
     (at?: CanvasPoint) => {
       const d = hist.current.present;
-      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
+      if (addRefusal(d.cards, 1)) {
+        warnCardsMax();
+        return null;
+      }
       const action = resolveGroupAction(d.cards, live.current.selected);
       if (action.kind === "only-groups") {
         notification.info({
           message: t("canvas.group.noNesting"),
           duration: 3,
         });
-        return;
+        return null;
       }
       let rect: Rect;
       if (action.kind === "empty") {
@@ -156,6 +191,7 @@ export function useAddCards({
       };
       change({ ...d, cards: [...d.cards, card] });
       select(new Set([card.id]));
+      return [card.id];
     },
     [change, notification, select, t, warnCardsMax],
   );
@@ -164,15 +200,19 @@ export function useAddCards({
   // entry of an empty canvas); otherwise it sits to the left with room for its
   // shots on the right (the toolbar button).
   const addScript = useCallback(
-    (middle = false, at?: CanvasPoint) => {
+    (middle = false, { at, linkFrom }: AddCardOptions = {}) => {
       const d = hist.current.present;
-      if (d.cards.filter(isScript).length >= MAX_SCRIPTS) {
+      const refused = addRefusal(d.cards, 1, 1);
+      if (refused === "scripts-max") {
         notification.warning({
           message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
         });
-        return;
+        return null;
       }
-      if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
+      if (refused) {
+        warnCardsMax();
+        return null;
+      }
       const v = view.current;
       const area = live.current.size;
       const spot = scriptSpotAt({
@@ -184,7 +224,9 @@ export function useAddCards({
         at,
       });
       const card = newScriptCard(crypto.randomUUID(), spot);
-      change({ ...d, cards: [...d.cards, card] });
+      const put = putCards(d, [card], linkFrom, () => crypto.randomUUID());
+      if (!put) return null;
+      change(put.doc);
       // Below the scripts already there it may be out of the window: the
       // window goes to it, so what is typed is seen.
       const shown = visibleRect(v, area, 0);
@@ -196,6 +238,7 @@ export function useAddCards({
       )
         glideTo(focusView(v, [card], area));
       startEdit(card.id, "text");
+      return put.ids;
     },
     [change, glideTo, notification, startEdit, warnCardsMax],
   );
@@ -216,20 +259,31 @@ export function useAddCards({
     setGenDialog({ selected: assets, at });
   }, []);
 
-  const addCard = (what: NewCard, at?: CanvasPoint) => {
+  /**
+   * The ids of the cards added now; null when refused (a full canvas, too many
+   * 文字稿, a group round groups only), and the customer has been told. [] for
+   * the kinds whose cards arrive later (pick, import, generate).
+   */
+  const addCard = (
+    what: NewCard,
+    opts: AddCardOptions = {},
+  ): string[] | null => {
     switch (what.kind) {
       case "script":
-        return addScript(what.middle, at);
+        return addScript(what.middle, opts);
       case "images":
-        return addAssets(what.assets, at);
+        return addAssets(what.assets, opts);
       case "import":
-        return void importAt(at);
+        void importAt(opts);
+        return [];
       case "pick":
-        return openPicker(at);
+        openPicker(opts);
+        return [];
       case "generate":
-        return void openGenerate(at);
+        void openGenerate(opts.at);
+        return [];
       case "group":
-        return createGroup(at);
+        return createGroup(opts.at);
     }
   };
 

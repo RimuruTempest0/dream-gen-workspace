@@ -28,6 +28,7 @@ import {
 } from "./geometry";
 import { isGroupCard, membersOfGroup, resizeGroupFromCorner } from "./group";
 import type { Doc, History } from "./history";
+import { same } from "./sameSet";
 import { linkBetween, linkByDrop, linkTarget } from "./script";
 import type { Field } from "./TextCards";
 import { resolveBlankPointerAction, type PointerMode } from "./toolbar";
@@ -99,9 +100,6 @@ type Gesture =
       moved: boolean;
       clearOnClick: boolean;
     };
-
-export const same = (a: Set<string>, b: Set<string>) =>
-  a.size === b.size && [...a].every((x) => b.has(x));
 
 const sameRect = (a: Rect, b: Rect) =>
   a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;

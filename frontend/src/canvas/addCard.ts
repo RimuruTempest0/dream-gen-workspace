@@ -1,4 +1,4 @@
-// Where a new card goes. Each rule takes an optional canvas point (`at`, canvas
+// Where a new card goes, and putting it there. Each placing rule takes an optional canvas point (`at`, canvas
 // units): with none, the card goes where it always has, round the middle of what
 // the window shows (a toolbar 文字稿 near its left edge); with one, round that
 // point. Either way it is moved to the nearest free spot, never on top of a card.
@@ -13,8 +13,14 @@ import {
   type View,
 } from "./geometry";
 import { GROUP_DEFAULT_SIZE } from "./group";
+import type { Doc } from "./history";
 import {
+  MAX_CARDS,
+  MAX_SCRIPTS,
   SCRIPT_SIZE,
+  addLinks,
+  isScript,
+  linkBetween,
   newScriptSpot,
   scriptFootprint,
   takenSpace,
@@ -22,6 +28,41 @@ import {
 
 /** A point in canvas units. */
 export type CanvasPoint = { x: number; y: number };
+
+/** Why this many more cards (`scripts` of them 文字稿) do not fit; null when they do. */
+export function addRefusal(
+  cards: CanvasCard[],
+  adding: number,
+  scripts = 0,
+): "scripts-max" | "cards-max" | null {
+  if (scripts && cards.filter(isScript).length + scripts > MAX_SCRIPTS)
+    return "scripts-max";
+  return cards.length + adding > MAX_CARDS ? "cards-max" : null;
+}
+
+/**
+ * The document with the new cards and, when `linkFrom` names a card that goes
+ * with them (linkBetween), their links: one change, so one undo step. A link
+ * that is not legal, or has no room left in its slot, is left out; the card is
+ * added all the same. Null when the cards do not fit.
+ */
+export function putCards(
+  doc: Doc,
+  added: CanvasCard[],
+  linkFrom: string | undefined,
+  newID: () => string,
+): { doc: Doc; ids: string[] } | null {
+  if (addRefusal(doc.cards, added.length, added.filter(isScript).length))
+    return null;
+  let next: Doc = { ...doc, cards: [...doc.cards, ...added] };
+  const source = doc.cards.find((c) => c.id === linkFrom);
+  if (source)
+    for (const card of added) {
+      const link = linkBetween(source, card);
+      if (link) next = addLinks(next, link.to, [link.from], newID);
+    }
+  return { doc: next, ids: added.map((c) => c.id) };
+}
 
 /** New image cards for works, side by side. */
 export function imageCardsAt(
