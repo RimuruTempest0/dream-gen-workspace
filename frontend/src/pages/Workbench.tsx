@@ -170,17 +170,6 @@ export function Workbench() {
     }, 500);
     return () => clearTimeout(timer);
   }, [input, prompt, batch, ready, composing]);
-  useEffect(() => {
-    const off = window.runtime?.EventsOn("files:imported", (as: Asset[]) =>
-      setInput((v) => ({
-        ...v,
-        references: [
-          ...new Set([...v.references, ...as.map((a) => a.id)]),
-        ].slice(0, 4),
-      })),
-    );
-    return () => off?.();
-  }, []);
   const gateways = useGateways();
   // A new draft starts on the primary gateway when one is set up.
   useEffect(() => {

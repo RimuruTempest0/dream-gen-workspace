@@ -653,7 +653,20 @@
     "canvas.offscreen.said": "看不到卡片了。可以按“回到卡片”按钮。",
     "canvas.menu.add": "添加到这里",
     "canvas.menu.hint": "右键或双击空白处：在那里添加；右键卡片：卡片操作（键盘：菜单键或 Shift+F10）",
-    "canvas.menu.busy": "另一项操作正在进行，做完再导入"
+    "canvas.menu.busy": "另一项操作正在进行，做完再导入",
+    "canvas.drop.hint": "松开鼠标，图片就放在这里",
+    "canvas.drop.added": "已添加 {count} 张图片卡片",
+    "canvas.drop.skipped": "有 {count} 个文件没有添加",
+    "canvas.drop.unsupported": "{name}：只能添加 PNG、JPEG 或 WebP 图片",
+    "canvas.drop.tooLarge": "{name}：图片超过 32 MB",
+    "canvas.drop.refused": "{name}：{reason}",
+    "canvas.drop.adding": "正在添加第 {n} 张，共 {total} 张",
+    "canvas.drop.more": "还有 {count} 个",
+    "canvas.drop.tooMany": "一次最多添加 {max} 张图片，另外 {count} 张没有添加",
+    "canvas.drop.left": "有 {count} 张图片已存到“作品与素材”，但没有放到画布上",
+    "canvas.drop.unreadable": "{name}：读不到这个文件",
+    "canvas.drop.empty": "没有读到文件。可以改用“导入本机图片”",
+    "canvas.drop.busy": "上一批图片还在添加，等它完成后再拖一次"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -1309,7 +1322,20 @@
     "canvas.offscreen.said": "No cards in view. Use the Back to cards button.",
     "canvas.menu.add": "Add here",
     "canvas.menu.hint": "Right-click or double-click the background: add there · right-click a card: its actions (keyboard: Menu key or Shift + F10)",
-    "canvas.menu.busy": "Another action is still running; import when it has finished"
+    "canvas.menu.busy": "Another action is still running; import when it has finished",
+    "canvas.drop.hint": "Release to put the pictures here",
+    "canvas.drop.added": "Image cards added: {count}",
+    "canvas.drop.skipped": "Files not added: {count}",
+    "canvas.drop.unsupported": "{name}: only PNG, JPEG or WebP images can be added",
+    "canvas.drop.tooLarge": "{name}: the image is larger than 32 MB",
+    "canvas.drop.refused": "{name}: {reason}",
+    "canvas.drop.adding": "Adding image {n} of {total}",
+    "canvas.drop.more": "And {count} more",
+    "canvas.drop.tooMany": "One drop takes at most {max} images; {count} more were not added",
+    "canvas.drop.left": "Images saved to “Works & assets” but not placed on the canvas: {count}",
+    "canvas.drop.unreadable": "{name}: the file could not be read",
+    "canvas.drop.empty": "No file came through. Use “Import from this computer” instead",
+    "canvas.drop.busy": "The last images are still being added. Drop again when they are done"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1965,7 +1991,20 @@
     "canvas.offscreen.said": "Không thấy thẻ nào. Hãy bấm nút “Quay lại các thẻ”.",
     "canvas.menu.add": "Thêm vào đây",
     "canvas.menu.hint": "Nhấp chuột phải hoặc nhấp đúp vào chỗ trống: thêm tại đó · nhấp chuột phải vào thẻ: thao tác với thẻ (bàn phím: phím Menu hoặc Shift + F10)",
-    "canvas.menu.busy": "Một thao tác khác đang chạy, xong rồi hãy nhập ảnh"
+    "canvas.menu.busy": "Một thao tác khác đang chạy, xong rồi hãy nhập ảnh",
+    "canvas.drop.hint": "Thả chuột để đặt ảnh vào đây",
+    "canvas.drop.added": "Đã thêm {count} thẻ ảnh",
+    "canvas.drop.skipped": "Không thêm được {count} tệp",
+    "canvas.drop.unsupported": "{name}: chỉ thêm được ảnh PNG, JPEG hoặc WebP",
+    "canvas.drop.tooLarge": "{name}: ảnh lớn hơn 32 MB",
+    "canvas.drop.refused": "{name}: {reason}",
+    "canvas.drop.adding": "Đang thêm ảnh {n}/{total}",
+    "canvas.drop.more": "Và {count} tệp nữa",
+    "canvas.drop.tooMany": "Mỗi lần chỉ thêm tối đa {max} ảnh; còn {count} ảnh chưa được thêm",
+    "canvas.drop.left": "Đã lưu {count} ảnh vào “Tác phẩm và tư liệu” nhưng chưa đặt lên canvas",
+    "canvas.drop.unreadable": "{name}: không đọc được tệp này",
+    "canvas.drop.empty": "Không nhận được tệp nào. Hãy dùng “Nhập ảnh từ máy”",
+    "canvas.drop.busy": "Ảnh của lần trước vẫn đang được thêm. Hãy thả lại khi xong"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -2621,7 +2660,20 @@
     "canvas.offscreen.said": "カードが見えません。「カードに戻る」ボタンで戻れます。",
     "canvas.menu.add": "ここに追加",
     "canvas.menu.hint": "何もない所を右クリックかダブルクリック：そこに追加／カードを右クリック：カードの操作（キーボード：メニューキーか Shift+F10）",
-    "canvas.menu.busy": "別の操作を実行中です。終わってから読み込んでください"
+    "canvas.menu.busy": "別の操作を実行中です。終わってから読み込んでください",
+    "canvas.drop.hint": "マウスを離すと、ここに画像を置きます",
+    "canvas.drop.added": "画像カードを {count} 枚追加しました",
+    "canvas.drop.skipped": "{count} 件のファイルを追加できませんでした",
+    "canvas.drop.unsupported": "{name}：追加できるのは PNG、JPEG、WebP の画像だけです",
+    "canvas.drop.tooLarge": "{name}：画像が 32 MB を超えています",
+    "canvas.drop.refused": "{name}：{reason}",
+    "canvas.drop.adding": "画像を追加しています（{n}/{total}）",
+    "canvas.drop.more": "ほか {count} 件",
+    "canvas.drop.tooMany": "一度に追加できる画像は {max} 枚までです。残りの {count} 枚は追加していません",
+    "canvas.drop.left": "{count} 枚の画像は「作品と素材」に保存しましたが、キャンバスには置いていません",
+    "canvas.drop.unreadable": "{name}：このファイルを読み込めませんでした",
+    "canvas.drop.empty": "ファイルを受け取れませんでした。「このパソコンから読み込む」をお使いください",
+    "canvas.drop.busy": "前の画像をまだ追加しています。終わってからもう一度ドロップしてください"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3277,6 +3329,19 @@
     "canvas.offscreen.said": "카드가 보이지 않습니다. “카드로 돌아가기” 버튼을 누르세요.",
     "canvas.menu.add": "여기에 추가",
     "canvas.menu.hint": "빈 곳을 오른쪽 클릭하거나 두 번 클릭: 그 자리에 추가 · 카드를 오른쪽 클릭: 카드 작업 (키보드: 메뉴 키 또는 Shift+F10)",
-    "canvas.menu.busy": "다른 작업이 진행 중입니다. 끝난 뒤에 가져오세요"
+    "canvas.menu.busy": "다른 작업이 진행 중입니다. 끝난 뒤에 가져오세요",
+    "canvas.drop.hint": "마우스를 놓으면 여기에 이미지가 놓입니다",
+    "canvas.drop.added": "이미지 카드 {count}장을 추가했습니다",
+    "canvas.drop.skipped": "파일 {count}개를 추가하지 못했습니다",
+    "canvas.drop.unsupported": "{name}: PNG, JPEG, WebP 이미지만 추가할 수 있습니다",
+    "canvas.drop.tooLarge": "{name}: 이미지가 32MB를 넘습니다",
+    "canvas.drop.refused": "{name}: {reason}",
+    "canvas.drop.adding": "이미지 추가 중 ({n}/{total})",
+    "canvas.drop.more": "외 {count}개",
+    "canvas.drop.tooMany": "한 번에 이미지를 최대 {max}장까지 추가할 수 있습니다. 나머지 {count}장은 추가하지 않았습니다",
+    "canvas.drop.left": "이미지 {count}장은 “작품과 소재”에 저장했지만 캔버스에는 놓지 않았습니다",
+    "canvas.drop.unreadable": "{name}: 파일을 읽을 수 없습니다",
+    "canvas.drop.empty": "받은 파일이 없습니다. “이 컴퓨터에서 가져오기”를 사용하세요",
+    "canvas.drop.busy": "앞서 놓은 이미지를 아직 추가하는 중입니다. 끝난 뒤 다시 놓으세요"
   }
 }
