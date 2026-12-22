@@ -355,11 +355,11 @@ test("a dropped link never opens: plain areas, a checkbox, fields that take no t
   await dropLink(".canvas-stage");
   await dropLink(".rail");
   await page.evaluate(() => {
-    window.location.hash = "#/settings";
+    window.location.hash = "#/pro";
   });
   const select = page.locator(".ant-select").first();
   await expect(select).toBeVisible();
-  const settings = page.url();
+  const workbench = page.url();
   const box = (await select.boundingBox())!;
   for (const type of ["dragEnter", "dragOver", "drop"] as const)
     await session.send("Input.dispatchDragEvent", {
@@ -372,7 +372,7 @@ test("a dropped link never opens: plain areas, a checkbox, fields that take no t
       },
     });
   await page.waitForTimeout(600);
-  expect(page.url()).toBe(settings);
+  expect(page.url()).toBe(workbench);
   expect(browser.contexts()[0].pages().length).toBe(pages);
 });
 
