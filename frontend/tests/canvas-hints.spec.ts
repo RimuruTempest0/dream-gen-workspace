@@ -149,7 +149,13 @@ test("no hint list stays on the canvas; the ? is at the bottom right and opens t
         hasText: text("zh-CN", `canvas.hint.${key}`),
       }),
     ).toHaveCount(1);
-  await expect(pop.locator(".canvas-hint-list li")).toHaveCount(8);
+  // The canvas menus (0.9.16).
+  await expect(
+    pop.locator(".canvas-hint-list li", {
+      hasText: text("zh-CN", "canvas.menu.hint"),
+    }),
+  ).toHaveCount(1);
+  await expect(pop.locator(".canvas-hint-list li")).toHaveCount(9);
   await page.keyboard.press("Escape");
 });
 
