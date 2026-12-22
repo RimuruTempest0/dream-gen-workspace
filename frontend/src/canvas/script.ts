@@ -86,8 +86,8 @@ export function shotLinesFor(shots: { narration: string; visual: string }[]) {
 }
 /** Shots of a split are laid out this many to a row, right of the script. */
 export const SHOTS_PER_ROW = 4;
-const SHOT_GAP = 24;
-const SCRIPT_GAP = 56;
+export const SHOT_GAP = 24;
+export const SCRIPT_GAP = 56;
 
 export const isScript = (c: CanvasCard): c is CanvasScriptCard =>
   c.kind === "script";
@@ -1470,7 +1470,7 @@ export const FILM_SIZE = { w: 380, h: 640 };
 export const MAX_FILMS = 3;
 export const FILM_TITLE_MAX = 40;
 export const DEFAULT_MUSIC_VOLUME = 30;
-const FILM_GAP = 56;
+export const FILM_GAP = 56;
 
 /** The 成片 card of a script (a script has at most one). */
 export function filmCardOf(cards: CanvasCard[], scriptID: string) {
