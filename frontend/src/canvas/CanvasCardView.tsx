@@ -15,6 +15,8 @@ import type {
 import type { Corner, Tier } from "./geometry";
 import { GROUP_TITLE_MAX } from "./group";
 import { CanvasImage } from "./CanvasImage";
+import { canLinkFrom } from "./connect";
+import { LinkHandle } from "./LinkHandle";
 import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
 import { FilmDoc, type FilmStats } from "./FilmCard";
@@ -265,6 +267,7 @@ export const CanvasCardView = memo(function CanvasCardView({
           ops={ops}
         />
       )}
+      {canLinkFrom(card) && <LinkHandle tab={selected && handles ? 0 : -1} />}
       {handles &&
         corners.map((c) => (
           <span

@@ -3294,3 +3294,166 @@
     border-color: CanvasText;
   }
 }
+
+/* ---- linking by the handle (0.9.16; canvas/useCanvasConnect.tsx) ---- */
+/* In the middle of the card's right edge, clear of the four resize corners;
+   28 px on screen at any zoom. */
+.canvas-link-handle {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% - 14px / var(--k));
+  left: calc(100% - 2px / var(--k));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px / var(--k));
+  height: calc(28px / var(--k));
+  box-sizing: border-box;
+  padding: 0;
+  border: calc(2px / var(--k)) solid var(--primary);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--primary);
+  cursor: crosshair;
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-link-handle svg {
+  width: calc(16px / var(--k));
+  height: calc(16px / var(--k));
+}
+.canvas-card:hover > .canvas-link-handle,
+.canvas-card.is-selected > .canvas-link-handle,
+.canvas-card:focus > .canvas-link-handle,
+.canvas-card:focus-within > .canvas-link-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* Several selected: the bar over them links; no handle on each of them. */
+.canvas-card.is-selected
+  ~ .canvas-card.is-selected:not(:hover):not(:focus-within)
+  > .canvas-link-handle,
+.canvas-card.is-selected:not(:hover):not(:focus-within):has(
+    ~ .canvas-card.is-selected
+  )
+  > .canvas-link-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-stage.is-linking .canvas-card > .canvas-link-handle,
+.canvas-stage.no-linking .canvas-card > .canvas-link-handle,
+.canvas-stage.is-panning .canvas-card > .canvas-link-handle {
+  visibility: hidden;
+}
+.canvas-link-handle:focus-visible {
+  outline: calc(3px / var(--k)) solid var(--text);
+  outline-offset: calc(2px / var(--k));
+}
+/* The handle reaches past the card: the card under the pointer lies over the
+   one beside it, so the handle can be taken. */
+.canvas-card:not(.is-group):hover {
+  z-index: 2;
+}
+.canvas-stage.is-linking,
+.canvas-stage.is-linking * {
+  cursor: crosshair;
+}
+.canvas-connect-line {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+/* The same width on screen at any zoom. */
+.canvas-connect-line line {
+  stroke: var(--primary);
+  stroke-width: calc(2.5px / var(--k));
+  stroke-linecap: round;
+}
+.canvas-connect-mark,
+.canvas-connect-tail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.canvas-connect-mark {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+.canvas-connect-mark.is-target {
+  outline: calc(2px / var(--k)) dashed var(--primary);
+  outline-offset: calc(2px / var(--k));
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.canvas-connect-mark.is-target.is-over {
+  outline-style: solid;
+  outline-width: calc(4px / var(--k));
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.canvas-connect-mark.is-off {
+  background: color-mix(in srgb, var(--background) 68%, transparent);
+}
+.canvas-connect-mark.is-off.is-over {
+  outline: calc(2px / var(--k)) solid var(--muted);
+}
+.canvas-connect-mark span,
+.canvas-connect-tail span {
+  flex: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(260px / var(--k));
+  padding: calc(5px / var(--k)) calc(10px / var(--k));
+  border-radius: calc(12px / var(--k));
+  font-size: calc(13px / var(--k));
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+.canvas-connect-mark span {
+  margin-bottom: calc(10px / var(--k));
+}
+.canvas-connect-mark.is-target span {
+  background: var(--primary);
+  color: var(--background);
+}
+.canvas-connect-mark.is-off span {
+  border: calc(1px / var(--k)) solid var(--muted);
+  background: var(--surface);
+  color: var(--text);
+}
+.canvas-connect-tail {
+  z-index: 5;
+}
+.canvas-connect-tail span {
+  position: absolute;
+  top: calc(16px / var(--k));
+  left: calc(12px / var(--k));
+  border: calc(1px / var(--k)) solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+@media (forced-colors: active) {
+  .canvas-link-handle {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+  .canvas-connect-line line {
+    stroke: Highlight;
+  }
+  .canvas-connect-mark.is-target {
+    outline-color: Highlight;
+  }
+  .canvas-connect-mark span,
+  .canvas-connect-tail span {
+    border: 1px solid CanvasText;
+  }
+}

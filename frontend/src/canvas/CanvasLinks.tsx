@@ -59,7 +59,13 @@ export function CanvasLinks({
 
 // The card an image being dragged would link to: its role, and whether Alt is
 // down (the target is lit up) or not yet (it only says how).
-export type LinkHint = { id: string; role: LinkRole; armed: boolean };
+export type LinkHint = {
+  id: string;
+  role: LinkRole;
+  armed: boolean;
+  /** Why letting go would link nothing (the slot is full, linked already). */
+  off?: string;
+};
 
 export function LinkDropHint({
   hint,
@@ -82,11 +88,12 @@ export function LinkDropHint({
       }}
     >
       <span>
-        {t(
-          hint.role === "character"
-            ? "canvas.link.dropCharacter"
-            : "canvas.link.dropReference",
-        )}
+        {hint.off ||
+          t(
+            hint.role === "character"
+              ? "canvas.link.dropCharacter"
+              : "canvas.link.dropReference",
+          )}
       </span>
     </div>
   );

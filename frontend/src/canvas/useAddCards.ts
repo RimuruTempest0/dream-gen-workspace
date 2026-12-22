@@ -30,7 +30,13 @@ import {
 } from "./geometry";
 import { resolveGroupAction } from "./group";
 import type { Doc, History } from "./history";
-import { MAX_CARDS, MAX_SCRIPTS, newScriptCard } from "./script";
+import {
+  MAX_CARDS,
+  MAX_REFERENCES,
+  MAX_SCRIPTS,
+  linkBetween,
+  newScriptCard,
+} from "./script";
 
 export type NewCard =
   /** A 文字稿 card, opened for typing. `middle`: see scriptSpotAt. */
@@ -86,6 +92,7 @@ export function useAddCards({
   setPicker,
   setGenDialog,
   reserved,
+  announce,
 }: {
   hist: MutableRefObject<History>;
   view: MutableRefObject<View>;
@@ -104,6 +111,8 @@ export function useAddCards({
   setGenDialog: (d: { selected: string[]; at?: CanvasPoint }) => void;
   /** The places kept for pictures still being made. */
   reserved: () => Rect[];
+  /** For screen readers: what was linked. */
+  announce: (words: string) => void;
 }) {
   // Where the library window's picks are to go and what they are linked with
   // (set each time it is opened).
@@ -131,6 +140,36 @@ export function useAddCards({
       }),
     [notification, t],
   );
+  /**
+   * What came of `linkFrom`: said when all the new cards are linked, shown when
+   * the slot had room for fewer.
+   */
+  const tellLinked = useCallback(
+    (before: Doc, after: Doc, added: CanvasCard[], linkFrom?: string) => {
+      const source = before.cards.find((c) => c.id === linkFrom);
+      if (!source) return;
+      const pairs = added.flatMap((c) => linkBetween(source, c) ?? []);
+      if (!pairs.length) return;
+      const linked = after.links.length - before.links.length;
+      if (linked < pairs.length)
+        notification.warning({
+          message: t("canvas.connect.partial", {
+            added: added.length,
+            linked,
+            max: MAX_REFERENCES,
+          }),
+        });
+      else
+        announce(
+          t(
+            pairs[0].role === "character"
+              ? "canvas.connect.doneCharacter"
+              : "canvas.connect.doneReference",
+          ),
+        );
+    },
+    [announce, notification, t],
+  );
   const addAssets = useCallback(
     (assets: Asset[], { at, linkFrom, keepSelection }: AddCardOptions = {}) => {
       if (!assets.length) return [];
@@ -145,10 +184,11 @@ export function useAddCards({
       const put = putCards(d, added, linkFrom, () => crypto.randomUUID());
       if (!put) return refuse();
       change(put.doc);
+      tellLinked(d, put.doc, added, linkFrom);
       if (!keepSelection) select(new Set(put.ids));
       return put.ids;
     },
-    [change, select, warnCardsMax, imageCardsFor],
+    [change, select, warnCardsMax, imageCardsFor, tellLinked],
   );
   const importAt = async (opts?: AddCardOptions) => {
     const assets = await actions.run(() => call<Asset[]>("ImportFiles"));
@@ -233,6 +273,7 @@ export function useAddCards({
       const put = putCards(d, [card], linkFrom, () => crypto.randomUUID());
       if (!put) return null;
       change(put.doc);
+      tellLinked(d, put.doc, [card], linkFrom);
       // Below the scripts already there it may be out of the window: the
       // window goes to it, so what is typed is seen.
       const shown = visibleRect(v, area, 0);
@@ -246,7 +287,7 @@ export function useAddCards({
       startEdit(card.id, "text");
       return put.ids;
     },
-    [change, glideTo, notification, startEdit, warnCardsMax],
+    [change, glideTo, notification, startEdit, tellLinked, warnCardsMax],
   );
 
   /** Open the window: the selected image cards are the 参考图 it starts with. */
