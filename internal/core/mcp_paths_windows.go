@@ -42,6 +42,26 @@ func realPath(path string) (string, error) {
 	return handlePath(h)
 }
 
+// holdPath opens an existing file or folder so that until release neither it nor
+// a folder above it can be renamed or deleted, and returns its real path. Files
+// inside a folder held this way are written as usual.
+func holdPath(path string) (string, func(), error) {
+	name, e := windows.UTF16PtrFromString(path)
+	if e != nil {
+		return "", nil, e
+	}
+	h, e := windows.CreateFile(name, windows.FILE_LIST_DIRECTORY, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if e != nil {
+		return "", nil, e
+	}
+	real, e := handlePath(h)
+	if e != nil {
+		windows.CloseHandle(h)
+		return "", nil, e
+	}
+	return real, func() { windows.CloseHandle(h) }, nil
+}
+
 // handlePath is the real path of an open file, so the file that is read is the
 // one that was checked.
 func handlePath(h windows.Handle) (string, error) {

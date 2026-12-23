@@ -19,6 +19,12 @@ func realPath(path string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
+// holdPath: nothing here keeps a folder from being renamed, so the path is only resolved.
+func holdPath(path string) (string, func(), error) {
+	real, e := realPath(path)
+	return real, func() {}, e
+}
+
 func openedPath(f *os.File) (string, error) { return realPath(f.Name()) }
 
 func samePath(a, b string) bool { return a == b }
