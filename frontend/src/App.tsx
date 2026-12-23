@@ -342,7 +342,7 @@ export default function App() {
           <RailLanguageSwitch tooltip={collapsed} />
           <small className="rail-version">
             {t("shell.rail.version", {
-              version: summary.data?.version || "0.9.15",
+              version: summary.data?.version || "0.9.16",
             })}
           </small>
         </div>
