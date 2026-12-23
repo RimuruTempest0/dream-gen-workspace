@@ -5,9 +5,11 @@ package core
 //
 // The rule is about real paths (realPath: links, junctions and short names
 // followed). A tool reads or writes only inside a folder the user allowed, as
-// the real path saved then, and never inside the data folder. An import checks
-// the handle it reads from; an export checks the folder before creating it and
-// again after. Nothing is stored or written until every item of a call passes.
+// the real path saved then, and never inside the data folder or a copy a restore
+// left beside it. An import checks the handle it reads from; an export holds the
+// folder it writes into, so it cannot be swapped meanwhile. Nothing is stored or
+// written until every item of a call passes, and a call that fails later takes
+// back what it wrote.
 
 import (
 	"bytes"
@@ -55,7 +57,35 @@ type mcpImport struct {
 var mcpDecodeSlots = make(chan struct{}, maxPreviewJobs)
 
 // Set by tests to change the file system between a check and its use.
-var mcpBeforeOpen, mcpBeforeCreate func(path string)
+var mcpBeforeOpen, mcpBeforeCreate, mcpBeforeWrite, mcpBeforePlace func(path string)
+
+// ---- failures --------------------------------------------------------------------
+
+// mcpBrokenLocked is a failure that is not the caller's doing: the detail, which
+// may name the data folder, goes to the program log only.
+func (s *Service) mcpBrokenLocked(e error) *mcpError {
+	s.mcpLogLocked(e)
+	return s.mcpFail(mcpInternal, s.msg("mcpFile.failed"))
+}
+
+func (s *Service) mcpLogLocked(e error) {
+	_ = s.store.appendLog("error", "mcp", "", s.msg("mcpFile.log.failed", "error", s.errText(e)))
+}
+
+// mcpWriteFailed names the file the caller asked for; why goes to the log.
+func (s *Service) mcpWriteFailed(path string, e error) *mcpError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mcpLogLocked(e)
+	return s.mcpFail(mcpInternal, s.msg("mcpFile.write", "path", path))
+}
+
+// mcpAgain is a failure that the same call, made again, need not meet.
+func (s *Service) mcpAgain(message string) *mcpError {
+	failed := s.mcpFail(mcpInternal, message)
+	failed.Retryable = true
+	return failed
+}
 
 func mcpFileTools() []mcpTool {
 	return []mcpTool{
@@ -80,7 +110,7 @@ func mcpFileTools() []mcpTool {
 		{
 			name:        "export_images",
 			destructive: true, // with overwrite
-			description: "把原图导出到 allowedFolders 里的文件夹（不存在时创建），导出的文件与原图逐字节相同。扩展名以图片的实际格式为准：fileName 没有扩展名时补上，是另一种图片扩展名时换掉。fileName 不含路径，省略时用素材自己的名字。已有同名文件且 overwrite 为 false 时整次拒绝，details.files 列出这些文件，不会自动改名。返回每个文件的完整路径、尺寸和字节数。",
+			description: "把原图导出到 allowedFolders 里的文件夹（不存在时创建），导出的文件与原图逐字节相同。扩展名以图片的实际格式为准：fileName 没有扩展名时补上，是另一种图片扩展名时换掉。fileName 不含路径，省略时用素材自己的名字。已有同名文件且 overwrite 为 false 时整次拒绝，details.files 列出这些文件，不会自动改名。只读文件不会被覆盖。有一个文件写不进去时整次撤销，已换掉的旧文件放回原处；放不回去时 details.changed 列出这些文件和旧文件现在的位置。返回每个文件的完整路径、尺寸和字节数。",
 			schema: toolSchema(map[string]any{
 				"items": map[string]any{"type": "array", "minItems": 1, "maxItems": maxMCPExports, "items": toolSchema(map[string]any{
 					"assetID":  textProperty("素材 ID"),
@@ -102,6 +132,9 @@ type mcpGuard struct {
 	// folder replaced by a junction since then allows nothing more.
 	allowed []string
 	data    string // the data folder's real path
+	// homes are the data folder's real path and its path as the program names it:
+	// RestoreBackup makes its copies beside the latter.
+	homes []string
 }
 
 func newMCPGuard(allowed []string, dataRoot string) mcpGuard {
@@ -109,11 +142,29 @@ func newMCPGuard(allowed []string, dataRoot string) mcpGuard {
 	if e != nil { // the data folder cannot be told apart: allow nothing
 		return mcpGuard{}
 	}
-	return mcpGuard{allowed, data}
+	homes := []string{data}
+	if parent, e := realPath(filepath.Dir(dataRoot)); e == nil {
+		homes = append(homes, filepath.Join(parent, filepath.Base(dataRoot)))
+	}
+	return mcpGuard{allowed, data, homes}
 }
 
 func (g mcpGuard) allows(real string) bool {
-	return !mcpWithin(real, g.data) && slices.ContainsFunc(g.allowed, func(folder string) bool { return mcpWithin(real, folder) })
+	return !mcpWithin(real, g.data) && !g.restoreCopy(real) && slices.ContainsFunc(g.allowed, func(folder string) bool { return mcpWithin(real, folder) })
+}
+
+// restoreCopy reports whether real is in a folder RestoreBackup makes beside the
+// data folder: the one it unpacks into and the one it keeps the old data in.
+func (g mcpGuard) restoreCopy(real string) bool {
+	for p := real; filepath.Dir(p) != p; p = filepath.Dir(p) {
+		name := strings.ToLower(filepath.Base(p))
+		for _, home := range g.homes {
+			if (strings.HasPrefix(name, ".restore-") || strings.HasPrefix(name, strings.ToLower(filepath.Base(home))+".before-restore-")) && samePath(filepath.Dir(p), filepath.Dir(home)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // mcpWithin reports whether the real path is root or lies inside it, name by
@@ -227,15 +278,15 @@ func mcpImportReferences(ctx context.Context, s *Service, args json.RawMessage) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.store != st || s.store.Root != root || s.media.epoch.Load() != epoch {
-		return mcpReply{}, s.mcpFail(mcpInternal, s.msg("mcpFile.changed"))
+		return mcpReply{}, s.mcpAgain(s.msg("mcpFile.changed"))
+	}
+	assets, e := s.mcpSaveReferencesLocked(files)
+	if e != nil {
+		return mcpReply{}, s.mcpBrokenLocked(e)
 	}
 	images := []mcpImportedImage{}
-	for _, f := range files {
-		a, e := s.mcpSaveReferenceLocked(f)
-		if e != nil {
-			return mcpReply{}, e
-		}
-		w, h := orientedSize(a.Width, a.Height, f.orientation)
+	for i, a := range assets {
+		w, h := orientedSize(a.Width, a.Height, files[i].orientation)
 		images = append(images, mcpImportedImage{a.ID, a.Name, w, h})
 	}
 	return mcpReply{data: struct {
@@ -287,7 +338,7 @@ func (s *Service) mcpReadImport(ctx context.Context, guard mcpGuard, name, path 
 	case mcpDecodeSlots <- struct{}{}:
 		defer func() { <-mcpDecodeSlots }()
 	case <-ctx.Done():
-		return none, ctx.Err()
+		return none, s.mcpAgain(s.msg("mcpFile.canceled"))
 	}
 	data, e := io.ReadAll(io.LimitReader(f, MaxImageBytes+1))
 	if e != nil {
@@ -305,24 +356,68 @@ func (s *Service) mcpReadImport(ctx context.Context, guard mcpGuard, name, path 
 	return mcpImportFile{name: filepath.Base(real), hash: hex.EncodeToString(sum[:]), data: data, prepared: prepared, orientation: jpegOrientation(data)}, nil
 }
 
-// mcpSaveReferenceLocked stores a reference, or returns the asset an earlier
-// import made of the same bytes while that one is still in the library.
-func (s *Service) mcpSaveReferenceLocked(f mcpImportFile) (Asset, error) {
-	var seen mcpImport
-	switch e := s.store.Get(mcpImportKind, f.hash, &seen); {
-	case e == nil:
-		var a Asset
-		if s.store.Get("asset", seen.AssetID, &a) == nil && !a.Hidden && assetRecordOK(a) && mcpFileIs(s.store.Root, a.Path, len(f.data)) {
-			return a, nil
+// mcpSaveReferencesLocked stores a reference for each file, or names the asset an
+// earlier import made of the same bytes while that one is still in the library.
+// The files are written first and the records saved in one transaction; a
+// failure removes the files this call wrote.
+func (s *Service) mcpSaveReferencesLocked(files []mcpImportFile) (assets []Asset, e error) {
+	records, written := []storeRecord{}, []Asset{}
+	defer func() {
+		if e == nil {
+			return
 		}
-	case !errors.Is(e, sql.ErrNoRows):
-		return Asset{}, e
+		for _, a := range written {
+			for _, path := range []string{a.Path, a.Thumbnail} {
+				if full, e := owned(s.store.Root, path); e == nil {
+					_ = os.Remove(full)
+				}
+			}
+		}
+	}()
+	for i, f := range files {
+		if j := slices.IndexFunc(files[:i], func(x mcpImportFile) bool { return x.hash == f.hash }); j >= 0 {
+			assets = append(assets, assets[j])
+			continue
+		}
+		var seen mcpImport
+		var a Asset
+		switch e := s.store.Get(mcpImportKind, f.hash, &seen); {
+		case e == nil:
+			if s.store.Get("asset", seen.AssetID, &a) == nil && !a.Hidden && assetRecordOK(a) && mcpFileIs(s.store.Root, a.Path, len(f.data)) {
+				assets = append(assets, a)
+				continue
+			}
+		case !errors.Is(e, sql.ErrNoRows):
+			return nil, e
+		}
+		a, e := s.writeImage(f.data, f.prepared, f.name, "reference", "", "", "")
+		written = append(written, a)
+		if e != nil {
+			return nil, e
+		}
+		records = append(records, storeRecord{"asset", a.ID, a}, storeRecord{mcpImportKind, f.hash, mcpImport{a.ID}})
+		assets = append(assets, a)
 	}
-	a, e := s.storeImage(f.data, f.prepared, f.name, "reference", "", "", "")
+	return assets, s.store.putRecords(records)
+}
+
+// putRecords saves the records in one transaction, replacing those with the same id.
+func (s *Store) putRecords(records []storeRecord) error {
+	tx, e := s.db.Begin()
 	if e != nil {
-		return Asset{}, e
+		return e
 	}
-	return a, s.store.Put(mcpImportKind, f.hash, mcpImport{a.ID})
+	defer tx.Rollback()
+	for _, r := range records {
+		b, e := json.Marshal(r.value)
+		if e != nil {
+			return e
+		}
+		if _, e = tx.Exec(`INSERT INTO objects(kind,id,body,created) VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body`, r.kind, r.id, string(b), Now()); e != nil {
+			return e
+		}
+	}
+	return tx.Commit()
 }
 
 // mcpFileIs reports whether the file in the data folder can be opened and has size bytes.
@@ -343,6 +438,9 @@ func mcpFileIs(root, path string, size int) bool {
 // mcpAssetLocked is the asset a tool named, with an original that can be served.
 func (s *Service) mcpAssetLocked(name, id string) (Asset, error) {
 	var a Asset
+	if id == "" {
+		return a, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.required", "name", name))
+	}
 	e := error(sql.ErrNoRows)
 	if validMediaID(id) {
 		e = s.store.Get("asset", id, &a)
@@ -351,7 +449,7 @@ func (s *Service) mcpAssetLocked(name, id string) (Asset, error) {
 	case errors.Is(e, sql.ErrNoRows):
 		return a, s.mcpFail(mcpNotFound, s.msg("mcpFile.asset.missing", "name", name, "id", id))
 	case e != nil:
-		return a, e
+		return a, s.mcpBrokenLocked(e)
 	case !assetFileOK(a.Path, "images", "references"):
 		return a, s.mcpFail(mcpUnsupportedImage, s.msg("mcpFile.asset.unreadable", "name", name, "id", id))
 	}
@@ -386,7 +484,7 @@ func mcpViewImage(ctx context.Context, s *Service, args json.RawMessage) (mcpRep
 	case mcpDecodeSlots <- struct{}{}:
 		defer func() { <-mcpDecodeSlots }()
 	case <-ctx.Done():
-		return mcpReply{}, ctx.Err()
+		return mcpReply{}, s.mcpAgain(s.msg("mcpFile.canceled"))
 	}
 	s.media.fs.RLock()
 	stale := s.media.epoch.Load() != epoch
@@ -396,7 +494,7 @@ func mcpViewImage(ctx context.Context, s *Service, args json.RawMessage) (mcpRep
 	}
 	s.media.fs.RUnlock()
 	if stale {
-		return mcpReply{}, s.mcpFail(mcpInternal, s.msg("mcpFile.changed"))
+		return mcpReply{}, s.mcpAgain(s.msg("mcpFile.changed"))
 	}
 	var picture mcpPicture
 	if e == nil {
@@ -515,9 +613,19 @@ func mcpExportImages(ctx context.Context, s *Service, args json.RawMessage) (mcp
 		return s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.name.invalid", "name", fmt.Sprintf("items[%d].fileName", i), "file", file))
 	}
 	for i, item := range in.Items {
-		if item.FileName != "" && mcpBadName(item.FileName) {
+		if item.FileName == "" {
+			continue
+		}
+		if mcpBadName(item.FileName) {
 			return mcpReply{}, badName(i, item.FileName)
 		}
+		ext := filepath.Ext(item.FileName)
+		if mcpImageExtensions[strings.ToLower(ext)] != "" && strings.Trim(strings.TrimSuffix(item.FileName, ext), ". ") == "" {
+			return mcpReply{}, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.name.empty", "name", fmt.Sprintf("items[%d].fileName", i), "file", item.FileName))
+		}
+	}
+	if in.Folder == "" {
+		return mcpReply{}, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.required", "name", "folder"))
 	}
 	outside := s.mcpFail(mcpPathNotAllowed, s.msg("mcpFile.path.notAllowed", "name", "folder", "path", in.Folder))
 	unusable := s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.folder.unusable", "path", in.Folder))
@@ -546,13 +654,14 @@ func mcpExportImages(ctx context.Context, s *Service, args json.RawMessage) (mcp
 		return mcpReply{}, outside
 	}
 
-	// The originals do not move while they are read; a change of the data folder waits.
-	s.media.fs.RLock()
-	defer s.media.fs.RUnlock()
-	if s.media.epoch.Load() != epoch {
-		return mcpReply{}, s.mcpFail(mcpInternal, s.msg("mcpFile.changed"))
-	}
+	// A change of the data folder waits for one original, not for the whole export:
+	// it holds s.mu while it waits.
 	original := func(i int) ([]byte, error) {
+		s.media.fs.RLock()
+		defer s.media.fs.RUnlock()
+		if s.media.epoch.Load() != epoch {
+			return nil, s.mcpAgain(s.msg("mcpFile.changed"))
+		}
 		data, e := readOwned(root, assets[i].Path)
 		if e != nil {
 			return nil, s.mcpFail(mcpUnsupportedImage, s.msg("mcpFile.asset.unreadable", "name", fmt.Sprintf("items[%d].assetID", i), "id", assets[i].ID))
@@ -588,35 +697,26 @@ func mcpExportImages(ctx context.Context, s *Service, args json.RawMessage) (mcp
 	if mcpBeforeCreate != nil {
 		mcpBeforeCreate(planned)
 	}
-	if e = os.MkdirAll(planned, 0o700); e != nil {
-		return mcpReply{}, unusable
-	}
-	// Again, now that it exists: what is there may not be what was checked.
-	folder, e := realPath(planned)
-	if e != nil || !guard.allows(folder) {
+	folder, release, e := mcpHoldFolder(guard, planned)
+	switch {
+	case errors.Is(e, errMCPOutside):
 		return mcpReply{}, outside
-	}
-	if info, e := os.Stat(folder); e != nil || !info.IsDir() {
+	case e != nil:
 		return mcpReply{}, unusable
 	}
+	defer release()
 	existing := []string{}
 	for i := range files {
 		files[i].Path = filepath.Join(folder, names[i])
-		name := fmt.Sprintf("items[%d].fileName", i)
-		info, e := os.Lstat(files[i].Path)
-		switch {
-		case errors.Is(e, fs.ErrNotExist):
-		case e != nil:
-			return mcpReply{}, s.mcpFail(mcpInternal, s.msg("mcpFile.write", "path", files[i].Path))
-		case info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0: // a symbolic link or a junction
-			return mcpReply{}, s.mcpFail(mcpPathNotAllowed, s.msg("mcpFile.target.link", "name", name, "path", files[i].Path))
-		case info.IsDir():
-			return mcpReply{}, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.target.folder", "name", name, "path", files[i].Path))
-		case !in.Overwrite:
+		found, e := s.mcpTarget(fmt.Sprintf("items[%d].fileName", i), files[i].Path, in.Overwrite)
+		if e != nil {
+			return mcpReply{}, e
+		}
+		if found && !in.Overwrite {
 			existing = append(existing, files[i].Path)
 		}
 	}
-	exists := func(paths []string) error {
+	exists := func(paths []string) *mcpError {
 		failed := s.mcpFail(mcpFileExists, s.msg("mcpFile.target.exists", "n", len(paths)))
 		failed.Details = map[string]any{"files": paths}
 		return failed
@@ -625,43 +725,207 @@ func mcpExportImages(ctx context.Context, s *Service, args json.RawMessage) (mcp
 		return mcpReply{}, exists(existing)
 	}
 
-	// Without overwrite a file that appears meanwhile is not replaced, and what
-	// this call wrote is taken back.
-	written := 0
-	undo := func() {
-		if !in.Overwrite {
-			for _, f := range files[:written] {
-				_ = os.Remove(f.Path)
+	// Every file is written beside its target first, then each is renamed into
+	// place. An old file is moved aside, not replaced, and removed only when all
+	// are in place: until then it can be put back, and a program killed here
+	// leaves it under a name that says what it is.
+	writes := make([]mcpWrite, len(files))
+	defer func() { // before release
+		for _, w := range writes {
+			if w.temp != "" {
+				_ = os.Remove(w.temp)
 			}
 		}
+	}()
+	failed := func(cause error) (mcpReply, error) {
+		if left := mcpPutBack(files, writes); len(left) > 0 {
+			s.mu.Lock()
+			s.mcpLogLocked(cause)
+			s.mu.Unlock()
+			broken := s.mcpFail(mcpInternal, s.msg("mcpFile.notRestored", "n", len(left)))
+			broken.Details = map[string]any{"changed": left}
+			return mcpReply{}, broken
+		}
+		return mcpReply{}, cause
 	}
 	for i := range files {
-		if e = ctx.Err(); e != nil {
-			undo()
-			return mcpReply{}, e
+		if ctx.Err() != nil {
+			return mcpReply{}, s.mcpAgain(s.msg("mcpFile.canceled"))
 		}
 		data, e := original(i)
 		if e != nil {
-			undo()
 			return mcpReply{}, e
 		}
+		if mcpBeforeWrite != nil {
+			mcpBeforeWrite(files[i].Path)
+		}
+		// An empty folder can become a junction without being renamed.
+		if real, e := realPath(folder); e != nil || !samePath(real, folder) {
+			return mcpReply{}, outside
+		}
+		temp := filepath.Join(folder, ".partial-export-"+NewID())
+		if e = writeThenRename(temp, data, renameNew); e != nil {
+			return mcpReply{}, s.mcpWriteFailed(files[i].Path, e)
+		}
+		writes[i].temp = temp
+	}
+	for i := range files {
+		path := files[i].Path
 		if in.Overwrite {
-			e = atomicWrite(files[i].Path, data)
-		} else {
-			e = writeThenRename(files[i].Path, data, renameNew)
-		}
-		if e != nil {
-			undo()
-			if errors.Is(e, fs.ErrExist) {
-				return mcpReply{}, exists([]string{files[i].Path})
+			// Again: what is there may have appeared since, even by this call.
+			found, e := s.mcpTarget(fmt.Sprintf("items[%d].fileName", i), path, true)
+			if e != nil {
+				return failed(e)
 			}
-			return mcpReply{}, s.mcpFail(mcpInternal, s.msg("mcpFile.write", "path", files[i].Path))
+			if found {
+				aside := mcpAsidePath(path)
+				if e := renameNew(path, aside); e != nil {
+					return failed(s.mcpWriteFailed(path, e))
+				}
+				writes[i].aside = aside
+			}
 		}
-		written++
+		if mcpBeforePlace != nil {
+			mcpBeforePlace(path)
+		}
+		if e := renameNew(writes[i].temp, path); e != nil {
+			if !in.Overwrite && errors.Is(e, fs.ErrExist) {
+				return failed(exists([]string{path}))
+			}
+			return failed(s.mcpWriteFailed(path, e))
+		}
+		writes[i].temp, writes[i].placed = "", true
+	}
+	for _, w := range writes {
+		if w.aside == "" {
+			continue
+		}
+		if e := os.Remove(w.aside); e != nil {
+			s.mu.Lock()
+			s.mcpLogLocked(e)
+			s.mu.Unlock()
+		}
 	}
 	return mcpReply{data: struct {
 		Files []mcpExportedFile `json:"files"`
 	}{files}}, nil
+}
+
+var errMCPOutside = errors.New("outside the allowed folders")
+
+// mcpHoldFolder makes the folder of an export and returns its real path, held
+// (holdPath) until release. Missing levels are made one at a time, each inside a
+// level that is held and checked, so nothing is made outside the allowed folders.
+func mcpHoldFolder(guard mcpGuard, planned string) (string, func(), error) {
+	missing := []string{}
+	folder, release, e := holdPath(planned)
+	for errors.Is(e, fs.ErrNotExist) && filepath.Dir(planned) != planned {
+		missing = append([]string{filepath.Base(planned)}, missing...)
+		planned = filepath.Dir(planned)
+		folder, release, e = holdPath(planned)
+	}
+	if e != nil {
+		return "", nil, e
+	}
+	for {
+		if !guard.allows(filepath.Join(append([]string{folder}, missing...)...)) {
+			release()
+			return "", nil, errMCPOutside
+		}
+		if len(missing) == 0 {
+			break
+		}
+		next := filepath.Join(folder, missing[0])
+		if e = os.Mkdir(next, 0o700); e != nil && !errors.Is(e, fs.ErrExist) {
+			release()
+			return "", nil, e
+		}
+		held, releaseNext, e := holdPath(next)
+		release()
+		if e != nil {
+			return "", nil, e
+		}
+		folder, release, missing = held, releaseNext, missing[1:]
+	}
+	if info, e := os.Stat(folder); e != nil || !info.IsDir() {
+		release()
+		return "", nil, fs.ErrInvalid
+	}
+	return folder, release, nil
+}
+
+// mcpTarget reports whether something is at path and refuses what an export must
+// not replace: a link, a folder and, with overwrite, a read-only file or one
+// that path only calls by another name (its 8.3 name).
+func (s *Service) mcpTarget(argument, path string, overwrite bool) (bool, error) {
+	info, e := os.Lstat(path)
+	switch {
+	case errors.Is(e, fs.ErrNotExist):
+		return false, nil
+	case e != nil:
+		return false, s.mcpWriteFailed(path, e)
+	case info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0: // a symbolic link or a junction
+		return false, s.mcpFail(mcpPathNotAllowed, s.msg("mcpFile.target.link", "name", argument, "path", path))
+	case info.IsDir():
+		return false, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.target.folder", "name", argument, "path", path))
+	case !overwrite:
+		return true, nil
+	case info.Mode().Perm()&0o200 == 0:
+		return false, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.target.readOnly", "name", argument, "path", path))
+	}
+	real, e := realPath(path)
+	if e != nil {
+		return false, s.mcpWriteFailed(path, e)
+	}
+	if !samePath(filepath.Base(real), filepath.Base(path)) {
+		return false, s.mcpFail(mcpInvalidArgument, s.msg("mcpFile.target.alias", "name", argument, "path", path, "file", filepath.Base(real)))
+	}
+	return true, nil
+}
+
+// mcpWrite is how far the writing of one exported file has come.
+type mcpWrite struct {
+	temp   string // the new bytes, until they are renamed to the target
+	aside  string // where the old file of the target went
+	placed bool
+}
+
+// mcpAsidePath is the name an old file has until the export is complete; its end,
+// and so its extension, stays.
+func mcpAsidePath(path string) string {
+	prefix := "before-export-" + NewID()[:8] + "-"
+	name := []rune(filepath.Base(path))
+	for len(utf16.Encode(name)) > maxMCPNameUnits-len(prefix) {
+		name = name[1:]
+	}
+	return filepath.Join(filepath.Dir(path), prefix+string(name))
+}
+
+// mcpPutBack returns every target to what it was before the call, and lists
+// those it could not: path, and oldFileAt where the old file still is.
+func mcpPutBack(files []mcpExportedFile, writes []mcpWrite) []map[string]string {
+	left := []map[string]string{}
+	for i, w := range writes {
+		path := files[i].Path
+		var e error
+		switch {
+		case w.aside != "" && w.placed:
+			e = os.Rename(w.aside, path) // replaces the new one
+		case w.aside != "":
+			e = renameNew(w.aside, path)
+		case w.placed:
+			e = os.Remove(path)
+		}
+		if e == nil || w.aside == "" && errors.Is(e, fs.ErrNotExist) {
+			continue
+		}
+		entry := map[string]string{"path": path}
+		if w.aside != "" {
+			entry["oldFileAt"] = w.aside
+		}
+		left = append(left, entry)
+	}
+	return left
 }
 
 // mcpImageExtensions are endings of a given file name that name an image format,

@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -585,7 +587,7 @@ func TestMCPViewImageScalesAndTurns(t *testing.T) {
 			t.Errorf("maxEdge %d: %+v", edge, e)
 		}
 	}
-	for _, id := range []string{"nothing", `..\app.db`, ""} {
+	for _, id := range []string{"nothing", `..\app.db`} {
 		if _, e := v.call(t, "view_image", map[string]any{"assetID": id}, nil); e == nil || e.Code != mcpNotFound {
 			t.Errorf("asset %q: %+v", id, e)
 		}
@@ -754,7 +756,7 @@ func TestMCPExportChecksNamesAndFolder(t *testing.T) {
 	dangling := filepath.Join(v.allowed, "dangling")
 	junction(t, dangling, filepath.Join(v.base, "gone"))
 	for _, bad := range []string{v.outside, filepath.Join(v.outside, "new"), v.allowed + `\..\outside`, v.base + `\allowed2`, v.base,
-		link, filepath.Join(link, "new", "deeper"), shortPath(t, v.outside), folder + ":stream", `\\server\share`, `out`, "", filepath.Join(v.allowed, "NUL"),
+		link, filepath.Join(link, "new", "deeper"), shortPath(t, v.outside), folder + ":stream", `\\server\share`, `out`, filepath.Join(v.allowed, "NUL"),
 		filepath.Join(v.allowed, "x. "), v.allowed + `\.. \outside`, dangling, filepath.Join(dangling, "new")} {
 		if _, e := v.export(t, bad, false, item(id, "a.png")); e == nil || e.Code != mcpPathNotAllowed {
 			t.Errorf("folder %q: %+v", bad, e)
@@ -791,4 +793,485 @@ func TestMCPDefaultExportName(t *testing.T) {
 			t.Errorf("%q → %q, want %q", name, got, want)
 		}
 	}
+}
+
+// hooks clears the test hooks when the test ends.
+func hooks(t *testing.T) {
+	t.Cleanup(func() { mcpBeforeOpen, mcpBeforeCreate, mcpBeforeWrite, mcpBeforePlace = nil, nil, nil, nil })
+}
+
+func contentOf(t *testing.T, path string) string {
+	t.Helper()
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return string(b)
+}
+
+// The export folder cannot be swapped for a junction while it is written, so the
+// undo of a failed call cannot remove a file somewhere else.
+func TestMCPExportHoldsItsFolder(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	parent := filepath.Join(v.allowed, "p")
+	out := filepath.Join(parent, "out")
+	victims := []string{writeFile(t, filepath.Join(v.outside, "1.png"), []byte("unrelated")), writeFile(t, filepath.Join(v.outside, "2.png"), []byte("unrelated"))}
+	var folderMoved, parentMoved bool
+	mcpBeforePlace = func(path string) {
+		if filepath.Base(path) != "2.png" {
+			return
+		}
+		if folderMoved = os.Rename(out, out+" moved") == nil; folderMoved {
+			junction(t, out, v.outside)
+		} else if parentMoved = os.Rename(parent, parent+" moved") == nil; !parentMoved {
+			writeFile(t, path, []byte("mine")) // the call fails and takes its first file back
+		}
+	}
+	_, e := v.export(t, out, false, item(id, "1.png"), item(id, "2.png"))
+	if folderMoved || parentMoved {
+		t.Error("the folder in use was renamed", folderMoved, parentMoved)
+	}
+	if e == nil || e.Code != mcpFileExists {
+		t.Errorf("%+v", e)
+	}
+	for _, victim := range victims {
+		if b, e := os.ReadFile(victim); e != nil || string(b) != "unrelated" {
+			t.Error("a file outside the allowed folders was touched", victim, e)
+		}
+	}
+	if !folderMoved && !parentMoved {
+		if got := tree(t, out); len(got) != 1 {
+			t.Error("left in the folder:", got)
+		}
+		// The folders are free again afterwards.
+		if e := os.Rename(parent, parent+" after"); e != nil {
+			t.Error("still held:", e)
+		}
+	}
+}
+
+// A parent swapped before the folder is made gets no new folders outside.
+func TestMCPExportMakesNoFolderOutside(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	parent := filepath.Join(v.allowed, "p")
+	if e := os.Mkdir(parent, 0700); e != nil {
+		t.Fatal(e)
+	}
+	mcpBeforeCreate = func(string) {
+		if e := os.Remove(parent); e != nil {
+			t.Fatal(e)
+		}
+		junction(t, parent, v.outside)
+	}
+	if _, e := v.export(t, filepath.Join(parent, "a", "b"), false, item(id, "x.png")); e == nil || e.Code != mcpPathNotAllowed {
+		t.Fatalf("%+v", e)
+	}
+	if got := tree(t, v.outside); len(got) != 0 {
+		t.Fatal("made outside:", got)
+	}
+}
+
+// setJunction turns an existing empty folder into a junction, which needs no rename.
+func setJunction(t *testing.T, dir, target string) {
+	t.Helper()
+	name, e := windows.UTF16PtrFromString(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	h, e := windows.CreateFile(name, windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer windows.CloseHandle(h)
+	to, e := windows.UTF16FromString(`\??\` + target)
+	if e != nil {
+		t.Fatal(e)
+	}
+	n := uint16(2 * (len(to) - 1))
+	// REPARSE_DATA_BUFFER of a mount point: tag, length, four offsets and the two names.
+	buf := []uint16{0x0003, 0xA000, 8 + n + 4, 0, 0, n, n + 2, 0}
+	buf = append(append(buf, to...), 0)
+	var done uint32
+	if e = windows.DeviceIoControl(h, windows.FSCTL_SET_REPARSE_POINT, (*byte)(unsafe.Pointer(&buf[0])), uint32(2*len(buf)), nil, 0, &done, nil); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestMCPExportIntoAFolderTurnedIntoAJunction(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	out := filepath.Join(v.allowed, "out")
+	if e := os.Mkdir(out, 0700); e != nil {
+		t.Fatal(e)
+	}
+	done := false
+	mcpBeforeWrite = func(string) {
+		if !done {
+			done = true
+			setJunction(t, out, v.outside)
+			t.Cleanup(func() { _ = os.Remove(out) })
+			if real, e := realPath(out); e != nil || real != v.outside {
+				t.Fatal("no junction", real, e)
+			}
+		}
+	}
+	if _, e := v.export(t, out, false, item(id, "x.png")); e == nil || e.Code != mcpPathNotAllowed {
+		t.Fatalf("%+v", e)
+	}
+	if got := tree(t, v.outside); len(got) != 0 {
+		t.Fatal("written outside:", got)
+	}
+}
+
+// A replacement that fails part way puts the replaced files back.
+func TestMCPExportOverwriteIsAllOrNothing(t *testing.T) {
+	v := newMCPFiles(t)
+	data := pngOf(t, 4, 4, red)
+	id := v.add(t, "ref.png", data)
+	folder := filepath.Join(v.allowed, "out")
+	a := writeFile(t, filepath.Join(folder, "a.png"), []byte("old a"))
+	b := writeFile(t, filepath.Join(folder, "b.png"), []byte("old b"))
+	items := []map[string]string{item(id, "a.png"), item(id, "new.png"), item(id, "b.png")}
+	check := func(why string, e *mcpError, code string) {
+		t.Helper()
+		if e == nil || e.Code != code {
+			t.Errorf("%s: %+v", why, e)
+		}
+		if contentOf(t, a) != "old a" || contentOf(t, b) != "old b" {
+			t.Errorf("%s: an old file changed", why)
+		}
+		if got := tree(t, folder); len(got) != 2 {
+			t.Errorf("%s: left %v", why, got)
+		}
+	}
+	open, e := os.Open(b) // as a viewer that does not share deleting
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, failed := v.export(t, folder, true, items...)
+	open.Close()
+	check("open elsewhere", failed, mcpInternal)
+
+	if e = os.Chmod(b, 0400); e != nil {
+		t.Fatal(e)
+	}
+	_, failed = v.export(t, folder, true, items...)
+	check("read-only", failed, mcpInvalidArgument)
+	if e = os.Chmod(b, 0600); e != nil {
+		t.Fatal(e)
+	}
+
+	files, failed := v.export(t, folder, true, items...)
+	if failed != nil || len(files) != 3 || contentOf(t, a) != string(data) || contentOf(t, b) != string(data) || len(tree(t, folder)) != 3 {
+		t.Fatal(files, failed, tree(t, folder))
+	}
+}
+
+// What cannot be put back is listed, with the place of the old file.
+func TestMCPExportListsWhatItCouldNotPutBack(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	folder := filepath.Join(v.allowed, "out")
+	a := writeFile(t, filepath.Join(folder, "a.png"), []byte("old a"))
+	var held *os.File
+	mcpBeforePlace = func(path string) {
+		if filepath.Base(path) != "b.png" {
+			return
+		}
+		var e error
+		if held, e = os.Open(a); e != nil { // a is new by now and cannot be renamed
+			t.Fatal(e)
+		}
+		writeFile(t, path, []byte("someone else's")) // so b fails
+	}
+	_, failed := v.export(t, folder, true, item(id, "a.png"), item(id, "b.png"))
+	held.Close()
+	if failed == nil || failed.Code != mcpInternal || failed.Details == nil {
+		t.Fatalf("%+v", failed)
+	}
+	changed := failed.Details.(map[string]any)["changed"].([]map[string]string)
+	if len(changed) != 1 || changed[0]["path"] != a || contentOf(t, changed[0]["oldFileAt"]) != "old a" || !strings.HasSuffix(changed[0]["oldFileAt"], "-a.png") {
+		t.Fatal(changed)
+	}
+	if got := tree(t, folder); len(got) != 3 {
+		t.Fatal("left:", got)
+	}
+}
+
+// The name an old file has meanwhile fits whatever its own length is.
+func TestMCPExportOverwritesAVeryLongName(t *testing.T) {
+	v := newMCPFiles(t)
+	data := pngOf(t, 4, 4, red)
+	id := v.add(t, "ref.png", data)
+	name := strings.Repeat("长", maxMCPNameUnits-len(".png")) + ".png"
+	path := writeFile(t, filepath.Join(v.allowed, name), []byte("old"))
+	if _, e := v.export(t, v.allowed, true, item(id, name)); e != nil {
+		t.Fatal(e)
+	}
+	if contentOf(t, path) != string(data) {
+		t.Fatal("not overwritten")
+	}
+}
+
+// A file that appears where an old one was moved aside is neither replaced nor
+// called "already there".
+func TestMCPExportOverwriteKeepsWhatAppears(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	folder := filepath.Join(v.allowed, "out")
+	a := writeFile(t, filepath.Join(folder, "a.png"), []byte("old a"))
+	mcpBeforePlace = func(path string) { writeFile(t, path, []byte("someone else's")) }
+	_, failed := v.export(t, folder, true, item(id, "a.png"))
+	if failed == nil || failed.Code != mcpInternal || failed.Details == nil {
+		t.Fatalf("%+v", failed)
+	}
+	changed := failed.Details.(map[string]any)["changed"].([]map[string]string)
+	if contentOf(t, a) != "someone else's" || len(changed) != 1 || contentOf(t, changed[0]["oldFileAt"]) != "old a" {
+		t.Fatal(changed, contentOf(t, a))
+	}
+}
+
+// filesIn lists the files under the data folder's image folders.
+func filesIn(t *testing.T, s *Service) []string {
+	t.Helper()
+	out := []string{}
+	for _, dir := range []string{"references", "images", "thumbnails"} {
+		for _, f := range tree(t, filepath.Join(s.store.Root, dir)) {
+			out = append(out, dir+f)
+		}
+	}
+	return out
+}
+
+func TestMCPImportStoresAllOrNothing(t *testing.T) {
+	v := newMCPFiles(t)
+	a := writeFile(t, filepath.Join(v.allowed, "a.png"), pngOf(t, 4, 4, red))
+	b := writeFile(t, filepath.Join(v.allowed, "b.png"), pngOf(t, 5, 5, red))
+	if _, e := v.s.store.db.Exec(`CREATE TRIGGER refuse_b BEFORE INSERT ON objects WHEN new.kind='asset' AND json_extract(new.body,'$.name')='b.png' BEGIN SELECT RAISE(ABORT,'refused by the test'); END`); e != nil {
+		t.Fatal(e)
+	}
+	_, failed := v.importPaths(t, a, b)
+	if failed == nil || failed.Code != mcpInternal || strings.Contains(failed.Message, "refused by the test") || strings.Contains(failed.Message, "constraint") {
+		t.Fatalf("%+v", failed)
+	}
+	records, e := List[mcpImport](v.s.store, mcpImportKind)
+	if e != nil || len(records) != 0 || len(v.assets(t)) != 0 {
+		t.Fatal("stored:", records, v.assets(t), e)
+	}
+	if got := filesIn(t, v.s); len(got) != 0 {
+		t.Fatal("left behind:", got)
+	}
+	logs, e := v.s.ListLogs("error", "mcp", "refused by the test", 0, 10)
+	if e != nil || logs.Total != 1 {
+		t.Fatal("not in the log", logs, e)
+	}
+}
+
+// No answer carries an error of the system or the database, or a path in the data folder.
+func TestMCPFileErrorsSayNothingAboutTheInside(t *testing.T) {
+	v := newMCPFiles(t)
+	refused := func(name string, args any) {
+		t.Helper()
+		_, e := v.call(t, name, args, nil)
+		if e == nil || e.Code != mcpInternal {
+			t.Fatalf("%s: %+v", name, e)
+		}
+		for _, inside := range []string{v.s.store.Root, ".partial", "unexpected end", "sql"} {
+			if strings.Contains(e.Message, inside) {
+				t.Errorf("%s answers %q", name, e.Message)
+			}
+		}
+	}
+	path := writeFile(t, filepath.Join(v.allowed, "a.png"), pngOf(t, 4, 4, red))
+	references := filepath.Join(v.s.store.Root, "references")
+	if e := os.Remove(references); e != nil {
+		t.Fatal(e)
+	}
+	writeFile(t, references, []byte("in the way"))
+	refused("import_references", map[string]any{"paths": []string{path}})
+	if _, e := v.s.store.db.Exec(`INSERT INTO objects(kind,id,body,created) VALUES('asset','broken','{','')`); e != nil {
+		t.Fatal(e)
+	}
+	refused("view_image", map[string]any{"assetID": "broken"})
+	refused("export_images", map[string]any{"folder": v.allowed, "items": []any{item("broken", "a")}})
+	if logs, e := v.s.ListLogs("error", "mcp", "", 0, 10); e != nil || logs.Total != 3 {
+		t.Fatal("not in the log", logs, e)
+	}
+}
+
+// A short name of an existing file is that file, not a second target.
+func TestMCPExportRefusesAnotherNameOfAFile(t *testing.T) {
+	v := newMCPFiles(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	folder := filepath.Join(v.allowed, "out")
+	long := writeFile(t, filepath.Join(folder, "a long file name.png"), []byte("old"))
+	short := filepath.Base(shortPath(t, long))
+	if strings.EqualFold(short, filepath.Base(long)) {
+		t.Skip("this volume makes no short names")
+	}
+	for _, items := range [][]map[string]string{{item(id, filepath.Base(long)), item(id, short)}, {item(id, short)}} {
+		_, e := v.export(t, folder, true, items...)
+		if e == nil || e.Code != mcpInvalidArgument || !strings.Contains(e.Message, short) {
+			t.Errorf("%v: %+v", items, e)
+		}
+		if contentOf(t, long) != "old" || len(tree(t, folder)) != 1 {
+			t.Fatal("changed", tree(t, folder))
+		}
+	}
+	// The short name appears only when the first file is written.
+	if e := os.Remove(long); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := v.export(t, folder, true, item(id, filepath.Base(long)), item(id, short)); e == nil || e.Code != mcpInvalidArgument {
+		t.Errorf("new files: %+v", e)
+	}
+	if got := tree(t, folder); len(got) != 0 {
+		t.Fatal("left:", got)
+	}
+}
+
+func TestMCPFileArgumentsThatAreMissing(t *testing.T) {
+	v := newMCPFiles(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	for _, c := range []struct {
+		tool, argument string
+		args           any
+	}{
+		{"view_image", "assetID", map[string]any{}},
+		{"view_image", "assetID", map[string]any{"assetID": ""}},
+		{"export_images", "folder", map[string]any{"items": []any{item(id, "")}}},
+		{"export_images", "items[0].assetID", map[string]any{"folder": v.allowed, "items": []any{map[string]string{}}}},
+	} {
+		if _, e := v.call(t, c.tool, c.args, nil); e == nil || e.Code != mcpInvalidArgument || !strings.Contains(e.Message, c.argument) {
+			t.Errorf("%s without %s: %+v", c.tool, c.argument, e)
+		}
+	}
+	// An extension alone is no file name.
+	for _, name := range []string{".png", ".JPG", "..webp"} {
+		if _, e := v.export(t, v.allowed, false, item(id, name)); e == nil || e.Code != mcpInvalidArgument || !strings.Contains(e.Message, "items[0].fileName") {
+			t.Errorf("name %q: %+v", name, e)
+		}
+	}
+}
+
+// A restore leaves copies of the data folder beside it (backup.go).
+func TestMCPNeverTouchesTheCopiesOfARestore(t *testing.T) {
+	base, e := realPath(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	s, e := NewService(filepath.Join(base, "data"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(s.Dispose)
+	if e = s.AddMCPFolder(base); e != nil {
+		t.Fatal(e)
+	}
+	v := mcpFiles{s: s, base: base, allowed: base}
+	data := pngOf(t, 4, 4, red)
+	id := v.add(t, "ref.png", data)
+	for _, name := range []string{"Data.before-restore-20261223-101500-a1b2c3", ".restore-123456789"} {
+		path := writeFile(t, filepath.Join(base, name, "references", "x.png"), data)
+		if _, e := v.importPaths(t, path); e == nil || e.Code != mcpPathNotAllowed {
+			t.Errorf("import %s: %+v", path, e)
+		}
+		for _, folder := range []string{filepath.Join(base, name), filepath.Join(base, name, "new")} {
+			if _, e := v.export(t, folder, false, item(id, "y.png")); e == nil || e.Code != mcpPathNotAllowed {
+				t.Errorf("export %s: %+v", folder, e)
+			}
+		}
+	}
+	for _, name := range []string{"data.before-restore", "data2.before-restore-1", "restore-1"} {
+		if _, e := v.export(t, filepath.Join(base, name), false, item(id, "y.png")); e != nil {
+			t.Errorf("export %s: %+v", name, e)
+		}
+	}
+}
+
+// A change of the data folder does not wait for an export to finish writing.
+func TestMCPExportDoesNotHoldUpAFolderChange(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	id := v.add(t, "ref.png", pngOf(t, 4, 4, red))
+	folder := filepath.Join(v.allowed, "out")
+	swapped := make(chan struct{})
+	waited := false
+	mcpBeforeWrite = func(path string) {
+		if filepath.Base(path) != "1.png" {
+			return
+		}
+		go func() {
+			v.s.media.lockForSwap()()
+			close(swapped)
+		}()
+		select {
+		case <-swapped:
+		case <-time.After(2 * time.Second):
+			waited = true
+		}
+	}
+	_, e := v.export(t, folder, false, item(id, "1.png"), item(id, "2.png"))
+	<-swapped
+	if waited {
+		t.Fatal("the change waited for the export")
+	}
+	// The second original would be read from the new folder: the call gives up and may be repeated.
+	if e == nil || e.Code != mcpInternal || !e.Retryable {
+		t.Fatalf("%+v", e)
+	}
+	if got := tree(t, folder); len(got) != 0 {
+		t.Fatal("left:", got)
+	}
+}
+
+func TestMCPFileToolsAnswerACancelledCall(t *testing.T) {
+	v := newMCPFiles(t)
+	hooks(t)
+	path := writeFile(t, filepath.Join(v.allowed, "a.png"), pngOf(t, 4, 4, red))
+	id := v.add(t, "ref.png", pngOf(t, 5, 5, red))
+	run := func(ctx context.Context, name string, args any) {
+		t.Helper()
+		raw, _ := json.Marshal(args)
+		for _, tool := range mcpFileTools() {
+			if tool.name != name {
+				continue
+			}
+			_, err := tool.run(ctx, v.s, raw)
+			if err == nil {
+				t.Fatal(name, "went on")
+			}
+			if e := v.s.mcpErrorOf(err); e.Message == "" || strings.Contains(e.Message, context.Canceled.Error()) {
+				t.Errorf("%s: %+v", name, e)
+			}
+		}
+	}
+	folder := filepath.Join(v.allowed, "out")
+	ctx, cancel := context.WithCancel(context.Background())
+	mcpBeforeWrite = func(p string) {
+		if filepath.Base(p) == "2.png" {
+			cancel()
+		}
+	}
+	run(ctx, "export_images", map[string]any{"folder": folder, "items": []any{item(id, "1.png"), item(id, "2.png"), item(id, "3.png")}})
+	if got := tree(t, folder); len(got) != 0 {
+		t.Fatal("left:", got)
+	}
+	for range cap(mcpDecodeSlots) { // no slot: only the cancellation can end the wait
+		mcpDecodeSlots <- struct{}{}
+	}
+	defer func() {
+		for range cap(mcpDecodeSlots) {
+			<-mcpDecodeSlots
+		}
+	}()
+	run(ctx, "import_references", map[string]any{"paths": []string{path}})
+	run(ctx, "view_image", map[string]any{"assetID": id})
 }
