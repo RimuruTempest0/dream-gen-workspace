@@ -4,8 +4,10 @@ package core
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -59,4 +61,38 @@ func handlePath(h windows.Handle) (string, error) {
 		return "", errNotLocalPath
 	}
 	return path, nil
+}
+
+// openedPath is the real path of an open file or folder.
+func openedPath(f *os.File) (string, error) { return handlePath(windows.Handle(f.Fd())) }
+
+var compareStringOrdinal = windows.NewLazySystemDLL("kernel32.dll").NewProc("CompareStringOrdinal")
+
+// samePath reports whether two names are the same to the file system: case is
+// ignored the way Windows ignores it (strings.EqualFold also equates letters NTFS
+// keeps apart, such as the Kelvin sign and k).
+func samePath(a, b string) bool {
+	x, e := windows.UTF16FromString(a)
+	if e != nil {
+		return false
+	}
+	y, e := windows.UTF16FromString(b)
+	if e != nil {
+		return false
+	}
+	r, _, _ := compareStringOrdinal.Call(uintptr(unsafe.Pointer(&x[0])), uintptr(len(x)-1), uintptr(unsafe.Pointer(&y[0])), uintptr(len(y)-1), 1)
+	return r == 2 // CSTR_EQUAL
+}
+
+// renameNew renames from to to and fails when to already exists.
+func renameNew(from, to string) error {
+	f, e := windows.UTF16PtrFromString(from)
+	if e != nil {
+		return e
+	}
+	t, e := windows.UTF16PtrFromString(to)
+	if e != nil {
+		return e
+	}
+	return windows.MoveFileEx(f, t, 0)
 }
