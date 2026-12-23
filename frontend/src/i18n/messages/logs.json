@@ -38,7 +38,8 @@
     "logs.detail.time": "时间：{time}",
     "logs.detail.levelSource": "级别：{level} · 来源：{source}",
     "logs.detail.related": "关联 ID：{id}",
-    "logs.source.video": "视频片段"
+    "logs.source.video": "视频片段",
+    "logs.source.mcp": "外部工具"
   },
   "en": {
     "logs.level.info": "Info",
@@ -79,7 +80,8 @@
     "logs.detail.time": "Time: {time}",
     "logs.detail.levelSource": "Level: {level} · Source: {source}",
     "logs.detail.related": "Related ID: {id}",
-    "logs.source.video": "Video clips"
+    "logs.source.video": "Video clips",
+    "logs.source.mcp": "External tools"
   },
   "vi": {
     "logs.level.info": "Thông tin",
@@ -120,7 +122,8 @@
     "logs.detail.time": "Thời gian: {time}",
     "logs.detail.levelSource": "Mức: {level} · Nguồn: {source}",
     "logs.detail.related": "ID liên quan: {id}",
-    "logs.source.video": "Clip video"
+    "logs.source.video": "Clip video",
+    "logs.source.mcp": "Công cụ bên ngoài"
   },
   "ja": {
     "logs.level.info": "情報",
@@ -161,7 +164,8 @@
     "logs.detail.time": "日時：{time}",
     "logs.detail.levelSource": "レベル：{level} · 発生元：{source}",
     "logs.detail.related": "関連 ID：{id}",
-    "logs.source.video": "動画クリップ"
+    "logs.source.video": "動画クリップ",
+    "logs.source.mcp": "外部ツール"
   },
   "ko": {
     "logs.level.info": "정보",
@@ -202,6 +206,7 @@
     "logs.detail.time": "시간: {time}",
     "logs.detail.levelSource": "수준: {level} · 출처: {source}",
     "logs.detail.related": "관련 ID: {id}",
-    "logs.source.video": "동영상 클립"
+    "logs.source.video": "동영상 클립",
+    "logs.source.mcp": "외부 도구"
   }
 }
