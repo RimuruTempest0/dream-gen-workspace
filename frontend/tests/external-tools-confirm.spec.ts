@@ -313,6 +313,7 @@ test("a yes that is refused says why and the request stays", async () => {
   await approve(1).click();
   await expect(dialog().getByRole("alert")).toContainText(say("failed"));
   await expect(dialog().getByRole("alert")).toContainText("每天上限");
+  await expect(dialog().locator(".anticon-loading")).toHaveCount(0);
   await settled();
   await shot("confirm-refused");
   expect(await pending()).toHaveLength(1);
@@ -362,6 +363,8 @@ test("five languages, 明 and 暗, 800 px: nothing spills and axe passes", async
       await open("settings");
       await expect(dialog()).toBeVisible();
       await expect(dialog()).toContainText(say("title", {}, lang));
+      // Its colours fade in when it becomes ready: axe must not look halfway.
+      await expect(dialog().locator(".ant-btn-primary")).toBeEnabled();
       await settled();
       const wide = await page.evaluate(() => {
         const d = document.querySelector(".confirm-modal .ant-modal-content")!;

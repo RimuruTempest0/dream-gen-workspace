@@ -220,8 +220,9 @@ export function ExternalConfirm({ tooltip }: { tooltip?: boolean }) {
             <Button
               key="yes"
               type="primary"
+              // No loading icon: an answer takes milliseconds, and an icon that
+              // has to leave while it appears stays, unseen, and spins for ever.
               disabled={!ready}
-              loading={busy}
               onClick={() => answer(true)}
             >
               {t("externalConfirm.approve", { n: shown.images })}
