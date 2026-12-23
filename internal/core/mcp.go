@@ -7,7 +7,8 @@ package core
 // a second charge, and the scrubber no answer leaves without.
 //
 //	mcp_settings.go  switch, port, token, folders, limits, images used today
-//	mcp_server.go    HTTP, JSON-RPC, life cycle, workbench_status, list_image_services
+//	mcp_server.go    HTTP, JSON-RPC, life cycle, the log line of each call
+//	mcp_services.go  workbench_status, list_image_services, the default image service
 //	mcp_files.go     import_references, view_image, export_images
 //	mcp_tasks.go     generate_images, get_batch, cancel_batch, retry_image, list_recent_batches
 
