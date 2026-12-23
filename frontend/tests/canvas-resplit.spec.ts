@@ -11,6 +11,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { panTo } from "./pan-to";
 import { openAdjust } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
@@ -87,6 +88,7 @@ const fromMore = async (name: string) => {
   await page.getByRole("menuitem", { name }).click();
 };
 const ask = async (value: string) => {
+  await panTo(field());
   await field().click();
   await field().fill(value);
   await field().press("Enter");
@@ -365,6 +367,8 @@ test("both appearances and the five languages of the question, with the accessib
   for (const mode of ["dark", "light"]) {
     await go("SetAppearance", mode);
     await reopen();
+    // The view the earlier steps left is saved with the canvas.
+    await panTo(option("compact"));
     await option("compact").click();
     await expect(dialog()).toContainText("重新拆会丢掉已出的图和片段");
     await opened();
@@ -398,6 +402,8 @@ test("both appearances and the five languages of the question, with the accessib
   for (const [lang, w] of Object.entries(want)) {
     await go("SetInterfaceLanguage", lang);
     await reopen();
+    // The view the earlier steps left is saved with the canvas.
+    await panTo(option("compact"));
     await option("compact").click();
     await expect(dialog()).toContainText(w.loses);
     await expect(dialog()).toContainText(w.pace);

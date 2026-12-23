@@ -15,6 +15,9 @@ import type {
 import type { Corner, Tier } from "./geometry";
 import { GROUP_TITLE_MAX } from "./group";
 import { CanvasImage } from "./CanvasImage";
+import { canLinkFrom } from "./connect";
+import { LinkHandle } from "./LinkHandle";
+import type { Cramped } from "./connect";
 import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
 import { FilmDoc, type FilmStats } from "./FilmCard";
@@ -84,6 +87,13 @@ export type CardViewProps = {
   selected: boolean;
   /** Show the corner handles: this is the only selected card. */
   handles: boolean;
+  /** This is the only selected card: its link handle is in the Tab order. */
+  only?: boolean;
+  /**
+   * The card has its link handle now, in the place it has at this zoom
+   * (connect.ts handleCramped).
+   */
+  link?: Cramped;
   /** The one card in the Tab order (roving tabindex); the others are reached
    *  with the arrow keys. */
   tabbable: boolean;
@@ -115,6 +125,8 @@ export const CanvasCardView = memo(function CanvasCardView({
   n,
   selected,
   handles,
+  only,
+  link,
   tabbable,
   tier,
   register,
@@ -264,6 +276,9 @@ export const CanvasCardView = memo(function CanvasCardView({
           hasFFmpeg={film.hasFFmpeg}
           ops={ops}
         />
+      )}
+      {link !== undefined && canLinkFrom(card) && (
+        <LinkHandle tab={only ? 0 : -1} cramped={link} />
       )}
       {handles &&
         corners.map((c) => (

@@ -793,6 +793,25 @@ test("the keyboard reaches the button, 停下 and 继续, Enter presses them, an
   await expect(dialog()).toBeHidden();
   // The button that was pressed is gone: the keyboard is on 停下 without a search for it.
   await expect(stop()).toBeFocused();
+  // The user looks elsewhere: a focus the program puts back (as after a dialog
+  // closes) does not take the view there again, though Tab was used before.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(stop()).toBeFocused();
+  const stageBox = (await page.locator(".canvas-stage").boundingBox())!;
+  const at = async () => (await scriptCard().boundingBox())!.x;
+  const was = await at();
+  await stop().evaluate((el) => el.blur());
+  await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + 60);
+  await page.mouse.wheel(700, 0);
+  await expect.poll(at).toBeLessThan(was - 600);
+  const away = await at();
+  await stop().evaluate((el) => el.focus({ preventScroll: true }));
+  await page.waitForTimeout(300);
+  expect(await at()).toBeCloseTo(away, 0);
+  await page.mouse.wheel(-700, 0);
+  await expect.poll(at).toBeGreaterThan(was - 1);
+  await stop().focus();
   await page.keyboard.press("Enter");
   await expect(resume()).toBeVisible();
   await expect(resume()).toBeFocused();
@@ -1480,6 +1499,52 @@ test("a picture dropped on the canvas during a run is added and the run goes on"
   expect(seen.video).toBe(1);
   await saved();
   expect((await stored(id)).filter((c) => c.kind === "image")).toHaveLength(1);
+  knob.imageDelay = 0;
+});
+
+test("linking a picture while it runs sends nothing of its own", async () => {
+  reset();
+  knob.imageDelay = 6000;
+  const id = await makeCanvas("连线时", { shots: 2 });
+  const now = await go<{ cards: Stored[] } & Record<string, unknown>>(
+    "GetCanvas",
+    id,
+  );
+  await go("SaveCanvas", {
+    ...now,
+    cards: [
+      ...now.cards,
+      { id: "p1", kind: "image", x: 0, y: 480, w: 200, h: 150, assetID },
+    ],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toHaveAttribute("data-auto-run", "images");
+  // All that the step sends is out before the link is made.
+  await expect.poll(() => seen.image, { timeout: 20000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  const before = { ...seen };
+  const picture = page.locator('[data-card="p1"]');
+  await picture.click();
+  const from = (await picture.locator("[data-link-handle]").boundingBox())!;
+  const to = (await scriptCard().boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await saved();
+  const links = await go<{ links: { from: string; to: string }[] }>(
+    "GetCanvas",
+    id,
+  ).then((c) => c.links);
+  expect(links).toMatchObject([{ from: "p1", to: "s1" }]);
+  await page.waitForTimeout(1000);
+  expect(seen).toEqual(before);
+  await stop().click();
   knob.imageDelay = 0;
 });
 

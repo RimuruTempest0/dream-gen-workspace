@@ -14,6 +14,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { panTo } from "./pan-to";
 import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
@@ -610,6 +611,7 @@ test("after the canvas is opened again everything is still there", async () => {
 });
 
 test("a script that is deleted takes its 成片 card with it, and undo brings both back", async () => {
+  await panTo(scriptCard().locator(".doc-head"));
   await scriptCard().locator(".doc-head").click();
   await page.getByRole("button", { name: /删除所选/ }).click();
   await expect(filmCard()).toHaveCount(0);

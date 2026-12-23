@@ -1776,6 +1776,15 @@
   outline-width: calc(3px / var(--k));
   background: color-mix(in srgb, var(--primary) 20%, transparent);
 }
+.canvas-link-hint.is-off {
+  outline-color: var(--muted);
+  background: color-mix(in srgb, var(--background) 60%, transparent);
+}
+.canvas-link-hint.is-off span {
+  border: calc(1px / var(--k)) solid var(--muted);
+  background: var(--surface);
+  color: var(--text);
+}
 .canvas-link-hint span {
   box-sizing: border-box;
   max-width: 100%;
@@ -3325,5 +3334,165 @@
 @media (forced-colors: active) {
   .canvas-drop-frame {
     border-color: CanvasText;
+  }
+}
+
+/* ---- linking by the handle (0.9.16; canvas/useCanvasConnect.tsx) ---- */
+/* Half over the middle of the card's right edge, clear of the four resize
+   corners; 28 px on screen at any zoom (connect.ts handleCramped). */
+.canvas-link-handle {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% - 14px / var(--k));
+  left: calc(100% - 14px / var(--k));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px / var(--k));
+  height: calc(28px / var(--k));
+  box-sizing: border-box;
+  padding: 0;
+  border: calc(2px / var(--k)) solid var(--primary);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--primary);
+  cursor: crosshair;
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-link-handle svg {
+  width: calc(16px / var(--k));
+  height: calc(16px / var(--k));
+}
+.canvas-card:hover > .canvas-link-handle,
+.canvas-card.is-selected > .canvas-link-handle,
+.canvas-card:focus > .canvas-link-handle,
+.canvas-card:focus-within > .canvas-link-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* On a text card the half inside stops where the card's padding does (12 units
+   of the card's own), so a press on a text box or its scrollbar is the box's.
+   (A face has no controls: a full round there.) */
+.canvas-card.is-doc:not(.is-face) > .canvas-link-handle {
+  --in: min(14px / var(--k), 12px * var(--s));
+  left: calc(100% - var(--in));
+  width: calc(14px / var(--k) + var(--in));
+}
+/* A card beside it is in the way: wholly inside this one. */
+.canvas-card > .canvas-link-handle.is-inside {
+  left: calc(100% - 28px / var(--k));
+}
+/* Too small a card, or no room for it: for the keyboard only. So too where
+   "inside" would lie on the controls of a text card in full. */
+.canvas-card.is-doc:not(.is-face)
+  > .canvas-link-handle.is-inside:not(:focus-visible),
+.canvas-card > .canvas-link-handle.is-off:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-stage.is-linking .canvas-card > .canvas-link-handle,
+.canvas-stage.no-linking .canvas-card > .canvas-link-handle,
+.canvas-stage.is-panning .canvas-card > .canvas-link-handle {
+  visibility: hidden;
+}
+.canvas-link-handle:focus-visible {
+  outline: calc(3px / var(--k)) solid var(--text);
+  outline-offset: calc(2px / var(--k));
+}
+.canvas-stage.is-linking,
+.canvas-stage.is-linking * {
+  cursor: crosshair;
+}
+.canvas-connect-line {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+/* The same width on screen at any zoom. */
+.canvas-connect-line line {
+  stroke: var(--primary);
+  stroke-width: calc(2.5px / var(--k));
+  stroke-linecap: round;
+}
+.canvas-connect-mark,
+.canvas-connect-tail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.canvas-connect-mark {
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+.canvas-connect-mark.is-target {
+  outline: calc(2px / var(--k)) dashed var(--primary);
+  outline-offset: calc(2px / var(--k));
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.canvas-connect-mark.is-target.is-over {
+  outline-style: solid;
+  outline-width: calc(4px / var(--k));
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.canvas-connect-mark.is-off {
+  background: color-mix(in srgb, var(--background) 68%, transparent);
+}
+.canvas-connect-mark.is-off.is-over {
+  outline: calc(2px / var(--k)) solid var(--muted);
+}
+.canvas-connect-tail {
+  z-index: 5;
+}
+/* By the pointer: what letting go does, or why nothing. */
+.canvas-connect-tail span {
+  position: absolute;
+  top: calc(16px / var(--k));
+  left: calc(12px / var(--k));
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(260px / var(--k));
+  padding: calc(5px / var(--k)) calc(10px / var(--k));
+  border-radius: calc(12px / var(--k));
+  background: var(--primary);
+  color: var(--background);
+  font-size: calc(13px / var(--k));
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+.canvas-connect-tail.is-left span {
+  right: calc(12px / var(--k));
+  left: auto;
+}
+.canvas-connect-tail.is-up span {
+  top: auto;
+  bottom: calc(12px / var(--k));
+}
+.canvas-connect-tail span.is-off {
+  border: calc(1px / var(--k)) solid var(--muted);
+  background: var(--surface);
+  color: var(--text);
+}
+@media (forced-colors: active) {
+  .canvas-link-handle {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+  .canvas-connect-line line {
+    stroke: Highlight;
+  }
+  .canvas-connect-mark.is-target {
+    outline-color: Highlight;
+  }
+  .canvas-connect-tail span {
+    border: 1px solid CanvasText;
   }
 }

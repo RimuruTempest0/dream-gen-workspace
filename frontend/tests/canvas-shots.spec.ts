@@ -1047,6 +1047,18 @@ test("one image of two failing is said on the shot, and drawing again clears it"
 });
 
 test("a split waits for images being made, and while it runs its shots cannot be drawn or edited", async () => {
+  // The first shot in view again: reaching the fourth moved the view.
+  const now = await stored();
+  const s = now.cards.find((c) => c.kind === "script") as {
+    x: number;
+    y: number;
+  };
+  await go("SaveCanvas", {
+    ...now,
+    viewport: { x: 28 - s.x, y: 24 - s.y, k: 1 },
+  });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
   const first = shotCards().first();
   imageDelay = 2500;
   await first.getByRole("button", { name: "再出 2 张" }).click();

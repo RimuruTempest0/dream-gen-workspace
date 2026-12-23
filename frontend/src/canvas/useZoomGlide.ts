@@ -145,5 +145,7 @@ export function useZoomGlide({
     [view],
   );
 
-  return { glideTo, moveView, stopGlide, glideBase };
+  const isGliding = useCallback(() => glide.current !== null, []);
+
+  return { glideTo, moveView, stopGlide, glideBase, isGliding };
 }

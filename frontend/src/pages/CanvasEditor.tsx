@@ -113,6 +113,10 @@ import { useCanvasClipboard } from "../canvas/useCanvasClipboard";
 import { CanvasDropHint, useCanvasDrop } from "../canvas/useCanvasDrop";
 import { useCanvasKeyboard } from "../canvas/useCanvasKeyboard";
 import { useCanvasMenu } from "../canvas/useCanvasMenu";
+import { useCanvasConnect, type ConnectApi } from "../canvas/useCanvasConnect";
+import { handleCramped } from "../canvas/connect";
+import { useStageScroll } from "../canvas/useStageScroll";
+import { useAnnouncer } from "../canvas/useAnnouncer";
 import { same } from "../canvas/sameSet";
 import { useCanvasPointer } from "../canvas/useCanvasPointer";
 import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
@@ -560,6 +564,7 @@ function Shortcuts({ className }: { className?: string }) {
       <li>{t("canvas.hint.edit")}</li>
       <li>{t("canvas.hint.delete")}</li>
       <li>{t("canvas.menu.hint")}</li>
+      <li>{t("canvas.connect.help")}</li>
     </ul>
   );
 }
@@ -676,7 +681,8 @@ function Editor({
   const appliedSplits = useRef(new Set<string>());
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
   const toDismiss = useRef(new Set<string>());
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setWords] = useState("");
+  const { say: setAnnouncement, again: sayAgain } = useAnnouncer(setWords);
   // 一键做成视频 (0.9.15): what the split result handler tells the driver.
   const autoRef = useRef<AutopilotApi | null>(null);
   // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
@@ -838,7 +844,7 @@ function Editor({
   // A pinch, a slide, a drag and every other move go through moveView, which
   // stops the glide where it is. A glide frame only moves the layer; the view
   // state and the saved view follow, and the image sizes after the zoom rests.
-  const { glideTo, moveView, stopGlide, glideBase } = useZoomGlide({
+  const { glideTo, moveView, stopGlide, glideBase, isGliding } = useZoomGlide({
     view,
     layer,
     stage,
@@ -1006,6 +1012,8 @@ function Editor({
     openGenerate,
     warnCardsMax,
   } = useAddCards({
+    announce: sayAgain,
+    splits: splitsRef,
     hist,
     view,
     live,
@@ -2230,6 +2238,10 @@ function Editor({
         if (!res) return warnCardsMax();
         change(res.doc);
         select(new Set([cardID]));
+        if (res.full)
+          notification.info({
+            message: t("canvas.connect.frameFull", { n: res.full.order }),
+          });
         setAnnouncement(
           res.to
             ? t("canvas.clip.lastFrameDone", { n: res.to.order })
@@ -2734,15 +2746,12 @@ function Editor({
           l.role === linkSpec.role,
       )
     : undefined;
+  // Linking by the handle (made below the menu); Alt-drop and the bar use it too.
+  const connectRef = useRef<ConnectApi | null>(null);
   const toggleLink = useCallback(() => {
     if (!linkSpec) return;
-    const d = hist.current.present;
-    change({
-      ...d,
-      links: linkNow
-        ? d.links.filter((l) => l.id !== linkNow.id)
-        : [...d.links, { id: crypto.randomUUID(), ...linkSpec }],
-    });
+    if (linkNow) change(unlink(hist.current.present, linkNow.id));
+    else connectRef.current?.link(linkSpec.from, linkSpec.to);
   }, [change, linkNow, linkSpec]);
 
   const handleSelectionBarAction = useCallback(
@@ -2905,7 +2914,7 @@ function Editor({
       const card =
         at instanceof HTMLElement &&
         at.dataset.card === undefined &&
-        !at.closest(".canvas-face")
+        !at.closest(".canvas-face, [data-link-handle]")
           ? at.closest<HTMLElement>("[data-card]")
           : null;
       setHeldId(card && el.contains(card) ? (card.dataset.card ?? "") : "");
@@ -2982,6 +2991,8 @@ function Editor({
     openMenu: useCallback((el: Element) => menuKey.current(el), []),
   });
 
+  useStageScroll(stage, view, moveView, isGliding);
+
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
   const {
     gesturing,
@@ -3012,6 +3023,7 @@ function Editor({
     change,
     startEdit,
     zoomToCard,
+    connect: connectRef,
   });
 
   // ---- right-click, double-click, Menu key (frontend/src/canvas/useCanvasMenu.tsx) ----
@@ -3036,6 +3048,22 @@ function Editor({
     onCardAction: handleSelectionBarAction,
   });
   menuKey.current = menu.openFromKeyboard;
+  // ---- the link handle (frontend/src/canvas/useCanvasConnect.tsx) ----
+  const connect = useCanvasConnect({
+    root,
+    hist,
+    view,
+    live,
+    doc,
+    splitting: (id) => splits.has(id),
+    blocked: () =>
+      tour !== null || opening.current || hasOpenCanvasModal(live.current),
+    change,
+    announce: sayAgain,
+    notification,
+    openAdd: menu.openAdd,
+  });
+  connectRef.current = connect.api;
   // ---- files dropped on the canvas (frontend/src/canvas/useCanvasDrop.tsx) ----
   const drop = useCanvasDrop({
     canvasID: initial.id,
@@ -3389,6 +3417,14 @@ function Editor({
         n={n}
         selected={selected.has(c.id)}
         handles={(selected.has(c.id) && single) || hoverId === c.id}
+        only={selected.has(c.id) && single}
+        link={
+          // The card under the pointer, the one selected card, or the
+          // keyboard's: the others have no handle at all.
+          hoverId === c.id || (selected.has(c.id) ? single : c.id === tabId)
+            ? handleCramped(c, cards, shown.k)
+            : undefined
+        }
         tabbable={c.id === tabId}
         tier={nextTiers.get(c.id)!}
         register={register}
@@ -3503,7 +3539,9 @@ function Editor({
     "canvas-stage" +
     (pointerMode === "select" ? " is-select-mode" : "") +
     (panMode ? " is-space" : "") +
-    (gesturing === "pan" ? " is-panning" : "");
+    (gesturing === "pan" ? " is-panning" : "") +
+    (gesturing === "link" ? " is-linking" : "") +
+    (tour !== null || conflict ? " no-linking" : "");
   // The same element until the width class or the language changes, so the
   // memoised zoom controls are not drawn again for every frame of a pan.
   const help = useMemo(
@@ -3653,6 +3691,7 @@ function Editor({
               ));
             })}
             {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
+            {connect.element}
           </div>
           <div className="canvas-box" ref={boxEl} hidden />
           <CanvasDropHint over={drop.over} adding={drop.adding} />

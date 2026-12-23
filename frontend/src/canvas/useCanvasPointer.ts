@@ -14,6 +14,7 @@ import {
   type RefObject,
 } from "react";
 import type { LinkHint } from "./CanvasLinks";
+import type { ConnectApi } from "./useCanvasConnect";
 import {
   DRAG_SLOP,
   intersects,
@@ -30,7 +31,7 @@ import {
 import { isGroupCard, membersOfGroup, resizeGroupFromCorner } from "./group";
 import type { Doc, History } from "./history";
 import { same } from "./sameSet";
-import { linkBetween, linkByDrop, linkTarget } from "./script";
+import { linkBetween, linkTarget } from "./script";
 import type { Field } from "./TextCards";
 import { resolveBlankPointerAction, type PointerMode } from "./toolbar";
 import { paintView } from "./useZoomGlide";
@@ -98,6 +99,15 @@ type Gesture =
       base: Set<string>;
       moved: boolean;
       clearOnClick: boolean;
+    }
+  | {
+      // A link dragged from a card's handle (useCanvasConnect).
+      kind: "link";
+      sx: number;
+      sy: number;
+      last: Pt;
+      moved: boolean;
+      pointer: number;
     };
 
 const sameRect = (a: Rect, b: Rect) =>
@@ -129,6 +139,7 @@ export function useCanvasPointer({
   change,
   startEdit,
   zoomToCard,
+  connect,
 }: {
   stage: RefObject<HTMLDivElement | null>;
   layer: RefObject<HTMLDivElement | null>;
@@ -155,9 +166,10 @@ export function useCanvasPointer({
   change: (next: Doc) => void;
   startEdit: (id: string, field: Field) => void;
   zoomToCard: (id: string) => void;
+  connect: MutableRefObject<ConnectApi | null>;
 }) {
   const [gesturing, setGesturing] = useState<
-    "" | "pan" | "drag" | "resize" | "box"
+    "" | "pan" | "drag" | "resize" | "box" | "link"
   >("");
   const gesture = useRef<Gesture | null>(null);
   const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
@@ -243,6 +255,27 @@ export function useCanvasPointer({
   function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
     if (e.button !== 0 && e.button !== 1) return;
     const target = e.target as HTMLElement;
+    const linker =
+      e.button === 0 && !space.current
+        ? target.closest("[data-link-handle]")
+        : null;
+    if (linker) {
+      const id = linker.closest<HTMLElement>("[data-card]")?.dataset.card;
+      if (!id || !connect.current?.begin(id)) return;
+      stopGlide();
+      const p = point(e);
+      gesture.current = {
+        kind: "link",
+        sx: p.x,
+        sy: p.y,
+        last: p,
+        moved: false,
+        pointer: e.pointerId,
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setGesturing("link");
+      return;
+    }
     if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
     // Grabbing the canvas or a card stops a zoom glide where it is.
     stopGlide();
@@ -405,10 +438,20 @@ export function useCanvasPointer({
       const target = linkTarget(cards, dragged, world(g.last));
       const spec = target && linkBetween(dragged, target);
       if (target && spec)
-        next = { id: target.id, role: spec.role, armed: g.alt };
+        next = {
+          id: target.id,
+          role: spec.role,
+          armed: g.alt,
+          off: connect.current?.refusal(dragged.id, target.id),
+        };
     }
     const was = hintRef.current;
-    if (was?.id === next?.id && was?.armed === next?.armed) return;
+    if (
+      was?.id === next?.id &&
+      was?.armed === next?.armed &&
+      was?.off === next?.off
+    )
+      return;
     hintRef.current = next;
     setLinkHint(next);
   }
@@ -443,6 +486,14 @@ export function useCanvasPointer({
           el.style.transform = `translate(${o.x + g.dx}px, ${o.y + g.dy}px)`;
       }
       showDropHint(g);
+    } else if (g.kind === "link") {
+      if (!g.moved && slow) return;
+      g.moved = true;
+      // Over a bar lying on the canvas, or outside it, letting go does nothing:
+      // no card lights up there.
+      const r = stage.current!.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + p.x, r.top + p.y);
+      connect.current?.move(world(p), !!stage.current!.contains(at));
     } else if (g.kind === "resize") {
       if (!g.began && slow) return;
       g.began = true;
@@ -483,7 +534,41 @@ export function useCanvasPointer({
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const g = gesture.current;
     if (g?.kind === "drag") g.alt = e.altKey;
+    // A right press while a link is dragged (a chord: it comes as a move).
+    if (g?.kind === "link" && e.buttons & 2) {
+      cancelLink();
+      swallowMenu();
+      return;
+    }
     if (g) applyGesture(g, point(e));
+  }
+
+  /** The link being dragged is given up: nothing is changed. */
+  function cancelLink() {
+    const g = gesture.current;
+    if (g?.kind !== "link") return false;
+    gesture.current = null;
+    setGesturing("");
+    if (stage.current?.hasPointerCapture(g.pointer))
+      stage.current.releasePointerCapture(g.pointer);
+    connect.current?.cancel();
+    return true;
+  }
+  const cancelRef = useRef(cancelLink);
+  cancelRef.current = cancelLink;
+
+  // The right press that cancelled a link opens no menu.
+  function swallowMenu() {
+    const eat = (e: Event) => {
+      if (e.type === "contextmenu") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      window.removeEventListener("contextmenu", eat, true);
+      window.removeEventListener("pointerdown", eat, true);
+    };
+    window.addEventListener("contextmenu", eat, true);
+    window.addEventListener("pointerdown", eat, true);
   }
 
   function endGesture(
@@ -501,7 +586,17 @@ export function useCanvasPointer({
     if (e.currentTarget.hasPointerCapture(e.pointerId))
       e.currentTarget.releasePointerCapture(e.pointerId);
     const d = hist.current.present;
-    if (g.kind === "pan") {
+    if (g.kind === "link") {
+      // Let go over a bar that lies on the canvas, or outside it: nothing.
+      const at = document.elementFromPoint(e.clientX, e.clientY);
+      if (cancelled) connect.current?.cancel();
+      else
+        connect.current?.end(
+          world(point(e)),
+          g.moved,
+          !!stage.current?.contains(at),
+        );
+    } else if (g.kind === "pan") {
       if (g.moved) {
         markDirty();
         // The first drag of the empty background, with a few cards about.
@@ -526,8 +621,7 @@ export function useCanvasPointer({
           : null;
       if (target && dragged) {
         putBack();
-        const next = linkByDrop(d, dragged, target);
-        if (next !== d) change(next);
+        connect.current?.link(dragged.id, target.id);
       } else if (g.moved && !cancelled && (g.dx !== 0 || g.dy !== 0)) {
         change({
           ...d,
@@ -603,6 +697,24 @@ export function useCanvasPointer({
     return () => {
       document.removeEventListener("keydown", onAlt);
       document.removeEventListener("keyup", onAlt);
+    };
+  }, []);
+
+  // Esc gives up a link being dragged (and does nothing else); so does a window
+  // that loses the pointer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && cancelRef.current()) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    const onBlur = () => void cancelRef.current();
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onBlur);
     };
   }, []);
 

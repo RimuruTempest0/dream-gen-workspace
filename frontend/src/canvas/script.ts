@@ -999,7 +999,8 @@ export function linkTarget(
  * The document with the link an Alt-drop makes: the image to the card it was
  * dropped on. The cards are untouched (the image stays where it was), so this
  * is one history step. The same document comes back when the two do not go
- * together or are linked that way already.
+ * together, are linked that way already or the slot is full (addLinks). Every
+ * way of linking two cards that are there makes the link here.
  */
 export function linkByDrop(
   doc: Doc,
@@ -1009,11 +1010,8 @@ export function linkByDrop(
 ): Doc {
   const spec = linkBetween(image, target);
   if (!spec) return doc;
-  const there = doc.links.some(
-    (l) => l.from === spec.from && l.to === spec.to && l.role === spec.role,
-  );
-  if (there) return doc;
-  return { ...doc, links: [...doc.links, { id: newID(), ...spec }] };
+  // As the slot's "+ 添加" does it: not twice, and no more than the slot holds.
+  return addLinks(doc, spec.to, [spec.from], newID);
 }
 
 /** The document without one link (the same document when there is none such). */
@@ -1408,29 +1406,23 @@ export function addFrameCard(
     h: number;
   },
   linkID: string,
-): { doc: Doc; to?: CanvasShotCard } | null {
+): { doc: Doc; to?: CanvasShotCard; full?: CanvasShotCard } | null {
   const shot = doc.cards.find((c) => c.id === shotID);
   if (!shot || shot.kind !== "shot") return null;
   if (doc.cards.length + 1 > MAX_CARDS) return null;
   const next = nextShotOf(doc.cards, shot);
-  if (shouldAutoLinkFrame(kind, Boolean(next)) && next) {
-    return {
-      to: next,
-      doc: {
-        cards: [...doc.cards, { ...card, kind: "image" }],
-        links: [
-          ...doc.links,
-          { id: linkID, from: card.id, to: next.id, role: "reference" },
-        ],
-      },
-    };
-  }
-  return {
-    doc: {
-      cards: [...doc.cards, { ...card, kind: "image" }],
-      links: doc.links,
-    },
+  const placed: Doc = {
+    cards: [...doc.cards, { ...card, kind: "image" }],
+    links: doc.links,
   };
+  if (shouldAutoLinkFrame(kind, Boolean(next)) && next) {
+    // The same cap as every link: a full slot leaves the picture unlinked.
+    const linked = addLinks(placed, next.id, [card.id], () => linkID);
+    return linked === placed
+      ? { doc: placed, full: next }
+      : { doc: linked, to: next };
+  }
+  return { doc: placed };
 }
 
 /**

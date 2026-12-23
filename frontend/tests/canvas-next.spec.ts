@@ -14,6 +14,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { panTo } from "./pan-to";
 import { clipReply, isClipRequest, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
@@ -526,6 +527,7 @@ test("with every shot picked 出图 is one line and 生成片段 opens (with no 
   await expect(step("clips")).toHaveAttribute("aria-current", "step");
   await fits("生成片段 open");
   await shot("canvas-step-clips.png");
+  await panTo(main());
   await main().click();
   await expect(page).toHaveURL(/#\/settings\?tab=video$/);
   await tabSelected("视频模型");
