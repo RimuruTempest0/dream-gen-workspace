@@ -131,6 +131,8 @@ export type Task = {
   projectID: string;
   connection: Connection;
   assetIDs: string[];
+  /** "canvas", "mcp" (an external tool) or missing. */
+  origin?: string;
   routedFrom?: string;
   routedFromName?: string;
   routeReason?: string;
@@ -181,6 +183,8 @@ export type Asset = {
   width: number;
   height: number;
   createdAt: string;
+  /** "mcp" for an image an external tool imported or asked for. */
+  origin?: string;
 };
 export type Project = { id: string; name: string; createdAt: string };
 // Canvas documents (0.9.0; internal/core/canvas.go). SaveCanvas sends the whole

@@ -25,6 +25,7 @@ import assets from "./assets.json";
 import canvas from "./canvas.json";
 import feedback from "./feedback.json";
 import feedbackImages from "./feedbackImages.json";
+import externalTools from "./externalTools.json";
 
 // prettier-ignore
 export const areas = [
@@ -49,6 +50,7 @@ export const areas = [
   canvas,
   feedback,
   feedbackImages,
+  externalTools,
 ] as const;
 
 type Area = (typeof areas)[number];

@@ -32,6 +32,7 @@ import { LicensePanel, useLicense } from "../License";
 import { UpdatePanel } from "../Updates";
 import { PreferencesPanel } from "../PreferencesPanel";
 import { ShopRules } from "../ShopRules";
+import { ExternalTools } from "../ExternalTools";
 import { GatewayFailover, GatewayRow } from "../Gateways";
 import {
   LLMConnections,
@@ -357,6 +358,7 @@ export function Settings() {
       </section>
       <ShopRules />
       <AgentSettings />
+      <ExternalTools />
       <section className="panel storage-panel">
         <div className="panel-heading">
           <h2>{t("settings.storage.title")}</h2>
