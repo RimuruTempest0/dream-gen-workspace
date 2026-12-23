@@ -11,6 +11,8 @@ export type MCPSettings = {
   error?: string;
   port: number;
   hasToken: boolean;
+  /** Changes with the token; says nothing about it. */
+  tokenRev: string;
   folders: string[];
   maxImagesPerRequest: number;
   dailyLimit: number;

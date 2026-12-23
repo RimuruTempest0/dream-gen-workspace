@@ -82,6 +82,32 @@ const button = (name: string) =>
 const tokenField = () => panel().locator("input.external-token");
 const copied = () =>
   page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+// How often the page called a binding from now on, optionally answered late.
+async function watchCalls(name: string, delay = 0) {
+  await page.evaluate(
+    ({ name, delay }) => {
+      const w = window as unknown as { calls: Record<string, number> };
+      w.calls = { ...w.calls, [name]: 0 };
+      const app = window.go!.main!.App as Record<
+        string,
+        (...a: unknown[]) => Promise<unknown>
+      >;
+      const real = app[name];
+      app[name] = async (...a) => {
+        w.calls[name]++;
+        if (delay) await new Promise((r) => setTimeout(r, delay));
+        return real(...a);
+      };
+    },
+    { name, delay },
+  );
+}
+const calls = (name: string) =>
+  page.evaluate(
+    (name) =>
+      (window as unknown as { calls: Record<string, number> }).calls[name],
+    name,
+  );
 // Nothing moving and no loading spinner left.
 const settled = async () => {
   await page.waitForTimeout(500);
@@ -211,8 +237,12 @@ test("the port: a wrong number is refused in place, a right one is saved with En
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(field).toHaveAccessibleDescription(error);
   await shot(panel(), "port-refused");
+  await watchCalls("SetMCPPort");
   await field.press("Enter");
   await button(say("port.save")).click();
+  // Not even asked for: the cursor goes to the number to correct.
+  await expect(field).toBeFocused();
+  expect(await calls("SetMCPPort")).toBe(0);
   expect((await settings()).port).toBe(47821);
   // What is being typed survives the refresh of every few seconds.
   await page.waitForTimeout(3500);
@@ -258,6 +288,41 @@ test("the switch works from the keyboard and makes a token that stays hidden", a
   await button(say("token.hide")).click();
   await expect(tokenField()).toHaveAttribute("type", "password");
   expect(await inPage()).toBe(false);
+
+  // Replaced behind the page (what restoring a backup or another data folder
+  // does): the old one is not shown on as if it still worked.
+  await button(say("token.show")).click();
+  await expect(tokenField()).toHaveValue(token);
+  await go("RegenerateMCPToken");
+  await expect(tokenField()).toHaveAttribute("type", "password", {
+    timeout: 10000,
+  });
+  expect(await inPage()).toBe(false);
+  await button(say("token.show")).click();
+  await expect(tokenField()).toHaveValue(await go<string>("MCPToken"));
+  await button(say("token.hide")).click();
+});
+
+test("what is clicked or typed while another change is being saved is not lost", async () => {
+  await watchCalls("SetMCPPort", 1500);
+  const field = panel().getByLabel(say("port.label"));
+  const daily = panel().getByLabel(say("limits.daily"));
+  const next = await freePort();
+  await field.fill(String(next));
+  await field.press("Enter");
+  // Corrected, and a limit lowered, before the port is saved.
+  await field.fill("50123");
+  await daily.fill("5");
+  await button(say("limits.save")).click();
+  await expect.poll(async () => (await settings()).dailyLimit).toBe(5);
+  expect((await settings()).port).toBe(next);
+  await expect(page.getByText(say("limits.saved"))).toBeVisible();
+  await expect(field).toHaveValue("50123");
+  await expect(daily).toHaveValue("5");
+  await go("SetMCPPort", port);
+  await go("SetMCPLimits", 4, 20);
+  await open();
+  await expect(daily).toHaveValue("20");
 });
 
 test("the connect command goes to the clipboard on the click, as one PowerShell line", async () => {
@@ -273,6 +338,10 @@ test("the connect command goes to the clipboard on the click, as one PowerShell 
   await expect(page.getByText(say("connect.copied"))).toBeVisible();
   await button(say("token.copy")).click();
   await expect.poll(async () => (await copied())[1]).toBe(token);
+  await button(say("connect.removeCopy")).click();
+  await expect
+    .poll(async () => (await copied())[2])
+    .toBe("claude mcp remove --scope user image-workbench");
   // Copying shows nothing.
   await expect(tokenField()).toHaveAttribute("type", "password");
   // The address and token in the command are the ones that connect.
@@ -357,7 +426,13 @@ test("the limits are checked and saved", async () => {
   await daily.fill("");
   await expect(panel()).toContainText(say("range", { min: "1", max: "20" }));
   await expect(panel()).toContainText(say("range", { min: "1", max: "500" }));
+  await watchCalls("SetMCPLimits");
   await button(say("limits.save")).click();
+  await expect(per).toBeFocused();
+  await per.fill("6");
+  await button(say("limits.save")).click();
+  await expect(daily).toBeFocused();
+  expect(await calls("SetMCPLimits")).toBe(0);
   expect(await settings()).toMatchObject({
     maxImagesPerRequest: 4,
     dailyLimit: 20,
@@ -392,10 +467,15 @@ test("a port another program holds is told with what to do, and 重试 opens it 
       say("portInUse.title", { port: String(held) }),
     );
     await expect(alert).toContainText(say("portInUse.body"));
+    // Saved, but not said as if all were well; and the command is no use now.
+    await expect(page.getByText(say("port.saved"))).toHaveCount(0);
+    await expect(panel()).toContainText(say("connect.notRunning"));
     await settled();
     await shot(panel(), "port-in-use");
     // Still taken: trying again changes nothing.
+    await watchCalls("SetMCPEnabled");
     await alert.getByRole("button", { name: say("retry") }).click();
+    await expect.poll(() => calls("SetMCPEnabled")).toBe(1);
     await expect(state).toHaveText(say("state.portInUse"));
   } finally {
     await new Promise<void>((r) => holder.close(() => r()));
@@ -403,6 +483,8 @@ test("a port another program holds is told with what to do, and 重试 opens it 
   await alert.getByRole("button", { name: say("retry") }).click();
   await expect(state).toHaveText(say("state.running"));
   await expect(alert).toHaveCount(0);
+  await expect(toggle()).toBeFocused();
+  await expect(panel()).not.toContainText(say("connect.notRunning"));
   const token = await go<string>("MCPToken");
   expect(await connect(held, token)).toBe(200);
   // Switched off, nothing listens.
