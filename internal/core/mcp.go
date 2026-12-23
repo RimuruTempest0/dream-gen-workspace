@@ -36,9 +36,11 @@ const originMCP = "mcp"
 type mcpTool struct {
 	name, description string
 	schema            map[string]any
-	// readOnly and openWorld are the MCP annotations readOnlyHint and openWorldHint.
+	// readOnly and openWorld are the MCP annotations of those names.
 	readOnly, openWorld bool
-	run                 func(ctx context.Context, s *Service, args json.RawMessage) (mcpReply, error)
+	// destructive is destructiveHint: it can replace a file or drop waiting work.
+	destructive bool
+	run         func(ctx context.Context, s *Service, args json.RawMessage) (mcpReply, error)
 }
 
 // mcpReply is a tool's answer: data goes out as structuredContent and as one JSON
@@ -188,13 +190,16 @@ type mcpBatchImage struct {
 var (
 	mcpAnyURL     = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>，。；、（）]+`)
 	mcpLookupHost = regexp.MustCompile(`(?i)(\blookup\s+)[^\s:]+`)
-	mcpAddress    = regexp.MustCompile(`(?:\b\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:.%]+\]):\d+\b`)
+	mcpAddress    = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b|\[[0-9a-fA-F:.%]+\]:\d+\b`)
+	mcpHostPort   = regexp.MustCompile(`(?i)\b(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*:\d+\b`)
+	// Go's x509 errors name the host asked for and those of the certificate.
+	mcpCertHosts = regexp.MustCompile(`(?i)(certificate is (?:not )?valid for )[^\n]*`)
 )
 
 // mcpScrubber hides keys, the token and the addresses of the services.
 type mcpScrubber struct {
 	secrets []string
-	hosts   []string
+	hosts   []*regexp.Regexp // in any case: addresses are saved as they were typed
 	lang    string
 }
 
@@ -203,19 +208,28 @@ func (s *Service) mcpScrubberLocked() mcpScrubber {
 }
 
 func newMCPScrubber(st *Store, lang string) mcpScrubber {
-	c := mcpScrubber{secrets: st.savedSecrets(), lang: lang}
+	c := mcpScrubber{lang: lang}
+	for _, v := range st.savedSecrets() {
+		// Anything shorter is no key, and hiding it would garble every answer.
+		if len(v) > 3 {
+			c.secrets = append(c.secrets, v)
+		}
+	}
+	hosts := []string{}
 	connections, _ := List[Connection](st, "connection")
 	seen := map[string]bool{}
 	add := func(v string) {
 		if v != "" && !seen[v] {
 			seen[v] = true
-			c.hosts = append(c.hosts, v)
+			hosts = append(hosts, v)
 		}
 	}
 	for _, x := range connections {
 		add(strings.TrimRight(x.BaseURL, "/"))
 		if u, e := url.Parse(x.BaseURL); e == nil {
-			add(u.Host)
+			if strings.ContainsAny(u.Host, ".:") {
+				add(u.Host)
+			}
 			// "localhost" and "127.0.0.1" alone say nothing and are this server's own.
 			if h := u.Hostname(); strings.Contains(h, ".") && h != "127.0.0.1" {
 				add(h)
@@ -223,7 +237,10 @@ func newMCPScrubber(st *Store, lang string) mcpScrubber {
 		}
 	}
 	// The longest first, or a host would be cut out of the middle of an address.
-	sort.Slice(c.hosts, func(i, j int) bool { return len(c.hosts[i]) > len(c.hosts[j]) })
+	sort.Slice(hosts, func(i, j int) bool { return len(hosts[i]) > len(hosts[j]) })
+	for _, v := range hosts {
+		c.hosts = append(c.hosts, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(v)))
+	}
 	return c
 }
 
@@ -234,7 +251,7 @@ func (c mcpScrubber) known(text string) string {
 		text = strings.ReplaceAll(text, v, i18n.T(c.lang, "log.hidden"))
 	}
 	for _, v := range c.hosts {
-		text = strings.ReplaceAll(text, v, i18n.T(c.lang, "log.addressHidden"))
+		text = v.ReplaceAllLiteralString(text, i18n.T(c.lang, "log.addressHidden"))
 	}
 	return text
 }
@@ -245,7 +262,9 @@ func (c mcpScrubber) message(text string) string {
 	hidden := i18n.T(c.lang, "log.addressHidden")
 	text = mcpAnyURL.ReplaceAllString(c.known(text), hidden)
 	text = mcpLookupHost.ReplaceAllString(text, "${1}"+hidden)
+	text = mcpCertHosts.ReplaceAllString(text, "${1}"+hidden)
 	text = mcpAddress.ReplaceAllString(text, hidden)
+	text = mcpHostPort.ReplaceAllString(text, hidden)
 	return redactText(text, nil, c.lang)
 }
 

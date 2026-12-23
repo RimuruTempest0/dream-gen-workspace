@@ -4,7 +4,6 @@ package core
 // folder, with the token encrypted by DPAPI in secrets/ like a service's key.
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,10 +85,21 @@ func (s *Service) changeMCP(change func(*mcpPreferences) error) error {
 		return s.fail("mcp.unavailable")
 	}
 	p := s.mcpPreferencesLocked()
-	if e := change(&p); e != nil {
-		return e
+	before := p.TokenRef
+	secret := func(ref string) string { return filepath.Join(s.store.Root, "secrets", ref+".bin") }
+	e := change(&p)
+	if e == nil {
+		e = s.store.Put("preferences", mcpPrefKey, p)
 	}
-	return s.store.Put("preferences", mcpPrefKey, p)
+	// Of an old and a new token only the one in the saved preferences stays.
+	drop := before
+	if e != nil {
+		drop = p.TokenRef
+	}
+	if drop != "" && p.TokenRef != before {
+		_ = os.Remove(secret(drop))
+	}
+	return e
 }
 
 // MCPSettings is the saved settings; the server fills in State and Error.
@@ -189,6 +199,8 @@ func (s *Service) RegenerateMCPToken() error {
 	return s.changeMCP(s.newMCPTokenLocked)
 }
 
+// newMCPTokenLocked writes a new token file; changeMCP removes the old one once the
+// preferences name the new one.
 func (s *Service) newMCPTokenLocked(p *mcpPreferences) error {
 	sealed, e := Protect([]byte(NewID() + NewID()))
 	if e != nil {
@@ -197,12 +209,6 @@ func (s *Service) newMCPTokenLocked(p *mcpPreferences) error {
 	ref := NewID()
 	if e = atomicWrite(filepath.Join(s.store.Root, "secrets", ref+".bin"), sealed); e != nil {
 		return e
-	}
-	if p.TokenRef != "" {
-		if e = os.Remove(filepath.Join(s.store.Root, "secrets", p.TokenRef+".bin")); e != nil && !errors.Is(e, os.ErrNotExist) {
-			_ = os.Remove(filepath.Join(s.store.Root, "secrets", ref+".bin"))
-			return e
-		}
 	}
 	p.TokenRef = ref
 	return nil

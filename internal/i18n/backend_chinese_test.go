@@ -96,6 +96,7 @@ var chineseAllowed = map[string]map[string]string{
 	"license_qa.go":   {"writeQACustomer": "desktop QA licence fixture (provider data)"},
 	"llm_monitor.go":  {"legacyWaitingStages": "recognises stage names saved before 0.8.0"},
 	"mcp_services.go": {"mcpServiceTools": "tool descriptions for external tools"},
+	"mcp_files.go":    {"mcpFileTools": "tool and argument descriptions for external tools"},
 	"moods.go": {
 		"moodWeather":       "zh-CN fixed list and its AI rules",
 		"moodTime":          "zh-CN fixed list and its AI rules",

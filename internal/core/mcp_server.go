@@ -34,6 +34,10 @@ const (
 	mcpMaxBody = 1 << 20
 	// mcpStopWait is how long closing the port waits for the calls in progress.
 	mcpStopWait = 5 * time.Second
+	// mcpFlushWait is how long the written answers have to leave afterwards.
+	mcpFlushWait = 500 * time.Millisecond
+	// mcpProbeWait is how long the port is asked whether another program answers.
+	mcpProbeWait = 200 * time.Millisecond
 	// mcpWriteTimeout covers get_batch's longest wait (50 s) and the work after it.
 	mcpWriteTimeout = 3 * time.Minute
 )
@@ -104,7 +108,15 @@ func (m *MCPServer) Sync() {
 	if !wanted {
 		return
 	}
-	listener, e := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	address := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	// Windows lets a program take 127.0.0.1:port from one that listens on every
+	// address, so an answer on the port also means it is taken.
+	if c, e := net.DialTimeout("tcp4", address, mcpProbeWait); e == nil {
+		_ = c.Close()
+		m.failed, m.failedPort = syscall.EADDRINUSE, port
+		return
+	}
+	listener, e := net.Listen("tcp4", address)
 	if e != nil {
 		m.failed, m.failedPort = e, port
 		return
@@ -161,9 +173,6 @@ func (m *MCPServer) closeLocked() {
 	run.cancel()
 	// Here, not only in Shutdown: Serve may not have started yet.
 	_ = run.listener.Close()
-	ctx, done := context.WithTimeout(context.Background(), mcpStopWait)
-	defer done()
-	_ = run.server.Shutdown(ctx) // waits for the answers to be written
 	finished := make(chan struct{})
 	go func() {
 		run.calls.Wait()
@@ -171,8 +180,13 @@ func (m *MCPServer) closeLocked() {
 	}()
 	select {
 	case <-finished:
-	case <-ctx.Done():
+	case <-time.After(mcpStopWait):
 	}
+	// Shutdown lets the last answers out; a connection that never sent anything
+	// would hold it for seconds, hence the short limit.
+	ctx, done := context.WithTimeout(context.Background(), mcpFlushWait)
+	defer done()
+	_ = run.server.Shutdown(ctx)
 	_ = run.server.Close()
 }
 
@@ -213,6 +227,9 @@ func mcpPortTaken(e error) bool {
 func (s *Service) mcpListening() (int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.store == nil { // a restore that could not reopen the data folder
+		return 0, false
+	}
 	p := s.mcpPreferencesLocked()
 	return p.Port, p.Enabled && s.mcpAvailableLocked()
 }
@@ -350,7 +367,7 @@ func (m *MCPServer) serve(port int, w http.ResponseWriter, r *http.Request) {
 		for _, t := range m.tools() {
 			tools = append(tools, map[string]any{
 				"name": t.name, "description": t.description, "inputSchema": t.schema,
-				"annotations": map[string]any{"readOnlyHint": t.readOnly, "openWorldHint": t.openWorld},
+				"annotations": map[string]any{"readOnlyHint": t.readOnly, "destructiveHint": t.destructive, "openWorldHint": t.openWorld},
 			})
 		}
 		writeRPCResult(w, message.ID, map[string]any{"tools": tools})
@@ -417,13 +434,18 @@ func (s *Service) mcpRun(ctx context.Context, tool mcpTool, args json.RawMessage
 }
 
 // mcpResult is the CallToolResult and the code for the log ("ok" or the error's).
-// Everything but the tool's own content blocks (image data) goes through the
-// scrubber.
+// Everything but the data of an image goes through the scrubber.
 func (s *Service) mcpResult(reply mcpReply, failure error) (map[string]any, string) {
 	s.mu.Lock()
 	scrub := s.mcpScrubberLocked()
 	s.mu.Unlock()
-	code, data, content := "ok", reply.data, append([]any{}, reply.content...)
+	code, data, content := "ok", reply.data, []any{}
+	for _, block := range reply.content {
+		if b, ok := block.(map[string]any); ok && b["type"] == "text" {
+			block, _ = scrub.value(b)
+		}
+		content = append(content, block)
+	}
 	fail := func(e error) {
 		known := *s.mcpErrorOf(e)
 		known.Message = scrub.message(known.Message)

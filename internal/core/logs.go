@@ -92,6 +92,11 @@ func redactText(text string, secrets []string, lang string) string {
 }
 
 func (st *Store) appendLog(level, source, relatedID, message string) error {
+	// While the 外部工具连接 is on, no log line of an image or a tool call names the
+	// address of a service (without it the log keeps them for the user's own checks).
+	if (source == "image" || source == "mcp") && loadMCPPreferences(st).Enabled {
+		message = newMCPScrubber(st, st.language()).message(message)
+	}
 	message = st.safeLogText(message)
 	tx, e := st.db.Begin()
 	if e != nil {

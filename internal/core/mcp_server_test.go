@@ -330,7 +330,7 @@ func TestMCPServerListsTools(t *testing.T) {
 			t.Errorf("%s: %v", name, tool)
 		}
 		annotations, _ := tool["annotations"].(map[string]any)
-		if len(annotations) != 2 {
+		if len(annotations) != 3 {
 			t.Errorf("%s: annotations %v", name, annotations)
 		}
 		if (name == "workbench_status" || name == "list_image_services") && (annotations["readOnlyHint"] != true || annotations["openWorldHint"] != false) {
