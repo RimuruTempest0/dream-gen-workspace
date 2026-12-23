@@ -43,8 +43,9 @@ export function ExternalTag() {
   return <Tag className="origin-tag">{t("externalTools.tag")}</Tag>;
 }
 
-// Asked again every few seconds: the state (a port freed) and the images used
-// today change without the user doing anything here.
+// Asked again every few seconds: the images used today, and a listener that
+// failed, change without the user doing anything here. A freed port is not
+// noticed by itself: 重试 opens it.
 function useMCPSettings() {
   return useQuery<MCPSettings>({
     queryKey: ["mcp-settings"],
@@ -63,7 +64,11 @@ export function ExternalTools() {
       aria-labelledby="external-tools-title"
     >
       {q.data ? (
-        <Panel settings={q.data} />
+        <>
+          <Panel settings={q.data} />
+          {/* What is shown above may be old. */}
+          {q.isError && <DataState query={q}>{null}</DataState>}
+        </>
       ) : (
         <>
           <div className="panel-heading">
@@ -129,14 +134,32 @@ function NumberField({
   );
 }
 
+function focusField(id: string) {
+  document.getElementById(id)?.focus();
+}
+
 function Panel({ settings }: { settings: MCPSettings }) {
   const actions = useActions();
+  // Switching off can take seconds while a tool waits for an answer. What the
+  // user clicks meanwhile runs after it: a limit on spending is never dropped.
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const run: typeof actions.run = (fn, success) => {
+    const next = last.current.then(() => actions.run(fn, success));
+    last.current = next;
+    return next;
+  };
   const [port, setPort] = useState<Draft>(undefined);
   const [perRequest, setPerRequest] = useState<Draft>(undefined);
   const [daily, setDaily] = useState<Draft>(undefined);
-  // The token in plain text only while the user has it shown.
-  const [token, setToken] = useState<string | null>(null);
+  // The token in plain text only while the user has it shown, and only while it
+  // is still the one that works (a restore or another data folder changes it).
+  const [shown, setShown] = useState<{ token: string; rev: string } | null>(
+    null,
+  );
+  const token = shown?.rev === settings.tokenRev ? shown.token : null;
   const addButton = useRef<HTMLButtonElement>(null);
+  const switchButton = useRef<HTMLButtonElement>(null);
+  const choosing = useRef(false);
   const portValue = port === undefined ? settings.port : port;
   const perRequestValue =
     perRequest === undefined ? settings.maxImagesPerRequest : perRequest;
@@ -144,48 +167,66 @@ function Panel({ settings }: { settings: MCPSettings }) {
   const state = stateView(settings.state);
 
   const setEnabled = (on: boolean) =>
-    actions.run(() => call("SetMCPEnabled", on));
+    run(() => call<MCPSettings>("SetMCPEnabled", on));
+  async function retry() {
+    const now = await setEnabled(true);
+    // The button that had the focus is gone with its message.
+    if (now?.state === "running") switchButton.current?.focus();
+  }
 
+  // A draft typed on while it was being saved stays.
+  const savedDraft = (sent: number | null) => (draft: Draft) =>
+    draft === sent ? undefined : draft;
   async function savePort() {
-    if (!inRange(portValue, PORT_RANGE)) return;
-    const saved = await actions.run(
+    if (!inRange(portValue, PORT_RANGE)) return focusField("external-port");
+    const saved = await run(
       () => call<MCPSettings>("SetMCPPort", portValue),
-      t("externalTools.port.saved"),
+      // A port that could not be opened is told by the message in the panel.
+      (now) =>
+        now.state === "running" || now.state === "off"
+          ? t("externalTools.port.saved")
+          : undefined,
     );
-    if (saved) setPort(undefined);
+    if (saved) setPort(savedDraft(portValue));
   }
   async function saveLimits() {
-    if (
-      !inRange(perRequestValue, PER_REQUEST_RANGE) ||
-      !inRange(dailyValue, DAILY_RANGE)
-    )
-      return;
-    const saved = await actions.run(
+    if (!inRange(perRequestValue, PER_REQUEST_RANGE))
+      return focusField("external-per-request");
+    if (!inRange(dailyValue, DAILY_RANGE)) return focusField("external-daily");
+    const saved = await run(
       () => call<MCPSettings>("SetMCPLimits", perRequestValue, dailyValue),
       t("externalTools.limits.saved"),
     );
     if (saved) {
-      setPerRequest(undefined);
-      setDaily(undefined);
+      setPerRequest(savedDraft(perRequestValue));
+      setDaily(savedDraft(dailyValue));
     }
   }
   // The token reaches the clipboard only here, on a click.
   const copyCommand = () =>
-    actions.run(async () => {
+    run(async () => {
       const secret = await call<string>("MCPToken");
-      await navigator.clipboard.writeText(
-        connectCommand(settings.port, secret),
-      );
+      // As it is now: a change of the port may have been saved just before.
+      const { port } = await call<MCPSettings>("MCPSettings");
+      await navigator.clipboard.writeText(connectCommand(port, secret));
     }, t("externalTools.connect.copied"));
+  const copyRemove = () =>
+    run(
+      () => navigator.clipboard.writeText(REMOVE_COMMAND),
+      t("externalTools.connect.removeCopied"),
+    );
   const copyToken = () =>
-    actions.run(
+    run(
       async () => navigator.clipboard.writeText(await call<string>("MCPToken")),
       t("externalTools.token.copied"),
     );
   async function toggleToken() {
-    if (token !== null) return setToken(null);
-    const secret = await actions.run(() => call<string>("MCPToken"));
-    if (secret) setToken(secret);
+    if (token !== null) return setShown(null);
+    const next = await run(async () => {
+      const { tokenRev } = await call<MCPSettings>("MCPSettings");
+      return { token: await call<string>("MCPToken"), rev: tokenRev };
+    });
+    if (next) setShown(next);
   }
   function regenerate() {
     actions.confirm(
@@ -193,21 +234,25 @@ function Panel({ settings }: { settings: MCPSettings }) {
       t("externalTools.token.regenerate.body"),
       async () => {
         await call("RegenerateMCPToken");
-        setToken(null);
+        setShown(null);
       },
       true,
       t("externalTools.token.regenerate"),
     );
   }
-  const addFolder = () =>
-    actions.run(async () => {
+  async function addFolder() {
+    if (choosing.current) return; // a double click asks once
+    choosing.current = true;
+    await run(async () => {
       const folder = await call<string>("ChooseMCPFolder");
       if (folder) await call("AddMCPFolder", folder);
     });
+    choosing.current = false;
+  }
   async function removeFolder(folder: string) {
-    await actions.run(() => call("RemoveMCPFolder", folder));
     // The button that had the focus is gone with its row.
-    addButton.current?.focus();
+    if (await run(() => call("RemoveMCPFolder", folder)))
+      addButton.current?.focus();
   }
 
   return (
@@ -219,6 +264,7 @@ function Panel({ settings }: { settings: MCPSettings }) {
             <Tag color={state.color}>{t(state.label)}</Tag>
           </span>
           <Switch
+            ref={switchButton}
             aria-labelledby="external-tools-title"
             aria-describedby="external-tools-about"
             checked={settings.enabled}
@@ -240,11 +286,7 @@ function Panel({ settings }: { settings: MCPSettings }) {
             port: String(settings.port),
           })}
           description={t("externalTools.portInUse.body")}
-          action={
-            <Button onClick={() => setEnabled(true)}>
-              {t("externalTools.retry")}
-            </Button>
-          }
+          action={<Button onClick={retry}>{t("externalTools.retry")}</Button>}
         />
       )}
       {settings.state === "error" && (
@@ -254,11 +296,7 @@ function Panel({ settings }: { settings: MCPSettings }) {
           showIcon
           message={t("externalTools.error.title")}
           description={settings.error}
-          action={
-            <Button onClick={() => setEnabled(true)}>
-              {t("externalTools.retry")}
-            </Button>
-          }
+          action={<Button onClick={retry}>{t("externalTools.retry")}</Button>}
         />
       )}
 
@@ -276,12 +314,26 @@ function Panel({ settings }: { settings: MCPSettings }) {
           {settings.hasToken
             ? t("externalTools.connect.hint")
             : t("externalTools.connect.needToken")}
+          {settings.hasToken && settings.state !== "running" && (
+            <>
+              <br />
+              <strong>{t("externalTools.connect.notRunning")}</strong>
+            </>
+          )}
         </p>
-        <p className="hint">
+        <p id="external-remove-hint" className="hint">
           {t("externalTools.connect.again")}
-          <br />
-          <code>{REMOVE_COMMAND}</code>
         </p>
+        <div className="external-row">
+          <code>{REMOVE_COMMAND}</code>
+          <Button
+            icon={<CopyOutlined aria-hidden="true" />}
+            aria-describedby="external-remove-hint"
+            onClick={copyRemove}
+          >
+            {t("externalTools.connect.removeCopy")}
+          </Button>
+        </div>
         <p className="hint">
           {t("externalTools.address")} <code>{mcpAddress(settings.port)}</code>
         </p>

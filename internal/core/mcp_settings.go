@@ -4,6 +4,8 @@ package core
 // folder, with the token encrypted by DPAPI in secrets/ like a service's key.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,10 +45,13 @@ type MCPSettings struct {
 	Available bool `json:"available"`
 	Enabled   bool `json:"enabled"`
 	// State is off, running, portInUse or error; Error is the text for the last two.
-	State               string   `json:"state"`
-	Error               string   `json:"error,omitempty"`
-	Port                int      `json:"port"`
-	HasToken            bool     `json:"hasToken"`
+	State    string `json:"state"`
+	Error    string `json:"error,omitempty"`
+	Port     int    `json:"port"`
+	HasToken bool   `json:"hasToken"`
+	// TokenRev changes with the token and tells nothing about it: a page that
+	// shows an old token learns that it is one.
+	TokenRev            string   `json:"tokenRev"`
 	Folders             []string `json:"folders"`
 	MaxImagesPerRequest int      `json:"maxImagesPerRequest"`
 	DailyLimit          int      `json:"dailyLimit"`
@@ -119,6 +124,10 @@ func (s *Service) MCPSettings() (MCPSettings, error) {
 		return v, e
 	}
 	v.Available, v.Enabled, v.Port, v.HasToken = true, p.Enabled, p.Port, p.TokenRef != ""
+	if v.HasToken {
+		sum := sha256.Sum256([]byte("mcp token " + p.TokenRef))
+		v.TokenRev = hex.EncodeToString(sum[:4])
+	}
 	v.Folders = orEmpty(p.Folders)
 	v.MaxImagesPerRequest, v.DailyLimit, v.UsedToday = p.MaxPerRequest, p.DailyLimit, used
 	v.Confirm = p.Confirm

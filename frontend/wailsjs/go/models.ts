@@ -2525,6 +2525,7 @@ export namespace core {
 	    error?: string;
 	    port: number;
 	    hasToken: boolean;
+	    tokenRev: string;
 	    folders: string[];
 	    maxImagesPerRequest: number;
 	    dailyLimit: number;
@@ -2543,6 +2544,7 @@ export namespace core {
 	        this.error = source["error"];
 	        this.port = source["port"];
 	        this.hasToken = source["hasToken"];
+	        this.tokenRev = source["tokenRev"];
 	        this.folders = source["folders"];
 	        this.maxImagesPerRequest = source["maxImagesPerRequest"];
 	        this.dailyLimit = source["dailyLimit"];
