@@ -223,21 +223,34 @@ func (s *Service) newMCPTokenLocked(p *mcpPreferences) error {
 	return nil
 }
 
+// mcpUsedTodaySQL reads the images that are waiting or were touched since a time,
+// then keeps the external tools'. A union of index lookups: one WHERE with OR, or
+// a look for the origin first, would read every task.
+var mcpUsedTodaySQL = `SELECT body FROM objects WHERE kind='task' AND id IN (
+	SELECT id FROM objects INDEXED BY task_status WHERE kind='task' AND ` + taskStatusExpr + ` IN (` + activeStatusSQL + `,'blocked')
+	UNION SELECT id FROM objects INDEXED BY task_updated WHERE kind='task' AND json_extract(body,'$.updatedAt')>=?)
+	AND json_extract(body,'$.origin')=?`
+
 // mcpUsedTodayLocked counts the images external tools were charged for, or may
 // still be, on now's local date. It counts the tasks themselves, so automatic
 // resends and retries are in it and a restart changes nothing. An image counts
 // on the day it was sent; one still waiting (queued or paused) counts now, since
-// it can go out any moment; one that ended without being sent does not count.
+// it can go out any moment; one that ended without being sent does not count,
+// nor one that failed for good without ever reaching the image model.
 func (s *Service) mcpUsedTodayLocked(now time.Time) (int, error) {
 	now = now.Local()
 	y, m, d := now.Date()
 	start := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
-	tasks, e := listTasksWhere(s.store, `json_extract(body,'$.origin')=? AND (json_extract(body,'$.updatedAt')>=? OR `+taskStatusExpr+` IN (`+activeStatusSQL+`,'blocked'))`, originMCP, start.UTC().Format(storedTime))
+	tasks, e := queryTasks(s.store, mcpUsedTodaySQL, start.UTC().Format(storedTime), originMCP)
 	if e != nil {
 		return 0, e
 	}
 	n := 0
 	for _, t := range tasks {
+		// No connection was made (provider.go): nothing was sent or billed.
+		if d := t.Diagnostic; t.Status == "failed" && d.Stage == "connecting" && d.HTTPStatus == 0 && d.UpstreamJobID == "" {
+			continue
+		}
 		sent := t.Diagnostic.StartedAt
 		if sent == "" {
 			if active(t.Status) || t.Status == "blocked" {

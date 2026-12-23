@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,7 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,7 +22,8 @@ import (
 
 // mcpTaskRelay is a counting fake upstream. answer decides the reply to the n-th
 // image request (from 1): "ok", "cut" (result unknown), "bad" (refused, no
-// result), "policy" (content check), "balance", "link" (a result to download).
+// result), "policy" (content check), "balance", "rate" (429), "auth" (401),
+// "link" (a result to download).
 // While hold is not nil every image request waits for it to be closed.
 type mcpTaskRelay struct {
 	hits     atomic.Int32
@@ -29,6 +34,7 @@ type mcpTaskRelay struct {
 	hold        chan struct{}
 	mu          sync.Mutex
 	prompts     []string
+	bodies      [][]byte
 	server      *httptest.Server
 }
 
@@ -57,6 +63,7 @@ func newMCPTaskRelay(t *testing.T, answer func(n int32) string) *mcpTaskRelay {
 		_ = json.Unmarshal(body, &in)
 		r.mu.Lock()
 		r.prompts = append(r.prompts, in.Prompt)
+		r.bodies = append(r.bodies, body)
 		hold := r.hold
 		r.mu.Unlock()
 		n := r.hits.Add(1)
@@ -90,6 +97,10 @@ func newMCPTaskRelay(t *testing.T, answer func(n int32) string) *mcpTaskRelay {
 			refuse(400, "Your request was rejected by the safety system")
 		case "balance":
 			refuse(402, "insufficient balance")
+		case "rate":
+			refuse(429, "too many requests")
+		case "auth":
+			refuse(401, "invalid api key")
 		case "link":
 			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"url": r.server.URL + "/picture.png"}}})
 		default:
@@ -575,7 +586,7 @@ func TestMCPFailuresSayWhyWithoutAddresses(t *testing.T) {
 		return image.Error
 	}
 	kind.Store("bad")
-	if e := check("bad", mcpUpstreamError, 1); !e.Retryable || !strings.Contains(e.Message, "unsupported size") {
+	if e := check("bad", mcpUpstreamError, 1); e.Retryable || !strings.Contains(e.Message, "unsupported size") {
 		t.Fatalf("%+v", e)
 	}
 	kind.Store("balance")
@@ -933,4 +944,513 @@ func TestMCPTaskToolAnnotations(t *testing.T) {
 			t.Errorf("%s does not say it costs money", tool.name)
 		}
 	}
+}
+
+// ---- interface retries, earlier charges, dead ends --------------------------
+
+// mcpTaskKinds is a relay answering kinds in turn and "ok" after them.
+func mcpTaskKinds(t *testing.T, kinds ...string) *mcpTaskRelay {
+	return newMCPTaskRelay(t, func(n int32) string {
+		if int(n) <= len(kinds) {
+			return kinds[n-1]
+		}
+		return "ok"
+	})
+}
+
+func mcpTaskNewest(v mcpImageView, out mcpRetried) bool {
+	b, _ := json.Marshal(v.Error.Details)
+	return !v.Error.Retryable && strings.Contains(v.Error.NextStep, "get_batch") && string(b) == `{"batchID":"`+out.BatchID+`","taskID":"`+out.TaskID+`"}`
+}
+
+func TestMCPInterfaceRetryIsSeenByTheTools(t *testing.T) {
+	relay := mcpTaskKinds(t, "ok", "cut", "bad")
+	s, _ := mcpTaskSetup(t, relay)
+	if e := s.SetImageConcurrency(1); e != nil {
+		t.Fatal(e)
+	}
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g", "prompts", []string{"a", "b"}))
+	// Which of the two is sent first is not fixed: take the one that failed.
+	before := mcpTaskFinished(t, s, g.BatchID)
+	at := slices.IndexFunc(before.Images, func(i mcpImageView) bool { return i.Status == "failed" })
+	if at < 0 || before.Images[at].Attempts != 2 {
+		t.Fatalf("%+v", before)
+	}
+	old, first, prompt := before.Images[at], g.Images[at].TaskID, []string{"a", "b"}[at]
+	// 重新生成 on the first attempt in the interface: the link starts at the newest.
+	batch, e := s.Retry(first)
+	if e != nil {
+		t.Fatal(e)
+	}
+	v := mcpTaskFinished(t, s, batch)
+	if len(v.Images) != 1 || v.Images[0].Status != "succeeded" || v.Images[0].PromptIndex != at || v.Images[0].SentPrompt != prompt {
+		t.Fatalf("%+v", v)
+	}
+	fresh := mcpRetried{BatchID: batch, TaskID: v.Images[0].TaskID}
+	if n := len(tasksWhere(s, func(x Task) bool { return x.BatchID == batch && x.Origin == originMCP })); n != 1 || mcpTaskUsed(t, s) != 4 {
+		t.Fatal("origin lost or not counted", n, mcpTaskUsed(t, s))
+	}
+	if image := mcpTaskFinished(t, s, g.BatchID).Images[at]; image.Status != "failed" || image.Error == nil || !mcpTaskNewest(image, fresh) {
+		t.Fatalf("%+v %+v", image, image.Error)
+	}
+	for _, id := range []string{first, old.TaskID} {
+		refused := mcpTaskRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": id, "requestID": "r-" + id})
+		if b, _ := json.Marshal(refused.Details); string(b) != `{"batchID":"`+batch+`","taskID":"`+fresh.TaskID+`"}` {
+			t.Fatalf("%s", b)
+		}
+	}
+	if recent := mcpTaskOK[mcpRecent](t, s, "list_recent_batches", nil); len(recent.Batches) != 2 || recent.Batches[0].BatchID != batch {
+		t.Fatalf("%+v", recent)
+	}
+	// Once more in the interface, on an image that now exists: another picture of
+	// its own, readable, and the current attempt stays the one that succeeded.
+	again, e := s.Retry(old.TaskID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	mcpTaskFinished(t, s, again)
+	mcpTaskRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": old.TaskID, "requestID": "still"})
+	if relay.hits.Load() != 5 || mcpTaskCount(s) != 5 {
+		t.Fatal(relay.hits.Load(), mcpTaskCount(s))
+	}
+}
+
+// An interface retry that fails too is what retry_image then works on.
+func TestMCPRetryAfterAFailedInterfaceRetry(t *testing.T) {
+	relay := mcpTaskKinds(t, "bad", "bad")
+	s, _ := mcpTaskSetup(t, relay)
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	mcpTaskFinished(t, s, g.BatchID)
+	batch, e := s.Retry(g.Images[0].TaskID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	second := mcpTaskFinished(t, s, batch).Images[0]
+	out := mcpTaskOK[mcpRetried](t, s, "retry_image", map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"})
+	mcpTaskFinished(t, s, out.BatchID)
+	var link mcpRetryLink
+	if e = s.store.Get(mcpRetryKind, second.TaskID, &link); e != nil || link.TaskID != out.TaskID {
+		t.Fatal("not linked from the newest attempt", e, link)
+	}
+	if relay.hits.Load() != 3 {
+		t.Fatal(relay.hits.Load())
+	}
+}
+
+func TestMCPEarlierChargeIsReported(t *testing.T) {
+	const charged = "可能已经扣费"
+	t.Run("failed after unknown", func(t *testing.T) {
+		s, _ := mcpTaskSetup(t, mcpTaskKinds(t, "cut", "bad"))
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+		image := mcpTaskFinished(t, s, g.BatchID).Images[0]
+		if image.Status != "failed" || image.Attempts != 2 || !strings.Contains(image.Error.Message, charged) || !strings.Contains(image.Error.Message, "unsupported size") || image.Error.Retryable || !strings.Contains(image.Error.NextStep, "扣费记录") || !strings.Contains(image.Error.NextStep, "原样重试") {
+			t.Fatalf("%+v %+v", image, image.Error)
+		}
+	})
+	t.Run("refused after unknown", func(t *testing.T) {
+		s, _ := mcpTaskSetup(t, mcpTaskKinds(t, "cut", "policy", "policy"))
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+		image := mcpTaskFinished(t, s, g.BatchID).Images[0]
+		if image.Error.Code != mcpContentRefused || !strings.Contains(image.Error.Message, charged) || !strings.Contains(image.Error.NextStep, "扣费记录") || !strings.Contains(image.Error.NextStep, "改写") {
+			t.Fatalf("%+v %+v", image, image.Error)
+		}
+	})
+	for _, how := range []string{"canceled", "blocked"} {
+		t.Run("unsent attempt "+how+" after unknown", func(t *testing.T) {
+			relay := mcpTaskKinds(t, "cut")
+			s, _ := openMCPTasks(t, t.TempDir(), false)
+			saveConnection(t, s, relay.server.URL+"/v1")
+			g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+			s.stepNext()
+			if mcpTaskCount(s) != 2 {
+				t.Fatal("no automatic attempt")
+			}
+			if how == "blocked" {
+				s.StopAllQueued()
+			} else {
+				out := mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID})
+				if out.Canceled != 1 || out.Aborted != 0 || !strings.Contains(out.Note, charged) || strings.Contains(out.Note, "不收费") {
+					t.Fatalf("%+v", out)
+				}
+			}
+			image := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID}).Images[0]
+			if image.Status != how || image.Error == nil || !strings.Contains(image.Error.Message, charged) || image.Error.Retryable {
+				t.Fatalf("%+v %+v", image, image.Error)
+			}
+		})
+	}
+	t.Run("cancelled in flight", func(t *testing.T) {
+		relay := newMCPTaskRelay(t, nil)
+		relay.hold = make(chan struct{})
+		defer close(relay.hold)
+		s, _ := mcpTaskSetup(t, relay)
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+		waitFor(t, "the request", func() bool { return relay.hits.Load() == 1 })
+		mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID})
+		image := mcpTaskFinished(t, s, g.BatchID).Images[0]
+		if image.Status != "canceled" || image.Error == nil || strings.Count(image.Error.Message, charged) != 1 || image.Error.Retryable || !strings.Contains(image.Error.NextStep, "扣费记录") {
+			t.Fatalf("%+v %+v", image, image.Error)
+		}
+	})
+}
+
+func TestMCPWhatIsWorthRetrying(t *testing.T) {
+	for kind, want := range map[string]struct {
+		status    string
+		retryable bool
+		next      string
+	}{
+		"cut":     {"unknown", false, "扣费记录"},
+		"bad":     {"failed", false, "原样重试"},
+		"rate":    {"failed", true, "retry_image"},
+		"balance": {"failed", true, "余额"},
+		"auth":    {"failed", true, "Key"},
+	} {
+		s, _ := mcpTaskSetup(t, newMCPTaskRelay(t, func(int32) string { return kind }))
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+		image := mcpTaskFinished(t, s, g.BatchID).Images[0]
+		if image.Status != want.status || image.Error == nil || image.Error.Retryable != want.retryable || !strings.Contains(image.Error.NextStep, want.next) {
+			t.Errorf("%s: %s %+v", kind, image.Status, image.Error)
+		}
+	}
+}
+
+// The resend after a content refusal is saved with its link and its rewording in
+// one commit: nothing is left to a second write.
+func TestMCPRewordedResend(t *testing.T) {
+	relay := mcpTaskKinds(t, "policy", "policy")
+	s, _ := mcpTaskSetup(t, relay)
+	rewordingLLM(t, s, "a painted fox")
+	if _, e := s.store.db.Exec(`CREATE TABLE inserted(body TEXT); CREATE TRIGGER inserted_task AFTER INSERT ON objects WHEN new.kind='task' BEGIN INSERT INTO inserted VALUES(new.body); END`); e != nil {
+		t.Fatal(e)
+	}
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	v := mcpTaskFinished(t, s, g.BatchID)
+	image := v.Images[0]
+	if len(v.Images) != 1 || image.Status != "succeeded" || image.Attempts != 3 || image.SentPrompt != "a painted fox" || image.Error != nil {
+		t.Fatalf("%+v %+v", image, image.Error)
+	}
+	rows, e := s.store.db.Query(`SELECT body FROM inserted`)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer rows.Close()
+	inserted := []Task{}
+	for rows.Next() {
+		var body string
+		var task Task
+		if e = rows.Scan(&body); e != nil {
+			t.Fatal(e)
+		}
+		if e = json.Unmarshal([]byte(body), &task); e != nil {
+			t.Fatal(e)
+		}
+		inserted = append(inserted, task)
+	}
+	if len(inserted) != 3 || inserted[1].PolicyRetryOf != inserted[0].ID || inserted[1].PolicyStep != 1 || inserted[1].Rewording || inserted[2].PolicyRetryOf != inserted[1].ID || inserted[2].PolicyStep != 2 || !inserted[2].Rewording {
+		t.Fatalf("%+v", inserted)
+	}
+}
+
+func TestMCPChainFollowsEitherLink(t *testing.T) {
+	for name, tasks := range map[string][]Task{
+		"policy link":     {{ID: "a", PolicyRetriedAs: "b"}, {ID: "b"}},
+		"policy fallback": {{ID: "a"}, {ID: "b", PolicyRetryOf: "a"}},
+		"auto link":       {{ID: "a", AutoRetriedAs: "b"}, {ID: "b"}},
+		"auto fallback":   {{ID: "a"}, {ID: "b", AutoRetryOf: "a"}},
+	} {
+		chain := mcpChain(map[string]Task{"a": tasks[0], "b": tasks[1]}, "a")
+		if len(chain) != 2 || chain[1].ID != "b" {
+			t.Errorf("%s: %+v", name, chain)
+		}
+	}
+}
+
+func TestMCPElapsedSeconds(t *testing.T) {
+	s := testService(t)
+	done := Task{ID: "a", Status: "succeeded", Diagnostic: GenerationDiagnostic{ElapsedMS: 31900}}
+	if v := s.mcpImageLocked([]Task{done}, 0, nil); v.ElapsedSeconds != 31 {
+		t.Fatal(v.ElapsedSeconds)
+	}
+	running := Task{ID: "b", Status: "running", Diagnostic: GenerationDiagnostic{StartedAt: time.Now().Add(-90 * time.Second).UTC().Format(storedTime)}}
+	if v := s.mcpImageLocked([]Task{running}, 0, nil); v.ElapsedSeconds < 90 || v.ElapsedSeconds > 100 {
+		t.Fatal(v.ElapsedSeconds)
+	}
+}
+
+func TestMCPRetryOfAPausedImageThatCannotContinue(t *testing.T) {
+	for _, how := range []string{"deleted", "moved"} {
+		relay := newMCPTaskRelay(t, nil)
+		s, _ := openMCPTasks(t, t.TempDir(), false)
+		c := saveConnection(t, s, relay.server.URL+"/v1")
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+		s.StopAllQueued()
+		var e error
+		if how == "deleted" {
+			e = s.store.Delete("connection", c.ID)
+		} else {
+			_, e = s.SaveConnection(ConnectionInput{ID: c.ID, Name: c.Name, BaseURL: relay.server.URL + "/moved/v1", Model: c.Model, Key: "test-key"})
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		image := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID}).Images[0]
+		if image.Status != "blocked" || image.Error.Retryable || !strings.Contains(image.Error.NextStep, "cancel_batch") || strings.Contains(image.Error.Message, "retry_image") {
+			t.Fatalf("%s: %+v", how, image.Error)
+		}
+		refused := mcpTaskRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": image.TaskID, "requestID": "go"})
+		if !strings.Contains(refused.NextStep, "cancel_batch") {
+			t.Fatalf("%s: %+v", how, refused)
+		}
+	}
+}
+
+// A resume that fails is not remembered: the same requestID then really resumes.
+func TestMCPAFailedResumeIsNotRemembered(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _ := openMCPTasks(t, t.TempDir(), false)
+	c := saveConnection(t, s, relay.server.URL+"/v1")
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	s.StopAllQueued()
+	var saved Connection
+	if e := s.store.Get("connection", c.ID, &saved); e != nil {
+		t.Fatal(e)
+	}
+	secret := filepath.Join(s.store.Root, "secrets", saved.Credential+".bin")
+	sealed, e := os.ReadFile(secret)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Remove(secret); e != nil {
+		t.Fatal(e)
+	}
+	args := map[string]any{"taskID": g.Images[0].TaskID, "requestID": "go"}
+	mcpTaskRefused(t, s, "retry_image", mcpNotReady, args)
+	if e = os.WriteFile(secret, sealed, 0o600); e != nil {
+		t.Fatal(e)
+	}
+	mcpTaskOK[mcpRetried](t, s, "retry_image", args)
+	if got := tasksWhere(s, func(Task) bool { return true })[0].Status; got != "queued" {
+		t.Fatal("not resumed:", got)
+	}
+}
+
+func TestMCPFailedDownloadWithoutLinks(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _ := openMCPTasks(t, t.TempDir(), false)
+	saveConnection(t, s, relay.server.URL+"/v1")
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	task := tasksWhere(s, func(Task) bool { return true })[0]
+	task.Status, task.Error = "download_failed", "disk full"
+	if e := s.store.Put("task", task.ID, task); e != nil {
+		t.Fatal(e)
+	}
+	image := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID}).Images[0]
+	if image.Error.Retryable || strings.Contains(image.Error.Message, "只重新下载") || !strings.Contains(image.Error.NextStep, "generate_images") || !strings.Contains(image.Error.NextStep, "收费") {
+		t.Fatalf("%+v", image.Error)
+	}
+	refused := mcpTaskRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": task.ID, "requestID": "again"})
+	if !strings.Contains(refused.NextStep, "generate_images") {
+		t.Fatalf("%+v", refused)
+	}
+}
+
+func TestMCPNeverConnectedDoesNotCount(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _ := mcpTaskSetup(t, relay)
+	relay.server.Close()
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	image := mcpTaskFinished(t, s, g.BatchID).Images[0]
+	if image.Status != "failed" || !strings.Contains(image.Error.Message, "没有发出") || mcpTaskUsed(t, s) != 0 {
+		t.Fatalf("%+v %+v, used %d", image, image.Error, mcpTaskUsed(t, s))
+	}
+}
+
+// Every error text is scrubbed, also of a service that has been deleted since.
+func TestMCPErrorsHideAddressesAndGoneServices(t *testing.T) {
+	s, _ := openMCPTasks(t, t.TempDir(), false)
+	c := saveConnection(t, s, "http://relay.example.com/v1")
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g", "prompts", []string{"see http://relay.example.com/v1 with test-key"}))
+	preview := mcpTaskOK[mcpRecent](t, s, "list_recent_batches", nil).Batches[0].Prompt
+	if strings.Contains(preview, "relay.example.com") || strings.Contains(preview, "test-key") {
+		t.Fatal(preview)
+	}
+	task := tasksWhere(s, func(Task) bool { return true })[0]
+	check := func(status string, results []Output) {
+		t.Helper()
+		task.Status, task.Error, task.Results = status, "relay.example.com said see http://cdn.example.net/x.png", results
+		if e := s.store.Put("task", task.ID, task); e != nil {
+			t.Fatal(e)
+		}
+		image := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID}).Images[0]
+		if image.Error == nil || strings.Contains(image.Error.Message, "example.") || !strings.Contains(image.Error.Message, "said see") {
+			t.Fatalf("%s: %+v", status, image.Error)
+		}
+	}
+	all := func() {
+		t.Helper()
+		for _, status := range []string{"failed", "unknown", "blocked", "download_failed"} {
+			check(status, nil)
+		}
+		check("download_failed", []Output{{URL: "http://cdn.example.net/x.png"}})
+	}
+	all()
+	// And of a service that is gone, whose address only the task still has.
+	if e := s.store.Delete("connection", c.ID); e != nil {
+		t.Fatal(e)
+	}
+	all()
+}
+
+func TestMCPReferencesKeepTheirOrderAndAreChecked(t *testing.T) {
+	relay := mcpTaskKinds(t, "bad")
+	s, _ := mcpTaskSetup(t, relay)
+	files := [][]byte{tinyPNG(), append(tinyPNG(), "second"...)}
+	ids := []string{}
+	for i, data := range files {
+		a, e := s.saveImage(data, "ref.png", "reference", "", "", "ref-"+strconv.Itoa(i))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if files[i], e = readOwned(s.store.Root, a.Path); e != nil {
+			t.Fatal(e)
+		}
+		ids = append(ids, a.ID)
+	}
+	slices.Reverse(ids)
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g", "references", ids))
+	mcpTaskFinished(t, s, g.BatchID)
+	out := mcpTaskOK[mcpRetried](t, s, "retry_image", map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"})
+	mcpTaskFinished(t, s, out.BatchID)
+	for _, task := range tasksWhere(s, func(Task) bool { return true }) {
+		if !slices.Equal(task.References, ids) {
+			t.Fatal(task.References)
+		}
+	}
+	for _, body := range relay.bodies {
+		second, first := bytes.Index(body, files[1]), bytes.LastIndex(body, []byte(`name="image[]"`))
+		if second < 0 || second > first {
+			t.Fatal("references sent in another order", second, first)
+		}
+	}
+	// A reference deleted since: retry_image refuses before anything is paid for.
+	if e := s.store.Delete("asset", ids[0]); e != nil {
+		t.Fatal(e)
+	}
+	task := tasksWhere(s, func(x Task) bool { return x.ID == out.TaskID })[0]
+	task.Status = "failed"
+	if e := s.store.Put("task", task.ID, task); e != nil {
+		t.Fatal(e)
+	}
+	mcpTaskRefused(t, s, "retry_image", mcpNotFound, map[string]any{"taskID": out.TaskID, "requestID": "gone"})
+	if relay.hits.Load() != 2 || mcpTaskCount(s) != 2 {
+		t.Fatal(relay.hits.Load(), mcpTaskCount(s))
+	}
+}
+
+func TestMCPAFailedSubmitLeavesNoProject(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _ := mcpTaskSetup(t, relay)
+	// The submission is taken but its request record is gone: nothing is saved.
+	if _, e := s.store.db.Exec(`INSERT INTO submissions(id,batch) VALUES(?,?)`, mcpSubmissionID("x"), "old"); e != nil {
+		t.Fatal(e)
+	}
+	mcpTaskRefused(t, s, "generate_images", mcpInternal, mcpTaskGen("x", "projectName", "Never"))
+	if projects, _ := s.ListProjects(); len(projects) != 0 || mcpTaskCount(s) != 0 {
+		t.Fatal(projects)
+	}
+}
+
+// ---- what runs under the lock reads no more than it needs ---------------------
+
+func mcpTaskPlan(t *testing.T, s *Service, query string, args ...any) {
+	t.Helper()
+	rows, e := s.store.db.Query("EXPLAIN QUERY PLAN "+query, args...)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer rows.Close()
+	plan := []string{}
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if e = rows.Scan(&id, &parent, &unused, &detail); e != nil {
+			t.Fatal(e)
+		}
+		plan = append(plan, detail)
+	}
+	searched := 0
+	for _, step := range plan {
+		if strings.Contains(step, "SCAN objects") || strings.HasSuffix(step, "(kind=?)") {
+			t.Fatalf("reads every task: %q", plan)
+		}
+		if strings.HasPrefix(step, "SEARCH objects") {
+			searched++
+		}
+	}
+	if searched == 0 {
+		t.Fatalf("plan: %q", plan)
+	}
+}
+
+func TestMCPQueriesUseTheIndexes(t *testing.T) {
+	s := testService(t)
+	mcpTaskPlan(t, s, mcpUsedTodaySQL, Now(), originMCP)
+	mcpTaskPlan(t, s, mcpEstimateSQL, mcpEstimateTasks)
+}
+
+func TestMCPEstimateIsBoundedAndNeverRefuses(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _ := openMCPTasks(t, t.TempDir(), false)
+	saveConnection(t, s, relay.server.URL+"/v1")
+	put := func(id, model string, at time.Time) {
+		t.Helper()
+		stamp := at.UTC().Format(storedTime)
+		task := Task{ID: id, Status: "succeeded", Model: model, Size: "auto", CreatedAt: stamp, UpdatedAt: stamp, Diagnostic: GenerationDiagnostic{ElapsedMS: 30000}}
+		if _, e := s.store.db.Exec(`INSERT INTO objects(kind,id,body,created) VALUES('task',?,?,?)`, id, mcpTaskJSON(t, task), stamp); e != nil {
+			t.Fatal(e)
+		}
+	}
+	dry := func() mcpEstimate {
+		t.Helper()
+		return mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("e", "dryRun", true)).Estimate
+	}
+	put("old", "test-image", time.Now().Add(-48*time.Hour))
+	if got := dry(); got.SecondsPerImage == nil || *got.SecondsPerImage != 30 {
+		t.Fatalf("%+v", got)
+	}
+	// Only the newest finished images are read.
+	for i := range mcpEstimateTasks {
+		put("new"+strconv.Itoa(i), "other-image", time.Now().Add(-time.Hour))
+	}
+	if got := dry(); got.SecondsPerImage != nil {
+		t.Fatalf("read further back: %+v", got)
+	}
+	// LLM calls are not read at all, and a record that cannot be read only
+	// leaves the estimate empty.
+	for _, kind := range []string{"llm_call", "task"} {
+		body := "{"
+		if kind == "task" {
+			body = `{"id":"broken","status":"succeeded","model":1,"updatedAt":"2000-01-01T00:00:00Z"}`
+		}
+		if _, e := s.store.db.Exec(`INSERT INTO objects(kind,id,body,created) VALUES(?,?,?,?)`, kind, "broken", body, Now()); e != nil {
+			t.Fatal(e)
+		}
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen(kind))
+		if g.Estimate.Images != 1 || g.Estimate.SecondsPerImage != nil {
+			t.Fatalf("%s: %+v", kind, g.Estimate)
+		}
+		if again := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen(kind)); !again.Reused {
+			t.Fatalf("%s: %+v", kind, again)
+		}
+	}
+}
+
+func mcpTaskJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, e := json.Marshal(v)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return string(b)
 }
