@@ -64,6 +64,11 @@ type GenerateInput struct {
 	// script is the 文字稿 card the images are drawn for (a shot's); it is set inside
 	// the program only and ends up in Task.ScriptID.
 	script string
+	// checkOnly stops after every check, before anything is saved or sent; records
+	// are saved in one transaction with the tasks. Both are set inside the program
+	// only (the 外部工具连接, mcp_tasks.go).
+	checkOnly bool
+	records   func(batch string, tasks []Task) []storeRecord
 }
 type Task struct {
 	// Concept is the concept stage label the prompt was written with (0.7.18).
@@ -84,8 +89,8 @@ type Task struct {
 	// its AI rewrites keep it after a switch. Empty before 0.8.0 (Chinese).
 	Language   string `json:"language,omitempty"`
 	AgentRunID string `json:"agentRunID,omitempty"`
-	// Origin is the page that asked for the image: "canvas" for the 画布 (the left
-	// rail counts those), empty for the others.
+	// Origin is what asked for the image: "canvas" for the 画布 (the left rail
+	// counts those), "mcp" for an external tool (originMCP), empty for the others.
 	Origin string `json:"origin,omitempty"`
 	// ScriptID is the 文字稿 card of the canvas the image was drawn for (empty for
 	// the images of 生成图片): that card counts its own work by it.
@@ -221,6 +226,8 @@ type Asset struct {
 	Width     int    `json:"width"`
 	Height    int    `json:"height"`
 	Hidden    bool   `json:"hidden"`
+	// Origin is "mcp" for an image an external tool imported or asked for.
+	Origin string `json:"origin,omitempty"`
 }
 type Project struct {
 	ID        string `json:"id"`

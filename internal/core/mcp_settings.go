@@ -1,0 +1,242 @@
+package core
+
+// Settings of the 外部工具连接 (see mcp.go): kept in the preferences of the data
+// folder, with the token encrypted by DPAPI in secrets/ like a service's key.
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	mcpPrefKey           = "mcp"
+	defaultMCPPort       = 47821
+	defaultMCPPerRequest = 4
+	defaultMCPDaily      = 20
+	maxMCPPerRequest     = 20
+	maxMCPDaily          = 500
+	maxMCPFolders        = 20
+	minMCPPort           = 1024
+	maxMCPPort           = 65535
+)
+
+// mcpPreferences is what is saved. Folders are resolved paths (see realPath).
+type mcpPreferences struct {
+	Enabled       bool     `json:"enabled"`
+	Port          int      `json:"port"`
+	TokenRef      string   `json:"tokenRef,omitempty"`
+	Folders       []string `json:"folders,omitempty"`
+	MaxPerRequest int      `json:"maxPerRequest"`
+	DailyLimit    int      `json:"dailyLimit"`
+}
+
+// MCPSettings is what the settings page shows. The token is not in it: the page
+// asks for it (MCPToken) only when the user shows or copies it.
+type MCPSettings struct {
+	// Available: this is the user's own build (no licence file, no product line).
+	// Everywhere else the page shows nothing and no port is opened.
+	Available bool `json:"available"`
+	Enabled   bool `json:"enabled"`
+	// State is off, running, portInUse or error; Error is the text for the last two.
+	State               string   `json:"state"`
+	Error               string   `json:"error,omitempty"`
+	Port                int      `json:"port"`
+	HasToken            bool     `json:"hasToken"`
+	Folders             []string `json:"folders"`
+	MaxImagesPerRequest int      `json:"maxImagesPerRequest"`
+	DailyLimit          int      `json:"dailyLimit"`
+	UsedToday           int      `json:"usedToday"`
+}
+
+// mcpAvailableLocked: only the user's own build. A customer package has a licence
+// (or a licence key without one), the mass-market program a product line.
+func (s *Service) mcpAvailableLocked() bool {
+	return productLine == "" && licensePublicKey == "" && s.lic.mode == ""
+}
+
+func (s *Service) mcpPreferencesLocked() mcpPreferences { return loadMCPPreferences(s.store) }
+
+func loadMCPPreferences(st *Store) mcpPreferences {
+	var p mcpPreferences
+	if st.Get("preferences", mcpPrefKey, &p) != nil {
+		p = mcpPreferences{}
+	}
+	if p.Port < minMCPPort || p.Port > maxMCPPort {
+		p.Port = defaultMCPPort
+	}
+	if p.MaxPerRequest < 1 || p.MaxPerRequest > maxMCPPerRequest {
+		p.MaxPerRequest = defaultMCPPerRequest
+	}
+	if p.DailyLimit < 1 || p.DailyLimit > maxMCPDaily {
+		p.DailyLimit = defaultMCPDaily
+	}
+	return p
+}
+
+// changeMCP saves the preferences change makes. Every change is refused outside
+// the user's own build.
+func (s *Service) changeMCP(change func(*mcpPreferences) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.mcpAvailableLocked() {
+		return s.fail("mcp.unavailable")
+	}
+	p := s.mcpPreferencesLocked()
+	if e := change(&p); e != nil {
+		return e
+	}
+	return s.store.Put("preferences", mcpPrefKey, p)
+}
+
+// MCPSettings is the saved settings; the server fills in State and Error.
+func (s *Service) MCPSettings() (MCPSettings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := MCPSettings{State: "off", Folders: []string{}}
+	if !s.mcpAvailableLocked() {
+		return v, nil
+	}
+	p := s.mcpPreferencesLocked()
+	used, e := s.mcpUsedTodayLocked(time.Now())
+	if e != nil {
+		return v, e
+	}
+	v.Available, v.Enabled, v.Port, v.HasToken = true, p.Enabled, p.Port, p.TokenRef != ""
+	v.Folders = orEmpty(p.Folders)
+	v.MaxImagesPerRequest, v.DailyLimit, v.UsedToday = p.MaxPerRequest, p.DailyLimit, used
+	return v, nil
+}
+
+// SetMCPEnabled turns the connection on or off; the first time on makes a token.
+func (s *Service) SetMCPEnabled(on bool) error {
+	return s.changeMCP(func(p *mcpPreferences) error {
+		if on {
+			// A token that can no longer be read (another Windows account) is replaced.
+			if _, e := s.key(p.TokenRef); e != nil {
+				if e = s.newMCPTokenLocked(p); e != nil {
+					return e
+				}
+			}
+		}
+		p.Enabled = on
+		return nil
+	})
+}
+
+func (s *Service) SetMCPPort(port int) error {
+	if port < minMCPPort || port > maxMCPPort {
+		return s.fail("mcp.portRange", "min", minMCPPort, "max", maxMCPPort)
+	}
+	return s.changeMCP(func(p *mcpPreferences) error { p.Port = port; return nil })
+}
+
+func (s *Service) SetMCPLimits(perRequest, daily int) error {
+	if perRequest < 1 || perRequest > maxMCPPerRequest {
+		return s.fail("mcp.perRequestRange", "max", maxMCPPerRequest)
+	}
+	if daily < 1 || daily > maxMCPDaily {
+		return s.fail("mcp.dailyRange", "max", maxMCPDaily)
+	}
+	return s.changeMCP(func(p *mcpPreferences) error { p.MaxPerRequest, p.DailyLimit = perRequest, daily; return nil })
+}
+
+// AddMCPFolder allows an existing local folder, saved as its real path.
+func (s *Service) AddMCPFolder(path string) error {
+	real, e := realPath(path)
+	if e != nil {
+		return s.fail("mcp.folderUnusable")
+	}
+	if info, e := os.Stat(real); e != nil || !info.IsDir() {
+		return s.fail("mcp.folderUnusable")
+	}
+	return s.changeMCP(func(p *mcpPreferences) error {
+		if slices.ContainsFunc(p.Folders, func(f string) bool { return strings.EqualFold(f, real) }) {
+			return nil
+		}
+		if len(p.Folders) >= maxMCPFolders {
+			return s.fail("mcp.folderMax", "max", maxMCPFolders)
+		}
+		p.Folders = append(p.Folders, real)
+		return nil
+	})
+}
+
+func (s *Service) RemoveMCPFolder(path string) error {
+	return s.changeMCP(func(p *mcpPreferences) error {
+		p.Folders = slices.DeleteFunc(p.Folders, func(f string) bool { return strings.EqualFold(f, path) })
+		return nil
+	})
+}
+
+// MCPToken is the token in plain text, for the settings page (show, copy) and the
+// server's check of each request.
+func (s *Service) MCPToken() (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.mcpAvailableLocked() {
+		return "", s.fail("mcp.unavailable")
+	}
+	return s.key(s.mcpPreferencesLocked().TokenRef)
+}
+
+// RegenerateMCPToken replaces the token; the old one stops working at once,
+// because the server reads the token for every request.
+func (s *Service) RegenerateMCPToken() error {
+	return s.changeMCP(s.newMCPTokenLocked)
+}
+
+func (s *Service) newMCPTokenLocked(p *mcpPreferences) error {
+	sealed, e := Protect([]byte(NewID() + NewID()))
+	if e != nil {
+		return e
+	}
+	ref := NewID()
+	if e = atomicWrite(filepath.Join(s.store.Root, "secrets", ref+".bin"), sealed); e != nil {
+		return e
+	}
+	if p.TokenRef != "" {
+		if e = os.Remove(filepath.Join(s.store.Root, "secrets", p.TokenRef+".bin")); e != nil && !errors.Is(e, os.ErrNotExist) {
+			_ = os.Remove(filepath.Join(s.store.Root, "secrets", ref+".bin"))
+			return e
+		}
+	}
+	p.TokenRef = ref
+	return nil
+}
+
+// mcpUsedTodayLocked counts the images external tools were charged for, or may
+// still be, on now's local date. It counts the tasks themselves, so automatic
+// resends and retries are in it and a restart changes nothing. An image counts
+// on the day it was sent; one still waiting (queued or paused) counts now, since
+// it can go out any moment; one that ended without being sent does not count.
+func (s *Service) mcpUsedTodayLocked(now time.Time) (int, error) {
+	now = now.Local()
+	y, m, d := now.Date()
+	start := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
+	tasks, e := listTasksWhere(s.store, `json_extract(body,'$.origin')=? AND (json_extract(body,'$.updatedAt')>=? OR `+taskStatusExpr+` IN (`+activeStatusSQL+`,'blocked'))`, originMCP, start.UTC().Format(storedTime))
+	if e != nil {
+		return 0, e
+	}
+	n := 0
+	for _, t := range tasks {
+		sent := t.Diagnostic.StartedAt
+		if sent == "" {
+			if active(t.Status) || t.Status == "blocked" {
+				n++
+				continue
+			}
+			if t.Status != "unknown" {
+				continue
+			}
+			sent = t.UpdatedAt // cut off by an exit before the first progress report
+		}
+		if at, e := time.Parse(time.RFC3339Nano, sent); e == nil && !at.Before(start) {
+			n++
+		}
+	}
+	return n, nil
+}

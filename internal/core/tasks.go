@@ -122,12 +122,15 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		labels = nil // edited after the concept was applied: the labels no longer match
 	}
 	for i, prompt := range in.Prompts {
-		prompt = strings.TrimSpace(prompt)
+		// An external tool's prompt is sent exactly as it came.
+		if in.origin != originMCP {
+			prompt = strings.TrimSpace(prompt)
+		}
 		concept := ""
 		if labels != nil && utf8.RuneCountInString(labels[i]) <= 64 {
 			concept = strings.TrimSpace(labels[i])
 		}
-		if (prompt == "" && in.Mood == nil) || len(prompt) > 32000 {
+		if (strings.TrimSpace(prompt) == "" && in.Mood == nil) || len(prompt) > 32000 {
 			return "", s.fail("task.promptLength")
 		}
 		for _, rendering := range renderings {
@@ -138,6 +141,9 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 	}
 	if e := s.ensureCanGenerateLocked(len(tasks), c.ID); e != nil {
 		return "", e
+	}
+	if in.checkOnly {
+		return "", nil
 	}
 	llm := false
 	if in.Mood != nil {
@@ -162,7 +168,11 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		tasks[i].Trial = s.trialLocked()
 		tasks[i].Language = lang
 	}
-	result, e := s.store.Submit(in.RequestID, batch, tasks)
+	records := []storeRecord{}
+	if in.records != nil {
+		records = in.records(batch, tasks)
+	}
+	result, e := s.store.Submit(in.RequestID, batch, tasks, records...)
 	if e == nil {
 		if in.Mood != nil && result == batch {
 			if llm {
@@ -236,6 +246,10 @@ func (s *Service) StopBatch(batch string) error {
 func (s *Service) CancelTask(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.cancelTaskLocked(id)
+}
+
+func (s *Service) cancelTaskLocked(id string) error {
 	var t Task
 	if e := s.store.Get("task", id, &t); e != nil {
 		return e
@@ -264,6 +278,16 @@ func (s *Service) CancelTask(id string) error {
 	return nil
 }
 
+// originOnRetry keeps the origin of an external tool's image on the user's retry
+// of it, so it still counts and shows as one; the other pages' retries stay
+// ordinary requests.
+func originOnRetry(t Task) string {
+	if t.Origin == originMCP {
+		return originMCP
+	}
+	return ""
+}
+
 func (s *Service) Retry(id string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -284,11 +308,15 @@ func (s *Service) Retry(id string) (string, error) {
 	if t.MoodChoice != nil {
 		return s.retryMoodLocked(t)
 	}
-	return s.submit(GenerateInput{RequestID: NewID(), ConnectionID: t.Connection.ID, Model: t.Model, Prompts: []string{t.Prompt}, Count: 1, References: t.References, Size: t.Size, Quality: t.Quality, ProjectID: t.ProjectID})
+	return s.submit(GenerateInput{RequestID: NewID(), ConnectionID: t.Connection.ID, Model: t.Model, Prompts: []string{t.Prompt}, Count: 1, References: t.References, Size: t.Size, Quality: t.Quality, ProjectID: t.ProjectID, origin: originOnRetry(t)})
 }
 func (s *Service) RetryDownload(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.retryDownloadLocked(id)
+}
+
+func (s *Service) retryDownloadLocked(id string) error {
 	var t Task
 	if e := s.store.Get("task", id, &t); e != nil {
 		return e

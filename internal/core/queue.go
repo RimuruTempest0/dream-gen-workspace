@@ -365,7 +365,12 @@ func (s *Service) download(t *Task) {
 				return
 			}
 			s.mu.Lock()
-			_, e = s.saveImage(b, assetID+".png", "generated", t.ID, t.ProjectID, assetID)
+			var saved Asset
+			saved, e = s.saveImage(b, assetID+".png", "generated", t.ID, t.ProjectID, assetID)
+			if e == nil && t.Origin == originMCP {
+				saved.Origin = originMCP
+				e = s.store.Put("asset", saved.ID, saved)
+			}
 			s.mu.Unlock()
 			if e != nil {
 				s.downloadError(t, e)

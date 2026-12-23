@@ -168,6 +168,11 @@ func keptClips(st *Store) (map[string]bool, error) {
 }
 
 func sanitizeBackup(st *Store, lang string) error {
+	// The 外部工具连接 (its token, allowed folders and switch) belongs to this
+	// computer: a restored copy starts with it off.
+	if e := st.Delete("preferences", mcpPrefKey); e != nil {
+		return e
+	}
 	runs, e := List[AgentRun](st, "agent_run")
 	if e != nil {
 		return e

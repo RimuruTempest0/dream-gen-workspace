@@ -639,6 +639,7 @@ export namespace core {
 	    width: number;
 	    height: number;
 	    hidden: boolean;
+	    origin?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Asset(source);
@@ -657,6 +658,7 @@ export namespace core {
 	        this.width = source["width"];
 	        this.height = source["height"];
 	        this.hidden = source["hidden"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class AssetPage {
@@ -2469,6 +2471,36 @@ export namespace core {
 		    }
 		    return a;
 		}
+	}
+	export class MCPSettings {
+	    available: boolean;
+	    enabled: boolean;
+	    state: string;
+	    error?: string;
+	    port: number;
+	    hasToken: boolean;
+	    folders: string[];
+	    maxImagesPerRequest: number;
+	    dailyLimit: number;
+	    usedToday: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.enabled = source["enabled"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.port = source["port"];
+	        this.hasToken = source["hasToken"];
+	        this.folders = source["folders"];
+	        this.maxImagesPerRequest = source["maxImagesPerRequest"];
+	        this.dailyLimit = source["dailyLimit"];
+	        this.usedToday = source["usedToday"];
+	    }
 	}
 	export class MonitorQuery {
 	    days: number;

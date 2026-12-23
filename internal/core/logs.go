@@ -33,15 +33,20 @@ func (st *Store) safeLogText(text string) string {
 	return redactLogText(text, st.savedSecrets(), st.language())
 }
 
-// savedSecrets returns the plain text of every saved connection key.
+// savedSecrets returns the plain text of every saved connection key and of the
+// 外部工具连接's token.
 func (st *Store) savedSecrets() []string {
 	out := []string{}
+	refs := []string{loadMCPPreferences(st).TokenRef}
 	connections, _ := List[Connection](st, "connection")
 	for _, c := range connections {
-		if c.Credential == "" {
+		refs = append(refs, c.Credential)
+	}
+	for _, ref := range refs {
+		if ref == "" {
 			continue
 		}
-		data, e := readOwned(st.Root, "secrets/"+c.Credential+".bin")
+		data, e := readOwned(st.Root, "secrets/"+ref+".bin")
 		if e != nil {
 			continue
 		}
@@ -126,6 +131,10 @@ func (st *Store) logObjectChange(kind, id string, before, after []byte) {
 		}
 		if next.Error != "" {
 			message += st.msg("log.sep") + next.Error
+		}
+		// Nor may the log of an external tool's image name an upstream address.
+		if next.Origin == originMCP {
+			message = newMCPScrubber(st, st.language()).message(message)
 		}
 		if next.Status == "failed" || next.Status == "download_failed" {
 			level = "error"

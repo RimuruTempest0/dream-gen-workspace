@@ -1,0 +1,62 @@
+//go:build windows
+
+package core
+
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/windows"
+)
+
+var errNotLocalPath = errors.New("not a local absolute path")
+
+// localPath reports whether path is a plain absolute path on a drive: no UNC or
+// device path (\\server, \\?\, \\.\) and no colon after the drive (a file's
+// alternate stream).
+func localPath(path string) bool {
+	path = filepath.FromSlash(path)
+	return filepath.IsAbs(path) && len(path) >= 3 && path[1] == ':' && path[2] == '\\' && !strings.Contains(path[2:], ":") && !strings.ContainsRune(path, 0)
+}
+
+// realPath is the path Windows really opens for an existing file or folder:
+// symbolic links, junctions, substituted drives and short names are followed.
+// filepath.EvalSymlinks does not follow junctions (since Go 1.23), so it cannot
+// decide whether a path stays inside a folder.
+func realPath(path string) (string, error) {
+	if !localPath(path) {
+		return "", errNotLocalPath
+	}
+	name, e := windows.UTF16PtrFromString(filepath.Clean(path))
+	if e != nil {
+		return "", e
+	}
+	h, e := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if e != nil {
+		return "", e
+	}
+	defer windows.CloseHandle(h)
+	return handlePath(h)
+}
+
+// handlePath is the real path of an open file, so the file that is read is the
+// one that was checked.
+func handlePath(h windows.Handle) (string, error) {
+	buf := make([]uint16, 512)
+	for {
+		n, e := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+		if e != nil {
+			return "", e
+		}
+		if int(n) < len(buf) {
+			break
+		}
+		buf = make([]uint16, n+1)
+	}
+	path := strings.TrimPrefix(windows.UTF16ToString(buf), `\\?\`)
+	if !localPath(path) { // a network share behind a drive letter: \\?\UNC\…
+		return "", errNotLocalPath
+	}
+	return path, nil
+}
