@@ -26,7 +26,6 @@ const (
 
 	maxMCPPromptBytes  = 32000
 	maxMCPRequestID    = 128
-	maxMCPReferences   = 4
 	maxMCPParamBytes   = 64
 	maxMCPWaitSeconds  = 50
 	defaultMCPRecent   = 10
@@ -519,6 +518,10 @@ func (s *Service) mcpSubmitLocked(a mcpGenerateArgs, count int, fingerprint stri
 	if a.ServiceID == "" {
 		if c, ok = s.mcpDefaultServiceLocked(); !ok {
 			return out, s.mcpFail(mcpNotReady, s.msg("mcpTask.noService"))
+		}
+		// A key saved under another Windows account can no longer be read.
+		if _, e := s.key(c.Credential); e != nil {
+			return out, s.mcpNotReadyLocked(e)
 		}
 	} else if c, ok = s.mcpTaskServiceLocked(a.ServiceID); !ok {
 		return out, s.mcpFail(mcpInvalidArgument, s.msg("mcpTask.serviceID"))

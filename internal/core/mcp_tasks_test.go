@@ -16,11 +16,11 @@ import (
 	"time"
 )
 
-// mcpRelay is a counting fake upstream. answer decides the reply to the n-th
+// mcpTaskRelay is a counting fake upstream. answer decides the reply to the n-th
 // image request (from 1): "ok", "cut" (result unknown), "bad" (refused, no
 // result), "policy" (content check), "balance", "link" (a result to download).
 // While hold is not nil every image request waits for it to be closed.
-type mcpRelay struct {
+type mcpTaskRelay struct {
 	hits     atomic.Int32
 	pictures atomic.Int32
 	// pictureDown makes a "link" result fail to download.
@@ -32,9 +32,9 @@ type mcpRelay struct {
 	server      *httptest.Server
 }
 
-func newMCPRelay(t *testing.T, answer func(n int32) string) *mcpRelay {
+func newMCPTaskRelay(t *testing.T, answer func(n int32) string) *mcpTaskRelay {
 	t.Helper()
-	r := &mcpRelay{answer: answer}
+	r := &mcpTaskRelay{answer: answer}
 	r.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
 		if strings.HasSuffix(req.URL.Path, "/picture.png") {
@@ -125,7 +125,7 @@ func openMCPTasks(t *testing.T, dir string, start bool) (*Service, func()) {
 	return s, stop
 }
 
-func mcpTaskSetup(t *testing.T, relay *mcpRelay) (*Service, Connection) {
+func mcpTaskSetup(t *testing.T, relay *mcpTaskRelay) (*Service, Connection) {
 	t.Helper()
 	s, _ := openMCPTasks(t, t.TempDir(), true)
 	return s, saveConnection(t, s, relay.server.URL+"/v1")
@@ -142,7 +142,7 @@ func mcpTaskTool(t *testing.T, name string) mcpTool {
 	return mcpTool{}
 }
 
-func mcpRun[T any](ctx context.Context, t *testing.T, s *Service, name string, args map[string]any) (T, *mcpError) {
+func mcpTaskRun[T any](ctx context.Context, t *testing.T, s *Service, name string, args map[string]any) (T, *mcpError) {
 	var zero T
 	raw, e := json.Marshal(args)
 	if e != nil {
@@ -165,18 +165,18 @@ func mcpRun[T any](ctx context.Context, t *testing.T, s *Service, name string, a
 	return v, nil
 }
 
-func mcpOK[T any](t *testing.T, s *Service, name string, args map[string]any) T {
+func mcpTaskOK[T any](t *testing.T, s *Service, name string, args map[string]any) T {
 	t.Helper()
-	v, e := mcpRun[T](context.Background(), t, s, name, args)
+	v, e := mcpTaskRun[T](context.Background(), t, s, name, args)
 	if e != nil {
 		t.Fatalf("%s: %s %s", name, e.Code, e.Message)
 	}
 	return v
 }
 
-func mcpRefused(t *testing.T, s *Service, name, code string, args map[string]any) *mcpError {
+func mcpTaskRefused(t *testing.T, s *Service, name, code string, args map[string]any) *mcpError {
 	t.Helper()
-	_, e := mcpRun[any](context.Background(), t, s, name, args)
+	_, e := mcpTaskRun[any](context.Background(), t, s, name, args)
 	if e == nil || e.Code != code {
 		t.Fatalf("%s %v: want %s, got %+v", name, args, code, e)
 	}
@@ -186,7 +186,7 @@ func mcpRefused(t *testing.T, s *Service, name, code string, args map[string]any
 	return e
 }
 
-func mcpGen(id string, more ...any) map[string]any {
+func mcpTaskGen(id string, more ...any) map[string]any {
 	args := map[string]any{"requestID": id, "prompts": []string{"a fox"}}
 	for i := 0; i+1 < len(more); i += 2 {
 		args[more[i].(string)] = more[i+1]
@@ -194,9 +194,9 @@ func mcpGen(id string, more ...any) map[string]any {
 	return args
 }
 
-func mcpFinished(t *testing.T, s *Service, batch string) mcpBatchView {
+func mcpTaskFinished(t *testing.T, s *Service, batch string) mcpBatchView {
 	t.Helper()
-	v := mcpOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": batch, "waitSeconds": 30})
+	v := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": batch, "waitSeconds": 30})
 	if !v.Done {
 		t.Fatalf("batch not finished: %+v", v)
 	}
@@ -205,7 +205,7 @@ func mcpFinished(t *testing.T, s *Service, batch string) mcpBatchView {
 
 func mcpTaskCount(s *Service) int { return len(tasksWhere(s, func(Task) bool { return true })) }
 
-func mcpUsed(t *testing.T, s *Service) int {
+func mcpTaskUsed(t *testing.T, s *Service) int {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,10 +217,10 @@ func mcpUsed(t *testing.T, s *Service) int {
 }
 
 func TestMCPGenerateAndRead(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, c := mcpTaskSetup(t, relay)
 	prompts := []string{"  a fox, kept as typed \n", "a crane"}
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("one", "prompts", prompts, "countPerPrompt", 2, "size", "999x777", "quality", "ultra"))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("one", "prompts", prompts, "countPerPrompt", 2, "size", "999x777", "quality", "ultra"))
 	if g.Reused || g.BatchID == "" || len(g.Images) != 4 || g.Service.ID != c.ID || g.Model != "test-image" || g.Size != "999x777" || g.Quality != "ultra" || g.UsedToday != 4 {
 		t.Fatalf("%+v", g)
 	}
@@ -232,7 +232,7 @@ func TestMCPGenerateAndRead(t *testing.T) {
 			t.Fatalf("image %d = %+v", i, image)
 		}
 	}
-	v := mcpFinished(t, s, g.BatchID)
+	v := mcpTaskFinished(t, s, g.BatchID)
 	if v.Counts != (mcpCounts{Succeeded: 4}) || len(v.Images) != 4 {
 		t.Fatalf("%+v", v)
 	}
@@ -264,13 +264,13 @@ func TestMCPGenerateAndRead(t *testing.T) {
 }
 
 func TestMCPSameRequestNeverPaysTwice(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, _ := mcpTaskSetup(t, relay)
 	reference, e := s.saveImage(tinyPNG(), "ref.png", "reference", "", "", "ref-1")
 	if e != nil {
 		t.Fatal(e)
 	}
-	args := mcpGen("same", "references", []string{reference.ID}, "countPerPrompt", 2)
+	args := mcpTaskGen("same", "references", []string{reference.ID}, "countPerPrompt", 2)
 	var fresh atomic.Int32
 	batches := sync.Map{}
 	var wg sync.WaitGroup
@@ -278,7 +278,7 @@ func TestMCPSameRequestNeverPaysTwice(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			g, e := mcpRun[mcpGenerated](context.Background(), t, s, "generate_images", args)
+			g, e := mcpTaskRun[mcpGenerated](context.Background(), t, s, "generate_images", args)
 			if e != nil {
 				t.Error(e.Code, e.Message)
 				return
@@ -295,28 +295,28 @@ func TestMCPSameRequestNeverPaysTwice(t *testing.T) {
 	if fresh.Load() != 1 || n != 1 {
 		t.Fatalf("%d fresh submissions in %d batches", fresh.Load(), n)
 	}
-	first := mcpOK[mcpGenerated](t, s, "generate_images", args)
-	mcpFinished(t, s, first.BatchID)
+	first := mcpTaskOK[mcpGenerated](t, s, "generate_images", args)
+	mcpTaskFinished(t, s, first.BatchID)
 	if relay.hits.Load() != 2 || mcpTaskCount(s) != 2 {
 		t.Fatalf("%d requests, %d tasks", relay.hits.Load(), mcpTaskCount(s))
 	}
 	// Defaults written out are the same request.
-	same := mcpGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "size", "auto", "quality", "auto", "dryRun", false)
-	if g := mcpOK[mcpGenerated](t, s, "generate_images", same); !g.Reused || g.BatchID != first.BatchID || len(g.Images) != 2 || g.Images[0].Status != "succeeded" {
+	same := mcpTaskGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "size", "auto", "quality", "auto", "dryRun", false)
+	if g := mcpTaskOK[mcpGenerated](t, s, "generate_images", same); !g.Reused || g.BatchID != first.BatchID || len(g.Images) != 2 || g.Images[0].Status != "succeeded" {
 		t.Fatalf("%+v", g)
 	}
 	for name, other := range map[string]map[string]any{
-		"prompt":  mcpGen("same", "prompts", []string{"a wolf"}, "references", []string{reference.ID}, "countPerPrompt", 2),
-		"count":   mcpGen("same", "references", []string{reference.ID}),
-		"size":    mcpGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "size", "1x1"),
-		"project": mcpGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "projectName", "p"),
-		"model":   mcpGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "model", "test-image"),
+		"prompt":  mcpTaskGen("same", "prompts", []string{"a wolf"}, "references", []string{reference.ID}, "countPerPrompt", 2),
+		"count":   mcpTaskGen("same", "references", []string{reference.ID}),
+		"size":    mcpTaskGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "size", "1x1"),
+		"project": mcpTaskGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "projectName", "p"),
+		"model":   mcpTaskGen("same", "references", []string{reference.ID}, "countPerPrompt", 2, "model", "test-image"),
 	} {
 		t.Log(name)
-		mcpRefused(t, s, "generate_images", mcpRequestConflict, other)
+		mcpTaskRefused(t, s, "generate_images", mcpRequestConflict, other)
 	}
 	// The same ID in the other tool.
-	mcpRefused(t, s, "retry_image", mcpRequestConflict, map[string]any{"taskID": first.Images[0].TaskID, "requestID": "same"})
+	mcpTaskRefused(t, s, "retry_image", mcpRequestConflict, map[string]any{"taskID": first.Images[0].TaskID, "requestID": "same"})
 	// Still the first batch with the limit reached, the reference gone and
 	// another service as the default.
 	if e = s.SetMCPLimits(1, 1); e != nil {
@@ -329,7 +329,7 @@ func TestMCPSameRequestNeverPaysTwice(t *testing.T) {
 	if e = s.SetDraft(GenerateInput{ConnectionID: other.ID}); e != nil {
 		t.Fatal(e)
 	}
-	if g := mcpOK[mcpGenerated](t, s, "generate_images", args); !g.Reused || g.BatchID != first.BatchID {
+	if g := mcpTaskOK[mcpGenerated](t, s, "generate_images", args); !g.Reused || g.BatchID != first.BatchID {
 		t.Fatalf("%+v", g)
 	}
 	if relay.hits.Load() != 2 || mcpTaskCount(s) != 2 {
@@ -338,7 +338,7 @@ func TestMCPSameRequestNeverPaysTwice(t *testing.T) {
 }
 
 func TestMCPRepeatAndLimitsSurviveARestart(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	dir := t.TempDir()
 	// Submitted and never sent: the queue of the next start sends it, once.
 	s, stop := openMCPTasks(t, dir, false)
@@ -346,33 +346,33 @@ func TestMCPRepeatAndLimitsSurviveARestart(t *testing.T) {
 	if e := s.SetMCPLimits(4, 3); e != nil {
 		t.Fatal(e)
 	}
-	first := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("kept", "countPerPrompt", 3))
+	first := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("kept", "countPerPrompt", 3))
 	stop()
 	s, stop = openMCPTasks(t, dir, true)
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("kept", "countPerPrompt", 3))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("kept", "countPerPrompt", 3))
 	if !g.Reused || g.BatchID != first.BatchID {
 		t.Fatalf("%+v", g)
 	}
-	mcpFinished(t, s, g.BatchID)
-	mcpRefused(t, s, "generate_images", mcpDailyLimit, mcpGen("more"))
+	mcpTaskFinished(t, s, g.BatchID)
+	mcpTaskRefused(t, s, "generate_images", mcpDailyLimit, mcpTaskGen("more"))
 	stop()
 	s, _ = openMCPTasks(t, dir, true)
-	if g = mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("kept", "countPerPrompt", 3)); !g.Reused || g.UsedToday != 3 {
+	if g = mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("kept", "countPerPrompt", 3)); !g.Reused || g.UsedToday != 3 {
 		t.Fatalf("%+v", g)
 	}
-	mcpRefused(t, s, "generate_images", mcpRequestConflict, mcpGen("kept", "countPerPrompt", 2))
-	mcpRefused(t, s, "generate_images", mcpDailyLimit, mcpGen("more"))
+	mcpTaskRefused(t, s, "generate_images", mcpRequestConflict, mcpTaskGen("kept", "countPerPrompt", 2))
+	mcpTaskRefused(t, s, "generate_images", mcpDailyLimit, mcpTaskGen("more"))
 	if relay.hits.Load() != 3 || mcpTaskCount(s) != 3 {
 		t.Fatalf("%d requests, %d tasks", relay.hits.Load(), mcpTaskCount(s))
 	}
 }
 
 func TestMCPRepeatAfterACrashDuringTheRequest(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	dir := t.TempDir()
 	s, stop := openMCPTasks(t, dir, false)
 	saveConnection(t, s, relay.server.URL+"/v1")
-	first := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("flying"))
+	first := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("flying"))
 	// What a crash leaves behind: the image was being sent.
 	task := tasksWhere(s, func(Task) bool { return true })[0]
 	task.Status, task.Diagnostic.StartedAt = "submitting", Now()
@@ -381,11 +381,11 @@ func TestMCPRepeatAfterACrashDuringTheRequest(t *testing.T) {
 	}
 	stop()
 	s, _ = openMCPTasks(t, dir, true)
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("flying"))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("flying"))
 	if !g.Reused || g.BatchID != first.BatchID || g.UsedToday != 1 {
 		t.Fatalf("%+v", g)
 	}
-	v := mcpFinished(t, s, g.BatchID)
+	v := mcpTaskFinished(t, s, g.BatchID)
 	if image := v.Images[0]; image.Status != "unknown" || image.Error == nil || image.Error.Code != mcpUpstreamError || !strings.Contains(image.Error.Message, "再次收费") {
 		t.Fatalf("%+v %+v", image, image.Error)
 	}
@@ -395,22 +395,22 @@ func TestMCPRepeatAfterACrashDuringTheRequest(t *testing.T) {
 }
 
 func TestMCPLimitsHoldUnderConcurrency(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, _ := mcpTaskSetup(t, relay)
 	if e := s.SetMCPLimits(3, 7); e != nil {
 		t.Fatal(e)
 	}
-	mcpRefused(t, s, "generate_images", mcpRequestLimit, mcpGen("big", "countPerPrompt", 4))
-	mcpRefused(t, s, "generate_images", mcpRequestLimit, mcpGen("big", "prompts", []string{"a", "b"}, "countPerPrompt", 2))
+	mcpTaskRefused(t, s, "generate_images", mcpRequestLimit, mcpTaskGen("big", "countPerPrompt", 4))
+	mcpTaskRefused(t, s, "generate_images", mcpRequestLimit, mcpTaskGen("big", "prompts", []string{"a", "b"}, "countPerPrompt", 2))
 	// A count that would wrap around when multiplied.
-	mcpRefused(t, s, "generate_images", mcpRequestLimit, mcpGen("big", "prompts", []string{"a", "b", "c", "d"}, "countPerPrompt", int64(1)<<62))
+	mcpTaskRefused(t, s, "generate_images", mcpRequestLimit, mcpTaskGen("big", "prompts", []string{"a", "b", "c", "d"}, "countPerPrompt", int64(1)<<62))
 	var accepted atomic.Int32
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, e := mcpRun[mcpGenerated](context.Background(), t, s, "generate_images", mcpGen(NewID(), "countPerPrompt", 2))
+			_, e := mcpTaskRun[mcpGenerated](context.Background(), t, s, "generate_images", mcpTaskGen(NewID(), "countPerPrompt", 2))
 			switch {
 			case e == nil:
 				accepted.Add(1)
@@ -423,19 +423,19 @@ func TestMCPLimitsHoldUnderConcurrency(t *testing.T) {
 	waitFor(t, "the images", func() bool {
 		return len(tasksWhere(s, func(x Task) bool { return x.Status == "succeeded" })) == 6
 	})
-	if accepted.Load() != 3 || relay.hits.Load() != 6 || mcpTaskCount(s) != 6 || mcpUsed(t, s) != 6 {
+	if accepted.Load() != 3 || relay.hits.Load() != 6 || mcpTaskCount(s) != 6 || mcpTaskUsed(t, s) != 6 {
 		t.Fatalf("accepted %d, requests %d, tasks %d", accepted.Load(), relay.hits.Load(), mcpTaskCount(s))
 	}
-	mcpRefused(t, s, "generate_images", mcpDailyLimit, mcpGen("two", "countPerPrompt", 2))
-	mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("last"))
-	mcpRefused(t, s, "generate_images", mcpDailyLimit, mcpGen("over"))
+	mcpTaskRefused(t, s, "generate_images", mcpDailyLimit, mcpTaskGen("two", "countPerPrompt", 2))
+	mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("last"))
+	mcpTaskRefused(t, s, "generate_images", mcpDailyLimit, mcpTaskGen("over"))
 }
 
 func TestMCPDryRunKeepsNothing(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, c := mcpTaskSetup(t, relay)
-	args := mcpGen("look", "countPerPrompt", 2, "dryRun", true, "projectName", "Characters")
-	g := mcpOK[mcpGenerated](t, s, "generate_images", args)
+	args := mcpTaskGen("look", "countPerPrompt", 2, "dryRun", true, "projectName", "Characters")
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", args)
 	b, _ := json.Marshal(g)
 	if g.BatchID != "" || strings.Contains(string(b), "batchID") || len(g.Images) != 0 || g.Estimate.Images != 2 || g.UsedToday != 0 || g.Service.ID != c.ID || !strings.Contains(string(b), `"cost":null`) || !strings.Contains(string(b), `"secondsPerImage":null`) {
 		t.Fatalf("%s", b)
@@ -446,62 +446,62 @@ func TestMCPDryRunKeepsNothing(t *testing.T) {
 		t.Fatal("a dry run left something behind")
 	}
 	// It did not use up the request ID.
-	if g = mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("look")); g.Reused {
+	if g = mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("look")); g.Reused {
 		t.Fatal("reused after a dry run")
 	}
-	mcpFinished(t, s, g.BatchID)
+	mcpTaskFinished(t, s, g.BatchID)
 	// The measured time is used once there is one.
-	if g = mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("look2", "dryRun", true)); g.Estimate.SecondsPerImage == nil {
+	if g = mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("look2", "dryRun", true)); g.Estimate.SecondsPerImage == nil {
 		t.Fatalf("%+v", g.Estimate)
 	}
 	if e := s.SetMCPLimits(4, 1); e != nil {
 		t.Fatal(e)
 	}
-	mcpRefused(t, s, "generate_images", mcpDailyLimit, mcpGen("look3", "dryRun", true))
+	mcpTaskRefused(t, s, "generate_images", mcpDailyLimit, mcpTaskGen("look3", "dryRun", true))
 }
 
 func TestMCPGenerateRefusals(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, _ := openMCPTasks(t, t.TempDir(), true)
-	mcpRefused(t, s, "generate_images", mcpNotReady, mcpGen("x"))
+	mcpTaskRefused(t, s, "generate_images", mcpNotReady, mcpTaskGen("x"))
 	llm, e := s.SaveConnection(ConnectionInput{Kind: "llm", Name: "L", BaseURL: relay.server.URL + "/v1", Model: "m", Key: "k"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	mcpRefused(t, s, "generate_images", mcpNotReady, mcpGen("x"))
+	mcpTaskRefused(t, s, "generate_images", mcpNotReady, mcpTaskGen("x"))
 	saveConnection(t, s, relay.server.URL+"/v1")
 	for name, args := range map[string]map[string]any{
-		"no requestID":   mcpGen(""),
-		"long requestID": mcpGen(strings.Repeat("号", 129)),
-		"no prompts":     mcpGen("x", "prompts", []string{}),
-		"blank prompt":   mcpGen("x", "prompts", []string{" \n"}),
-		"long prompt":    mcpGen("x", "prompts", []string{strings.Repeat("a", 32001)}),
-		"zero count":     mcpGen("x", "countPerPrompt", 0),
-		"five refs":      mcpGen("x", "references", []string{"a", "b", "c", "d", "e"}),
-		"long size":      mcpGen("x", "size", strings.Repeat("a", 65)),
-		"llm service":    mcpGen("x", "serviceID", llm.ID),
-		"no service":     mcpGen("x", "serviceID", "nothing"),
-		"unknown field":  mcpGen("x", "seed", 1),
+		"no requestID":   mcpTaskGen(""),
+		"long requestID": mcpTaskGen(strings.Repeat("号", 129)),
+		"no prompts":     mcpTaskGen("x", "prompts", []string{}),
+		"blank prompt":   mcpTaskGen("x", "prompts", []string{" \n"}),
+		"long prompt":    mcpTaskGen("x", "prompts", []string{strings.Repeat("a", 32001)}),
+		"zero count":     mcpTaskGen("x", "countPerPrompt", 0),
+		"five refs":      mcpTaskGen("x", "references", []string{"a", "b", "c", "d", "e"}),
+		"long size":      mcpTaskGen("x", "size", strings.Repeat("a", 65)),
+		"llm service":    mcpTaskGen("x", "serviceID", llm.ID),
+		"no service":     mcpTaskGen("x", "serviceID", "nothing"),
+		"unknown field":  mcpTaskGen("x", "seed", 1),
 	} {
 		t.Log(name)
-		mcpRefused(t, s, "generate_images", mcpInvalidArgument, args)
+		mcpTaskRefused(t, s, "generate_images", mcpInvalidArgument, args)
 	}
-	mcpRefused(t, s, "generate_images", mcpNotFound, mcpGen("x", "references", []string{"nothing"}, "projectName", "Never"))
+	mcpTaskRefused(t, s, "generate_images", mcpNotFound, mcpTaskGen("x", "references", []string{"nothing"}, "projectName", "Never"))
 	projects, _ := s.ListProjects()
 	if mcpTaskCount(s) != 0 || len(projects) != 0 || relay.hits.Load() != 0 {
 		t.Fatal("a refused request left something behind")
 	}
 	// 128 characters of any script are accepted.
-	mcpOK[mcpGenerated](t, s, "generate_images", mcpGen(strings.Repeat("号", 128)))
+	mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen(strings.Repeat("号", 128)))
 }
 
 func TestMCPProjectByName(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, _ := mcpTaskSetup(t, relay)
-	a := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("a", "projectName", "Characters"))
-	b := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("b", "projectName", "Characters"))
-	mcpFinished(t, s, a.BatchID)
-	mcpFinished(t, s, b.BatchID)
+	a := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("a", "projectName", "Characters"))
+	b := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("b", "projectName", "Characters"))
+	mcpTaskFinished(t, s, a.BatchID)
+	mcpTaskFinished(t, s, b.BatchID)
 	projects, _ := s.ListProjects()
 	if len(projects) != 1 || projects[0].Name != "Characters" {
 		t.Fatalf("%+v", projects)
@@ -512,7 +512,7 @@ func TestMCPProjectByName(t *testing.T) {
 }
 
 func TestMCPAutomaticAttemptsAreOneImage(t *testing.T) {
-	relay := newMCPRelay(t, func(n int32) string {
+	relay := newMCPTaskRelay(t, func(n int32) string {
 		if n == 1 {
 			return "cut"
 		}
@@ -522,23 +522,23 @@ func TestMCPAutomaticAttemptsAreOneImage(t *testing.T) {
 	if e := s.SetMCPLimits(1, 1); e != nil {
 		t.Fatal(e)
 	}
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("auto"))
-	v := mcpFinished(t, s, g.BatchID)
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("auto"))
+	v := mcpTaskFinished(t, s, g.BatchID)
 	image := v.Images[0]
 	if len(v.Images) != 1 || v.Counts != (mcpCounts{Succeeded: 1}) || image.Attempts != 2 || image.Status != "succeeded" || image.Error != nil || image.TaskID == g.Images[0].TaskID {
 		t.Fatalf("%+v", v)
 	}
 	// The automatic attempt went out past the limit and counts towards it.
-	if relay.hits.Load() != 2 || mcpUsed(t, s) != 2 {
-		t.Fatal(relay.hits.Load(), mcpUsed(t, s))
+	if relay.hits.Load() != 2 || mcpTaskUsed(t, s) != 2 {
+		t.Fatal(relay.hits.Load(), mcpTaskUsed(t, s))
 	}
-	mcpRefused(t, s, "generate_images", mcpDailyLimit, mcpGen("next"))
+	mcpTaskRefused(t, s, "generate_images", mcpDailyLimit, mcpTaskGen("next"))
 	// A repeated request reports the newest attempt.
-	if again := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("auto")); again.Images[0].TaskID != image.TaskID || again.Images[0].Status != "succeeded" {
+	if again := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("auto")); again.Images[0].TaskID != image.TaskID || again.Images[0].Status != "succeeded" {
 		t.Fatalf("%+v", again)
 	}
 	// The first attempt's ID still names the image: it has succeeded.
-	mcpRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"})
+	mcpTaskRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"})
 	// The app exited between saving the attempt and the link to it.
 	var first Task
 	if e := s.store.Get("task", g.Images[0].TaskID, &first); e != nil {
@@ -548,20 +548,20 @@ func TestMCPAutomaticAttemptsAreOneImage(t *testing.T) {
 	if e := s.store.Put("task", first.ID, first); e != nil {
 		t.Fatal(e)
 	}
-	if v = mcpFinished(t, s, g.BatchID); v.Images[0].TaskID != image.TaskID || v.Images[0].Attempts != 2 {
+	if v = mcpTaskFinished(t, s, g.BatchID); v.Images[0].TaskID != image.TaskID || v.Images[0].Attempts != 2 {
 		t.Fatalf("%+v", v.Images[0])
 	}
 }
 
 func TestMCPFailuresSayWhyWithoutAddresses(t *testing.T) {
 	var kind atomic.Value
-	relay := newMCPRelay(t, func(int32) string { return kind.Load().(string) })
+	relay := newMCPTaskRelay(t, func(int32) string { return kind.Load().(string) })
 	s, _ := mcpTaskSetup(t, relay)
 	host := strings.TrimPrefix(relay.server.URL, "http://")
 	check := func(id, code string, attempts int) *mcpError {
 		t.Helper()
-		g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen(id))
-		v := mcpFinished(t, s, g.BatchID)
+		g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen(id))
+		v := mcpTaskFinished(t, s, g.BatchID)
 		image := v.Images[0]
 		if image.Status != "failed" || image.Attempts != attempts || image.Error == nil || image.Error.Code != code || v.Counts.Failed != 1 {
 			t.Fatalf("%s: %+v %+v", id, image, image.Error)
@@ -588,16 +588,16 @@ func TestMCPFailuresSayWhyWithoutAddresses(t *testing.T) {
 }
 
 func TestMCPWaitingHoldsNoLockAndEndsOnCancel(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	relay.hold = make(chan struct{})
 	s, _ := mcpTaskSetup(t, relay)
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("slow"))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("slow"))
 	waitFor(t, "the request", func() bool { return relay.hits.Load() == 1 })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	got := make(chan mcpBatchView, 1)
 	wait := func(ctx context.Context) {
-		v, e := mcpRun[mcpBatchView](ctx, t, s, "get_batch", map[string]any{"batchID": g.BatchID, "waitSeconds": 50})
+		v, e := mcpTaskRun[mcpBatchView](ctx, t, s, "get_batch", map[string]any{"batchID": g.BatchID, "waitSeconds": 50})
 		if e != nil {
 			t.Error(e.Message)
 		}
@@ -612,8 +612,8 @@ func TestMCPWaitingHoldsNoLockAndEndsOnCancel(t *testing.T) {
 	}
 	// Other work goes on while it waits.
 	started := time.Now()
-	mcpOK[mcpRecent](t, s, "list_recent_batches", nil)
-	mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("meanwhile", "dryRun", true))
+	mcpTaskOK[mcpRecent](t, s, "list_recent_batches", nil)
+	mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("meanwhile", "dryRun", true))
 	if time.Since(started) > 3*time.Second {
 		t.Fatal("blocked by a waiting get_batch")
 	}
@@ -627,7 +627,7 @@ func TestMCPWaitingHoldsNoLockAndEndsOnCancel(t *testing.T) {
 		t.Fatal("still waiting after the call was cancelled")
 	}
 	// Without waitSeconds it answers at once.
-	if v := mcpOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID}); v.Done {
+	if v := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID}); v.Done {
 		t.Fatalf("%+v", v)
 	}
 	go wait(context.Background())
@@ -641,69 +641,69 @@ func TestMCPWaitingHoldsNoLockAndEndsOnCancel(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("did not return when the batch ended")
 	}
-	mcpRefused(t, s, "get_batch", mcpInvalidArgument, map[string]any{"batchID": g.BatchID, "waitSeconds": 51})
-	mcpRefused(t, s, "get_batch", mcpInvalidArgument, map[string]any{"batchID": ""})
+	mcpTaskRefused(t, s, "get_batch", mcpInvalidArgument, map[string]any{"batchID": g.BatchID, "waitSeconds": 51})
+	mcpTaskRefused(t, s, "get_batch", mcpInvalidArgument, map[string]any{"batchID": ""})
 }
 
 func TestMCPOnlyItsOwnBatches(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, c := mcpTaskSetup(t, relay)
 	batch, e := s.Submit(request(c))
 	if e != nil {
 		t.Fatal(e)
 	}
 	own := tasksWhere(s, func(x Task) bool { return x.BatchID == batch })[0]
-	mcpRefused(t, s, "get_batch", mcpNotFound, map[string]any{"batchID": batch})
-	mcpRefused(t, s, "cancel_batch", mcpNotFound, map[string]any{"batchID": batch})
-	mcpRefused(t, s, "retry_image", mcpNotFound, map[string]any{"taskID": own.ID, "requestID": "a"})
-	mcpRefused(t, s, "retry_image", mcpNotFound, map[string]any{"taskID": "nothing", "requestID": "a"})
-	if v := mcpOK[mcpRecent](t, s, "list_recent_batches", nil); len(v.Batches) != 0 {
+	mcpTaskRefused(t, s, "get_batch", mcpNotFound, map[string]any{"batchID": batch})
+	mcpTaskRefused(t, s, "cancel_batch", mcpNotFound, map[string]any{"batchID": batch})
+	mcpTaskRefused(t, s, "retry_image", mcpNotFound, map[string]any{"taskID": own.ID, "requestID": "a"})
+	mcpTaskRefused(t, s, "retry_image", mcpNotFound, map[string]any{"taskID": "nothing", "requestID": "a"})
+	if v := mcpTaskOK[mcpRecent](t, s, "list_recent_batches", nil); len(v.Batches) != 0 {
 		t.Fatalf("%+v", v)
 	}
 }
 
 func TestMCPCancelBatch(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	relay.hold = make(chan struct{})
 	s, _ := mcpTaskSetup(t, relay)
 	if e := s.SetImageConcurrency(1); e != nil {
 		t.Fatal(e)
 	}
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("stop", "countPerPrompt", 3))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("stop", "countPerPrompt", 3))
 	waitFor(t, "the request", func() bool { return relay.hits.Load() == 1 })
-	out := mcpOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID})
+	out := mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID})
 	if out.Canceled != 2 || out.Aborted != 1 || out.TooLate != 0 || !strings.Contains(out.Note, "收费") {
 		t.Fatalf("%+v", out)
 	}
-	v := mcpFinished(t, s, g.BatchID)
+	v := mcpTaskFinished(t, s, g.BatchID)
 	for _, image := range v.Images {
 		if image.Status != "canceled" {
 			t.Fatalf("%+v", image)
 		}
 	}
 	close(relay.hold)
-	if out = mcpOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID}); out.Canceled != 0 || out.Aborted != 0 || out.TooLate != 3 {
+	if out = mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID}); out.Canceled != 0 || out.Aborted != 0 || out.TooLate != 3 {
 		t.Fatalf("%+v", out)
 	}
 	// The two that were never sent no longer count.
-	if relay.hits.Load() != 1 || mcpUsed(t, s) != 1 {
-		t.Fatal(relay.hits.Load(), mcpUsed(t, s))
+	if relay.hits.Load() != 1 || mcpTaskUsed(t, s) != 1 {
+		t.Fatal(relay.hits.Load(), mcpTaskUsed(t, s))
 	}
 }
 
 // An async job accepted before a restart waits as "queued" but was sent.
 func TestMCPCancelOfAnAcceptedJobSaysItWasSent(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, _ := openMCPTasks(t, t.TempDir(), false)
 	saveConnection(t, s, relay.server.URL+"/v1")
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("job"))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("job"))
 	task := tasksWhere(s, func(Task) bool { return true })[0]
 	task.Diagnostic.StartedAt, task.Diagnostic.UpstreamJobID = Now(), "job-1"
 	if e := s.store.Put("task", task.ID, task); e != nil {
 		t.Fatal(e)
 	}
-	out := mcpOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID})
-	if out.Aborted != 1 || out.Canceled != 0 || mcpUsed(t, s) != 1 {
+	out := mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID})
+	if out.Aborted != 1 || out.Canceled != 0 || mcpTaskUsed(t, s) != 1 {
 		t.Fatalf("%+v", out)
 	}
 }
@@ -724,12 +724,12 @@ func TestMCPSentPromptOfAHeldAttempt(t *testing.T) {
 func TestMCPRetryGeneratesOnce(t *testing.T) {
 	var kind atomic.Value
 	kind.Store("bad")
-	relay := newMCPRelay(t, func(int32) string { return kind.Load().(string) })
+	relay := newMCPTaskRelay(t, func(int32) string { return kind.Load().(string) })
 	dir := t.TempDir()
 	s, stop := openMCPTasks(t, dir, true)
 	saveConnection(t, s, relay.server.URL+"/v1")
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("g", "prompts", []string{"a", "b"}, "projectName", "Gone"))
-	mcpFinished(t, s, g.BatchID)
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g", "prompts", []string{"a", "b"}, "projectName", "Gone"))
+	mcpTaskFinished(t, s, g.BatchID)
 	old := g.Images[1].TaskID
 	projects, _ := s.ListProjects()
 	if e := s.DeleteProject(projects[0].ID); e != nil {
@@ -738,7 +738,7 @@ func TestMCPRetryGeneratesOnce(t *testing.T) {
 	if e := s.SetMCPLimits(4, 2); e != nil {
 		t.Fatal(e)
 	}
-	mcpRefused(t, s, "retry_image", mcpDailyLimit, map[string]any{"taskID": old, "requestID": "r"})
+	mcpTaskRefused(t, s, "retry_image", mcpDailyLimit, map[string]any{"taskID": old, "requestID": "r"})
 	if e := s.SetMCPLimits(4, 3); e != nil {
 		t.Fatal(e)
 	}
@@ -750,7 +750,7 @@ func TestMCPRetryGeneratesOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out, e := mcpRun[mcpRetried](context.Background(), t, s, "retry_image", args)
+			out, e := mcpTaskRun[mcpRetried](context.Background(), t, s, "retry_image", args)
 			if e != nil {
 				t.Error(e.Code, e.Message)
 			}
@@ -760,29 +760,29 @@ func TestMCPRetryGeneratesOnce(t *testing.T) {
 	wg.Wait()
 	n := 0
 	answers.Range(func(any, any) bool { n++; return true })
-	out := mcpOK[mcpRetried](t, s, "retry_image", args)
+	out := mcpTaskOK[mcpRetried](t, s, "retry_image", args)
 	if n != 1 || !out.Charged || out.BatchID == g.BatchID || out.TaskID == old {
 		t.Fatalf("%d different answers; %+v", n, out)
 	}
-	v := mcpFinished(t, s, out.BatchID)
+	v := mcpTaskFinished(t, s, out.BatchID)
 	if len(v.Images) != 1 || v.Images[0].TaskID != out.TaskID || v.Images[0].Status != "succeeded" || v.Images[0].PromptIndex != 1 || v.Images[0].SentPrompt != "b" || v.Images[0].Attempts != 1 {
 		t.Fatalf("%+v", v)
 	}
-	if relay.hits.Load() != 3 || mcpTaskCount(s) != 3 || mcpUsed(t, s) != 3 {
-		t.Fatal(relay.hits.Load(), mcpTaskCount(s), mcpUsed(t, s))
+	if relay.hits.Load() != 3 || mcpTaskCount(s) != 3 || mcpTaskUsed(t, s) != 3 {
+		t.Fatal(relay.hits.Load(), mcpTaskCount(s), mcpTaskUsed(t, s))
 	}
 	stop()
 	s, _ = openMCPTasks(t, dir, true)
-	if again := mcpOK[mcpRetried](t, s, "retry_image", args); again != out {
+	if again := mcpTaskOK[mcpRetried](t, s, "retry_image", args); again != out {
 		t.Fatalf("after a restart: %+v", again)
 	}
-	mcpRefused(t, s, "retry_image", mcpRequestConflict, map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"})
-	mcpRefused(t, s, "generate_images", mcpRequestConflict, mcpGen("r"))
+	mcpTaskRefused(t, s, "retry_image", mcpRequestConflict, map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"})
+	mcpTaskRefused(t, s, "generate_images", mcpRequestConflict, mcpTaskGen("r"))
 	// The old ID under a new request ID is the same image, which has succeeded.
 	if e := s.SetMCPLimits(4, 20); e != nil {
 		t.Fatal(e)
 	}
-	mcpRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": old, "requestID": "r2"})
+	mcpTaskRefused(t, s, "retry_image", mcpNotRetryable, map[string]any{"taskID": old, "requestID": "r2"})
 	if relay.hits.Load() != 3 || mcpTaskCount(s) != 3 {
 		t.Fatal(relay.hits.Load(), mcpTaskCount(s))
 	}
@@ -796,11 +796,11 @@ func TestMCPRetryGeneratesOnce(t *testing.T) {
 		if e := s.store.Put("task", task.ID, task); e != nil {
 			t.Fatal(e)
 		}
-		next := mcpOK[mcpRetried](t, s, "retry_image", map[string]any{"taskID": old, "requestID": status})
+		next := mcpTaskOK[mcpRetried](t, s, "retry_image", map[string]any{"taskID": old, "requestID": status})
 		if !next.Charged || next.TaskID == out.TaskID {
 			t.Fatalf("%s: %+v", status, next)
 		}
-		mcpFinished(t, s, next.BatchID)
+		mcpTaskFinished(t, s, next.BatchID)
 		out = next
 	}
 	if relay.hits.Load() != 5 {
@@ -812,14 +812,14 @@ func TestMCPRetryOfAFailedDownloadOnlyDownloads(t *testing.T) {
 	delays := autoDownloadDelays
 	autoDownloadDelays = nil
 	t.Cleanup(func() { autoDownloadDelays = delays })
-	relay := newMCPRelay(t, func(int32) string { return "link" })
+	relay := newMCPTaskRelay(t, func(int32) string { return "link" })
 	relay.pictureDown.Store(true)
 	s, _ := mcpTaskSetup(t, relay)
 	if e := s.SetMCPLimits(1, 1); e != nil {
 		t.Fatal(e)
 	}
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("d"))
-	v := mcpFinished(t, s, g.BatchID)
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("d"))
+	v := mcpTaskFinished(t, s, g.BatchID)
 	image := v.Images[0]
 	if image.Status != "download_failed" || image.Error == nil || v.Counts.Failed != 1 || strings.Contains(image.Error.Message, "picture.png") {
 		t.Fatalf("%+v %+v", image, image.Error)
@@ -827,14 +827,14 @@ func TestMCPRetryOfAFailedDownloadOnlyDownloads(t *testing.T) {
 	relay.pictureDown.Store(false)
 	// The limit is used up: a download costs nothing and goes ahead.
 	args := map[string]any{"taskID": image.TaskID, "requestID": "again"}
-	out := mcpOK[mcpRetried](t, s, "retry_image", args)
+	out := mcpTaskOK[mcpRetried](t, s, "retry_image", args)
 	if out.Charged || out.BatchID != g.BatchID || out.TaskID != image.TaskID {
 		t.Fatalf("%+v", out)
 	}
-	if v = mcpFinished(t, s, g.BatchID); v.Images[0].Status != "succeeded" {
+	if v = mcpTaskFinished(t, s, g.BatchID); v.Images[0].Status != "succeeded" {
 		t.Fatalf("%+v", v)
 	}
-	if again := mcpOK[mcpRetried](t, s, "retry_image", args); again != out {
+	if again := mcpTaskOK[mcpRetried](t, s, "retry_image", args); again != out {
 		t.Fatalf("%+v", again)
 	}
 	if relay.hits.Load() != 1 || mcpTaskCount(s) != 1 {
@@ -843,30 +843,30 @@ func TestMCPRetryOfAFailedDownloadOnlyDownloads(t *testing.T) {
 }
 
 func TestMCPRetryOfAPausedImageContinuesIt(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	dir := t.TempDir()
 	s, stop := openMCPTasks(t, dir, false)
 	saveConnection(t, s, relay.server.URL+"/v1")
 	if e := s.SetMCPLimits(1, 1); e != nil {
 		t.Fatal(e)
 	}
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("p"))
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("p"))
 	s.StopAllQueued()
-	v := mcpOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID, "waitSeconds": 30})
+	v := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID, "waitSeconds": 30})
 	if image := v.Images[0]; !v.Done || v.Counts.Blocked != 1 || image.Status != "blocked" || image.Error == nil || !strings.Contains(image.Error.Message, "retry_image") {
 		t.Fatalf("%+v", v)
 	}
 	args := map[string]any{"taskID": g.Images[0].TaskID, "requestID": "go"}
-	out := mcpOK[mcpRetried](t, s, "retry_image", args)
+	out := mcpTaskOK[mcpRetried](t, s, "retry_image", args)
 	if out.Charged || out.BatchID != g.BatchID || out.TaskID != g.Images[0].TaskID {
 		t.Fatalf("%+v", out)
 	}
 	stop()
 	s, _ = openMCPTasks(t, dir, true)
-	if v = mcpFinished(t, s, g.BatchID); v.Images[0].Status != "succeeded" {
+	if v = mcpTaskFinished(t, s, g.BatchID); v.Images[0].Status != "succeeded" {
 		t.Fatalf("%+v", v)
 	}
-	if again := mcpOK[mcpRetried](t, s, "retry_image", args); again != out {
+	if again := mcpTaskOK[mcpRetried](t, s, "retry_image", args); again != out {
 		t.Fatalf("%+v", again)
 	}
 	if relay.hits.Load() != 1 || mcpTaskCount(s) != 1 {
@@ -875,45 +875,45 @@ func TestMCPRetryOfAPausedImageContinuesIt(t *testing.T) {
 }
 
 func TestMCPRecentBatches(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, c := mcpTaskSetup(t, relay)
 	if _, e := s.Submit(request(c)); e != nil {
 		t.Fatal(e)
 	}
 	long := strings.Repeat("长", 100)
-	first := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("1", "prompts", []string{long}))
-	mcpFinished(t, s, first.BatchID)
+	first := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("1", "prompts", []string{long}))
+	mcpTaskFinished(t, s, first.BatchID)
 	time.Sleep(20 * time.Millisecond)
-	second := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("2", "countPerPrompt", 2))
-	mcpFinished(t, s, second.BatchID)
-	v := mcpOK[mcpRecent](t, s, "list_recent_batches", nil)
+	second := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("2", "countPerPrompt", 2))
+	mcpTaskFinished(t, s, second.BatchID)
+	v := mcpTaskOK[mcpRecent](t, s, "list_recent_batches", nil)
 	if len(v.Batches) != 2 || v.Batches[0].BatchID != second.BatchID || v.Batches[1].Prompt != strings.Repeat("长", 80) || v.Batches[0].Counts.Succeeded != 2 || len(v.Batches[0].AssetIDs) != 2 {
 		t.Fatalf("%+v", v)
 	}
 	if _, e := time.Parse(time.RFC3339, v.Batches[0].CreatedAt); e != nil {
 		t.Fatal(e)
 	}
-	if v = mcpOK[mcpRecent](t, s, "list_recent_batches", map[string]any{"limit": 1}); len(v.Batches) != 1 || v.Batches[0].BatchID != second.BatchID {
+	if v = mcpTaskOK[mcpRecent](t, s, "list_recent_batches", map[string]any{"limit": 1}); len(v.Batches) != 1 || v.Batches[0].BatchID != second.BatchID {
 		t.Fatalf("%+v", v)
 	}
 	for _, limit := range []int{0, 51} {
-		mcpRefused(t, s, "list_recent_batches", mcpInvalidArgument, map[string]any{"limit": limit})
+		mcpTaskRefused(t, s, "list_recent_batches", mcpInvalidArgument, map[string]any{"limit": limit})
 	}
 }
 
 func TestMCPRequestsFollowTheDataFolder(t *testing.T) {
-	relay := newMCPRelay(t, nil)
+	relay := newMCPTaskRelay(t, nil)
 	s, _ := mcpTaskSetup(t, relay)
-	g := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("moved"))
-	mcpFinished(t, s, g.BatchID)
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("moved"))
+	mcpTaskFinished(t, s, g.BatchID)
 	target := t.TempDir()
 	if e := s.ChangeDataDirectory(target, func(string) error { return nil }); e != nil {
 		t.Fatal(e)
 	}
-	if again := mcpOK[mcpGenerated](t, s, "generate_images", mcpGen("moved")); !again.Reused || again.BatchID != g.BatchID || again.UsedToday != 1 {
+	if again := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("moved")); !again.Reused || again.BatchID != g.BatchID || again.UsedToday != 1 {
 		t.Fatalf("%+v", again)
 	}
-	mcpFinished(t, s, g.BatchID)
+	mcpTaskFinished(t, s, g.BatchID)
 	if relay.hits.Load() != 1 {
 		t.Fatal(relay.hits.Load())
 	}
