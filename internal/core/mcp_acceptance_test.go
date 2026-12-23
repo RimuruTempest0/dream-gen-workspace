@@ -2296,12 +2296,12 @@ func TestMCPAcceptance11OtherEditionsHaveNoSuchDoor(t *testing.T) {
 			t.Fatal("listening in mode", status.Mode)
 		}
 		v, e := m.Settings()
-		if e != nil || v.Available || v.Enabled || v.State != "off" || v.HasToken || v.Port != 0 || len(v.Folders) != 0 {
+		if e != nil || v.Available || v.Enabled || v.Confirm || v.State != "off" || v.HasToken || v.Port != 0 || len(v.Folders) != 0 {
 			t.Fatalf("settings in mode %s: %+v %v", status.Mode, v, e)
 		}
 		for name, e := range map[string]error{
 			"enable": s.SetMCPEnabled(true), "port": s.SetMCPPort(port + 1), "limits": s.SetMCPLimits(1, 1),
-			"folder": s.AddMCPFolder(t.TempDir()), "token": s.RegenerateMCPToken(),
+			"folder": s.AddMCPFolder(t.TempDir()), "token": s.RegenerateMCPToken(), "confirm": s.SetMCPConfirm(true),
 		} {
 			if e == nil {
 				t.Error(name, "was accepted in mode", status.Mode)
