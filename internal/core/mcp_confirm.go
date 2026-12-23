@@ -259,9 +259,9 @@ func (s *Service) mcpHoldRetryLocked(asked string, t Task, c Connection, request
 			if newest, e = s.mcpNewestLocked(newest); e != nil {
 				return "", e
 			}
-			// A newer attempt may have another (rewritten) prompt: the user sees it
-			// before it is sent.
-			if newest.ID != shown && slices.Contains([]string{"failed", "unknown", "canceled"}, newest.Status) {
+			// A newer attempt that would be sent may have another (rewritten)
+			// prompt: the user sees it first.
+			if newest.ID != shown && slices.Contains([]string{"failed", "unknown", "canceled", "blocked"}, newest.Status) {
 				show(newest)
 				return "", s.fail("mcpConfirm.changed")
 			}
