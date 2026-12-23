@@ -2474,7 +2474,9 @@ export namespace core {
 	}
 	export class MCPPendingRequest {
 	    requestID: string;
+	    rev: string;
 	    createdAt: string;
+	    resume: boolean;
 	    retry: boolean;
 	    mayChargeTwice: boolean;
 	    prompts: string[];
@@ -2499,7 +2501,9 @@ export namespace core {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.requestID = source["requestID"];
+	        this.rev = source["rev"];
 	        this.createdAt = source["createdAt"];
+	        this.resume = source["resume"];
 	        this.retry = source["retry"];
 	        this.mayChargeTwice = source["mayChargeTwice"];
 	        this.prompts = source["prompts"];

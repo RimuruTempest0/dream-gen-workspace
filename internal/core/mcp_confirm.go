@@ -44,9 +44,13 @@ type mcpAwaiting struct {
 // sent if the user says yes.
 type MCPPendingRequest struct {
 	RequestID string `json:"requestID"`
+	// Rev is new for every content shown: an answer names what it answers.
+	Rev       string `json:"rev"`
 	CreatedAt string `json:"createdAt"`
+	// Resume: Retry of an image that is paused and goes on when the user says yes.
+	Resume bool `json:"resume"`
 	// Retry: one image of an earlier batch is to be generated again, and
-	// MayChargeTwice says its result is unknown, so it may have been paid for.
+	// MayChargeTwice says that an attempt at it may have been paid for.
 	Retry          bool     `json:"retry"`
 	MayChargeTwice bool     `json:"mayChargeTwice"`
 	Prompts        []string `json:"prompts"`
@@ -169,7 +173,7 @@ func (s *Service) mcpHoldLocked(h *mcpHeld) (*mcpAwaiting, error) {
 		return nil, e
 	}
 	h.store = s.store
-	h.view.CreatedAt = Now()
+	h.view.CreatedAt, h.view.Rev = Now(), NewID()
 	h.answer.Status, h.answer.RequestID, h.answer.Note = mcpAwaitingWord, h.view.RequestID, s.msg("mcpConfirm.note")
 	s.mcpWaiting = append(s.mcpWaiting, h)
 	_ = s.store.appendLog("info", "mcp", "", s.msg("mcpConfirm.log.waiting", "n", h.view.Images))
@@ -224,8 +228,8 @@ func (s *Service) mcpSubmitOrHoldLocked(a mcpGenerateArgs, count int, fingerprin
 	return waiting, out, e
 }
 
-// mcpHoldRetryLocked holds a retry_image that would generate the image of t again
-// with c. asked is the taskID of the call, t the newest attempt, which is shown.
+// mcpHoldRetryLocked holds a retry_image that would send the image of t with c,
+// again or, when it is paused, still. asked is the taskID of the call, t the newest attempt, which is shown.
 func (s *Service) mcpHoldRetryLocked(asked string, t Task, c Connection, requestID, fingerprint string) (mcpRetried, error) {
 	used, e := s.mcpUsedTodayLocked(time.Now())
 	if e != nil {
@@ -240,8 +244,12 @@ func (s *Service) mcpHoldRetryLocked(asked string, t Task, c Connection, request
 	shown := ""
 	show := func(t Task) {
 		shown = t.ID
+		_, attempts, e := s.mcpAskedLocked(t)
+		if e != nil {
+			attempts = []Task{t}
+		}
 		h.view = MCPPendingRequest{
-			RequestID: requestID, CreatedAt: h.view.CreatedAt, Retry: true, MayChargeTwice: t.Status == "unknown",
+			RequestID: requestID, Rev: NewID(), CreatedAt: h.view.CreatedAt, Retry: true, Resume: t.Status == "blocked", MayChargeTwice: mcpMayBeCharged(attempts),
 			Prompts: []string{t.Prompt}, CountPerPrompt: 1, Images: 1,
 			ServiceName: c.Name, Model: t.Model, Size: t.Size, Quality: t.Quality, ReferenceIDs: orEmpty(t.References),
 			SecondsPerImage: estimate.SecondsPerImage, Cost: estimate.Cost, CostUnit: estimate.CostUnit,
@@ -301,9 +309,10 @@ func (s *Service) MCPPending() ([]MCPPendingRequest, error) {
 	return out, nil
 }
 
-// AnswerMCPRequest is the user's yes or no. A yes that is refused (a limit, the
-// licence, a reference that is gone) says why, and the request stays.
-func (s *Service) AnswerMCPRequest(requestID string, approve bool) error {
+// AnswerMCPRequest is the user's yes or no to the content they saw (its Rev). A
+// yes that is refused (a limit, the licence, a reference that is gone) says why,
+// and the request stays.
+func (s *Service) AnswerMCPRequest(requestID, rev string, approve bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.store == nil {
@@ -314,6 +323,10 @@ func (s *Service) AnswerMCPRequest(requestID string, approve bool) error {
 	if h == nil {
 		s.signal()
 		return s.fail("mcpConfirm.gone")
+	}
+	if h.view.Rev != rev {
+		s.signal()
+		return s.fail("mcpConfirm.changed")
 	}
 	if !approve {
 		if e := s.store.Put(mcpDeclinedKind, requestID, mcpDecline{Fingerprint: h.fingerprint, CreatedAt: Now()}); e != nil {

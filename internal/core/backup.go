@@ -361,6 +361,10 @@ func (s *Service) RestoreBackup(source string) error {
 		check.Close()
 		return s.fail("data.restore.failed", "error", e)
 	}
+	if e = keepMCPLimits(s.store, check); e != nil {
+		check.Close()
+		return s.fail("data.restore.failed", "error", e)
+	}
 	assets, e := List[Asset](check, "asset")
 	if e != nil {
 		check.Close()

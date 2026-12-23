@@ -22,8 +22,8 @@ export function AgentRuntime() {
   return window['go']['main']['App']['AgentRuntime']();
 }
 
-export function AnswerMCPRequest(arg1, arg2) {
-  return window['go']['main']['App']['AnswerMCPRequest'](arg1, arg2);
+export function AnswerMCPRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AnswerMCPRequest'](arg1, arg2, arg3);
 }
 
 export function Appearance() {

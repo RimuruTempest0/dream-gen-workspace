@@ -1039,6 +1039,9 @@ func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string, approved
 			reason := s.mcpScrubberLocked(t.Connection.BaseURL).message(t.Error)
 			return out, mcpNoRetry(s.mcpFail(mcpNotRetryable, s.msg("mcpTask.blockedGone", "error", reason)), s.msg("mcpTask.next.cancel"))
 		}
+		if !approved && s.mcpPreferencesLocked().Confirm {
+			return s.mcpHoldRetryLocked(taskID, t, t.Connection, requestID, fingerprint)
+		}
 		return s.mcpContinueLocked(t, requestID, fingerprint, func() error {
 			if e := s.resumeBlockedLocked(t, triggerResume); e != nil {
 				return s.mcpNotReadyLocked(e)
@@ -1104,7 +1107,7 @@ func (s *Service) mcpRegenerateLocked(asked string, t Task, requestID, fingerpri
 		return s.mcpHoldRetryLocked(asked, t, c, requestID, fingerprint)
 	}
 	// Which prompt of its batch the image was asked for by.
-	promptIndex, e := s.mcpPromptIndexLocked(t)
+	promptIndex, _, e := s.mcpAskedLocked(t)
 	if e != nil {
 		return out, e
 	}
@@ -1137,24 +1140,24 @@ func (s *Service) mcpRegenerateLocked(asked string, t Task, requestID, fingerpri
 	return out, nil
 }
 
-// mcpPromptIndexLocked is which prompt of its batch the image of t was asked for by.
-func (s *Service) mcpPromptIndexLocked(t Task) (int, error) {
+// mcpAskedLocked is which prompt of its batch the image of t was asked for by, and
+// all attempts at that image.
+func (s *Service) mcpAskedLocked(t Task) (int, []Task, error) {
 	batch, e := s.mcpBatchLocked(t.BatchID)
 	if e != nil {
-		return 0, e
+		return 0, nil, e
 	}
 	tasks, e := s.mcpBatchTasksLocked(t.BatchID)
 	if e != nil {
-		return 0, e
+		return 0, nil, e
 	}
 	for _, image := range batch.Images {
-		for _, x := range mcpChain(tasks, image.TaskID) {
-			if x.ID == t.ID {
-				return image.PromptIndex, nil
-			}
+		chain := mcpChain(tasks, image.TaskID)
+		if slices.ContainsFunc(chain, func(x Task) bool { return x.ID == t.ID }) {
+			return image.PromptIndex, chain, nil
 		}
 	}
-	return 0, nil
+	return 0, []Task{t}, nil
 }
 
 // mcpUserRetryLocked is what the interface's 重新生成 of an external tool's image
@@ -1164,7 +1167,7 @@ func (s *Service) mcpPromptIndexLocked(t Task) (int, error) {
 // (being made or paused), stays the current one. A record that cannot be read is
 // no reason to refuse the user's retry.
 func (s *Service) mcpUserRetryLocked(t Task) func(string, []Task) []storeRecord {
-	index, _ := s.mcpPromptIndexLocked(t)
+	index, _, _ := s.mcpAskedLocked(t)
 	newest, e := s.mcpNewestLocked(t)
 	link := e == nil && slices.Contains([]string{"failed", "unknown", "canceled", "download_failed"}, newest.Status)
 	return func(batch string, tasks []Task) []storeRecord {

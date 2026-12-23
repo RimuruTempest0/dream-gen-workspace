@@ -5,7 +5,9 @@ package core
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,8 +71,9 @@ func (s *Service) mcpPreferencesLocked() mcpPreferences { return loadMCPPreferen
 
 func loadMCPPreferences(st *Store) mcpPreferences {
 	var p mcpPreferences
-	if st.Get("preferences", mcpPrefKey, &p) != nil {
-		p = mcpPreferences{}
+	if e := st.Get("preferences", mcpPrefKey, &p); e != nil {
+		// Settings that cannot be read must not switch the asking off.
+		p = mcpPreferences{Confirm: !errors.Is(e, sql.ErrNoRows)}
 	}
 	if p.Port < minMCPPort || p.Port > maxMCPPort {
 		p.Port = defaultMCPPort
@@ -82,6 +85,17 @@ func loadMCPPreferences(st *Store) mcpPreferences {
 		p.DailyLimit = defaultMCPDaily
 	}
 	return p
+}
+
+// keepMCPLimits gives a restored copy the limits, the port and 每次生成前确认 of the
+// folder it replaces: a restore must not lift what the user set against spending.
+func keepMCPLimits(from, to *Store) error {
+	var saved mcpPreferences
+	if errors.Is(from.Get("preferences", mcpPrefKey, &saved), sql.ErrNoRows) {
+		return nil
+	}
+	p := loadMCPPreferences(from)
+	return to.Put("preferences", mcpPrefKey, mcpPreferences{Port: p.Port, MaxPerRequest: p.MaxPerRequest, DailyLimit: p.DailyLimit, Confirm: p.Confirm})
 }
 
 // changeMCP saves the preferences change makes. Every change is refused outside
