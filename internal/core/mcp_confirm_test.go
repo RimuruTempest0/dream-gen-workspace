@@ -621,3 +621,31 @@ func TestMCPConfirmOverHTTP(t *testing.T) {
 	}
 	mcpNothingSent(t, relay, c.s)
 }
+
+// An attempt before the newest one may have been paid for: the window says so.
+func TestMCPConfirmRetryWarnsOfAnEarlierCharge(t *testing.T) {
+	relay := newMCPTaskRelay(t, func(int32) string { return "bad" })
+	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
+	mcpHeldOK(t, s, "generate_images", mcpTaskGen("g"))
+	if e := s.AnswerMCPRequest("g", true); e != nil {
+		t.Fatal(e)
+	}
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	mcpTaskFinished(t, s, g.BatchID)
+	var first Task
+	if e := s.store.Get("task", g.Images[0].TaskID, &first); e != nil {
+		t.Fatal(e)
+	}
+	next := first // the automatic resend, refused
+	next.ID, next.AutoRetryOf = NewID(), first.ID
+	first.Status, first.AutoRetriedAs = "unknown", next.ID
+	for _, task := range []Task{first, next} {
+		if e := s.store.Put("task", task.ID, task); e != nil {
+			t.Fatal(e)
+		}
+	}
+	mcpHeldOK(t, s, "retry_image", map[string]any{"taskID": first.ID, "requestID": "r"})
+	if p := mcpPendingOf(t, s); len(p) != 1 || !p[0].MayChargeTwice {
+		t.Fatalf("%+v", p)
+	}
+}

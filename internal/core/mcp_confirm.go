@@ -46,7 +46,7 @@ type MCPPendingRequest struct {
 	RequestID string `json:"requestID"`
 	CreatedAt string `json:"createdAt"`
 	// Retry: one image of an earlier batch is to be generated again, and
-	// MayChargeTwice says its result is unknown, so it may have been paid for.
+	// MayChargeTwice says that an attempt at it may have been paid for.
 	Retry          bool     `json:"retry"`
 	MayChargeTwice bool     `json:"mayChargeTwice"`
 	Prompts        []string `json:"prompts"`
@@ -240,8 +240,12 @@ func (s *Service) mcpHoldRetryLocked(asked string, t Task, c Connection, request
 	shown := ""
 	show := func(t Task) {
 		shown = t.ID
+		_, attempts, e := s.mcpAskedLocked(t)
+		if e != nil {
+			attempts = []Task{t}
+		}
 		h.view = MCPPendingRequest{
-			RequestID: requestID, CreatedAt: h.view.CreatedAt, Retry: true, MayChargeTwice: t.Status == "unknown",
+			RequestID: requestID, CreatedAt: h.view.CreatedAt, Retry: true, MayChargeTwice: mcpMayBeCharged(attempts),
 			Prompts: []string{t.Prompt}, CountPerPrompt: 1, Images: 1,
 			ServiceName: c.Name, Model: t.Model, Size: t.Size, Quality: t.Quality, ReferenceIDs: orEmpty(t.References),
 			SecondsPerImage: estimate.SecondsPerImage, Cost: estimate.Cost, CostUnit: estimate.CostUnit,
