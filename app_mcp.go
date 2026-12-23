@@ -32,8 +32,8 @@ func (a *App) SetMCPConfirm(on bool) (core.MCPSettings, error) {
 	return a.changedMCP(a.service.SetMCPConfirm(on))
 }
 func (a *App) MCPPending() ([]core.MCPPendingRequest, error) { return a.service.MCPPending() }
-func (a *App) AnswerMCPRequest(requestID string, approve bool) error {
-	return a.service.AnswerMCPRequest(requestID, approve)
+func (a *App) AnswerMCPRequest(requestID, rev string, approve bool) error {
+	return a.service.AnswerMCPRequest(requestID, rev, approve)
 }
 
 // ChooseMCPFolder asks for a folder to allow; empty when the dialog is closed.

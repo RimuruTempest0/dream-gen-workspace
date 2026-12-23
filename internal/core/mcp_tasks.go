@@ -1039,6 +1039,9 @@ func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string, approved
 			reason := s.mcpScrubberLocked(t.Connection.BaseURL).message(t.Error)
 			return out, mcpNoRetry(s.mcpFail(mcpNotRetryable, s.msg("mcpTask.blockedGone", "error", reason)), s.msg("mcpTask.next.cancel"))
 		}
+		if !approved && s.mcpPreferencesLocked().Confirm {
+			return s.mcpHoldRetryLocked(taskID, t, t.Connection, requestID, fingerprint)
+		}
 		return s.mcpContinueLocked(t, requestID, fingerprint, func() error {
 			if e := s.resumeBlockedLocked(t, triggerResume); e != nil {
 				return s.mcpNotReadyLocked(e)

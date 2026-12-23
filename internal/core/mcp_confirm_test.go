@@ -49,6 +49,18 @@ func mcpPendingOf(t *testing.T, s *Service) []MCPPendingRequest {
 	return v
 }
 
+// mcpAnswer answers a request as it is shown at this moment.
+func mcpAnswer(s *Service, requestID string, approve bool) error {
+	rev := ""
+	pending, _ := s.MCPPending()
+	for _, p := range pending {
+		if p.RequestID == requestID {
+			rev = p.Rev
+		}
+	}
+	return s.AnswerMCPRequest(requestID, rev, approve)
+}
+
 // mcpNothingSent: no task, no request at the upstream, nothing counted.
 func mcpNothingSent(t *testing.T, relay *mcpTaskRelay, s *Service) {
 	t.Helper()
@@ -110,13 +122,13 @@ func TestMCPConfirmHoldsUntilTheUserSaysYes(t *testing.T) {
 	mcpTaskRefused(t, s, "generate_images", mcpRequestConflict, mcpTaskGen("ask"))
 	mcpTaskRefused(t, s, "retry_image", mcpRequestConflict, map[string]any{"taskID": "x", "requestID": "ask"})
 
-	if e = s.AnswerMCPRequest("ask", true); e != nil {
+	if e = mcpAnswer(s, "ask", true); e != nil {
 		t.Fatal(e)
 	}
 	if len(mcpPendingOf(t, s)) != 0 {
 		t.Fatal("still waiting")
 	}
-	if s.AnswerMCPRequest("ask", true) == nil || s.AnswerMCPRequest("ask", false) == nil {
+	if mcpAnswer(s, "ask", true) == nil || mcpAnswer(s, "ask", false) == nil {
 		t.Fatal("answered twice")
 	}
 	out := mcpTaskOK[mcpGenerated](t, s, "generate_images", args)
@@ -153,7 +165,7 @@ func TestMCPConfirmOneYesOneSubmission(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			if s.AnswerMCPRequest("once", true) == nil {
+			if mcpAnswer(s, "once", true) == nil {
 				yes.Add(1)
 			}
 		}()
@@ -193,10 +205,10 @@ func TestMCPConfirmNoIsFinal(t *testing.T) {
 	s, _, stop := mcpConfirmOn(t, relay, dir)
 	args := mcpTaskGen("no")
 	mcpHeldOK(t, s, "generate_images", args)
-	if e := s.AnswerMCPRequest("no", false); e != nil {
+	if e := mcpAnswer(s, "no", false); e != nil {
 		t.Fatal(e)
 	}
-	if len(mcpPendingOf(t, s)) != 0 || s.AnswerMCPRequest("no", true) == nil {
+	if len(mcpPendingOf(t, s)) != 0 || mcpAnswer(s, "no", true) == nil {
 		t.Fatal("a refused request can still be approved")
 	}
 	check := func(s *Service) {
@@ -235,7 +247,7 @@ func TestMCPConfirmChecksAgainAtTheYes(t *testing.T) {
 	mcpHeldOK(t, s, "generate_images", args)
 	refused := func(want string) {
 		t.Helper()
-		e := s.AnswerMCPRequest("later", true)
+		e := mcpAnswer(s, "later", true)
 		if e == nil || !strings.Contains(e.Error(), want) {
 			t.Fatalf("want %q, got %v", want, e)
 		}
@@ -274,7 +286,7 @@ func TestMCPConfirmChecksAgainAtTheYes(t *testing.T) {
 		t.Fatal(e)
 	}
 	refused("已经删除")
-	if e = s.AnswerMCPRequest("later", false); e != nil {
+	if e = mcpAnswer(s, "later", false); e != nil {
 		t.Fatal(e)
 	}
 }
@@ -296,7 +308,7 @@ func TestMCPConfirmKeepsTheShownServiceAndModel(t *testing.T) {
 	if e := s.store.Put("connection", c.ID, saved); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.AnswerMCPRequest("pinned", true); e != nil {
+	if e := mcpAnswer(s, "pinned", true); e != nil {
 		t.Fatal(e)
 	}
 	out := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("pinned"))
@@ -324,7 +336,7 @@ func TestMCPConfirmAtMostTenWait(t *testing.T) {
 	if len(pending) != 10 || pending[0].RequestID != "n0" || pending[9].RequestID != "n9" {
 		t.Fatalf("%+v", pending)
 	}
-	if e := s.AnswerMCPRequest("n0", false); e != nil {
+	if e := mcpAnswer(s, "n0", false); e != nil {
 		t.Fatal(e)
 	}
 	mcpHeldOK(t, s, "generate_images", mcpTaskGen("n10"))
@@ -378,7 +390,7 @@ func TestMCPConfirmForgetsWithoutCharging(t *testing.T) {
 			if v := mcpPendingOf(t, s); len(v) != 0 {
 				t.Fatalf("%+v", v)
 			}
-			if s.AnswerMCPRequest("lost", true) == nil {
+			if mcpAnswer(s, "lost", true) == nil {
 				t.Fatal("approved after it was gone")
 			}
 			mcpNothingSent(t, relay, s)
@@ -399,7 +411,7 @@ func TestMCPConfirmSwitchedOffWhileOneWaits(t *testing.T) {
 	if out.Reused || out.BatchID == "" {
 		t.Fatalf("%+v", out)
 	}
-	if len(mcpPendingOf(t, s)) != 0 || s.AnswerMCPRequest("direct", true) == nil {
+	if len(mcpPendingOf(t, s)) != 0 || mcpAnswer(s, "direct", true) == nil {
 		t.Fatal("still waiting after it was submitted")
 	}
 	mcpTaskFinished(t, s, out.BatchID)
@@ -455,7 +467,7 @@ func TestMCPConfirmTellsTheWindow(t *testing.T) {
 	for _, step := range []func(){
 		func() { mcpHeldOK(t, s, "generate_images", mcpTaskGen("a")) },
 		func() {
-			if e := s.AnswerMCPRequest("a", false); e != nil {
+			if e := mcpAnswer(s, "a", false); e != nil {
 				t.Fatal(e)
 			}
 		},
@@ -485,7 +497,7 @@ func TestMCPConfirmRetry(t *testing.T) {
 	relay := newMCPTaskRelay(t, func(int32) string { return kind.Load().(string) })
 	s, c, _ := mcpConfirmOn(t, relay, t.TempDir())
 	mcpHeldOK(t, s, "generate_images", mcpTaskGen("g"))
-	if e := s.AnswerMCPRequest("g", true); e != nil {
+	if e := mcpAnswer(s, "g", true); e != nil {
 		t.Fatal(e)
 	}
 	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
@@ -506,7 +518,7 @@ func TestMCPConfirmRetry(t *testing.T) {
 	// A second question about the same image, and only one of the two yeses
 	// generates.
 	mcpHeldOK(t, s, "retry_image", map[string]any{"taskID": failed, "requestID": "r2"})
-	if e := s.AnswerMCPRequest("r", true); e != nil {
+	if e := mcpAnswer(s, "r", true); e != nil {
 		t.Fatal(e)
 	}
 	out := mcpTaskOK[mcpRetried](t, s, "retry_image", args)
@@ -514,13 +526,13 @@ func TestMCPConfirmRetry(t *testing.T) {
 		t.Fatalf("%+v", out)
 	}
 	mcpTaskFinished(t, s, out.BatchID)
-	if e := s.AnswerMCPRequest("r2", true); e == nil || !strings.Contains(e.Error(), "succeeded") {
+	if e := mcpAnswer(s, "r2", true); e == nil || !strings.Contains(e.Error(), "succeeded") {
 		t.Fatal(e)
 	}
 	if relay.hits.Load() != 2 || mcpTaskCount(s) != 2 || len(mcpPendingOf(t, s)) != 1 {
 		t.Fatal(relay.hits.Load(), mcpTaskCount(s))
 	}
-	if e := s.AnswerMCPRequest("r2", false); e != nil {
+	if e := mcpAnswer(s, "r2", false); e != nil {
 		t.Fatal(e)
 	}
 	mcpTaskRefused(t, s, "retry_image", "declined", map[string]any{"taskID": failed, "requestID": "r2"})
@@ -536,7 +548,7 @@ func TestMCPConfirmRetryShowsANewerAttemptFirst(t *testing.T) {
 	})
 	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
 	mcpHeldOK(t, s, "generate_images", mcpTaskGen("g"))
-	if e := s.AnswerMCPRequest("g", true); e != nil {
+	if e := mcpAnswer(s, "g", true); e != nil {
 		t.Fatal(e)
 	}
 	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
@@ -557,14 +569,14 @@ func TestMCPConfirmRetryShowsANewerAttemptFirst(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if e := s.AnswerMCPRequest("r", true); e == nil {
+	if e := mcpAnswer(s, "r", true); e == nil {
 		t.Fatal("sent what was never shown")
 	}
 	p := mcpPendingOf(t, s)
 	if len(p) != 1 || p[0].Prompts[0] != "a rewritten fox" || !p[0].MayChargeTwice || relay.hits.Load() != 1 {
 		t.Fatalf("%+v", p)
 	}
-	if e := s.AnswerMCPRequest("r", true); e != nil {
+	if e := mcpAnswer(s, "r", true); e != nil {
 		t.Fatal(e)
 	}
 	out := mcpTaskOK[mcpRetried](t, s, "retry_image", map[string]any{"taskID": failed, "requestID": "r"})
@@ -583,7 +595,7 @@ func TestMCPConfirmLeavesFreeRetriesAlone(t *testing.T) {
 	relay.pictureDown.Store(true)
 	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
 	mcpHeldOK(t, s, "generate_images", mcpTaskGen("g"))
-	if e := s.AnswerMCPRequest("g", true); e != nil {
+	if e := mcpAnswer(s, "g", true); e != nil {
 		t.Fatal(e)
 	}
 	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
@@ -612,7 +624,7 @@ func TestMCPConfirmOverHTTP(t *testing.T) {
 	if failed || data["status"] != "awaiting_confirmation" || data["requestID"] != "h" || data["batchID"] != nil || data["estimate"] == nil {
 		t.Fatal(failed, data)
 	}
-	if e := c.s.AnswerMCPRequest("h", false); e != nil {
+	if e := mcpAnswer(c.s, "h", false); e != nil {
 		t.Fatal(e)
 	}
 	data, _, failed = c.call("generate_images", args)
@@ -627,7 +639,7 @@ func TestMCPConfirmRetryWarnsOfAnEarlierCharge(t *testing.T) {
 	relay := newMCPTaskRelay(t, func(int32) string { return "bad" })
 	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
 	mcpHeldOK(t, s, "generate_images", mcpTaskGen("g"))
-	if e := s.AnswerMCPRequest("g", true); e != nil {
+	if e := mcpAnswer(s, "g", true); e != nil {
 		t.Fatal(e)
 	}
 	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
@@ -646,6 +658,177 @@ func TestMCPConfirmRetryWarnsOfAnEarlierCharge(t *testing.T) {
 	}
 	mcpHeldOK(t, s, "retry_image", map[string]any{"taskID": first.ID, "requestID": "r"})
 	if p := mcpPendingOf(t, s); len(p) != 1 || !p[0].MayChargeTwice {
+		t.Fatalf("%+v", p)
+	}
+}
+
+// A paused image goes on only with a yes: it would be sent, and charged.
+func TestMCPConfirmAsksBeforeAPausedImageGoesOn(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	dir := t.TempDir()
+	s, stop := openMCPTasks(t, dir, false)
+	saveConnection(t, s, relay.server.URL+"/v1")
+	if e := s.SetMCPEnabled(true); e != nil {
+		t.Fatal(e)
+	}
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	s.StopAllQueued()
+	stop()
+	s, _ = openMCPTasks(t, dir, true)
+	if e := s.SetMCPConfirm(true); e != nil {
+		t.Fatal(e)
+	}
+	no := map[string]any{"taskID": g.Images[0].TaskID, "requestID": "no"}
+	mcpHeldOK(t, s, "retry_image", no)
+	if p := mcpPendingOf(t, s); len(p) != 1 || !p[0].Resume || !p[0].Retry || p[0].Prompts[0] != "a fox" {
+		t.Fatalf("%+v", p)
+	}
+	if e := mcpAnswer(s, "no", false); e != nil {
+		t.Fatal(e)
+	}
+	mcpTaskRefused(t, s, "retry_image", "declined", no)
+	v := mcpTaskOK[mcpBatchView](t, s, "get_batch", map[string]any{"batchID": g.BatchID})
+	if v.Images[0].Status != "blocked" || relay.hits.Load() != 0 {
+		t.Fatal("sent without a yes", v.Images[0].Status, relay.hits.Load())
+	}
+	yes := map[string]any{"taskID": g.Images[0].TaskID, "requestID": "yes"}
+	mcpHeldOK(t, s, "retry_image", yes)
+	if e := mcpAnswer(s, "yes", true); e != nil {
+		t.Fatal(e)
+	}
+	if out := mcpTaskOK[mcpRetried](t, s, "retry_image", yes); out.BatchID != g.BatchID {
+		t.Fatalf("%+v", out)
+	}
+	if v = mcpTaskFinished(t, s, g.BatchID); v.Images[0].Status != "succeeded" || relay.hits.Load() != 1 {
+		t.Fatal(v.Images[0].Status, relay.hits.Load())
+	}
+}
+
+// An answer is for the content that was on screen, not for whatever has the same
+// requestID by now.
+func TestMCPConfirmAnswersOnlyWhatWasShown(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
+	mcpHeldOK(t, s, "generate_images", mcpTaskGen("x"))
+	seen := mcpPendingOf(t, s)[0].Rev
+	for _, on := range []bool{false, true} {
+		if e := s.SetMCPEnabled(on); e != nil {
+			t.Fatal(e)
+		}
+	}
+	mcpHeldOK(t, s, "generate_images", mcpTaskGen("x", "prompts", []string{"never shown"}, "countPerPrompt", 4))
+	for _, approve := range []bool{true, false} {
+		if s.AnswerMCPRequest("x", seen, approve) == nil || len(mcpPendingOf(t, s)) != 1 {
+			t.Fatal("answered what was never shown")
+		}
+	}
+	mcpNothingSent(t, relay, s)
+	if e := mcpAnswer(s, "x", true); e != nil {
+		t.Fatal(e)
+	}
+}
+
+// Several waiting requests cannot pass the daily limit together, and the count in
+// a repeated answer is the one of now.
+func TestMCPConfirmLimitAcrossWaitingRequests(t *testing.T) {
+	relay := newMCPTaskRelay(t, nil)
+	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
+	if e := s.SetMCPLimits(2, 5); e != nil {
+		t.Fatal(e)
+	}
+	args := func(id string) map[string]any { return mcpTaskGen(id, "countPerPrompt", 2) }
+	for _, id := range []string{"a", "b", "c"} {
+		mcpHeldOK(t, s, "generate_images", args(id))
+	}
+	for _, id := range []string{"a", "b"} {
+		if e := mcpAnswer(s, id, true); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if mcpAnswer(s, "c", true) == nil || len(mcpPendingOf(t, s)) != 1 {
+		t.Fatal("past the limit, or gone")
+	}
+	if again := mcpHeldOK(t, s, "generate_images", args("c")); again.UsedToday != 4 {
+		t.Fatal(again.UsedToday)
+	}
+	for _, id := range []string{"a", "b"} {
+		mcpTaskFinished(t, s, mcpTaskOK[mcpGenerated](t, s, "generate_images", args(id)).BatchID)
+	}
+	if relay.hits.Load() != 4 {
+		t.Fatal(relay.hits.Load())
+	}
+}
+
+// With the switch turned off a waiting retry goes out directly and leaves the list;
+// a customer licence empties it.
+func TestMCPConfirmListEmptiesItself(t *testing.T) {
+	relay := newMCPTaskRelay(t, func(int32) string { return "bad" })
+	s, _, _ := mcpConfirmOn(t, relay, t.TempDir())
+	mcpHeldOK(t, s, "generate_images", mcpTaskGen("g"))
+	if e := mcpAnswer(s, "g", true); e != nil {
+		t.Fatal(e)
+	}
+	g := mcpTaskOK[mcpGenerated](t, s, "generate_images", mcpTaskGen("g"))
+	mcpTaskFinished(t, s, g.BatchID)
+	args := map[string]any{"taskID": g.Images[0].TaskID, "requestID": "r"}
+	mcpHeldOK(t, s, "retry_image", args)
+	if e := s.SetMCPConfirm(false); e != nil {
+		t.Fatal(e)
+	}
+	if out := mcpTaskOK[mcpRetried](t, s, "retry_image", args); !out.Charged || len(mcpPendingOf(t, s)) != 0 {
+		t.Fatalf("%+v, %d waiting", out, len(mcpPendingOf(t, s)))
+	}
+	if e := s.SetMCPConfirm(true); e != nil {
+		t.Fatal(e)
+	}
+	mcpHeldOK(t, s, "generate_images", mcpTaskGen("h"))
+	s.mu.Lock()
+	s.lic.mode = "active"
+	s.mu.Unlock()
+	if len(mcpPendingOf(t, s)) != 0 || mcpAnswer(s, "h", true) == nil {
+		t.Fatal("a customer is asked")
+	}
+}
+
+// Restoring a backup turns the connection off, and must not lift the limits or
+// stop the asking.
+func TestMCPRestoreKeepsLimitsAndConfirm(t *testing.T) {
+	s := newMCPService(t)
+	backup := filepath.Join(t.TempDir(), "b.zip")
+	if e := s.CreateBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.SetMCPEnabled(true); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.SetMCPConfirm(true); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.SetMCPLimits(2, 3); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.RestoreBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	v, e := s.MCPSettings()
+	if e != nil || v.Enabled || v.HasToken || !v.Confirm || v.MaxImagesPerRequest != 2 || v.DailyLimit != 3 || len(v.Folders) != 0 {
+		t.Fatalf("%+v %v", v, e)
+	}
+}
+
+// Settings that cannot be read do not switch the asking off.
+func TestMCPConfirmUnreadableSettingsAsk(t *testing.T) {
+	s := newMCPService(t)
+	if loadMCPPreferences(s.store).Confirm {
+		t.Fatal("on without a record")
+	}
+	if e := s.SetMCPEnabled(true); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.store.db.Exec(`UPDATE objects SET body='{"confirm":1' WHERE kind='preferences' AND id=?`, mcpPrefKey); e != nil {
+		t.Fatal(e)
+	}
+	if p := loadMCPPreferences(s.store); !p.Confirm || p.Enabled {
 		t.Fatalf("%+v", p)
 	}
 }

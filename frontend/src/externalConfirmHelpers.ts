@@ -3,10 +3,14 @@
 
 export type MCPPendingRequest = {
   requestID: string;
+  /** New for every content shown; the answer names it. */
+  rev: string;
   createdAt: string;
   /** One image of an earlier batch is to be generated again. */
   retry: boolean;
-  /** Its result is unknown: it may have been paid for already. */
+  /** That image is paused, not finished. */
+  resume: boolean;
+  /** An earlier attempt at it may have been paid for already. */
   mayChargeTwice: boolean;
   prompts: string[];
   countPerPrompt: number;
@@ -26,9 +30,9 @@ export type MCPPendingRequest = {
   dailyLimit: number;
 };
 
-/** One waiting request; a later one under the same requestID is another. */
+/** One request as shown; the same requestID with other content is another. */
 export function pendingKey(p: MCPPendingRequest): string {
-  return `${p.createdAt} ${p.requestID}`;
+  return p.rev;
 }
 
 /**
@@ -40,6 +44,17 @@ export function wantsDialog(
   putAside: ReadonlySet<string>,
 ): boolean {
   return pending.some((p) => !putAside.has(pendingKey(p)));
+}
+
+/**
+ * The request to show: the oldest that was not put aside, so a new one is never
+ * hidden behind an old one; when all were put aside, the oldest.
+ */
+export function shownRequest(
+  pending: readonly MCPPendingRequest[],
+  putAside: ReadonlySet<string>,
+): MCPPendingRequest | undefined {
+  return pending.find((p) => !putAside.has(pendingKey(p))) ?? pending[0];
 }
 
 /** The dialog waits this long after the last key before it takes the focus. */

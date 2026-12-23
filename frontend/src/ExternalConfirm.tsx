@@ -12,6 +12,7 @@ import { formatNumber, t } from "./i18n";
 import {
   ARM_MS,
   pendingKey,
+  shownRequest,
   typingWait,
   wantsDialog,
   type MCPPendingRequest,
@@ -85,8 +86,9 @@ export function ExternalConfirm({ tooltip }: { tooltip?: boolean }) {
   const [armed, setArmed] = useState("");
   const later = useRef<HTMLButtonElement>(null);
   const lastKeyAt = useRef(0);
+  const pressed = useRef(false);
 
-  const shown = pending[0];
+  const shown = shownRequest(pending, putAside);
   const key = shown ? pendingKey(shown) : "";
   const wanted = wantsDialog(pending, putAside);
   const empty = pending.length === 0;
@@ -95,19 +97,27 @@ export function ExternalConfirm({ tooltip }: { tooltip?: boolean }) {
     const typed = () => {
       lastKeyAt.current = Date.now();
     };
+    const pointer = (e: Event) => {
+      pressed.current = e.type === "pointerdown";
+    };
     const events = ["keydown", "compositionupdate", "input"];
+    const pointers = ["pointerdown", "pointerup", "pointercancel"];
     for (const e of events) window.addEventListener(e, typed, true);
+    for (const e of pointers) window.addEventListener(e, pointer, true);
     return () => {
       for (const e of events) window.removeEventListener(e, typed, true);
+      for (const e of pointers) window.removeEventListener(e, pointer, true);
     };
   }, []);
-  // A new request opens the dialog, but not in the middle of a word.
+  // A new request opens the dialog, but not in the middle of a word or a drag.
   useEffect(() => {
     if (empty) return setOpen(false);
     if (open || !wanted) return;
     let timer: number | undefined;
     const tryOpen = () => {
-      const wait = typingWait(lastKeyAt.current, Date.now(), inTextField());
+      const wait = pressed.current
+        ? 200
+        : typingWait(lastKeyAt.current, Date.now(), inTextField());
       if (wait > 0) timer = window.setTimeout(tryOpen, wait);
       else setOpen(true);
     };
@@ -123,16 +133,32 @@ export function ExternalConfirm({ tooltip }: { tooltip?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [open, key, failure.count]);
 
+  // What was refused then may go through later.
+  const forgetFailure = () =>
+    setFailure((f) => ({ key: "", text: "", count: f.count }));
+  // Esc and the cross put everything aside; the button in the rail brings it back.
   function close() {
     setPutAside(new Set(pending.map(pendingKey)));
+    forgetFailure();
     setOpen(false);
+  }
+  // “Later” is about the one on screen: the next one follows.
+  function decideLater() {
+    const aside = new Set(putAside).add(key);
+    if (!wantsDialog(pending, aside)) return close();
+    setPutAside(aside);
+    forgetFailure();
+  }
+  function reopen() {
+    setPutAside(new Set());
+    setOpen(true);
   }
   async function answer(approve: boolean) {
     if (!shown || busy || armed !== key) return;
     setBusy(true);
     try {
-      await call("AnswerMCPRequest", shown.requestID, approve);
-      setFailure((f) => ({ key: "", text: "", count: f.count }));
+      await call("AnswerMCPRequest", shown.requestID, shown.rev, approve);
+      forgetFailure();
       notification.success({
         message: t(
           approve ? "externalConfirm.sent" : "externalConfirm.declined",
@@ -166,7 +192,7 @@ export function ExternalConfirm({ tooltip }: { tooltip?: boolean }) {
             className="update-badge confirm-badge"
             aria-label={label}
             aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
+            onClick={reopen}
           >
             <AuditOutlined aria-hidden="true" />
             <span className="rail-label">{label}</span>
@@ -185,7 +211,7 @@ export function ExternalConfirm({ tooltip }: { tooltip?: boolean }) {
         afterOpenChange={(now) => now && later.current?.focus()}
         footer={
           shown && [
-            <Button key="later" ref={later} onClick={close}>
+            <Button key="later" ref={later} onClick={decideLater}>
               {t("externalConfirm.later")}
             </Button>,
             <Button key="no" disabled={!ready} onClick={() => answer(false)}>
@@ -268,7 +294,13 @@ function Request({
         </p>
       )}
       <p>
-        {t(p.retry ? "externalConfirm.about.retry" : "externalConfirm.about")}
+        {t(
+          p.resume
+            ? "externalConfirm.about.resume"
+            : p.retry
+              ? "externalConfirm.about.retry"
+              : "externalConfirm.about",
+        )}
       </p>
       {p.mayChargeTwice && (
         <Alert

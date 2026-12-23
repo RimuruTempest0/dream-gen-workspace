@@ -235,14 +235,43 @@ test("two waiting are answered one after another: yes sends once, no sends nothi
   expect((await generate("two", "a lighthouse")).status).toBe(
     "awaiting_confirmation",
   );
-  // A new request brings the dialog back, with the oldest first.
+  // A new request brings the dialog back, and is the one shown: the other was
+  // put aside. The button in the rail starts again with the oldest.
   await expect(dialog()).toBeVisible();
   await expect(dialog()).toContainText(say("waiting", { n: "2" }));
+  await expect(dialog()).toContainText("a lighthouse");
+  await later().click();
+  await closed();
+  await badge(2).click();
   await expect(dialog()).toContainText("a red fox in snow");
-  // A double click answers one request only.
+  await later().click();
+  await expect(dialog()).toContainText("a lighthouse");
+  await later().click();
+  await closed();
+  await badge(2).click();
+  await expect(dialog()).toContainText("a red fox in snow");
+  // A double click answers one request only: the next one's yes is not ready yet.
   await expect(approve(2)).toBeEnabled();
+  await page.evaluate(() => {
+    const w = window as unknown as { early: boolean[] };
+    w.early = [];
+    const seen = new Set<string>();
+    new MutationObserver(() => {
+      const m = document.querySelector(".confirm-modal");
+      const text = m?.querySelector(".confirm-prompts")?.textContent ?? "";
+      const yes = m?.querySelector<HTMLButtonElement>(".ant-btn-primary");
+      if (!text || !yes || seen.has(text)) return;
+      seen.add(text);
+      if (text.includes("a lighthouse")) w.early.push(yes.disabled);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await approve(2).dblclick();
   await expect(dialog()).toContainText("a lighthouse");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { early: boolean[] }).early,
+    ),
+  ).toEqual([true]);
   await expect(dialog()).not.toContainText(say("waiting", { n: "2" }));
   await expect.poll(() => sent.length).toBe(2);
   await expect(later()).toBeFocused();

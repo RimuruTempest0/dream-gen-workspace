@@ -12,7 +12,7 @@ export function AddShopRuleFilesFromPaths(arg1:string,arg2:Array<string>):Promis
 
 export function AgentRuntime():Promise<core.AgentRuntimeInfo>;
 
-export function AnswerMCPRequest(arg1:string,arg2:boolean):Promise<void>;
+export function AnswerMCPRequest(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function Appearance():Promise<string>;
 
