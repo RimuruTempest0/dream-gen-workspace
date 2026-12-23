@@ -3,9 +3,10 @@
 //
 // The real clipboard is never touched (navigator.clipboard is replaced before
 // every page load), the native folder dialog is never opened (ChooseMCPFolder is
-// stubbed) and the only folder allowed is a temporary one made here. The states
-// of the server and the origin of tasks and images are stubbed in the page: they
-// are the server's and the tools' work, tested in Go.
+// stubbed) and the only folder allowed is a temporary one made here. The server
+// is the real one, on a free port (never 47821, which the user's program may
+// hold). A failed start, a used-up day and the origin of tasks and images are
+// stubbed in the page: making them is the server's and the tools' work.
 import {
   test,
   expect,
@@ -100,6 +101,36 @@ function freePort(): Promise<number> {
       s.close(() => resolve(p));
     });
   });
+}
+
+// What Claude Code does first, with the address and token of the command. The
+// HTTP status, or 0 when nothing listens there.
+async function connect(at: number, token: string): Promise<number> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${at}/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+        connection: "close",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "qa", version: "1" },
+        },
+      }),
+    });
+    await res.text();
+    return res.status;
+  } catch {
+    return 0;
+  }
 }
 
 test.beforeAll(async () => {
@@ -201,14 +232,10 @@ test("the switch works from the keyboard and makes a token that stays hidden", a
   await expect(toggle()).toBeFocused();
   const now = await settings();
   expect(now).toMatchObject({ enabled: true, hasToken: true });
-  const states: Record<string, string> = {
-    off: say("state.off"),
-    running: say("state.running"),
-    portInUse: say("state.portInUse"),
-  };
-  await expect(panel().getByRole("status").first()).toHaveText(
-    states[now.state] ?? say("state.error"),
-  );
+  await expect(panel().getByRole("status")).toHaveText(say("state.running"));
+  expect(now.state).toBe("running");
+  await settled();
+  await shot(panel(), "running");
   const token = await go<string>("MCPToken");
   expect(token.length).toBeGreaterThanOrEqual(32);
   await expect(tokenField()).toHaveAttribute("type", "password");
@@ -248,6 +275,8 @@ test("the connect command goes to the clipboard on the click, as one PowerShell 
   await expect.poll(async () => (await copied())[1]).toBe(token);
   // Copying shows nothing.
   await expect(tokenField()).toHaveAttribute("type", "password");
+  // The address and token in the command are the ones that connect.
+  expect(await connect(port, token)).toBe(200);
 });
 
 test("regenerating asks first, says the old token stops working, and replaces it", async () => {
@@ -270,8 +299,11 @@ test("regenerating asks first, says the old token stops working, and replaces it
     .getByRole("button", { name: say("token.regenerate"), exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
-  expect(await go<string>("MCPToken")).not.toBe(before);
+  const after = await go<string>("MCPToken");
+  expect(after).not.toBe(before);
   await expect(tokenField()).toHaveAttribute("type", "password");
+  expect(await connect(port, before)).toBe(401);
+  expect(await connect(port, after)).toBe(200);
 });
 
 test("folders: added through the chooser, listed, removed; a closed chooser adds nothing", async () => {
@@ -345,51 +377,66 @@ test("the limits are checked and saved", async () => {
   await expect(daily).toHaveValue("30");
 });
 
-test("a taken port, a failed start and a used-up day are told in words", async () => {
-  const real = await settings();
-  const stub = (patch: Record<string, unknown>) =>
-    page.evaluate(
-      ({ real, patch }) => {
-        const w = window as unknown as { retried: unknown[] };
-        w.retried = [];
-        const app = window.go!.main!.App as Record<string, unknown>;
-        app.MCPSettings = async () => ({ ...real, ...patch });
-        app.SetMCPEnabled = async (on: boolean) => {
-          w.retried.push(on);
-          return { ...real, ...patch };
-        };
-      },
-      { real, patch },
-    );
-  await stub({ state: "portInUse", usedToday: 30 });
+test("a port another program holds is told with what to do, and 重试 opens it once it is free", async () => {
+  const holder = net.createServer();
+  await new Promise<void>((r) => holder.listen(0, "127.0.0.1", () => r()));
+  const held = (holder.address() as net.AddressInfo).port;
+  const field = panel().getByLabel(say("port.label"));
+  const state = panel().getByRole("status").first();
   const alert = panel().getByRole("alert");
-  await expect(alert).toContainText(
-    say("portInUse.title", { port: String(port) }),
-    { timeout: 10000 },
-  );
-  await expect(alert).toContainText(say("portInUse.body"));
-  await expect(panel()).toContainText(say("state.portInUse"));
-  await expect(panel()).toContainText(say("limits.reached"));
-  await settled();
-  await shot(panel(), "port-in-use");
+  try {
+    await field.fill(String(held));
+    await field.press("Enter");
+    await expect(state).toHaveText(say("state.portInUse"));
+    await expect(alert).toContainText(
+      say("portInUse.title", { port: String(held) }),
+    );
+    await expect(alert).toContainText(say("portInUse.body"));
+    await settled();
+    await shot(panel(), "port-in-use");
+    // Still taken: trying again changes nothing.
+    await alert.getByRole("button", { name: say("retry") }).click();
+    await expect(state).toHaveText(say("state.portInUse"));
+  } finally {
+    await new Promise<void>((r) => holder.close(() => r()));
+  }
   await alert.getByRole("button", { name: say("retry") }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => (window as unknown as { retried: unknown[] }).retried,
-      ),
-    )
-    .toEqual([true]);
-  await stub({ state: "error", error: "QA: cannot listen" });
+  await expect(state).toHaveText(say("state.running"));
+  await expect(alert).toHaveCount(0);
+  const token = await go<string>("MCPToken");
+  expect(await connect(held, token)).toBe(200);
+  // Switched off, nothing listens.
+  await toggle().click();
+  await expect(state).toHaveText(say("state.off"));
+  expect(await connect(held, token)).toBe(0);
+  await toggle().click();
+  await expect(state).toHaveText(say("state.running"));
+  await field.fill(String(port));
+  await field.press("Enter");
+  await expect.poll(() => connect(port, token)).toBe(200);
+});
+
+test("a failed start and a used-up day are told in words", async () => {
+  const real = await settings();
+  await page.evaluate(
+    ({ real }) => {
+      const app = window.go!.main!.App as Record<string, unknown>;
+      app.MCPSettings = async () => ({
+        ...real,
+        state: "error",
+        error: "QA: cannot listen",
+        usedToday: real.dailyLimit,
+      });
+    },
+    { real },
+  );
+  const alert = panel().getByRole("alert");
   await expect(alert).toContainText(say("error.title"), { timeout: 10000 });
   await expect(alert).toContainText("QA: cannot listen");
-  await stub({ state: "running" });
-  await expect(panel()).toContainText(say("state.running"), {
-    timeout: 10000,
-  });
-  await expect(alert).toHaveCount(0);
+  await expect(panel()).toContainText(say("state.error"));
+  await expect(panel()).toContainText(say("limits.reached"));
   await settled();
-  await shot(panel(), "running");
+  await shot(panel(), "failed-and-used-up");
   await open();
 });
 
