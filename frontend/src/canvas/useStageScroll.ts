@@ -4,7 +4,8 @@
 // scroll: every later drag, drop and menu would land off. So the stage keeps no
 // scroll offset, and the view pans by as much instead: what was to be shown is.
 // The browser cannot scroll left or up, so what Tab reaches off those sides is
-// brought in by the view too.
+// brought in by the view too. While the view is gliding, it is left to glide:
+// where it ends was chosen by whoever set it off.
 import {
   useEffect,
   useRef,
@@ -12,22 +13,35 @@ import {
   type RefObject,
 } from "react";
 import type { View } from "./geometry";
+import { useTabbed } from "./useTabbed";
 
 /** Room left between the window edge and what Tab brought in. */
 const EDGE = 8;
+/** What lies on the bottom of the canvas and hides what is under it. */
+const BARS = ".canvas-toolbar, .canvas-zoom, .canvas-minimap";
+
+/** How far the view must move on one axis to bring [from, to] into [min, max]. */
+function by(from: number, to: number, min: number, max: number) {
+  // Longer than the room: its start, unless it fills the room already.
+  if (to - from > max - min) return from <= min && to >= max ? 0 : from - min;
+  return from < min ? from - min : to > max ? to - max : 0;
+}
 
 export function useStageScroll(
   stage: RefObject<HTMLElement | null>,
   view: MutableRefObject<View>,
   moveView: (next: View) => void,
+  isGliding: () => boolean,
 ) {
   const move = useRef(moveView);
   move.current = moveView;
+  const tabbed = useTabbed();
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
     const pan = (x: number, y: number) => {
-      if (!x && !y) return;
+      // (moveView would stop a glide where it is.)
+      if ((!x && !y) || isGliding()) return;
       const v = view.current;
       move.current({ x: v.x - x, y: v.y - y, k: v.k });
     };
@@ -38,38 +52,45 @@ export function useStageScroll(
       el.scrollTop = 0;
       pan(x, y);
     };
-    // The focus was moved by Tab (not by a press: that must not move the view).
-    let tabbed = false;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Tab") tabbed = true;
-    };
-    const press = () => {
-      tabbed = false;
+    // A wheel turn after Tab: the user has looked elsewhere.
+    const wheel = () => {
+      tabbed.current = false;
     };
     const focus = (e: FocusEvent) => {
       back();
+      // Moved here by Tab, not by a press or by the program. One focus a Tab.
+      const byTab = tabbed.current;
+      tabbed.current = false;
       const target = e.target as HTMLElement;
-      // A card has its own rule (focusCard in CanvasEditor).
-      if (!tabbed || target === el || target.dataset.card !== undefined) return;
+      // Only what lies on the layer moves with the view. A card has its own
+      // rule (focusCard in CanvasEditor).
+      if (
+        !byTab ||
+        !target.closest(".canvas-layer") ||
+        target.dataset.card !== undefined
+      )
+        return;
       const s = el.getBoundingClientRect();
       const r = target.getBoundingClientRect();
-      const by = (from: number, to: number, min: number, max: number) =>
-        from < min ? from - min : to > max ? to - max : 0;
+      let bottom = s.bottom;
+      for (const bar of el.querySelectorAll(BARS)) {
+        const b = bar.getBoundingClientRect();
+        if (b.width && b.left < r.right && b.right > r.left)
+          bottom = Math.min(bottom, b.top);
+      }
       pan(
         by(r.left, r.right, s.left + EDGE, s.right - EDGE),
-        by(r.top, r.bottom, s.top + EDGE, s.bottom - EDGE),
+        by(r.top, r.bottom, s.top + EDGE, bottom - EDGE),
       );
     };
     el.addEventListener("scroll", back);
     el.addEventListener("focusin", focus);
-    document.addEventListener("keydown", key, true);
-    document.addEventListener("pointerdown", press, true);
+    el.addEventListener("wheel", wheel, { passive: true });
     back();
     return () => {
       el.removeEventListener("scroll", back);
       el.removeEventListener("focusin", focus);
-      document.removeEventListener("keydown", key, true);
-      document.removeEventListener("pointerdown", press, true);
+      el.removeEventListener("wheel", wheel);
     };
-  }, [stage, view]);
+  }, [stage, view, isGliding, tabbed]);
 }

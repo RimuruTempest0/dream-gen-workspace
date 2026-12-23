@@ -133,19 +133,24 @@ test("the card under the line's end: a taker first, else the top card; a group i
   expect(cardUnder(cards, { x: 500, y: 500 }, () => true)).toBeNull();
 });
 
-test("the handle is not for the pointer on a small card or beside a neighbour", () => {
+test("the handle moves inside beside a neighbour, and is not for the pointer on a small card", () => {
   const at = (id: string, x: number, y: number, w = 200, h = 150) =>
     ({ ...image(id), x, y, w, h }) as CanvasCard;
   const of = (cards: CanvasCard[], k = 1) =>
     cards
-      .filter((c) => c.kind === "image" && handleCramped(c, cards, k))
-      .map((c) => c.id);
+      .filter((c) => c.kind === "image")
+      .map((c) => [c.id, handleCramped(c, cards, k)])
+      .filter(([, how]) => how !== "");
+  const pair = [at("a", 0, 0), at("b", 224, 0)];
   // The canvas's own gap (24) leaves room; 10 does not.
-  expect(of([at("a", 0, 0), at("b", 224, 0)])).toEqual([]);
-  expect(of([at("a", 0, 0), at("b", 210, 0)])).toEqual(["a"]);
-  // Zoomed out the same gap is smaller on screen; then the cards are too.
-  expect(of([at("a", 0, 0), at("b", 224, 0)], 0.5)).toEqual(["a"]);
-  expect(of([at("a", 0, 0)], 0.3)).toEqual(["a"]);
+  expect(of(pair)).toEqual([]);
+  expect(of([at("a", 0, 0), at("b", 210, 0)])).toEqual([["a", "inside"]]);
+  // Zoomed out the same gap is smaller on screen: inside, until the card itself
+  // is too small.
+  expect(of(pair, 0.58)).toEqual([["a", "inside"]]);
+  expect(of([at("a", 0, 0)], 0.3)).toEqual([["a", "off"]]);
+  // A neighbour lying on the right side leaves no room inside either.
+  expect(of([at("a", 0, 0), at("b", 190, 0)])).toEqual([["a", "off"]]);
   // A picture lying on a 文字稿 keeps its handle; a 分组 is background.
   const under = { ...script, x: -50, y: -50, w: 600, h: 500 } as CanvasCard;
   expect(of([under, at("a", 0, 0)])).toEqual([]);

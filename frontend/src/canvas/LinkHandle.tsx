@@ -6,20 +6,23 @@
 // walking the cards is as it was.
 import { Link2 } from "lucide-react";
 import { useI18n } from "../i18n";
+import type { Cramped } from "./connect";
+
+const PLACE = { "": "", inside: " is-inside", off: " is-off" } as const;
 
 export function LinkHandle({
   tab,
   cramped,
 }: {
   tab: number;
-  /** Not for the pointer (crampedHandles): shown to the keyboard only. */
-  cramped?: boolean;
+  /** Where it can be (connect.ts handleCramped). */
+  cramped: Cramped;
 }) {
   const { t } = useI18n();
   return (
     <button
       type="button"
-      className={"canvas-link-handle" + (cramped ? " is-off" : "")}
+      className={"canvas-link-handle" + PLACE[cramped]}
       data-link-handle
       aria-haspopup="menu"
       aria-label={t("canvas.connect.handle")}

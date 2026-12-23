@@ -21,7 +21,7 @@ import {
   scriptSpotAt,
 } from "./addCard";
 import type { CanvasPoint } from "./addCard";
-import { announceAfresh, sourceStanding } from "./connect";
+import { sourceStanding } from "./connect";
 import {
   focusView,
   visibleRect,
@@ -186,8 +186,7 @@ export function useAddCards({
           }),
         });
       else
-        announceAfresh(
-          announce,
+        announce(
           t(
             pairs[0].role === "character"
               ? "canvas.connect.doneCharacter"

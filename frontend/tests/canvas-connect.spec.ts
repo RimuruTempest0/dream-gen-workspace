@@ -284,6 +284,9 @@ test("a full slot refuses in words: by the handle, on blank, by Alt-drop and by 
   expect((await links()).length).toBe(4);
   // From the full shot on to blank canvas: no menu, the reason.
   await drag("h1", await blank(480, 520));
+  // Said before the release, not offered and then refused.
+  await expect(tail()).toHaveText(words);
+  await expect(tail().locator("span")).toHaveClass("is-off");
   await page.mouse.up();
   await expect(menu()).toHaveCount(0);
   expect((await links()).length).toBe(4);
@@ -550,15 +553,22 @@ test("a picture lying on a 文字稿 stays clickable and draggable after the poi
   expect((await stored()).cards.find((c) => c.id === "i1")!.x).toBe(120);
 });
 
-test("the handle is never in a neighbour's way; the keyboard still has it", async () => {
+test("beside a neighbour the handle moves inside; with no room there, the keyboard has it", async () => {
   await reset({ cards: [at("i1", 0, 0), at("i2", 228, 0, 1)] });
   await card("i1").hover({ position: { x: 100, y: 80 } });
-  await expect(handle("i1")).toHaveCSS("pointer-events", "none");
+  await expect(handle("i1")).toHaveCSS("pointer-events", "auto");
+  const own = (await card("i1").boundingBox())!;
+  const h = (await handle("i1").boundingBox())!;
+  expect(h.x + h.width).toBeLessThanOrEqual(own.x + own.width + 0.5);
   // The neighbour's left edge is the neighbour's.
   const n = (await card("i2").boundingBox())!;
   await page.mouse.click(n.x + 3, n.y + n.height / 2);
   await expect(card("i2")).toHaveClass(/is-selected/);
   await expect(menu()).toHaveCount(0);
+  // A neighbour lying over the right side: no room inside either.
+  await reset({ cards: [at("i1", 0, 0), at("i2", 190, 0, 1)] });
+  await card("i1").hover({ position: { x: 100, y: 80 } });
+  await expect(handle("i1")).toHaveCSS("pointer-events", "none");
   await card("i1").click({ position: { x: 100, y: 80 } });
   await stage().focus();
   await handle("i1").focus();
@@ -612,6 +622,66 @@ test("Tab to a handle or a button past the window edge: the view moves, the stag
   await expect(edit).toBeFocused();
   await expect.poll(scrolled).toEqual([0, 0]);
   await inside(edit);
+});
+
+test("the handle lies on no control of a card, at 60%, 70%, 80% and 100%", async () => {
+  const words = "清晨的海边，风很轻。她沿着沙滩慢慢走。".repeat(12);
+  const cardsNow = [
+    { ...script, x: 0, y: 0, text: words },
+    { ...shotCard, x: 420, y: 0, visual: words, narration: words },
+    at("i1", 800, 0),
+  ];
+  for (const k of [0.6, 0.7, 0.8, 1]) {
+    await reset({ k, cards: cardsNow });
+    for (const id of ["s1", "h1", "i1"]) {
+      await page.mouse.move(2, 2);
+      await card(id).hover({ position: { x: 8, y: 8 } });
+      await expect(handle(id)).toHaveCSS("opacity", "1");
+      const hit = await card(id).evaluate((el) => {
+        const own = el.querySelector("[data-link-handle]")!;
+        const h = own.getBoundingClientRect();
+        return [
+          ...el.querySelectorAll(
+            "button, textarea, input, select, a[href], .doc-body",
+          ),
+        ]
+          .filter((c) => {
+            if (c === own) return false;
+            const r = c.getBoundingClientRect();
+            return (
+              r.width > 0 &&
+              Math.min(r.right, h.right) - Math.max(r.left, h.left) > 0.5 &&
+              Math.min(r.bottom, h.bottom) - Math.max(r.top, h.top) > 0.5
+            );
+          })
+          .map((c) => c.className || c.tagName);
+      });
+      expect(hit, `${id} at ${k}`).toEqual([]);
+      await shot(`handle-${id}-${k * 100}.png`);
+    }
+  }
+});
+
+test("Tab and Enter for a new card outside the window: the whole card is glided to", async () => {
+  await reset({ cards: [{ ...script, x: 0, y: 200, h: 500 }] });
+  const add = page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: /添加文字稿/ });
+  await add.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(add).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(cards()).toHaveCount(2);
+  const fresh = page.locator(".canvas-card.is-script").last();
+  await expect
+    .poll(async () => {
+      const s = (await stage().boundingBox())!;
+      const b = (await fresh.boundingBox())!;
+      return b.y >= s.y && b.y + b.height <= s.y + s.height;
+    })
+    .toBe(true);
+  await expect(fresh.locator("textarea")).toBeFocused();
 });
 
 test("the same result twice is announced twice", async () => {

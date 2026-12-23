@@ -116,6 +116,7 @@ import { useCanvasMenu } from "../canvas/useCanvasMenu";
 import { useCanvasConnect, type ConnectApi } from "../canvas/useCanvasConnect";
 import { handleCramped } from "../canvas/connect";
 import { useStageScroll } from "../canvas/useStageScroll";
+import { useAnnouncer } from "../canvas/useAnnouncer";
 import { same } from "../canvas/sameSet";
 import { useCanvasPointer } from "../canvas/useCanvasPointer";
 import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
@@ -680,7 +681,8 @@ function Editor({
   const appliedSplits = useRef(new Set<string>());
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
   const toDismiss = useRef(new Set<string>());
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setWords] = useState("");
+  const { say: setAnnouncement, again: sayAgain } = useAnnouncer(setWords);
   // 一键做成视频 (0.9.15): what the split result handler tells the driver.
   const autoRef = useRef<AutopilotApi | null>(null);
   // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
@@ -842,7 +844,7 @@ function Editor({
   // A pinch, a slide, a drag and every other move go through moveView, which
   // stops the glide where it is. A glide frame only moves the layer; the view
   // state and the saved view follow, and the image sizes after the zoom rests.
-  const { glideTo, moveView, stopGlide, glideBase } = useZoomGlide({
+  const { glideTo, moveView, stopGlide, glideBase, isGliding } = useZoomGlide({
     view,
     layer,
     stage,
@@ -1010,7 +1012,7 @@ function Editor({
     openGenerate,
     warnCardsMax,
   } = useAddCards({
-    announce: setAnnouncement,
+    announce: sayAgain,
     splits: splitsRef,
     hist,
     view,
@@ -2989,7 +2991,7 @@ function Editor({
     openMenu: useCallback((el: Element) => menuKey.current(el), []),
   });
 
-  useStageScroll(stage, view, moveView);
+  useStageScroll(stage, view, moveView, isGliding);
 
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
   const {
@@ -3057,7 +3059,7 @@ function Editor({
     blocked: () =>
       tour !== null || opening.current || hasOpenCanvasModal(live.current),
     change,
-    announce: setAnnouncement,
+    announce: sayAgain,
     notification,
     openAdd: menu.openAdd,
   });
@@ -3421,8 +3423,6 @@ function Editor({
           // keyboard's: the others have no handle at all.
           hoverId === c.id || (selected.has(c.id) ? single : c.id === tabId)
             ? handleCramped(c, cards, shown.k)
-              ? "cramped"
-              : "shown"
             : undefined
         }
         tabbable={c.id === tabId}

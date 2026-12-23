@@ -18,7 +18,12 @@ export async function panTo(target: Locator) {
   await expect
     .poll(async () => {
       const now = (await target.boundingBox())!;
-      return now.x >= stage.x && now.y >= stage.y;
+      return (
+        now.x >= stage.x &&
+        now.y >= stage.y &&
+        now.x + now.width <= stage.x + stage.width &&
+        now.y + now.height <= stage.y + stage.height
+      );
     })
     .toBe(true);
 }

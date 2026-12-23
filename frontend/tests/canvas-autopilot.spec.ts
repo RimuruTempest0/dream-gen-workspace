@@ -793,6 +793,25 @@ test("the keyboard reaches the button, 停下 and 继续, Enter presses them, an
   await expect(dialog()).toBeHidden();
   // The button that was pressed is gone: the keyboard is on 停下 without a search for it.
   await expect(stop()).toBeFocused();
+  // The user looks elsewhere: a focus the program puts back (as after a dialog
+  // closes) does not take the view there again, though Tab was used before.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(stop()).toBeFocused();
+  const stageBox = (await page.locator(".canvas-stage").boundingBox())!;
+  const at = async () => (await scriptCard().boundingBox())!.x;
+  const was = await at();
+  await stop().evaluate((el) => el.blur());
+  await page.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + 60);
+  await page.mouse.wheel(700, 0);
+  await expect.poll(at).toBeLessThan(was - 600);
+  const away = await at();
+  await stop().evaluate((el) => el.focus({ preventScroll: true }));
+  await page.waitForTimeout(300);
+  expect(await at()).toBeCloseTo(away, 0);
+  await page.mouse.wheel(-700, 0);
+  await expect.poll(at).toBeGreaterThan(was - 1);
+  await stop().focus();
   await page.keyboard.press("Enter");
   await expect(resume()).toBeVisible();
   await expect(resume()).toBeFocused();

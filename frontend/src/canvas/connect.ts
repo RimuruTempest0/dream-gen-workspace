@@ -123,47 +123,45 @@ const HANDLE_ROOM = 60;
 const HANDLE = 28;
 
 /**
- * This card's handle is not for the pointer at this zoom: the card is too small
- * on screen, or the handle would lie over a card beside it and take its clicks.
- * The keyboard still has it. A card that holds the whole of this one (it lies
- * on it) is its background, not a neighbour; so is a 分组.
+ * "": the handle is in its place, half over the card's right edge. "inside": a
+ * card beside this one is in the way, so it sits wholly inside. "off": not for
+ * the pointer (the keyboard still has it).
+ */
+export type Cramped = "" | "inside" | "off";
+
+/**
+ * Where this card's handle can be at this zoom without lying over another card
+ * and taking its clicks. A card too small on screen has none. A card that holds
+ * the whole of this one (it lies on it) is its background, not a neighbour; so
+ * is a 分组.
  */
 export function handleCramped(
   card: CanvasCard,
   cards: ReadonlyArray<CanvasCard>,
   k: number,
-): boolean {
-  if (card.w * k < HANDLE_ROOM || card.h * k < HANDLE_ROOM) return true;
-  const half = HANDLE / 2 / k;
+): Cramped {
+  if (card.w * k < HANDLE_ROOM || card.h * k < HANDLE_ROOM) return "off";
+  const size = HANDLE / k;
   const x = card.x + card.w;
   const y = card.y + card.h / 2;
-  return cards.some(
-    (o) =>
-      o.id !== card.id &&
-      o.kind !== "group" &&
-      o.x < x + half &&
-      o.x + o.w > x - half &&
-      o.y < y + half &&
-      o.y + o.h > y - half &&
-      !(
-        o.x <= card.x &&
-        o.y <= card.y &&
-        o.x + o.w >= x &&
-        o.y + o.h >= card.y + card.h
-      ),
-  );
-}
-
-/**
- * Says it in a live region even when the words are the ones already there: the
- * region is emptied first.
- */
-export function announceAfresh(
-  announce: (words: string) => void,
-  words: string,
-) {
-  announce("");
-  window.setTimeout(() => announce(words), 100);
+  const covers = (left: number) =>
+    cards.some(
+      (o) =>
+        o.id !== card.id &&
+        o.kind !== "group" &&
+        o.x < left + size &&
+        o.x + o.w > left &&
+        o.y < y + size / 2 &&
+        o.y + o.h > y - size / 2 &&
+        !(
+          o.x <= card.x &&
+          o.y <= card.y &&
+          o.x + o.w >= x &&
+          o.y + o.h >= card.y + card.h
+        ),
+    );
+  if (!covers(x - size / 2)) return "";
+  return covers(x - size) ? "off" : "inside";
 }
 
 /**

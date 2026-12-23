@@ -3339,7 +3339,7 @@
 
 /* ---- linking by the handle (0.9.16; canvas/useCanvasConnect.tsx) ---- */
 /* Half over the middle of the card's right edge, clear of the four resize
-   corners; 28 px on screen at any zoom (connect.ts crampedHandles). */
+   corners; 28 px on screen at any zoom (connect.ts handleCramped). */
 .canvas-link-handle {
   position: absolute;
   z-index: 3;
@@ -3371,7 +3371,22 @@
   opacity: 1;
   pointer-events: auto;
 }
-/* Too small a card, or a neighbour in the way: for the keyboard only. */
+/* On a text card the half inside stops where the card's padding does (12 units
+   of the card's own), so a press on a text box or its scrollbar is the box's.
+   (A face has no controls: a full round there.) */
+.canvas-card.is-doc:not(.is-face) > .canvas-link-handle {
+  --in: min(14px / var(--k), 12px * var(--s));
+  left: calc(100% - var(--in));
+  width: calc(14px / var(--k) + var(--in));
+}
+/* A card beside it is in the way: wholly inside this one. */
+.canvas-card > .canvas-link-handle.is-inside {
+  left: calc(100% - 28px / var(--k));
+}
+/* Too small a card, or no room for it: for the keyboard only. So too where
+   "inside" would lie on the controls of a text card in full. */
+.canvas-card.is-doc:not(.is-face)
+  > .canvas-link-handle.is-inside:not(:focus-visible),
 .canvas-card > .canvas-link-handle.is-off:not(:focus-visible) {
   opacity: 0;
   pointer-events: none;

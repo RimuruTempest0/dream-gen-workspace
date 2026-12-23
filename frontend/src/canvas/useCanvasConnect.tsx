@@ -15,7 +15,6 @@ import type { CanvasCard } from "../api";
 import { useI18n } from "../i18n";
 import type { CanvasPoint } from "./addCard";
 import {
-  announceAfresh,
   canLinkFrom,
   cardUnder,
   closedSlot,
@@ -137,8 +136,7 @@ export function useCanvasConnect({
     const v = judgeLink(d, a, b, splitting);
     if (!v.ok) return tell(v);
     change(linkByDrop(d, cardOf(a)!, cardOf(b)!));
-    announceAfresh(
-      announce,
+    announce(
       t(
         v.role === "character"
           ? "canvas.connect.doneCharacter"
@@ -270,7 +268,13 @@ export function useCanvasConnect({
 
   // The words by the pointer: what letting go here does, or why nothing.
   const say = (d: Drawn) => {
-    if (d.blank) return { words: t("canvas.connect.dropNew"), off: false };
+    if (d.blank) {
+      const card = doc.cards.find((c) => c.id === d.source);
+      const closed = card && closedSlot(doc, card, splitting);
+      return closed
+        ? { words: words(closed), off: true }
+        : { words: t("canvas.connect.dropNew"), off: false };
+    }
     if (!d.over) return null;
     const v = judgeLink(doc, d.source, d.over, splitting);
     if (!v.ok) return { words: words(v), off: true };
