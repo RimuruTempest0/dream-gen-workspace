@@ -22,6 +22,10 @@ export function AgentRuntime() {
   return window['go']['main']['App']['AgentRuntime']();
 }
 
+export function AnswerMCPRequest(arg1, arg2) {
+  return window['go']['main']['App']['AnswerMCPRequest'](arg1, arg2);
+}
+
 export function Appearance() {
   return window['go']['main']['App']['Appearance']();
 }
@@ -430,6 +434,10 @@ export function ListTemplates() {
   return window['go']['main']['App']['ListTemplates']();
 }
 
+export function MCPPending() {
+  return window['go']['main']['App']['MCPPending']();
+}
+
 export function MCPSettings() {
   return window['go']['main']['App']['MCPSettings']();
 }
@@ -620,6 +628,10 @@ export function SetImageConcurrency(arg1) {
 
 export function SetInterfaceLanguage(arg1) {
   return window['go']['main']['App']['SetInterfaceLanguage'](arg1);
+}
+
+export function SetMCPConfirm(arg1) {
+  return window['go']['main']['App']['SetMCPConfirm'](arg1);
 }
 
 export function SetMCPEnabled(arg1) {
