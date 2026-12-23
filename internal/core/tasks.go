@@ -308,7 +308,11 @@ func (s *Service) Retry(id string) (string, error) {
 	if t.MoodChoice != nil {
 		return s.retryMoodLocked(t)
 	}
-	return s.submit(GenerateInput{RequestID: NewID(), ConnectionID: t.Connection.ID, Model: t.Model, Prompts: []string{t.Prompt}, Count: 1, References: t.References, Size: t.Size, Quality: t.Quality, ProjectID: t.ProjectID, origin: originOnRetry(t)})
+	in := GenerateInput{RequestID: NewID(), ConnectionID: t.Connection.ID, Model: t.Model, Prompts: []string{t.Prompt}, Count: 1, References: t.References, Size: t.Size, Quality: t.Quality, ProjectID: t.ProjectID, origin: originOnRetry(t)}
+	if in.origin == originMCP {
+		in.records = s.mcpUserRetryLocked(t)
+	}
+	return s.submit(in)
 }
 func (s *Service) RetryDownload(id string) error {
 	s.mu.Lock()
@@ -399,8 +403,9 @@ func (s *Service) retryAgentLocked(t Task, trigger string) error {
 
 // queueAttemptLocked queues a new attempt of t in the same batch on connection c.
 // autoRetryOf marks an automatic re-generation after a relay timeout; trigger
-// records who started the attempt.
-func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger string) (Task, error) {
+// records who started the attempt. mark sets further fields before the attempt is
+// saved, so that they are in the same commit.
+func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger string, mark ...func(*Task)) (Task, error) {
 	if normalizeConnection(c).Kind != "image" {
 		return Task{}, s.fail("task.chooseImageService")
 	}
@@ -426,6 +431,9 @@ func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger 
 		return Task{}, e
 	}
 	t.Trial = s.trialLocked()
+	for _, set := range mark {
+		set(&t)
+	}
 	_, e := s.store.Submit(NewID(), t.BatchID, []Task{t})
 	return t, e
 }
