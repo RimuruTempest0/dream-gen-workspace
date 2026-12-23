@@ -125,3 +125,38 @@ func TestMCPStopDoesNotWaitForASilentConnection(t *testing.T) {
 		t.Fatalf("Stop took %v", took)
 	}
 }
+
+// A page that shows the token learns that it was replaced, and learns nothing else.
+func TestMCPTokenRevChangesWithTheToken(t *testing.T) {
+	s := newMCPService(t)
+	rev := func() string {
+		v, e := s.MCPSettings()
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v.TokenRev
+	}
+	if rev() != "" {
+		t.Fatal("no token yet, but a revision")
+	}
+	if e := s.SetMCPEnabled(true); e != nil {
+		t.Fatal(e)
+	}
+	first := rev()
+	if e := s.SetMCPLimits(3, 9); e != nil {
+		t.Fatal(e)
+	}
+	if first == "" || rev() != first {
+		t.Fatalf("revision %q then %q for the same token", first, rev())
+	}
+	token, e := s.MCPToken()
+	if e != nil || strings.Contains(token, first) || strings.Contains(s.mcpPreferencesLocked().TokenRef, first) {
+		t.Fatal("the revision is part of the token or of its reference", e)
+	}
+	if e := s.RegenerateMCPToken(); e != nil {
+		t.Fatal(e)
+	}
+	if rev() == first {
+		t.Fatal("a new token, the old revision")
+	}
+}

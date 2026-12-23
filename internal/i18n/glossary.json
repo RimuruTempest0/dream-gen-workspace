@@ -35,7 +35,9 @@
     { "zh-CN": "画风预设", "en": "picture style presets", "vi": "phong cách tranh có sẵn", "ja": "画風プリセット", "ko": "화풍 프리셋", "note": "The six picture styles the button 选画风 (en 'Pick a style') puts into 人物与画风. The customer sees the button and the six names, not this word, so the manuals use it once and then use the button's own name." },
     { "zh-CN": "简略卡面", "en": "simple card face", "vi": "mặt thẻ rút gọn", "ja": "簡略表示", "ko": "간략 표시", "note": "What a text, shot, final video or group card shows when the canvas is zoomed out below about 69%. A word for the manuals only: the interface has no name for it, only the hint 'Double-click or press Enter to zoom in'." },
     { "zh-CN": "整理画布", "en": "Tidy canvas", "vi": "Sắp xếp canvas", "ja": "キャンバスを整理", "ko": "캔버스 정리", "note": "The toolbar button that lays out all cards in one undo step." },
-    { "zh-CN": "看大图", "en": "View large", "vi": "Xem ảnh lớn", "ja": "大きく表示", "ko": "크게 보기", "note": "Opens an image card's or a shot candidate's picture in the large viewer." }
+    { "zh-CN": "看大图", "en": "View large", "vi": "Xem ảnh lớn", "ja": "大きく表示", "ko": "크게 보기", "note": "Opens an image card's or a shot candidate's picture in the large viewer." },
+    { "zh-CN": "外部工具", "en": "external tool", "vi": "công cụ bên ngoài", "ja": "外部ツール", "ko": "외부 도구", "note": "Another program on this computer (for example Claude Code) that makes images through this one; also the tag on what it made." },
+    { "zh-CN": "访问令牌", "en": "access token", "vi": "mã truy cập", "ja": "アクセストークン", "ko": "액세스 토큰", "note": "The secret an external tool sends with every request. Never the word for a service's API Key." }
   ],
   "avoid": [
     { "term": "AI 模型", "use": "语言模型" },

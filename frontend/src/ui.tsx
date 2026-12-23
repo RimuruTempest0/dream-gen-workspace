@@ -228,7 +228,8 @@ export function useActions() {
   const feedbackKey = useRef("action-" + crypto.randomUUID());
   async function run<T>(
     fn: () => Promise<T>,
-    success?: string,
+    // As a function: what to say may depend on the outcome (nothing: undefined).
+    success?: string | ((out: T) => string | undefined),
   ): Promise<T | undefined> {
     if (working.current) return undefined;
     working.current = true;
@@ -238,7 +239,8 @@ export function useActions() {
       markModelListsStale(qc);
       await qc.invalidateQueries(notImages);
       notification.destroy(feedbackKey.current);
-      if (success) notification.success({ message: success });
+      const said = typeof success === "function" ? success(out) : success;
+      if (said) notification.success({ message: said });
       return out;
     } catch (e) {
       notification.error({
