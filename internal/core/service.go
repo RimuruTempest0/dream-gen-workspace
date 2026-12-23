@@ -90,6 +90,9 @@ type Service struct {
 	videoWorkers sync.WaitGroup
 	videoDone    chan struct{}
 	videoStarted bool
+	// mcpWaiting is what external tools asked for and the user has not answered
+	// yet (mcp_confirm.go); guarded by mu.
+	mcpWaiting []*mcpHeld
 	// film is the film being made and its progress (film.go).
 	film filmQueue
 }

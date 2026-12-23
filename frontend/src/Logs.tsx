@@ -36,6 +36,7 @@ const sources: Record<string, MessageKey> = {
   agent: "logs.source.agent",
   image: "logs.source.image",
   video: "logs.source.video",
+  mcp: "logs.source.mcp",
 };
 const levelName = (v: string) => (levels[v] ? t(levels[v]) : v);
 const sourceName = (v: string) => (sources[v] ? t(sources[v]) : v);

@@ -639,6 +639,7 @@ export namespace core {
 	    width: number;
 	    height: number;
 	    hidden: boolean;
+	    origin?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Asset(source);
@@ -657,6 +658,7 @@ export namespace core {
 	        this.width = source["width"];
 	        this.height = source["height"];
 	        this.hidden = source["hidden"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class AssetPage {
@@ -2469,6 +2471,90 @@ export namespace core {
 		    }
 		    return a;
 		}
+	}
+	export class MCPPendingRequest {
+	    requestID: string;
+	    rev: string;
+	    createdAt: string;
+	    resume: boolean;
+	    retry: boolean;
+	    mayChargeTwice: boolean;
+	    prompts: string[];
+	    countPerPrompt: number;
+	    images: number;
+	    serviceName: string;
+	    model: string;
+	    size: string;
+	    quality: string;
+	    referenceIDs: string[];
+	    projectName: string;
+	    secondsPerImage?: number;
+	    cost?: number;
+	    costUnit: string;
+	    usedToday: number;
+	    dailyLimit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPPendingRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.rev = source["rev"];
+	        this.createdAt = source["createdAt"];
+	        this.resume = source["resume"];
+	        this.retry = source["retry"];
+	        this.mayChargeTwice = source["mayChargeTwice"];
+	        this.prompts = source["prompts"];
+	        this.countPerPrompt = source["countPerPrompt"];
+	        this.images = source["images"];
+	        this.serviceName = source["serviceName"];
+	        this.model = source["model"];
+	        this.size = source["size"];
+	        this.quality = source["quality"];
+	        this.referenceIDs = source["referenceIDs"];
+	        this.projectName = source["projectName"];
+	        this.secondsPerImage = source["secondsPerImage"];
+	        this.cost = source["cost"];
+	        this.costUnit = source["costUnit"];
+	        this.usedToday = source["usedToday"];
+	        this.dailyLimit = source["dailyLimit"];
+	    }
+	}
+	export class MCPSettings {
+	    available: boolean;
+	    enabled: boolean;
+	    state: string;
+	    error?: string;
+	    port: number;
+	    hasToken: boolean;
+	    tokenRev: string;
+	    folders: string[];
+	    maxImagesPerRequest: number;
+	    dailyLimit: number;
+	    usedToday: number;
+	    confirm: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.enabled = source["enabled"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.port = source["port"];
+	        this.hasToken = source["hasToken"];
+	        this.tokenRev = source["tokenRev"];
+	        this.folders = source["folders"];
+	        this.maxImagesPerRequest = source["maxImagesPerRequest"];
+	        this.dailyLimit = source["dailyLimit"];
+	        this.usedToday = source["usedToday"];
+	        this.confirm = source["confirm"];
+	    }
 	}
 	export class MonitorQuery {
 	    days: number;

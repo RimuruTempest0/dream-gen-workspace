@@ -185,7 +185,10 @@ func (s *Store) Delete(kind, id string) error {
 	_, e := s.db.Exec(`DELETE FROM objects WHERE kind=? AND id=?`, kind, id)
 	return e
 }
-func (s *Store) Submit(id, batch string, tasks []Task) (string, error) {
+
+// Submit saves a new batch once per submission id: a repeated id returns the first
+// batch and saves nothing. records are saved in the same transaction.
+func (s *Store) Submit(id, batch string, tasks []Task, records ...storeRecord) (string, error) {
 	tx, e := s.db.Begin()
 	if e != nil {
 		return "", e
@@ -205,6 +208,15 @@ func (s *Store) Submit(id, batch string, tasks []Task) (string, error) {
 			return "", e
 		}
 		if _, e = tx.Exec(`INSERT INTO objects(kind,id,body,created) VALUES('task',?,?,?)`, t.ID, string(b), t.CreatedAt); e != nil {
+			return "", e
+		}
+	}
+	for _, r := range records {
+		b, e := json.Marshal(r.value)
+		if e != nil {
+			return "", e
+		}
+		if _, e = tx.Exec(`INSERT INTO objects(kind,id,body,created) VALUES(?,?,?,?)`, r.kind, r.id, string(b), Now()); e != nil {
 			return "", e
 		}
 	}

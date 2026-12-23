@@ -4,11 +4,15 @@ import {core} from '../models';
 
 export function Activate(arg1:string):Promise<core.LicenseStatus>;
 
+export function AddMCPFolder(arg1:string):Promise<core.MCPSettings>;
+
 export function AddShopRuleFiles(arg1:string):Promise<core.ShopRule>;
 
 export function AddShopRuleFilesFromPaths(arg1:string,arg2:Array<string>):Promise<core.ShopRule>;
 
 export function AgentRuntime():Promise<core.AgentRuntimeInfo>;
+
+export function AnswerMCPRequest(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function Appearance():Promise<string>;
 
@@ -61,6 +65,8 @@ export function ChooseDiagnosticsPath():Promise<string>;
 export function ChooseExportPath(arg1:string):Promise<string>;
 
 export function ChooseFeedbackPath():Promise<string>;
+
+export function ChooseMCPFolder():Promise<string>;
 
 export function ChooseMusicFile():Promise<string>;
 
@@ -212,6 +218,12 @@ export function ListTasks(arg1:string,arg2:number,arg3:number):Promise<core.Page
 
 export function ListTemplates():Promise<Array<core.Template>>;
 
+export function MCPPending():Promise<Array<core.MCPPendingRequest>>;
+
+export function MCPSettings():Promise<core.MCPSettings>;
+
+export function MCPToken():Promise<string>;
+
 export function MarkOnboardingTip(arg1:string):Promise<core.OnboardingState>;
 
 export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
@@ -239,6 +251,10 @@ export function RecordOnboardingDone():Promise<core.OnboardingState>;
 export function RecordOnboardingStart():Promise<core.OnboardingState>;
 
 export function RefineAgentImage(arg1:core.RefineInput):Promise<string>;
+
+export function RegenerateMCPToken():Promise<core.MCPSettings>;
+
+export function RemoveMCPFolder(arg1:string):Promise<core.MCPSettings>;
 
 export function RemoveShopRuleFile(arg1:string,arg2:string):Promise<core.ShopRule>;
 
@@ -299,6 +315,14 @@ export function SetGuideMode(arg1:boolean):Promise<void>;
 export function SetImageConcurrency(arg1:number):Promise<void>;
 
 export function SetInterfaceLanguage(arg1:string):Promise<void>;
+
+export function SetMCPConfirm(arg1:boolean):Promise<core.MCPSettings>;
+
+export function SetMCPEnabled(arg1:boolean):Promise<core.MCPSettings>;
+
+export function SetMCPLimits(arg1:number,arg2:number):Promise<core.MCPSettings>;
+
+export function SetMCPPort(arg1:number):Promise<core.MCPSettings>;
 
 export function SetOnboardingEnabled(arg1:boolean):Promise<core.OnboardingState>;
 

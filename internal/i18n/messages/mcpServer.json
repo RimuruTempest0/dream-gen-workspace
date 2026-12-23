@@ -1,0 +1,42 @@
+{
+  "zh-CN": {
+    "mcpServer.noImageService": "没有可用的图片模型，请先在软件里添加图片模型并填写 Key",
+    "mcpServer.portInUse": "端口 {port} 已被占用或被系统保留。请换一个端口，或关闭占用它的程序后重新打开开关",
+    "mcpServer.listenFailed": "端口 {port} 打不开：{error}",
+    "mcpServer.toolCrashed": "这个工具执行时出错了",
+    "mcpServer.log.call": "外部工具调用 {tool}：{result}，用时 {ms} 毫秒",
+    "mcpServer.log.batch": "批次 {batch}"
+  },
+  "en": {
+    "mcpServer.noImageService": "No image model is ready. Add an image model and its key in the app first",
+    "mcpServer.portInUse": "Port {port} is taken or reserved by the system. Choose another port, or close the program using it and turn the switch on again",
+    "mcpServer.listenFailed": "Port {port} cannot be opened: {error}",
+    "mcpServer.toolCrashed": "This tool failed while running",
+    "mcpServer.log.call": "External tool call {tool}: {result}, {ms} ms",
+    "mcpServer.log.batch": "batch {batch}"
+  },
+  "vi": {
+    "mcpServer.noImageService": "Chưa có mô hình ảnh dùng được. Hãy thêm mô hình ảnh và Key trong ứng dụng trước",
+    "mcpServer.portInUse": "Cổng {port} đã bị chiếm hoặc được hệ thống giữ lại. Hãy chọn cổng khác, hoặc đóng chương trình đang dùng cổng này rồi bật lại công tắc",
+    "mcpServer.listenFailed": "Không mở được cổng {port}: {error}",
+    "mcpServer.toolCrashed": "Công cụ này gặp lỗi khi chạy",
+    "mcpServer.log.call": "Công cụ bên ngoài gọi {tool}: {result}, {ms} ms",
+    "mcpServer.log.batch": "lô {batch}"
+  },
+  "ja": {
+    "mcpServer.noImageService": "使える画像モデルがありません。先にアプリで画像モデルを追加し、Key を入力してください",
+    "mcpServer.portInUse": "ポート {port} は使用中か、システムに予約されています。別のポートにするか、使用中のプログラムを閉じてからスイッチを入れ直してください",
+    "mcpServer.listenFailed": "ポート {port} を開けません：{error}",
+    "mcpServer.toolCrashed": "このツールの実行中にエラーが発生しました",
+    "mcpServer.log.call": "外部ツールの呼び出し {tool}：{result}、{ms} ミリ秒",
+    "mcpServer.log.batch": "バッチ {batch}"
+  },
+  "ko": {
+    "mcpServer.noImageService": "사용할 수 있는 이미지 모델이 없습니다. 먼저 앱에서 이미지 모델을 추가하고 Key를 입력하세요",
+    "mcpServer.portInUse": "포트 {port}이(가) 사용 중이거나 시스템에서 예약되어 있습니다. 다른 포트를 고르거나, 사용 중인 프로그램을 닫은 뒤 스위치를 다시 켜세요",
+    "mcpServer.listenFailed": "포트 {port}을(를) 열 수 없습니다: {error}",
+    "mcpServer.toolCrashed": "이 도구를 실행하는 중 오류가 발생했습니다",
+    "mcpServer.log.call": "외부 도구 호출 {tool}: {result}, {ms}밀리초",
+    "mcpServer.log.batch": "배치 {batch}"
+  }
+}

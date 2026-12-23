@@ -6,6 +6,10 @@ export function Activate(arg1) {
   return window['go']['main']['App']['Activate'](arg1);
 }
 
+export function AddMCPFolder(arg1) {
+  return window['go']['main']['App']['AddMCPFolder'](arg1);
+}
+
 export function AddShopRuleFiles(arg1) {
   return window['go']['main']['App']['AddShopRuleFiles'](arg1);
 }
@@ -16,6 +20,10 @@ export function AddShopRuleFilesFromPaths(arg1, arg2) {
 
 export function AgentRuntime() {
   return window['go']['main']['App']['AgentRuntime']();
+}
+
+export function AnswerMCPRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AnswerMCPRequest'](arg1, arg2, arg3);
 }
 
 export function Appearance() {
@@ -120,6 +128,10 @@ export function ChooseExportPath(arg1) {
 
 export function ChooseFeedbackPath() {
   return window['go']['main']['App']['ChooseFeedbackPath']();
+}
+
+export function ChooseMCPFolder() {
+  return window['go']['main']['App']['ChooseMCPFolder']();
 }
 
 export function ChooseMusicFile() {
@@ -422,6 +434,18 @@ export function ListTemplates() {
   return window['go']['main']['App']['ListTemplates']();
 }
 
+export function MCPPending() {
+  return window['go']['main']['App']['MCPPending']();
+}
+
+export function MCPSettings() {
+  return window['go']['main']['App']['MCPSettings']();
+}
+
+export function MCPToken() {
+  return window['go']['main']['App']['MCPToken']();
+}
+
 export function MarkOnboardingTip(arg1) {
   return window['go']['main']['App']['MarkOnboardingTip'](arg1);
 }
@@ -476,6 +500,14 @@ export function RecordOnboardingStart() {
 
 export function RefineAgentImage(arg1) {
   return window['go']['main']['App']['RefineAgentImage'](arg1);
+}
+
+export function RegenerateMCPToken() {
+  return window['go']['main']['App']['RegenerateMCPToken']();
+}
+
+export function RemoveMCPFolder(arg1) {
+  return window['go']['main']['App']['RemoveMCPFolder'](arg1);
 }
 
 export function RemoveShopRuleFile(arg1, arg2) {
@@ -596,6 +628,22 @@ export function SetImageConcurrency(arg1) {
 
 export function SetInterfaceLanguage(arg1) {
   return window['go']['main']['App']['SetInterfaceLanguage'](arg1);
+}
+
+export function SetMCPConfirm(arg1) {
+  return window['go']['main']['App']['SetMCPConfirm'](arg1);
+}
+
+export function SetMCPEnabled(arg1) {
+  return window['go']['main']['App']['SetMCPEnabled'](arg1);
+}
+
+export function SetMCPLimits(arg1, arg2) {
+  return window['go']['main']['App']['SetMCPLimits'](arg1, arg2);
+}
+
+export function SetMCPPort(arg1) {
+  return window['go']['main']['App']['SetMCPPort'](arg1);
 }
 
 export function SetOnboardingEnabled(arg1) {

@@ -42,12 +42,12 @@ func (s *Service) policyRetryLocked(t *Task) string {
 	if s.store.Get("connection", t.Connection.ID, &live) != nil {
 		return s.taskMsg(*t, "generation.retry.serviceDeleted")
 	}
-	next, e := s.queueAttemptLocked(*t, normalizeConnection(live), "", triggerAutoResend)
+	// One commit: were the app to exit between two, a paid resend would be queued
+	// that nothing connects to the refused image.
+	next, e := s.queueAttemptLocked(*t, normalizeConnection(live), "", triggerAutoResend, func(next *Task) {
+		next.PolicyRetryOf, next.PolicyStep, next.Rewording = t.ID, t.PolicyStep+1, reword
+	})
 	if e != nil {
-		return s.taskMsg(*t, "generation.policy.notQueued", "error", e.Error())
-	}
-	next.PolicyRetryOf, next.PolicyStep, next.Rewording = t.ID, t.PolicyStep+1, reword
-	if e = s.store.Put("task", next.ID, next); e != nil {
 		return s.taskMsg(*t, "generation.policy.notQueued", "error", e.Error())
 	}
 	t.PolicyRetriedAs = next.ID

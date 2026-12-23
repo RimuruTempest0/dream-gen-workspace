@@ -23,6 +23,8 @@ type App struct {
 	canvas canvasGate
 	// quitHook replaces runtime.Quit in desktop QA, which must not end the program.
 	quitHook func()
+	// mcp is the 外部工具连接 (app_mcp.go).
+	mcp *core.MCPServer
 }
 
 // msg is a backend message in the current interface language.
@@ -33,8 +35,12 @@ func (a *App) msg(key string, args ...any) string {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.service.Start(func() { runtime.EventsEmit(ctx, "tasks:changed"); runtime.EventsEmit(ctx, "agent:changed") })
+	a.mcp.Sync()
 }
-func (a *App) shutdown(ctx context.Context) { a.service.Close() }
+func (a *App) shutdown(ctx context.Context) {
+	a.mcp.Stop()
+	a.service.Close()
+}
 func (a *App) beforeClose(ctx context.Context) bool {
 	if a.force.Load() {
 		return false
@@ -90,6 +96,7 @@ func (a *App) CanvasFlushed() {
 func (a *App) CanvasCloseHeld() { a.canvas.hold() }
 func (a *App) ForceQuit() {
 	a.force.Store(true)
+	a.mcp.Stop()
 	a.service.StopAllQueued()
 	a.service.StopForExit()
 	runtime.Quit(a.ctx)
@@ -158,6 +165,7 @@ func (a *App) ChangeDataDirectory(path string) (core.Summary, error) {
 	if e := a.service.ChangeDataDirectory(path, func(target string) error { return saveDataPath(a.configRoot, target) }); e != nil {
 		return core.Summary{}, e
 	}
+	a.mcp.Sync()
 	return a.service.Dashboard()
 }
 func (a *App) ListConnections() ([]core.Connection, error) { return a.service.ListConnections() }
@@ -357,7 +365,9 @@ func (a *App) Restore() (bool, error) {
 	if e != nil || path == "" {
 		return false, e
 	}
-	return true, a.service.RestoreBackup(path)
+	e = a.service.RestoreBackup(path)
+	a.mcp.Sync()
+	return true, e
 }
 
 func (a *App) ListLogs(level, source, keyword string, offset, limit int) (core.LogPage, error) {

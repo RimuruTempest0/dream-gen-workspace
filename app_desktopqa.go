@@ -38,6 +38,7 @@ func (a *App) ResetDesktopQAWithSystemLanguage(tag string) error {
 		return e
 	}
 	next.InheritProductBrowser(a.service)
+	a.mcp.Stop()
 	a.service.Close()
 	a.service = next
 	a.service.SetAgentExecutable(filepath.Join(a.configRoot, "agent", "claude-code", "claude.exe"))

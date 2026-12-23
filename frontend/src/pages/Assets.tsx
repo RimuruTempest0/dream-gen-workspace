@@ -25,6 +25,8 @@ import {
   time,
 } from "../ui";
 import { t } from "../i18n";
+import { isExternal } from "../externalToolsHelpers";
+import { ExternalTag } from "../ExternalTools";
 
 export function Assets() {
   const downloads = useImageDownloads();
@@ -227,6 +229,12 @@ export function Assets() {
                     {a.kind === "reference"
                       ? t("assets.reference")
                       : t("assets.generated")}
+                    {isExternal(a) && (
+                      <>
+                        {" "}
+                        <ExternalTag />
+                      </>
+                    )}
                   </small>
                   <Space className="asset-card-actions">
                     <Button size="small" onClick={() => useReference(a)}>
@@ -279,6 +287,12 @@ export function Assets() {
             <AssetImage id={detail.id} thumbnail={false} />
             <p>
               {assetLabel(detail)} · {detail.width} × {detail.height}
+              {isExternal(detail) && (
+                <>
+                  {" "}
+                  <ExternalTag />
+                </>
+              )}
             </p>
             <Space wrap>
               <Button

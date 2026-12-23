@@ -46,7 +46,10 @@ func readOwned(root, path string) ([]byte, error) {
 	}
 	return b, e
 }
-func atomicWrite(path string, data []byte) error {
+func atomicWrite(path string, data []byte) error { return writeThenRename(path, data, os.Rename) }
+
+// writeThenRename writes data to a temporary file beside path and puts it in place with rename.
+func writeThenRename(path string, data []byte, rename func(from, to string) error) error {
 	f, e := os.CreateTemp(filepath.Dir(path), ".partial-*")
 	if e != nil {
 		return e
@@ -64,38 +67,38 @@ func atomicWrite(path string, data []byte) error {
 	if e = f.Close(); e != nil {
 		return e
 	}
-	return os.Rename(name, path)
+	return rename(name, path)
 }
-func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id string) (Asset, error) {
+
+// preparedImage is what saveImage works out about an image before anything is
+// written; origin is set by a caller that marks the asset (Asset.Origin).
+type preparedImage struct {
+	ext           string
+	width, height int
+	thumbnail     []byte
+	origin        string
+}
+
+// prepareImage checks the image and makes its thumbnail. It needs no lock.
+func (s *Service) prepareImage(data []byte) (preparedImage, error) {
 	if len(data) > MaxImageBytes {
-		return Asset{}, s.fail("app.image.tooLarge")
+		return preparedImage{}, s.fail("app.image.tooLarge")
 	}
 	config, format, e := image.DecodeConfig(bytes.NewReader(data))
 	if e != nil {
-		return Asset{}, s.fail("data.image.format")
+		return preparedImage{}, s.fail("data.image.format")
 	}
 	if config.Width*config.Height > 64_000_000 {
-		return Asset{}, s.fail("data.image.pixels")
+		return preparedImage{}, s.fail("data.image.pixels")
 	}
 	img, _, e := image.Decode(bytes.NewReader(data))
 	if e != nil {
-		return Asset{}, s.fail("data.image.damaged")
+		return preparedImage{}, s.fail("data.image.damaged")
 	}
 	ext := format
 	if ext == "jpeg" {
 		ext = "jpg"
 	}
-	dir := "images"
-	if kind == "reference" {
-		dir = "references"
-	}
-	if id == "" {
-		id = NewID()
-	}
-	if kind == "generated" {
-		name = id + "." + ext
-	}
-	a := Asset{ID: id, Name: filepath.Base(name), Path: dir + "/" + id + "." + ext, Thumbnail: "thumbnails/" + id + ".png", Kind: kind, TaskID: taskID, ProjectID: project, CreatedAt: Now(), Width: config.Width, Height: config.Height}
 	// The thumbnail is turned the way a JPEG's EXIF orientation says, as browsers
 	// turn the original; its size is worked out for the picture as it is seen.
 	orientation := 1
@@ -122,20 +125,53 @@ func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id 
 	thumb = orientNRGBA(thumb, orientation)
 	var b bytes.Buffer
 	if e = png.Encode(&b, thumb); e != nil {
+		return preparedImage{}, e
+	}
+	return preparedImage{ext: ext, width: config.Width, height: config.Height, thumbnail: b.Bytes()}, nil
+}
+
+func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id string) (Asset, error) {
+	prepared, e := s.prepareImage(data)
+	if e != nil {
 		return Asset{}, e
 	}
-	p, _ := owned(s.store.Root, a.Path)
-	tp, _ := owned(s.store.Root, a.Thumbnail)
-	if e = atomicWrite(p, data); e != nil {
+	return s.storeImage(data, prepared, name, kind, taskID, project, id)
+}
+
+// storeImage writes a prepared image into the data folder and records it. The
+// caller holds s.mu.
+func (s *Service) storeImage(data []byte, prepared preparedImage, name, kind, taskID, project, id string) (Asset, error) {
+	a, e := s.writeImage(data, prepared, name, kind, taskID, project, id)
+	if e != nil {
 		return Asset{}, e
 	}
-	if e = atomicWrite(tp, b.Bytes()); e != nil {
-		return Asset{}, e
-	}
-	if e = s.store.Put("asset", id, a); e != nil {
+	if e = s.store.Put("asset", a.ID, a); e != nil {
 		return Asset{}, e
 	}
 	return a, nil
+}
+
+// writeImage writes the original and the thumbnail of an asset whose record is
+// not saved yet. With an error the record still names them, so they can be removed.
+func (s *Service) writeImage(data []byte, prepared preparedImage, name, kind, taskID, project, id string) (Asset, error) {
+	ext := prepared.ext
+	dir := "images"
+	if kind == "reference" {
+		dir = "references"
+	}
+	if id == "" {
+		id = NewID()
+	}
+	if kind == "generated" {
+		name = id + "." + ext
+	}
+	a := Asset{ID: id, Name: filepath.Base(name), Path: dir + "/" + id + "." + ext, Thumbnail: "thumbnails/" + id + ".png", Kind: kind, TaskID: taskID, ProjectID: project, CreatedAt: Now(), Width: prepared.width, Height: prepared.height, Origin: prepared.origin}
+	p, _ := owned(s.store.Root, a.Path)
+	tp, _ := owned(s.store.Root, a.Thumbnail)
+	if e := atomicWrite(p, data); e != nil {
+		return a, e
+	}
+	return a, atomicWrite(tp, prepared.thumbnail)
 }
 func (s *Service) decodeBase64Image(data string) ([]byte, error) {
 	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {

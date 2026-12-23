@@ -1,0 +1,67 @@
+{
+  "zh-CN": {
+    "mcpConfirm.note": "正在等用户在软件里确认：还没有发送，也没有收费。稍后用同一个 requestID 和同样的参数再调用一次，就能知道结果。",
+    "mcpConfirm.declined": "用户在软件里拒绝了这个请求：没有发送，也没有收费",
+    "mcpConfirm.nextDeclined": "请先问用户为什么拒绝；确认要重新生成时换一个 requestID 提交。",
+    "mcpConfirm.full": "已经有 {max} 个请求在等用户确认，这个请求没有排队，也没有收费",
+    "mcpConfirm.nextFull": "请用户先在软件里处理等待中的请求，再调用一次。",
+    "mcpConfirm.gone": "这个请求已经不在等待中，没有因为这次点击发送任何内容",
+    "mcpConfirm.changed": "这张图在提交请求之后又有了新的尝试，下面已换成最新的内容；请看过后再确认",
+    "mcpConfirm.serviceGone": "这个请求要用的图片模型已经删除，或它的 Key 不能读取了",
+    "mcpConfirm.log.waiting": "外部工具的生图请求正在等用户确认，共 {n} 张",
+    "mcpConfirm.log.approved": "用户确认了外部工具的生图请求，批次 {batch}",
+    "mcpConfirm.log.declined": "用户拒绝了外部工具的生图请求"
+  },
+  "en": {
+    "mcpConfirm.note": "Waiting for the user to confirm in the app: nothing has been sent and nothing has been charged. Call again later with the same requestID and the same arguments to learn the answer.",
+    "mcpConfirm.declined": "The user declined this request in the app: nothing was sent and nothing was charged",
+    "mcpConfirm.nextDeclined": "Ask the user why; if they do want it generated, submit again with a new requestID.",
+    "mcpConfirm.full": "{max} requests are already waiting for the user. This one was not queued and nothing was charged",
+    "mcpConfirm.nextFull": "Ask the user to answer the waiting requests in the app, then call again.",
+    "mcpConfirm.gone": "This request is no longer waiting. Nothing was sent by this click",
+    "mcpConfirm.changed": "This image has had a newer attempt since the request was made. What is shown is now the latest; check it before you confirm",
+    "mcpConfirm.serviceGone": "The image model this request would use has been deleted, or its key can no longer be read",
+    "mcpConfirm.log.waiting": "A generation request from an external tool is waiting for the user, {n} image(s)",
+    "mcpConfirm.log.approved": "The user confirmed a generation request from an external tool, batch {batch}",
+    "mcpConfirm.log.declined": "The user declined a generation request from an external tool"
+  },
+  "vi": {
+    "mcpConfirm.note": "Đang chờ người dùng xác nhận trong phần mềm: chưa gửi gì và chưa bị tính phí. Hãy gọi lại sau với cùng requestID và cùng tham số để biết câu trả lời.",
+    "mcpConfirm.declined": "Người dùng đã từ chối yêu cầu này trong phần mềm: chưa gửi gì và không bị tính phí",
+    "mcpConfirm.nextDeclined": "Hãy hỏi người dùng vì sao; nếu họ vẫn muốn tạo, hãy gửi lại với requestID mới.",
+    "mcpConfirm.full": "Đã có {max} yêu cầu đang chờ người dùng. Yêu cầu này không được xếp hàng và không bị tính phí",
+    "mcpConfirm.nextFull": "Hãy nhờ người dùng xử lý các yêu cầu đang chờ trong phần mềm, rồi gọi lại.",
+    "mcpConfirm.gone": "Yêu cầu này không còn chờ nữa. Lần bấm này không gửi gì cả",
+    "mcpConfirm.changed": "Ảnh này đã có lần thử mới hơn sau khi có yêu cầu. Nội dung hiển thị đã được thay bằng bản mới nhất; hãy xem trước khi xác nhận",
+    "mcpConfirm.serviceGone": "Mô hình ảnh mà yêu cầu này định dùng đã bị xóa, hoặc không đọc được Key của nó nữa",
+    "mcpConfirm.log.waiting": "Một yêu cầu tạo ảnh từ công cụ bên ngoài đang chờ người dùng xác nhận, {n} ảnh",
+    "mcpConfirm.log.approved": "Người dùng đã xác nhận yêu cầu tạo ảnh từ công cụ bên ngoài, lô {batch}",
+    "mcpConfirm.log.declined": "Người dùng đã từ chối yêu cầu tạo ảnh từ công cụ bên ngoài"
+  },
+  "ja": {
+    "mcpConfirm.note": "アプリでのユーザーの確認を待っています。まだ何も送信しておらず、料金も発生していません。少し後で同じ requestID と同じ引数で呼び直すと、結果がわかります。",
+    "mcpConfirm.declined": "ユーザーがアプリでこのリクエストを断りました。何も送信されず、料金も発生していません",
+    "mcpConfirm.nextDeclined": "まず理由をユーザーに確認してください。改めて生成する場合は、新しい requestID で送ってください。",
+    "mcpConfirm.full": "すでに {max} 件のリクエストが確認待ちです。このリクエストは受け付けず、料金も発生していません",
+    "mcpConfirm.nextFull": "確認待ちのリクエストをアプリで処理するようユーザーに頼んでから、呼び直してください。",
+    "mcpConfirm.gone": "このリクエストはもう確認待ちではありません。このクリックでは何も送信されていません",
+    "mcpConfirm.changed": "リクエストの後に、この画像の新しい試行がありました。表示を最新の内容に差し替えたので、確認してから承認してください",
+    "mcpConfirm.serviceGone": "このリクエストで使う画像モデルは削除されたか、Key を読み取れなくなっています",
+    "mcpConfirm.log.waiting": "外部ツールの生成リクエストがユーザーの確認を待っています（{n} 枚）",
+    "mcpConfirm.log.approved": "ユーザーが外部ツールの生成リクエストを承認しました。バッチ {batch}",
+    "mcpConfirm.log.declined": "ユーザーが外部ツールの生成リクエストを断りました"
+  },
+  "ko": {
+    "mcpConfirm.note": "앱에서 사용자의 확인을 기다리는 중입니다. 아직 아무것도 보내지 않았고 요금도 청구되지 않았습니다. 잠시 후 같은 requestID와 같은 인수로 다시 호출하면 결과를 알 수 있습니다.",
+    "mcpConfirm.declined": "사용자가 앱에서 이 요청을 거절했습니다. 아무것도 보내지 않았고 요금도 청구되지 않았습니다",
+    "mcpConfirm.nextDeclined": "먼저 사용자에게 이유를 물어보고, 다시 생성하려면 새 requestID로 보내세요.",
+    "mcpConfirm.full": "이미 {max}개의 요청이 사용자 확인을 기다리고 있습니다. 이 요청은 대기열에 넣지 않았고 요금도 청구되지 않았습니다",
+    "mcpConfirm.nextFull": "앱에서 대기 중인 요청을 처리해 달라고 사용자에게 부탁한 뒤 다시 호출하세요.",
+    "mcpConfirm.gone": "이 요청은 더 이상 대기 중이 아닙니다. 이번 클릭으로 보낸 것은 없습니다",
+    "mcpConfirm.changed": "요청 이후에 이 이미지의 새 시도가 있었습니다. 표시 내용을 최신 것으로 바꿨으니 확인한 뒤 승인하세요",
+    "mcpConfirm.serviceGone": "이 요청에 사용할 이미지 모델이 삭제되었거나 Key를 더 이상 읽을 수 없습니다",
+    "mcpConfirm.log.waiting": "외부 도구의 이미지 생성 요청이 사용자 확인을 기다립니다({n}장)",
+    "mcpConfirm.log.approved": "사용자가 외부 도구의 생성 요청을 승인했습니다. 배치 {batch}",
+    "mcpConfirm.log.declined": "사용자가 외부 도구의 생성 요청을 거절했습니다"
+  }
+}

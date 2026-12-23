@@ -120,6 +120,7 @@ func launch(root, data string) {
 	}
 	bootLang = s.Language()
 	app := &App{service: s, configRoot: root}
+	app.mcp = core.NewMCPServer(func() *core.Service { return app.service })
 	s.SetAgentExecutable(filepath.Join(root, "agent", "claude-code", "claude.exe"))
 	s.SetProductBrowser(filepath.Join(root, productBrowserExe), runtimePath)
 	// A customer package carries customer.dat beside the program; none = developer mode.

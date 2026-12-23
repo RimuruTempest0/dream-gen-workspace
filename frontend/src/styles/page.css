@@ -411,6 +411,159 @@ html:not([lang="zh-CN"]) .mode-option-hint {
   z-index: 3;
   background: var(--surface);
 }
+/* 外部工具连接 (0.9.17), and the tag of what an external tool asked for. */
+.external-tools-panel > .panel-heading {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.external-alert {
+  margin-bottom: 16px;
+}
+.external-item {
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+}
+.external-item:last-child {
+  padding-bottom: 0;
+}
+.external-item h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.external-item > p:last-child {
+  margin-bottom: 0;
+}
+.external-row,
+.external-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.external-row {
+  align-items: center;
+}
+.external-fields {
+  align-items: flex-start;
+}
+/* A fixed width: an error below a field must not push the button aside. */
+.external-fields .ant-form-item {
+  width: 184px;
+  margin-bottom: 8px;
+}
+.external-fields .ant-input-number {
+  width: 100%;
+}
+/* Level with the inputs, below their labels, also while an error shows. */
+.external-save {
+  margin-top: 30px;
+}
+.external-token {
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+.external-folders {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.external-folders li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.external-folders .data-path {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.external-used {
+  margin: 8px 0;
+}
+.external-reached {
+  color: var(--warning);
+}
+.origin-tag {
+  margin-inline-end: 6px;
+}
+/* “Ask before each generation”: the switch, the rail button and the dialog. */
+.external-confirm-setting {
+  margin-top: 16px;
+}
+.external-confirm-setting .hint {
+  margin: 8px 0 0;
+}
+.rail .update-badge.confirm-badge {
+  color: var(--warning);
+}
+.confirm-waiting {
+  color: var(--warning);
+}
+.confirm-twice,
+.confirm-failure {
+  margin: 12px 0;
+}
+.confirm-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 4px 16px;
+  margin: 12px 0;
+}
+.confirm-facts > div {
+  display: flex;
+  gap: 12px;
+}
+.confirm-facts dt {
+  flex: none;
+  color: var(--muted);
+}
+.confirm-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.confirm-heading {
+  margin: 12px 0 8px;
+  font-size: 14px;
+}
+.confirm-references {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.confirm-references li {
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.confirm-references .image-frame,
+.confirm-references img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.confirm-prompts {
+  max-height: min(32vh, 320px);
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.confirm-prompts ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.confirm-prompts li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.confirm-prompts li + li {
+  margin-top: 8px;
+}
 /* 使用偏好 (0.9.6): language, appearance and 新手指引 as items of one panel. */
 .preferences-panel > .panel-heading {
   margin-bottom: 4px;
