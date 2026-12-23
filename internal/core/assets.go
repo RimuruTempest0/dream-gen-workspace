@@ -138,8 +138,22 @@ func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id 
 	return s.storeImage(data, prepared, name, kind, taskID, project, id)
 }
 
-// storeImage writes a prepared image into the data folder. The caller holds s.mu.
+// storeImage writes a prepared image into the data folder and records it. The
+// caller holds s.mu.
 func (s *Service) storeImage(data []byte, prepared preparedImage, name, kind, taskID, project, id string) (Asset, error) {
+	a, e := s.writeImage(data, prepared, name, kind, taskID, project, id)
+	if e != nil {
+		return Asset{}, e
+	}
+	if e = s.store.Put("asset", a.ID, a); e != nil {
+		return Asset{}, e
+	}
+	return a, nil
+}
+
+// writeImage writes the original and the thumbnail of an asset whose record is
+// not saved yet. With an error the record still names them, so they can be removed.
+func (s *Service) writeImage(data []byte, prepared preparedImage, name, kind, taskID, project, id string) (Asset, error) {
 	ext := prepared.ext
 	dir := "images"
 	if kind == "reference" {
@@ -155,15 +169,9 @@ func (s *Service) storeImage(data []byte, prepared preparedImage, name, kind, ta
 	p, _ := owned(s.store.Root, a.Path)
 	tp, _ := owned(s.store.Root, a.Thumbnail)
 	if e := atomicWrite(p, data); e != nil {
-		return Asset{}, e
+		return a, e
 	}
-	if e := atomicWrite(tp, prepared.thumbnail); e != nil {
-		return Asset{}, e
-	}
-	if e := s.store.Put("asset", id, a); e != nil {
-		return Asset{}, e
-	}
-	return a, nil
+	return a, atomicWrite(tp, prepared.thumbnail)
 }
 func (s *Service) decodeBase64Image(data string) ([]byte, error) {
 	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
