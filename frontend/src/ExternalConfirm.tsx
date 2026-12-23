@@ -7,13 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App as AntApp, Button, Modal, Switch, Tooltip } from "antd";
 import { AuditOutlined } from "@ant-design/icons";
 import { call, errorText } from "./api";
-import {
-  AssetImage,
-  coalesce,
-  presetQualities,
-  presetSizes,
-  useActions,
-} from "./ui";
+import { AssetImage, coalesce, presetQualities, presetSizes } from "./ui";
 import { formatNumber, t } from "./i18n";
 import {
   ARM_MS,
@@ -23,8 +17,14 @@ import {
   type MCPPendingRequest,
 } from "./externalConfirmHelpers";
 
-export function ExternalConfirmSwitch({ on }: { on: boolean }) {
-  const actions = useActions();
+// run is the panel's: a click made while another change is saved waits its turn.
+export function ExternalConfirmSwitch({
+  on,
+  run,
+}: {
+  on: boolean;
+  run: (fn: () => Promise<unknown>) => Promise<unknown>;
+}) {
   return (
     <div className="external-confirm-setting">
       <div className="external-row">
@@ -32,8 +32,7 @@ export function ExternalConfirmSwitch({ on }: { on: boolean }) {
           aria-labelledby="external-confirm-label"
           aria-describedby="external-confirm-hint"
           checked={on}
-          loading={actions.busy}
-          onChange={(v) => actions.run(() => call("SetMCPConfirm", v))}
+          onChange={(v) => run(() => call("SetMCPConfirm", v))}
         />
         <span id="external-confirm-label">{t("externalConfirm.setting")}</span>
       </div>

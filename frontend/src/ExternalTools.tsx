@@ -405,7 +405,7 @@ function Panel({ settings }: { settings: MCPSettings }) {
           </p>
         )}
         <p className="hint">{t("externalTools.limits.hint")}</p>
-        <ExternalConfirmSwitch on={settings.confirm} />
+        <ExternalConfirmSwitch on={settings.confirm} run={run} />
       </div>
 
       <div className="external-item">
