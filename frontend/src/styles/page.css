@@ -507,7 +507,7 @@ html:not([lang="zh-CN"]) .mode-option-hint {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 4px 16px;
-  margin: 0 0 12px;
+  margin: 12px 0;
 }
 .confirm-facts > div {
   display: flex;

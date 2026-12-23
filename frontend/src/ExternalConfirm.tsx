@@ -242,7 +242,8 @@ function Request({
     [t("externalConfirm.quality"), named(presetQualities, p.quality)],
   ];
   if (p.projectName) facts.push([t("externalConfirm.project"), p.projectName]);
-  if (p.secondsPerImage !== null)
+  // Under half a second rounds to 0, which says nothing.
+  if (p.secondsPerImage)
     facts.push([
       t("externalConfirm.time"),
       t("externalConfirm.time.value", { n: p.secondsPerImage }),

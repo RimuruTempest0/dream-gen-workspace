@@ -112,7 +112,7 @@ async function tool(name: string, args: unknown): Promise<Answer> {
 const generate = (requestID: string, ...prompts: string[]) =>
   tool("generate_images", { requestID, prompts });
 
-const dialog = () => page.locator(".confirm-modal").getByRole("dialog");
+const dialog = () => page.locator(".confirm-modal");
 const later = () => dialog().getByRole("button", { name: say("later") });
 const decline = () => dialog().getByRole("button", { name: say("decline") });
 const approve = (n: number) =>
@@ -271,6 +271,7 @@ test("typing is not cut off, and the focus comes back afterwards", async () => {
   await closed();
   await expect(dialog()).toBeVisible({ timeout: 5000 });
   await expect(prompt).toHaveValue("half a sentence more");
+  await expect(later()).toBeFocused();
   await page.keyboard.press("Escape");
   await closed();
   await expect(prompt).toBeFocused();
