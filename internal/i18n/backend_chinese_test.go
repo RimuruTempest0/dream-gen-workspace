@@ -97,6 +97,7 @@ var chineseAllowed = map[string]map[string]string{
 	"llm_monitor.go":  {"legacyWaitingStages": "recognises stage names saved before 0.8.0"},
 	"mcp_services.go": {"mcpServiceTools": "tool descriptions for external tools"},
 	"mcp_files.go":    {"mcpFileTools": "tool and argument descriptions for external tools"},
+	"mcp_tasks.go":    {"mcpTaskTools": "tool descriptions for external tools"},
 	"moods.go": {
 		"moodWeather":       "zh-CN fixed list and its AI rules",
 		"moodTime":          "zh-CN fixed list and its AI rules",
