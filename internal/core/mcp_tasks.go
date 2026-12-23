@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -31,7 +32,12 @@ const (
 	defaultMCPRecent   = 10
 	maxMCPRecent       = 50
 	mcpPromptPreviewed = 80
+	// mcpEstimateTasks is how many of the newest finished images the estimate reads.
+	mcpEstimateTasks = 200
 )
+
+// mcpEstimateSQL is bounded, so a long history costs nothing under Service.mu.
+const mcpEstimateSQL = `SELECT body FROM objects INDEXED BY task_status WHERE kind='task' AND ` + taskStatusExpr + `='succeeded' ORDER BY created DESC,id LIMIT ?`
 
 // mcpWaitPoll is how often a waiting get_batch looks again; it holds no lock between.
 var mcpWaitPoll = 250 * time.Millisecond
@@ -108,6 +114,12 @@ type mcpCancelled struct {
 	Note     string `json:"note"`
 }
 
+// mcpAttemptRef names the newest attempt of an image in the details of an error.
+type mcpAttemptRef struct {
+	BatchID string `json:"batchID"`
+	TaskID  string `json:"taskID"`
+}
+
 type mcpRetried struct {
 	BatchID string `json:"batchID"`
 	TaskID  string `json:"taskID"`
@@ -176,7 +188,7 @@ func mcpTaskTools() []mcpTool {
 			description: "重试一张图，可能产生费用。保存失败（download_failed）只重新下载；暂停（blocked）继续原任务；失败、结果未知或已取消的会重新生成，计入每日张数，结果未知的可能因此收费两次。返回的 batchID 用 get_batch 查询，charged 表示这次是否会重新生成" + mcpConfirmHint,
 			openWorld:   true,
 			run:         runMCPRetryImage,
-			schema:      toolSchema(map[string]any{"taskID": text("get_batch 返回的 taskID"), "requestID": requestID}, "taskID", "requestID"),
+			schema:      toolSchema(map[string]any{"taskID": text("get_batch 返回的 taskID。重新生成时用这张图最后一次尝试的提示词：内容审核被拒后改写过的话，发送的是改写后的那条（见 sentPrompt）"), "requestID": requestID}, "taskID", "requestID"),
 		},
 		{
 			name:        "list_recent_batches",
@@ -351,20 +363,27 @@ func (s *Service) mcpDailyLocked(n int) (used int, err error) {
 	return used, nil
 }
 
-// mcpEstimateLocked: the time from this folder's records and a price only where
-// one was measured; unknown stays null.
+// mcpEstimateLocked: the time from this folder's newest images and a price only
+// where one was measured. It is no reason to refuse a request: what cannot be
+// read stays null, and the error is always nil.
 func (s *Service) mcpEstimateLocked(connectionID, model, size string, n int) (mcpEstimate, error) {
 	out := mcpEstimate{Images: n}
-	est, e := s.estimateSuiteLocked(connectionID, model, size, n)
-	if e != nil {
-		return out, s.mcpInternalLocked(e)
+	if size == "" {
+		size = "auto"
 	}
-	if est.DurationSamples > 0 {
-		seconds := (est.MedianMS + 500) / 1000
-		out.SecondsPerImage = &seconds
+	if tasks, e := queryTasks(s.store, mcpEstimateSQL, mcpEstimateTasks); e == nil {
+		if ms, samples := medianImageMS(tasks, model, size); samples > 0 {
+			seconds := (ms + 500) / 1000
+			out.SecondsPerImage = &seconds
+		}
 	}
-	if est.CostSamples > 0 {
-		out.Cost, out.CostUnit = &est.Cost, est.CostUnit
+	var c Connection
+	costs := map[string]imageCost{}
+	if s.store.Get("connection", connectionID, &c) == nil && c.Managed == "image-1" && s.store.Get("preferences", imageCostPrefKey, &costs) == nil {
+		if v := costs[costKey(model, size)]; v.Images >= minCostSamples && v.Spent > 0 {
+			cost := v.Spent / v.Images * float64(n)
+			out.Cost, out.CostUnit = &cost, v.Unit
+		}
 	}
 	return out, nil
 }
@@ -507,8 +526,12 @@ func (s *Service) mcpReusedLocked(batchID string) (mcpGenerated, error) {
 	}
 	out.Service = mcpServiceRef{first.Connection.ID, first.Connection.Name}
 	out.Model, out.Size, out.Quality = first.Model, first.Size, first.Quality
-	if out.Estimate, e = s.mcpEstimateLocked(first.Connection.ID, first.Model, first.Size, len(batch.Images)); e != nil {
-		return out, e
+	out.Estimate = mcpEstimate{Images: len(batch.Images)}
+	// How long it takes is of use only while something is still being made.
+	if slices.ContainsFunc(out.Images, func(i mcpGeneratedImage) bool { return active(i.Status) }) {
+		if out.Estimate, e = s.mcpEstimateLocked(first.Connection.ID, first.Model, first.Size, len(batch.Images)); e != nil {
+			return out, e
+		}
 	}
 	out.UsedToday, e = s.mcpUsedTodayLocked(time.Now())
 	if e != nil {
@@ -627,6 +650,39 @@ func (s *Service) mcpSubmitLocked(a mcpGenerateArgs, count int, fingerprint stri
 
 // ---- get_batch ----------------------------------------------------------------
 
+// mcpWasSent: the request of t had gone out, or may have.
+func mcpWasSent(t Task) bool {
+	return t.Diagnostic.StartedAt != "" || t.Diagnostic.UpstreamJobID != ""
+}
+
+// mcpMayBeCharged: one of attempts ended without telling whether it was billed.
+func mcpMayBeCharged(attempts []Task) bool {
+	return slices.ContainsFunc(attempts, func(t Task) bool {
+		return t.Status == "unknown" || (t.Status == "canceled" && mcpWasSent(t))
+	})
+}
+
+// mcpRefusedRequest: the image model refused the request itself, so sending the
+// same one again fails again. Balance, key, rate and time-out answers are not that.
+func mcpRefusedRequest(t Task) bool {
+	status := t.Diagnostic.HTTPStatus
+	return status >= 400 && status < 500 && status != 408 && status != 409 && status != 425 && status != 429 && refusalOf(t) == ""
+}
+
+// mcpNoRetry makes e an error that calling retry_image is not the answer to.
+func mcpNoRetry(e *mcpError, next string) *mcpError {
+	e.Retryable, e.NextStep = false, next
+	return e
+}
+
+// mcpUnresumableLocked: a paused image whose service was deleted or moved since
+// can never be sent (see resumeBlockedLocked).
+func (s *Service) mcpUnresumableLocked(t Task) bool {
+	var c Connection
+	e := s.store.Get("connection", t.Connection.ID, &c)
+	return errors.Is(e, sql.ErrNoRows) || (e == nil && c.BaseURL != t.Connection.BaseURL)
+}
+
 // mcpImageLocked is one image as asked for: its newest attempt. scrub cleans
 // error text.
 func (s *Service) mcpImageLocked(chain []Task, promptIndex int, scrub func() mcpScrubber) mcpImageView {
@@ -659,14 +715,54 @@ func (s *Service) mcpImageLocked(chain []Task, promptIndex int, scrub func() mcp
 			reason = scrub().message(t.Error)
 		}
 		v.Error = s.mcpFail(code, reason)
+		if code == mcpUpstreamError && mcpRefusedRequest(t) {
+			mcpNoRetry(v.Error, s.msg("mcpTask.next.refused"))
+		}
 	case "unknown":
-		v.Error = s.mcpFail(mcpUpstreamError, s.msg("mcpTask.unknown", "error", scrub().message(t.Error)))
+		v.Error = mcpNoRetry(s.mcpFail(mcpUpstreamError, s.msg("mcpTask.unknown", "error", scrub().message(t.Error))), s.msg("mcpTask.next.unknown"))
+	case "canceled":
+		if mcpWasSent(t) {
+			v.Error = mcpNoRetry(s.mcpFail(mcpUpstreamError, s.msg("mcpTask.canceledSent")), s.msg("mcpTask.next.unknown"))
+		}
 	case "blocked":
-		v.Error = s.mcpFail(mcpUpstreamError, s.msg("mcpTask.blocked", "error", scrub().message(t.Error)))
+		if s.mcpUnresumableLocked(t) {
+			v.Error = mcpNoRetry(s.mcpFail(mcpUpstreamError, s.msg("mcpTask.blockedGone", "error", scrub().message(t.Error))), s.msg("mcpTask.next.cancel"))
+		} else {
+			v.Error = s.mcpFail(mcpUpstreamError, s.msg("mcpTask.blocked", "error", scrub().message(t.Error)))
+		}
 	case "download_failed":
-		v.Error = s.mcpFail(mcpUpstreamError, s.msg("mcpTask.downloadFailed", "error", scrub().message(t.Error)))
+		if len(t.Results) == 0 {
+			v.Error = mcpNoRetry(s.mcpFail(mcpUpstreamError, s.msg("mcpTask.downloadLost", "error", scrub().message(t.Error))), s.msg("mcpTask.next.again"))
+		} else {
+			v.Error = s.mcpFail(mcpUpstreamError, s.msg("mcpTask.downloadFailed", "error", scrub().message(t.Error)))
+		}
+	}
+	// What an earlier attempt may have cost must not get lost behind the newest.
+	// (A newest one that is unknown or was cancelled after sending says it itself.)
+	if mcpMayBeCharged(chain[:len(chain)-1]) && !mcpMayBeCharged(chain[len(chain)-1:]) {
+		switch {
+		case v.Error != nil:
+			v.Error.Message = s.msg("mcpTask.chargedBefore", "error", v.Error.Message)
+			if t.Status == "failed" || t.Status == "blocked" {
+				mcpNoRetry(v.Error, s.msg("mcpTask.next.checkFirst", "next", v.Error.NextStep))
+			}
+		case t.Status == "canceled":
+			v.Error = mcpNoRetry(s.mcpFail(mcpUpstreamError, s.msg("mcpTask.chargedEarlier")), s.msg("mcpTask.next.unknown"))
+		}
 	}
 	return v
+}
+
+// mcpReplacedLocked points the error of an image that was generated again, by
+// retry_image or in the interface, at the newer attempt.
+func (s *Service) mcpReplacedLocked(t Task, shown *mcpError) {
+	var link mcpRetryLink
+	if found, e := s.mcpLoadLocked(mcpRetryKind, t.ID, &link); e != nil || !found {
+		return
+	}
+	if newest, e := s.mcpNewestLocked(t); e == nil && newest.ID != t.ID {
+		mcpNoRetry(shown, s.msg("mcpTask.next.replaced")).Details = mcpAttemptRef{newest.BatchID, newest.ID}
+	}
 }
 
 // mcpViewLocked is a batch as it is now, and the prompt it was asked with.
@@ -679,7 +775,12 @@ func (s *Service) mcpViewLocked(batch mcpBatch) (mcpBatchView, string, error) {
 	var scrubber *mcpScrubber
 	scrub := func() mcpScrubber {
 		if scrubber == nil {
-			c := s.mcpScrubberLocked()
+			// An old error may quote a service that was deleted or moved since.
+			addresses := []string{}
+			for _, t := range tasks {
+				addresses = append(addresses, t.Connection.BaseURL)
+			}
+			c := s.mcpScrubberLocked(addresses...)
 			scrubber = &c
 		}
 		return *scrubber
@@ -694,6 +795,9 @@ func (s *Service) mcpViewLocked(batch mcpBatch) (mcpBatchView, string, error) {
 			prompt = chain[0].Prompt
 		}
 		v := s.mcpImageLocked(chain, image.PromptIndex, scrub)
+		if v.Error != nil {
+			s.mcpReplacedLocked(chain[len(chain)-1], v.Error)
+		}
 		switch {
 		case v.Status == "succeeded":
 			view.Counts.Succeeded++
@@ -797,6 +901,8 @@ func runMCPCancelBatch(_ context.Context, s *Service, args json.RawMessage) (mcp
 		}
 	}
 	var out mcpCancelled
+	// earlier counts the images stopped now of which an earlier attempt may have been charged.
+	earlier := 0
 	for _, image := range batch.Images {
 		chain := mcpChain(tasks, image.TaskID)
 		if len(chain) == 0 {
@@ -810,10 +916,18 @@ func runMCPCancelBatch(_ context.Context, s *Service, args json.RawMessage) (mcp
 		default:
 			out.Canceled++
 		}
+		if _, ok := stopped[chain[len(chain)-1].ID]; ok && mcpMayBeCharged(chain[:len(chain)-1]) {
+			earlier++
+		}
 	}
 	switch {
 	case out.Aborted > 0:
 		out.Note = s.msg("mcpTask.note.sent", "n", out.Aborted)
+		if earlier > 0 {
+			out.Note += " " + s.msg("mcpTask.note.earlier", "n", earlier)
+		}
+	case earlier > 0:
+		out.Note = s.msg("mcpTask.note.unsentEarlier", "n", earlier)
 	case out.Canceled > 0:
 		out.Note = s.msg("mcpTask.note.unsent")
 	default:
@@ -917,10 +1031,14 @@ func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string, approved
 	switch t.Status {
 	case "download_failed":
 		if len(t.Results) == 0 {
-			return out, s.mcpFail(mcpNotRetryable, s.msg("task.noResultLinks"))
+			return out, mcpNoRetry(s.mcpFail(mcpNotRetryable, s.msg("task.noResultLinks")), s.msg("mcpTask.next.again"))
 		}
 		return s.mcpContinueLocked(t, requestID, fingerprint, func() error { return s.retryDownloadLocked(t.ID) })
 	case "blocked":
+		if s.mcpUnresumableLocked(t) {
+			reason := s.mcpScrubberLocked(t.Connection.BaseURL).message(t.Error)
+			return out, mcpNoRetry(s.mcpFail(mcpNotRetryable, s.msg("mcpTask.blockedGone", "error", reason)), s.msg("mcpTask.next.cancel"))
+		}
 		return s.mcpContinueLocked(t, requestID, fingerprint, func() error {
 			if e := s.resumeBlockedLocked(t, triggerResume); e != nil {
 				return s.mcpNotReadyLocked(e)
@@ -931,7 +1049,12 @@ func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string, approved
 	case "failed", "unknown", "canceled":
 		return s.mcpRegenerateLocked(taskID, t, requestID, fingerprint, approved)
 	}
-	return out, s.mcpFail(mcpNotRetryable, s.msg("mcpTask.notRetryable", "status", t.Status))
+	refused := s.mcpFail(mcpNotRetryable, s.msg("mcpTask.notRetryable", "status", t.Status))
+	// The image was generated again since the taskID that was asked about.
+	if t.ID != taskID {
+		refused.NextStep, refused.Details = s.msg("mcpTask.next.replaced"), mcpAttemptRef{t.BatchID, t.ID}
+	}
+	return out, refused
 }
 
 // mcpContinueLocked carries an image on without generating it again. The request
@@ -981,21 +1104,9 @@ func (s *Service) mcpRegenerateLocked(asked string, t Task, requestID, fingerpri
 		return s.mcpHoldRetryLocked(asked, t, c, requestID, fingerprint)
 	}
 	// Which prompt of its batch the image was asked for by.
-	promptIndex := 0
-	batch, e := s.mcpBatchLocked(t.BatchID)
+	promptIndex, e := s.mcpPromptIndexLocked(t)
 	if e != nil {
 		return out, e
-	}
-	tasks, e := s.mcpBatchTasksLocked(t.BatchID)
-	if e != nil {
-		return out, e
-	}
-	for _, image := range batch.Images {
-		for _, x := range mcpChain(tasks, image.TaskID) {
-			if x.ID == t.ID {
-				promptIndex = image.PromptIndex
-			}
-		}
 	}
 	// A project deleted since is no reason to refuse the image.
 	project := t.ProjectID
@@ -1024,6 +1135,45 @@ func (s *Service) mcpRegenerateLocked(asked string, t Task, requestID, fingerpri
 		return mcpRetried{}, s.mcpInternalLocked(e)
 	}
 	return out, nil
+}
+
+// mcpPromptIndexLocked is which prompt of its batch the image of t was asked for by.
+func (s *Service) mcpPromptIndexLocked(t Task) (int, error) {
+	batch, e := s.mcpBatchLocked(t.BatchID)
+	if e != nil {
+		return 0, e
+	}
+	tasks, e := s.mcpBatchTasksLocked(t.BatchID)
+	if e != nil {
+		return 0, e
+	}
+	for _, image := range batch.Images {
+		for _, x := range mcpChain(tasks, image.TaskID) {
+			if x.ID == t.ID {
+				return image.PromptIndex, nil
+			}
+		}
+	}
+	return 0, nil
+}
+
+// mcpUserRetryLocked is what the interface's 重新生成 of an external tool's image
+// t saves with the new task: the batch record that lets the tools read it, and a
+// link from the image's newest attempt, so that retry_image works on the new one
+// and does not pay again. An attempt that has its image, or may still get it
+// (being made or paused), stays the current one. A record that cannot be read is
+// no reason to refuse the user's retry.
+func (s *Service) mcpUserRetryLocked(t Task) func(string, []Task) []storeRecord {
+	index, _ := s.mcpPromptIndexLocked(t)
+	newest, e := s.mcpNewestLocked(t)
+	link := e == nil && slices.Contains([]string{"failed", "unknown", "canceled", "download_failed"}, newest.Status)
+	return func(batch string, tasks []Task) []storeRecord {
+		records := []storeRecord{{mcpBatchKind, batch, mcpBatch{ID: batch, Images: []mcpBatchImage{{TaskID: tasks[0].ID, PromptIndex: index}}, CreatedAt: Now()}}}
+		if link {
+			records = append(records, storeRecord{mcpRetryKind, newest.ID, mcpRetryLink{TaskID: tasks[0].ID, BatchID: batch, CreatedAt: Now()}})
+		}
+		return records
+	}
 }
 
 // ---- list_recent_batches ------------------------------------------------------

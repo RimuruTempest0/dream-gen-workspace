@@ -205,11 +205,13 @@ type mcpScrubber struct {
 	lang    string
 }
 
-func (s *Service) mcpScrubberLocked() mcpScrubber {
-	return newMCPScrubber(s.store, s.Language())
+// mcpScrubberLocked also hides the addresses given: those of tasks whose service
+// was deleted or moved since.
+func (s *Service) mcpScrubberLocked(addresses ...string) mcpScrubber {
+	return newMCPScrubber(s.store, s.Language(), addresses...)
 }
 
-func newMCPScrubber(st *Store, lang string) mcpScrubber {
+func newMCPScrubber(st *Store, lang string, addresses ...string) mcpScrubber {
 	c := mcpScrubber{lang: lang}
 	for _, v := range st.savedSecrets() {
 		// Anything shorter is no key, and hiding it would garble every answer.
@@ -227,8 +229,11 @@ func newMCPScrubber(st *Store, lang string) mcpScrubber {
 		}
 	}
 	for _, x := range connections {
-		add(strings.TrimRight(x.BaseURL, "/"))
-		if u, e := url.Parse(x.BaseURL); e == nil {
+		addresses = append(addresses, x.BaseURL)
+	}
+	for _, address := range addresses {
+		add(strings.TrimRight(address, "/"))
+		if u, e := url.Parse(address); e == nil {
 			if strings.ContainsAny(u.Host, ".:") {
 				add(u.Host)
 			}
