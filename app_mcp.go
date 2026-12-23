@@ -26,6 +26,16 @@ func (a *App) SetMCPLimits(perRequest, daily int) (core.MCPSettings, error) {
 	return a.changedMCP(a.service.SetMCPLimits(perRequest, daily))
 }
 
+// SetMCPConfirm turns “ask before each generation” on or off; MCPPending is what
+// waits for the user and AnswerMCPRequest the yes or no (core/mcp_confirm.go).
+func (a *App) SetMCPConfirm(on bool) (core.MCPSettings, error) {
+	return a.changedMCP(a.service.SetMCPConfirm(on))
+}
+func (a *App) MCPPending() ([]core.MCPPendingRequest, error) { return a.service.MCPPending() }
+func (a *App) AnswerMCPRequest(requestID string, approve bool) error {
+	return a.service.AnswerMCPRequest(requestID, approve)
+}
+
 // ChooseMCPFolder asks for a folder to allow; empty when the dialog is closed.
 func (a *App) ChooseMCPFolder() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: a.msg("mcp.dialog.folder")})

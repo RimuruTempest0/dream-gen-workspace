@@ -15,6 +15,8 @@ export type MCPSettings = {
   maxImagesPerRequest: number;
   dailyLimit: number;
   usedToday: number;
+  /** Every generation waits for the user (ExternalConfirm.tsx). */
+  confirm: boolean;
 };
 
 export type Range = { min: number; max: number };

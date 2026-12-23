@@ -95,6 +95,7 @@ var chineseAllowed = map[string]map[string]string{
 	"gateways.go":     {"balanceWords": "recognises upstream error text", "quotaUsedUp": "recognises upstream error text"},
 	"license_qa.go":   {"writeQACustomer": "desktop QA licence fixture (provider data)"},
 	"llm_monitor.go":  {"legacyWaitingStages": "recognises stage names saved before 0.8.0"},
+	"mcp_confirm.go":  {"mcpConfirmHint": "end of two tool descriptions for external tools"},
 	"mcp_services.go": {"mcpServiceTools": "tool descriptions for external tools"},
 	"mcp_files.go":    {"mcpFileTools": "tool and argument descriptions for external tools"},
 	"mcp_tasks.go":    {"mcpTaskTools": "tool descriptions for external tools"},

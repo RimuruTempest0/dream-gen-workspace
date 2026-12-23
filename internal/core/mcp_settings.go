@@ -31,6 +31,8 @@ type mcpPreferences struct {
 	Folders       []string `json:"folders,omitempty"`
 	MaxPerRequest int      `json:"maxPerRequest"`
 	DailyLimit    int      `json:"dailyLimit"`
+	// Confirm: every generation waits for the user (mcp_confirm.go).
+	Confirm bool `json:"confirm,omitempty"`
 }
 
 // MCPSettings is what the settings page shows. The token is not in it: the page
@@ -49,6 +51,7 @@ type MCPSettings struct {
 	MaxImagesPerRequest int      `json:"maxImagesPerRequest"`
 	DailyLimit          int      `json:"dailyLimit"`
 	UsedToday           int      `json:"usedToday"`
+	Confirm             bool     `json:"confirm"`
 }
 
 // mcpAvailableLocked: only the user's own build. A customer package has a licence
@@ -118,6 +121,7 @@ func (s *Service) MCPSettings() (MCPSettings, error) {
 	v.Available, v.Enabled, v.Port, v.HasToken = true, p.Enabled, p.Port, p.TokenRef != ""
 	v.Folders = orEmpty(p.Folders)
 	v.MaxImagesPerRequest, v.DailyLimit, v.UsedToday = p.MaxPerRequest, p.DailyLimit, used
+	v.Confirm = p.Confirm
 	return v, nil
 }
 
@@ -133,6 +137,9 @@ func (s *Service) SetMCPEnabled(on bool) error {
 			}
 		}
 		p.Enabled = on
+		if !on {
+			s.mcpDropAllLocked() // nothing was charged for what waited
+		}
 		return nil
 	})
 }

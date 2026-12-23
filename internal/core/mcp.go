@@ -11,6 +11,7 @@ package core
 //	mcp_services.go  workbench_status, list_image_services, the default image service
 //	mcp_files.go     import_references, view_image, export_images
 //	mcp_tasks.go     generate_images, get_batch, cancel_batch, retry_image, list_recent_batches
+//	mcp_confirm.go   每次生成前在软件里确认: requests waiting for the user
 
 import (
 	"bytes"
@@ -91,6 +92,7 @@ var mcpNextStep = map[string]string{
 	mcpContentRefused:   "mcp.next.contentRefused",
 	mcpUpstreamError:    "mcp.next.upstreamError",
 	mcpInternal:         "mcp.next.internal",
+	mcpDeclined:         "mcpConfirm.nextDeclined",
 }
 
 // mcpError is the error format of every tool. Details is optional structured

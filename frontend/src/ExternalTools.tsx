@@ -23,6 +23,7 @@ import {
   ReloadOutlined,
 } from "@ant-design/icons";
 import { call } from "./api";
+import { ExternalConfirmSwitch } from "./ExternalConfirm";
 import { DataState, useActions } from "./ui";
 import { t } from "./i18n";
 import {
@@ -352,6 +353,7 @@ function Panel({ settings }: { settings: MCPSettings }) {
           </p>
         )}
         <p className="hint">{t("externalTools.limits.hint")}</p>
+        <ExternalConfirmSwitch on={settings.confirm} />
       </div>
 
       <div className="external-item">
