@@ -79,7 +79,7 @@
     "mcpTask.requestLimit": "Yêu cầu này cần {n} ảnh, vượt giới hạn mỗi lần là {max}",
     "mcpTask.dailyLimit": "Hôm nay đã dùng {used} ảnh, lần này cần {n} ảnh: vượt giới hạn mỗi ngày là {max}",
     "mcpTask.conflict": "requestID này đã được dùng cho một yêu cầu có tham số khác",
-    "mcpTask.unavailable": "Không thể tạo ảnh: phần mềm đang thoát, hoặc bản này không có kết nối công cụ ngoài",
+    "mcpTask.unavailable": "Không thể tạo ảnh: phần mềm đang thoát, hoặc bản này không có kết nối công cụ bên ngoài",
     "mcpTask.lostRecord": "requestID này đã được gửi trước đó nhưng bản ghi không đầy đủ; không tạo lại ảnh nào",
     "mcpTask.batchNotFound": "Không có lô này, hoặc lô không do công cụ ngoài gửi",
     "mcpTask.taskNotFound": "Không có tác vụ này, hoặc tác vụ không do công cụ ngoài gửi",
