@@ -27,6 +27,7 @@ import { TemplatesPage } from "./Templates";
 import { SmartImages } from "./SmartImages";
 import { runStepName } from "./RunSteps";
 import { LicenseBadge } from "./License";
+import { ExternalConfirm } from "./ExternalConfirm";
 import { UpdateBadge } from "./Updates";
 import { Logs } from "./Logs";
 import { GatewayMonitorPage, LLMMonitorPage } from "./Monitor";
@@ -337,6 +338,7 @@ export default function App() {
         </nav>
         <div className="rail-foot">
           <SmartProgressRing />
+          <ExternalConfirm tooltip={collapsed} />
           <LicenseBadge tooltip={collapsed} />
           <UpdateBadge tooltip={collapsed} />
           <RailLanguageSwitch tooltip={collapsed} />

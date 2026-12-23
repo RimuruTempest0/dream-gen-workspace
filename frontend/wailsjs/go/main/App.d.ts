@@ -12,6 +12,8 @@ export function AddShopRuleFilesFromPaths(arg1:string,arg2:Array<string>):Promis
 
 export function AgentRuntime():Promise<core.AgentRuntimeInfo>;
 
+export function AnswerMCPRequest(arg1:string,arg2:boolean):Promise<void>;
+
 export function Appearance():Promise<string>;
 
 export function Backup():Promise<boolean>;
@@ -216,6 +218,8 @@ export function ListTasks(arg1:string,arg2:number,arg3:number):Promise<core.Page
 
 export function ListTemplates():Promise<Array<core.Template>>;
 
+export function MCPPending():Promise<Array<core.MCPPendingRequest>>;
+
 export function MCPSettings():Promise<core.MCPSettings>;
 
 export function MCPToken():Promise<string>;
@@ -311,6 +315,8 @@ export function SetGuideMode(arg1:boolean):Promise<void>;
 export function SetImageConcurrency(arg1:number):Promise<void>;
 
 export function SetInterfaceLanguage(arg1:string):Promise<void>;
+
+export function SetMCPConfirm(arg1:boolean):Promise<core.MCPSettings>;
 
 export function SetMCPEnabled(arg1:boolean):Promise<core.MCPSettings>;
 

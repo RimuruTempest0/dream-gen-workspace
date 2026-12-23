@@ -112,6 +112,8 @@ type mcpRetried struct {
 	BatchID string `json:"batchID"`
 	TaskID  string `json:"taskID"`
 	Charged bool   `json:"charged"`
+	// waiting: nothing was done yet, this is the answer instead (mcp_confirm.go).
+	waiting *mcpAwaiting
 }
 
 type mcpRecentBatch struct {
@@ -136,7 +138,7 @@ func mcpTaskTools() []mcpTool {
 	return []mcpTool{
 		{
 			name:        "generate_images",
-			description: "提交生图任务，会产生费用。立即返回批次号，不等图片完成；之后用 get_batch 查结果。提示词原样发送给图片模型，不改写。超过单次或每日张数上限会被拒绝。不确定时可以先设 dryRun 为 true 只做检查和估算。图片模型失败时软件可能自动再发一次，也计入每日张数",
+			description: "提交生图任务，会产生费用。立即返回批次号，不等图片完成；之后用 get_batch 查结果。提示词原样发送给图片模型，不改写。超过单次或每日张数上限会被拒绝。不确定时可以先设 dryRun 为 true 只做检查和估算。图片模型失败时软件可能自动再发一次，也计入每日张数" + mcpConfirmHint,
 			openWorld:   true,
 			run:         runMCPGenerate,
 			schema: toolSchema(map[string]any{
@@ -171,7 +173,7 @@ func mcpTaskTools() []mcpTool {
 		},
 		{
 			name:        "retry_image",
-			description: "重试一张图，可能产生费用。保存失败（download_failed）只重新下载；暂停（blocked）继续原任务；失败、结果未知或已取消的会重新生成，计入每日张数，结果未知的可能因此收费两次。返回的 batchID 用 get_batch 查询，charged 表示这次是否会重新生成",
+			description: "重试一张图，可能产生费用。保存失败（download_failed）只重新下载；暂停（blocked）继续原任务；失败、结果未知或已取消的会重新生成，计入每日张数，结果未知的可能因此收费两次。返回的 batchID 用 get_batch 查询，charged 表示这次是否会重新生成" + mcpConfirmHint,
 			openWorld:   true,
 			run:         runMCPRetryImage,
 			schema:      toolSchema(map[string]any{"taskID": text("get_batch 返回的 taskID"), "requestID": requestID}, "taskID", "requestID"),
@@ -462,13 +464,20 @@ func runMCPGenerate(_ context.Context, s *Service, args json.RawMessage) (mcpRep
 			return mcpReply{}, e
 		}
 	}
-	if replay {
+	var waiting *mcpAwaiting
+	switch {
+	case replay:
 		out, e = s.mcpReusedLocked(request.BatchID)
-	} else {
-		out, e = s.mcpSubmitLocked(a, count, fingerprint)
+	case a.DryRun:
+		out, e = s.mcpSubmitLocked(a, count, fingerprint, false)
+	default:
+		waiting, out, e = s.mcpSubmitOrHoldLocked(a, count, fingerprint)
 	}
 	if e != nil {
 		return mcpReply{}, e
+	}
+	if waiting != nil {
+		return mcpReply{data: *waiting}, nil
 	}
 	return mcpReply{data: out, batchID: out.BatchID}, nil
 }
@@ -508,8 +517,9 @@ func (s *Service) mcpReusedLocked(batchID string) (mcpGenerated, error) {
 	return out, nil
 }
 
-// mcpSubmitLocked checks a new request and, unless it is a dry run, submits it.
-func (s *Service) mcpSubmitLocked(a mcpGenerateArgs, count int, fingerprint string) (mcpGenerated, error) {
+// mcpSubmitLocked checks a new request and, unless it is a dry run or checkOnly
+// (the user is asked first), submits it.
+func (s *Service) mcpSubmitLocked(a mcpGenerateArgs, count int, fingerprint string, checkOnly bool) (mcpGenerated, error) {
 	out := mcpGenerated{Images: []mcpGeneratedImage{}, Size: a.Size, Quality: a.Quality}
 	if !s.mcpAvailableLocked() || s.ctx.Err() != nil {
 		return out, s.mcpFail(mcpNotReady, s.msg("mcpTask.unavailable"))
@@ -554,7 +564,7 @@ func (s *Service) mcpSubmitLocked(a mcpGenerateArgs, count int, fingerprint stri
 		return out, e
 	}
 	in := GenerateInput{RequestID: mcpSubmissionID(a.RequestID), ConnectionID: c.ID, Model: model, Prompts: a.Prompts, Count: count, References: a.References, Size: a.Size, Quality: a.Quality, origin: originMCP}
-	if a.DryRun {
+	if a.DryRun || checkOnly {
 		in.checkOnly = true
 		if _, e = s.submit(in); e != nil {
 			return out, s.mcpInternalLocked(e)
@@ -856,21 +866,31 @@ func runMCPRetryImage(_ context.Context, s *Service, args json.RawMessage) (mcpR
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out, e := s.mcpRetryLocked(a.TaskID, a.RequestID, mcpFingerprint("retry_image", a.TaskID))
+	out, e := s.mcpRetryLocked(a.TaskID, a.RequestID, mcpFingerprint("retry_image", a.TaskID), false)
 	if e != nil {
 		return mcpReply{}, e
 	}
+	if out.waiting != nil {
+		return mcpReply{data: *out.waiting}, nil
+	}
+	s.mcpDropLocked(a.RequestID) // done without asking: nothing left to answer
 	return mcpReply{data: out, batchID: out.BatchID}, nil
 }
 
-func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string) (mcpRetried, error) {
+// mcpRetryLocked: approved says the user has said yes to this very request.
+func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string, approved bool) (mcpRetried, error) {
 	var out mcpRetried
 	request, replay, e := s.mcpReplayLocked(requestID, fingerprint)
 	if e != nil {
 		return out, e
 	}
 	if replay {
-		return mcpRetried{request.BatchID, request.TaskID, request.Charged}, nil
+		return mcpRetried{BatchID: request.BatchID, TaskID: request.TaskID, Charged: request.Charged}, nil
+	}
+	if !approved {
+		if out.waiting, e = s.mcpAnsweredLocked(requestID, fingerprint); e != nil || out.waiting != nil {
+			return out, e
+		}
 	}
 	if !s.mcpAvailableLocked() || s.ctx.Err() != nil {
 		return out, s.mcpFail(mcpNotReady, s.msg("mcpTask.unavailable"))
@@ -909,7 +929,7 @@ func (s *Service) mcpRetryLocked(taskID, requestID, fingerprint string) (mcpRetr
 			return nil
 		})
 	case "failed", "unknown", "canceled":
-		return s.mcpRegenerateLocked(t, requestID, fingerprint)
+		return s.mcpRegenerateLocked(taskID, t, requestID, fingerprint, approved)
 	}
 	return out, s.mcpFail(mcpNotRetryable, s.msg("mcpTask.notRetryable", "status", t.Status))
 }
@@ -934,8 +954,8 @@ func (s *Service) mcpContinueLocked(t Task, requestID, fingerprint string, carry
 }
 
 // mcpRegenerateLocked generates the image of t again, as a batch of its own: a new
-// charge, counted against the daily limit.
-func (s *Service) mcpRegenerateLocked(t Task, requestID, fingerprint string) (mcpRetried, error) {
+// charge, counted against the daily limit. asked is the taskID of the call.
+func (s *Service) mcpRegenerateLocked(asked string, t Task, requestID, fingerprint string, approved bool) (mcpRetried, error) {
 	var out mcpRetried
 	var c Connection
 	found, e := s.mcpLoadLocked("connection", t.Connection.ID, &c)
@@ -956,6 +976,9 @@ func (s *Service) mcpRegenerateLocked(t Task, requestID, fingerprint string) (mc
 	}
 	if e = s.ensureCanGenerateLocked(1, c.ID); e != nil {
 		return out, s.mcpNotReadyLocked(e)
+	}
+	if !approved && s.mcpPreferencesLocked().Confirm {
+		return s.mcpHoldRetryLocked(asked, t, c, requestID, fingerprint)
 	}
 	// Which prompt of its batch the image was asked for by.
 	promptIndex := 0

@@ -2472,6 +2472,52 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class MCPPendingRequest {
+	    requestID: string;
+	    createdAt: string;
+	    retry: boolean;
+	    mayChargeTwice: boolean;
+	    prompts: string[];
+	    countPerPrompt: number;
+	    images: number;
+	    serviceName: string;
+	    model: string;
+	    size: string;
+	    quality: string;
+	    referenceIDs: string[];
+	    projectName: string;
+	    secondsPerImage?: number;
+	    cost?: number;
+	    costUnit: string;
+	    usedToday: number;
+	    dailyLimit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPPendingRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.createdAt = source["createdAt"];
+	        this.retry = source["retry"];
+	        this.mayChargeTwice = source["mayChargeTwice"];
+	        this.prompts = source["prompts"];
+	        this.countPerPrompt = source["countPerPrompt"];
+	        this.images = source["images"];
+	        this.serviceName = source["serviceName"];
+	        this.model = source["model"];
+	        this.size = source["size"];
+	        this.quality = source["quality"];
+	        this.referenceIDs = source["referenceIDs"];
+	        this.projectName = source["projectName"];
+	        this.secondsPerImage = source["secondsPerImage"];
+	        this.cost = source["cost"];
+	        this.costUnit = source["costUnit"];
+	        this.usedToday = source["usedToday"];
+	        this.dailyLimit = source["dailyLimit"];
+	    }
+	}
 	export class MCPSettings {
 	    available: boolean;
 	    enabled: boolean;
@@ -2484,6 +2530,7 @@ export namespace core {
 	    maxImagesPerRequest: number;
 	    dailyLimit: number;
 	    usedToday: number;
+	    confirm: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new MCPSettings(source);
@@ -2502,6 +2549,7 @@ export namespace core {
 	        this.maxImagesPerRequest = source["maxImagesPerRequest"];
 	        this.dailyLimit = source["dailyLimit"];
 	        this.usedToday = source["usedToday"];
+	        this.confirm = source["confirm"];
 	    }
 	}
 	export class MonitorQuery {

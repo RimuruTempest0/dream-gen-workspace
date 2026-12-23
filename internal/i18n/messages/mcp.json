@@ -50,13 +50,13 @@
     "mcp.next.internal": "Try again later. If it still fails, ask the user to look at the app's log."
   },
   "vi": {
-    "mcp.unavailable": "Phiên bản này không có kết nối công cụ ngoài",
+    "mcp.unavailable": "Phiên bản này không có kết nối công cụ bên ngoài",
     "mcp.portRange": "Cổng phải từ {min} đến {max}",
     "mcp.perRequestRange": "Số ảnh mỗi lần phải từ 1 đến {max}",
     "mcp.dailyRange": "Số ảnh mỗi ngày phải từ 1 đến {max}",
     "mcp.folderUnusable": "Không dùng được thư mục này. Hãy chọn một thư mục có sẵn trên ổ đĩa của máy này",
     "mcp.folderMax": "Chỉ thêm được tối đa {max} thư mục",
-    "mcp.dialog.folder": "Chọn thư mục mà công cụ ngoài được đọc và ghi",
+    "mcp.dialog.folder": "Chọn thư mục mà công cụ bên ngoài được đọc và ghi",
     "mcp.args.invalid": "Tham số không phải là đối tượng JSON hợp lệ",
     "mcp.args.type": "Tham số {name} sai kiểu",
     "mcp.args.unknown": "Không có tham số {name}",
