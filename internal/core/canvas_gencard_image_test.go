@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // cardRequestSent is one request as the fake image service received it.
@@ -451,5 +452,245 @@ func TestCardImageStatesTellUnknownAndUndownloadedApart(t *testing.T) {
 	}
 	if st = imageStateOf(t, s, "r1"); st.State != "waiting" {
 		t.Fatal(st)
+	}
+}
+
+// cardChainFake answers each POST with the next of answers: "drop" closes the
+// connection without a reply, "hold" answers only when the request is given up,
+// anything else is a refusal with that HTTP status (200 draws a picture).
+func cardChainFake(t *testing.T, answers ...string) (*httptest.Server, <-chan struct{}) {
+	var mu sync.Mutex
+	arrived := make(chan struct{}, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		how := "200"
+		if len(answers) > 0 {
+			how, answers = answers[0], answers[1:]
+		}
+		mu.Unlock()
+		arrived <- struct{}{}
+		switch how {
+		case "drop":
+			panic(http.ErrAbortHandler)
+		case "hold":
+			select {
+			case <-r.Context().Done():
+			case <-time.After(10 * time.Second):
+			}
+		case "200":
+			json.NewEncoder(w).Encode(map[string]any{"data": []Output{{Base64: base64.StdEncoding.EncodeToString(tinyPNG())}}})
+		case "402":
+			w.WriteHeader(402)
+			io.WriteString(w, `{"error":{"message":"insufficient balance"}}`)
+		case "401":
+			w.WriteHeader(401)
+			io.WriteString(w, `{"error":{"message":"bad key"}}`)
+		default:
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":{"message":"QA refused this picture, see https://upstream.example.com/v1/why"}}`)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server, arrived
+}
+
+// oneCardRequest queues one picture of an 出图卡片 (the queue is not running).
+func oneCardRequest(t *testing.T, s *Service, server *httptest.Server) Canvas {
+	t.Helper()
+	conn := saveConnection(t, s, server.URL+"/v1")
+	card := genCard("g1", cardImageGen)
+	card.Prompt, card.Requests = "猫", []string{"r1"}
+	c := cardCanvas(t, s, conn, []CanvasCard{card}, nil)
+	if e := s.GenerateCardImage(c.ID, "g1", "r1"); e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+
+func noAddress(t *testing.T, server *httptest.Server, words string) {
+	t.Helper()
+	port := server.URL[strings.LastIndex(server.URL, ":")+1:]
+	for _, part := range []string{"://", "127.0.0.1", port, "example.com", "10.1.2.3"} {
+		if strings.Contains(words, part) {
+			t.Fatalf("an address in what the card says (%q): %s", part, words)
+		}
+	}
+}
+
+// The program's own resend of an unknown image fails for a definite reason: the
+// first one reached the service all the same, so it may have been charged.
+func TestCardImageUnknownStaysUnknownWhenItsResendFails(t *testing.T) {
+	for _, tc := range []struct{ second, resend string }{
+		{"gone", "other"}, {"402", "balance"}, {"401", "auth"}, {"400", "other"},
+	} {
+		t.Run(tc.second, func(t *testing.T) {
+			s := testService(t)
+			server, _ := cardChainFake(t, "drop", tc.second)
+			oneCardRequest(t, s, server)
+			s.stepNext()
+			if st := imageStateOf(t, s, "r1"); st.State != "waiting" {
+				t.Fatal("the resend is queued:", st)
+			}
+			if tc.second == "gone" {
+				server.Close()
+			}
+			s.stepNext()
+			st := imageStateOf(t, s, "r1")
+			if st.State != "failed" || st.Failed != 1 || st.Unknown != 1 || st.Resend != tc.resend || st.Reason == "" {
+				t.Fatalf("%#v", st)
+			}
+			noAddress(t, server, st.Reason)
+		})
+	}
+}
+
+func TestCardImageNeverConnectedLeavesNoAddress(t *testing.T) {
+	s := testService(t)
+	server, _ := cardChainFake(t)
+	oneCardRequest(t, s, server)
+	server.Close()
+	s.stepNext()
+	st := imageStateOf(t, s, "r1")
+	if st.State != "failed" || st.Unknown != 0 || st.Resend != "" || st.Reason != s.msg("genImage.reason.notConnected") {
+		t.Fatalf("%#v", st)
+	}
+	noAddress(t, server, st.Reason)
+}
+
+// The service's words of refusal stay; an address it quotes does not.
+func TestCardImageReasonKeepsTheRefusalWithoutAddresses(t *testing.T) {
+	s := testService(t)
+	server, _ := cardChainFake(t, "400")
+	oneCardRequest(t, s, server)
+	s.stepNext()
+	st := imageStateOf(t, s, "r1")
+	if st.State != "failed" || st.Unknown != 0 || st.Resend != "" || !strings.Contains(st.Reason, "QA refused this picture") {
+		t.Fatalf("%#v", st)
+	}
+	noAddress(t, server, st.Reason)
+}
+
+// 生成记录 can cancel a picture that is being made: it was sent already.
+func TestCardImageCanceledInFlightMayBeCharged(t *testing.T) {
+	s := testService(t)
+	server, arrived := cardChainFake(t, "hold")
+	oneCardRequest(t, s, server)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.stepNext()
+	}()
+	<-arrived
+	if e := s.CancelTask(allTasks(t, s)[0].ID); e != nil {
+		t.Fatal(e)
+	}
+	<-done
+	st := imageStateOf(t, s, "r1")
+	if allTasks(t, s)[0].Status != "canceled" || st.State != "failed" || st.Unknown != 1 || st.Resend != "" {
+		t.Fatalf("%#v", st)
+	}
+}
+
+// The chain of attempts, and what is held back: stored as the queue leaves them.
+func TestCardImageStatesOfResendChainsAndPauses(t *testing.T) {
+	s := testService(t)
+	server, _ := cardChainFake(t)
+	oneCardRequest(t, s, server)
+	first := allTasks(t, s)[0]
+	put := func(task Task) {
+		t.Helper()
+		if e := s.store.Put("task", task.ID, task); e != nil {
+			t.Fatal(e)
+		}
+	}
+	second, third := first, first
+	second.ID, second.AutoRetryOf = NewID(), first.ID
+	third.ID, third.PolicyRetryOf = NewID(), second.ID
+	first.Status, first.AutoRetriedAs = "unknown", second.ID
+	second.Status, second.PolicyRetriedAs = "failed", third.ID
+	words := `图片模型暂时不可用（Get "https://relay.example.com:8443/v1/models": dial tcp 10.1.2.3:8443: i/o timeout）`
+	state := func(status string) ShotImageState {
+		t.Helper()
+		third.Status, third.Error = status, words
+		put(first)
+		put(second)
+		put(third)
+		return imageStateOf(t, s, "r1")
+	}
+
+	// Held back: unsent itself, but the first attempt may have been charged.
+	st := state("blocked")
+	if st.State != "waiting" || st.Paused == "" || st.Unknown != 1 || st.Failed != 0 || !strings.Contains(st.Reason, "图片模型暂时不可用") {
+		t.Fatalf("%#v", st)
+	}
+	noAddress(t, server, st.Reason)
+	// Released (canceled unsent), two links away from the unknown one.
+	if st = state("canceled"); st.State != "failed" || st.Unknown != 1 {
+		t.Fatalf("%#v", st)
+	}
+	// It came after all: done, and nothing to warn about.
+	third.AssetIDs = []string{"a1"}
+	if st = state("succeeded"); st.State != "done" || st.Unknown != 0 || st.Reason != "" {
+		t.Fatalf("%#v", st)
+	}
+	// Made and not saved: both to be said.
+	third.AssetIDs, third.Results = []string{}, []Output{{URL: "https://files.example.com/x.png?token=1"}}
+	st = state("download_failed")
+	if st.State != "failed" || st.Unknown != 1 || st.Undownloaded != 1 || st.Reason != s.msg("genImage.reason.download") {
+		t.Fatalf("%#v", st)
+	}
+
+	// An image never sent and held back says only that.
+	first.Status, first.AutoRetriedAs, first.Error = "blocked", "", words
+	put(first)
+	for _, id := range []string{second.ID, third.ID} {
+		if e := s.store.Delete("task", id); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if st = imageStateOf(t, s, "r1"); st.Unknown != 0 || st.Paused == "" {
+		t.Fatalf("%#v", st)
+	}
+	noAddress(t, server, st.Reason)
+}
+
+// A request id written twice (not by the page): no card stops or sends another's.
+func TestCardImageRefusesARequestIDThatIsNotOnlyItsOwn(t *testing.T) {
+	s := testService(t)
+	_, server := newCardImageFake(t)
+	conn := saveConnection(t, s, server.URL+"/v1")
+	card := genCard("g1", cardImageGen)
+	card.Prompt, card.Requests = "猫", []string{"r1", "r2"}
+	twin := genCard("g2", cardImageGen)
+	twin.Prompt, twin.Requests = "狗", []string{"r1"}
+	c := newCanvas(t, s, "出图卡片")
+	c.ImageConnectionID, c.ImageModel, c.Ratio = conn.ID, "test-image", "9:16"
+	c.Cards = []CanvasCard{card, twin}
+	c.Generations = []CanvasGeneration{{ID: "r2", Prompt: "海", Count: 1, Ratio: "1:1", Slots: []CanvasSlot{{W: 100, H: 100}}}}
+	c, e := s.SaveCanvas(c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Both ids are queued, as the other owners would have done.
+	for _, id := range []string{"r1", "r2"} {
+		if _, e = s.submit(GenerateInput{RequestID: id, ConnectionID: conn.ID, Model: "test-image", Prompts: []string{"狗"}, Count: 1, ProjectID: c.ProjectID, Size: "auto", Quality: "auto"}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	want := s.msg("canvas.generate.notRecorded")
+	for _, p := range [][2]string{{"g1", "r1"}, {"g2", "r1"}, {"g1", "r2"}} {
+		for name, call := range map[string]func(string, string, string) error{
+			"send": s.GenerateCardImage, "release": s.ReleaseCardImage, "recover": s.RecoverCardImage,
+		} {
+			if e := call(c.ID, p[0], p[1]); e == nil || e.Error() != want {
+				t.Fatal(name, p, e)
+			}
+		}
+	}
+	for _, task := range allTasks(t, s) {
+		if task.Status != "queued" {
+			t.Fatal("another's picture was stopped:", task.Status)
+		}
 	}
 }

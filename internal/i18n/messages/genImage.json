@@ -4,34 +4,44 @@
     "genImage.err.empty": "先写下提示词，或连一张有内容的文字稿",
     "genImage.err.emptyRef": "引用的卡片还没有内容",
     "genImage.err.tooLong": "要发送的文字太长了（提示词加上连进来的文字稿），请删短一些再发送",
-    "genImage.err.refGone": "第 {n} 张参考图的图片已经不在了，请去掉它再发送"
+    "genImage.err.refGone": "第 {n} 张参考图的图片已经不在了，请去掉它再发送",
+    "genImage.reason.notConnected": "没有连上图片模型，请求没有发出、未计费。详情见“生成记录”。",
+    "genImage.reason.download": "下载没有成功，详情见“生成记录”。"
   },
   "en": {
     "genImage.err.gone": "This image generation card is no longer on the canvas",
     "genImage.err.empty": "Write a prompt first, or link a script with text in it",
     "genImage.err.emptyRef": "A linked card has nothing in it yet",
     "genImage.err.tooLong": "The text to send is too long (the prompt plus the linked scripts). Shorten it and send again",
-    "genImage.err.refGone": "The picture of reference image {n} is gone. Remove it and send again"
+    "genImage.err.refGone": "The picture of reference image {n} is gone. Remove it and send again",
+    "genImage.reason.notConnected": "Could not connect to the image model; nothing was sent or charged. See “History” for details.",
+    "genImage.reason.download": "The download did not work. See “History” for details."
   },
   "vi": {
     "genImage.err.gone": "Thẻ tạo ảnh này không còn trên canvas",
     "genImage.err.empty": "Hãy viết câu lệnh, hoặc nối một kịch bản đã có chữ",
     "genImage.err.emptyRef": "Thẻ được nối chưa có nội dung",
     "genImage.err.tooLong": "Phần chữ cần gửi quá dài (câu lệnh cộng các kịch bản được nối). Hãy rút ngắn rồi gửi lại",
-    "genImage.err.refGone": "Ảnh của ảnh tham chiếu {n} không còn nữa. Hãy bỏ nó rồi gửi lại"
+    "genImage.err.refGone": "Ảnh của ảnh tham chiếu {n} không còn nữa. Hãy bỏ nó rồi gửi lại",
+    "genImage.reason.notConnected": "Không kết nối được mô hình ảnh; chưa gửi gì và không tính phí. Xem chi tiết trong “Lịch sử tạo ảnh”.",
+    "genImage.reason.download": "Không tải về được. Xem chi tiết trong “Lịch sử tạo ảnh”."
   },
   "ja": {
     "genImage.err.gone": "この画像生成カードはもうキャンバスにありません",
     "genImage.err.empty": "先にプロンプトを書くか、文章のある原稿をつないでください",
     "genImage.err.emptyRef": "参照しているカードにまだ内容がありません",
     "genImage.err.tooLong": "送る文章が長すぎます（プロンプトとつないだ原稿の合計）。短くしてから送ってください",
-    "genImage.err.refGone": "参考画像 {n} の画像がなくなっています。外してから送ってください"
+    "genImage.err.refGone": "参考画像 {n} の画像がなくなっています。外してから送ってください",
+    "genImage.reason.notConnected": "画像モデルに接続できませんでした。送信しておらず、課金もされていません。詳しくは「生成履歴」をご覧ください。",
+    "genImage.reason.download": "ダウンロードできませんでした。詳しくは「生成履歴」をご覧ください。"
   },
   "ko": {
     "genImage.err.gone": "이 이미지 생성 카드는 이제 캔버스에 없습니다",
     "genImage.err.empty": "먼저 프롬프트를 쓰거나 내용이 있는 대본을 연결하세요",
     "genImage.err.emptyRef": "참조한 카드에 아직 내용이 없습니다",
     "genImage.err.tooLong": "보낼 글이 너무 깁니다(프롬프트와 연결한 대본의 합). 줄인 뒤 다시 보내세요",
-    "genImage.err.refGone": "참고 이미지 {n}의 그림이 없어졌습니다. 빼고 다시 보내세요"
+    "genImage.err.refGone": "참고 이미지 {n}의 그림이 없어졌습니다. 빼고 다시 보내세요",
+    "genImage.reason.notConnected": "이미지 모델에 연결하지 못했습니다. 보내지 않았고 요금도 청구되지 않았습니다. 자세한 내용은 “생성 기록”에서 확인하세요.",
+    "genImage.reason.download": "내려받지 못했습니다. 자세한 내용은 “생성 기록”에서 확인하세요."
   }
 }

@@ -3356,6 +3356,8 @@ export namespace core {
 	    paused?: string;
 	    unknown?: number;
 	    undownloaded?: number;
+	    reason?: string;
+	    resend?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ShotImageState(source);
@@ -3372,6 +3374,8 @@ export namespace core {
 	        this.paused = source["paused"];
 	        this.unknown = source["unknown"];
 	        this.undownloaded = source["undownloaded"];
+	        this.reason = source["reason"];
+	        this.resend = source["resend"];
 	    }
 	}
 	export class ShotImageSubmitted {

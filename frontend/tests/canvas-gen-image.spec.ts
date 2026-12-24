@@ -438,6 +438,35 @@ test("a failure is said; 重试 asks again and is a new request", async () => {
     .toBeUndefined();
 });
 
+test("an image model that cannot be reached: nothing sent, and no address on the card", async () => {
+  // Nothing listens on port 1.
+  const away = (
+    await go<{ id: string }>("SaveConnection", {
+      name: "QA 连不上",
+      baseURL: "http://127.0.0.1:1/img/v1",
+      model: "qa-image",
+      key: "qa-img-key",
+    })
+  ).id;
+  const own = connectionID;
+  connectionID = away;
+  try {
+    await reset([gen("a", 0, 0, { prompt: "一只白猫" })]);
+    await pick("a");
+    await sendAndConfirm();
+    await expect(card("a")).toContainText(
+      "没做成：没有连上图片模型，请求没有发出、未计费。",
+      { timeout: 20000 },
+    );
+    await expect(card("a")).not.toContainText("127.0.0.1");
+    await expect(card("a")).not.toContainText("http");
+    await shot("light-zh-not-connected");
+  } finally {
+    connectionID = own;
+    await go("DeleteConnection", away);
+  }
+});
+
 test("some pictures did not come: it says how many, until 忽略", async () => {
   await reset([gen("a", 0, 0, { prompt: "一只白猫", count: 2 })]);
   next = ["ok", "refuse"];
@@ -495,6 +524,63 @@ test("an unknown result says it may have been charged, and is not called failed"
   await card("a").getByRole("button", { name: "忽略" }).click();
   await saved();
   expect((await storedCard("a")).requests).toBeUndefined();
+});
+
+/** The whole reason is in sight: the note about the charge is not cut off. */
+const reasonFits = (id: string) =>
+  card(id)
+    .locator(".gen-reason")
+    .evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
+
+test("the automatic resend is refused: still unknown, never called failed", async () => {
+  await reset([gen("a", 0, 0, { prompt: "一只白猫" })]);
+  const before = sent.length;
+  next = ["drop", "balance"];
+  await pick("a");
+  await sendAndConfirm();
+  await expect(card("a")).toContainText("自动重发因额度用完被拒绝", {
+    timeout: 20000,
+  });
+  await expect(card("a")).toContainText("结果未知");
+  await expect(card("a")).toContainText("可能已经计费");
+  await expect(card("a")).not.toContainText("没做成");
+  expect(sent).toHaveLength(before + 2);
+  for (const [lang, words] of [
+    ["en", "may already have been charged"],
+    ["vi", "Có thể đã bị tính phí"],
+    ["ja", "課金されている可能性"],
+    ["ko", "청구되었을 수"],
+    ["zh-CN", "可能已经计费"],
+  ]) {
+    await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await expect(card("a")).toContainText(words, { timeout: 15000 });
+    expect(await reasonFits("a"), lang).toBe(true);
+    await shot(`${lang}-resend-refused`);
+  }
+});
+
+test("paused beside an unknown picture: the possible charge is said too", async () => {
+  await reset([gen("a", 0, 0, { prompt: "一只白猫", count: 3 })]);
+  const before = sent.length;
+  // The first is lost; the second is refused for the balance, which holds back
+  // the third and the resend of the first.
+  next = ["drop", "balance"];
+  await pick("a");
+  await sendAndConfirm();
+  await expect(card("a")).toContainText("已暂停，还没有发出", {
+    timeout: 20000,
+  });
+  await expect(card("a")).toContainText(
+    "另外有 1 张的请求发出后没有收到结果，可能已经计费。",
+  );
+  expect(sent).toHaveLength(before + 2);
+  await shot("light-zh-paused-unknown");
+  await card("a").getByRole("button", { name: "忽略" }).click();
+  await saved();
+  await expect
+    .poll(async () => (await storedCard("a")).requests)
+    .toBeUndefined();
 });
 
 test("paused: 忽略 and 重试 stop what was not sent before anything else", async () => {
@@ -598,7 +684,8 @@ test("pictures made and not saved are offered to be downloaded again, free", asy
         assetIDs: [],
         failed: 1,
         undownloaded: 1,
-        error: "没能下载结果",
+        error: 'Get "http://127.0.0.1:9/x.png": dial tcp 127.0.0.1:9',
+        reason: "没能下载结果",
       }));
     app.RecoverCardImage = async (...args: string[]) => {
       w.__recovered.push(args);
@@ -606,6 +693,7 @@ test("pictures made and not saved are offered to be downloaded again, free", asy
     w.runtime.EventsEmit("tasks:changed");
   });
   await expect(card("a")).toContainText("没做成：没能下载结果");
+  await expect(card("a")).not.toContainText("127.0.0.1");
   await expect(card("a")).toContainText("重新下载不再计费");
   await expect(card("a").getByRole("button", { name: "重试" })).toHaveCount(0);
   await card("a").getByRole("button", { name: "重新下载" }).click();
@@ -616,6 +704,37 @@ test("pictures made and not saved are offered to be downloaded again, free", asy
       ),
     )
     .toEqual([[canvasID, "a", "r-download"]]);
+  await expect(confirm()).toHaveCount(0);
+  // One more of the same request is unknown: not called failed, the charge is
+  // said, and the free download is still what the card offers.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.go.main.App.CanvasImageStates = async (ids: string[]) =>
+      ids.map((requestID) => ({
+        requestID,
+        state: "failed",
+        assetIDs: [],
+        failed: 3,
+        unknown: 1,
+        undownloaded: 2,
+      }));
+    w.runtime.EventsEmit("tasks:changed");
+  });
+  await expect(card("a")).toContainText("结果未知");
+  await expect(card("a")).toContainText("可能已经计费");
+  await expect(card("a")).toContainText("另有 2 张已经做好");
+  await expect(card("a")).not.toContainText("没做成");
+  await expect(card("a").getByRole("button", { name: "重试" })).toHaveCount(0);
+  expect(await reasonFits("a")).toBe(true);
+  await shot("light-zh-unknown-and-download");
+  await card("a").getByRole("button", { name: "重新下载" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as Record<string, any>).__recovered.length,
+      ),
+    )
+    .toBe(2);
   await expect(confirm()).toHaveCount(0);
   await page.evaluate(() => {
     const w = window as unknown as Record<string, any>;

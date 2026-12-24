@@ -9,6 +9,8 @@ package core
 import (
 	"slices"
 	"strings"
+	"sync"
+	"unicode/utf8"
 )
 
 // cardPromptBytes is the longest text the image queue takes (submit). The prompt
@@ -130,8 +132,78 @@ func (s *Service) PlanCardImage(canvasID, cardID string) (CardImagePlan, error) 
 	return plan, nil
 }
 
-// cardRequest is the saved canvas and the 出图卡片 that holds requestID. Every
-// action on a request starts here: the page only acts on what it has saved.
+// ---- what an 出图卡片 reads from CanvasImageStates -------------------------------
+
+// replacedAttempts finds, for each attempt the program made on its own (a resend
+// after an unknown result or a content refusal), the one it took the place of.
+func replacedAttempts(tasks []Task) map[string]Task {
+	before := map[string]Task{}
+	for _, t := range tasks {
+		for _, next := range []string{t.AutoRetriedAs, t.PolicyRetriedAs} {
+			if next != "" {
+				before[next] = t
+			}
+		}
+	}
+	return before
+}
+
+// mayHaveBeenCharged: the attempt t, or one it took the place of, was sent and
+// ended without telling whether it was billed. What became of the later attempt
+// (refused, never connected, cancelled) says nothing about that first one.
+func mayHaveBeenCharged(t Task, before map[string]Task) bool {
+	chain := []Task{t}
+	for p, ok := before[t.ID]; ok && len(chain) <= len(before); p, ok = before[p.ID] {
+		chain = append(chain, p)
+	}
+	return mcpMayBeCharged(chain)
+}
+
+// resendRefusal is why a resend that failed was refused, as ShotImageState.Resend.
+func resendRefusal(t Task) string {
+	switch why := refusalOf(t); why {
+	case "balance", "auth":
+		return why
+	}
+	return "other"
+}
+
+// scrubberFor gives the scrubber that hides the addresses of the services these
+// tasks were sent to; it is made when first asked for (it reads the saved keys).
+func (s *Service) scrubberFor(tasksOf map[string][]Task) func() mcpScrubber {
+	return sync.OnceValue(func() mcpScrubber {
+		addresses := []string{}
+		for _, tasks := range tasksOf {
+			for _, t := range tasks {
+				addresses = append(addresses, t.Connection.BaseURL)
+			}
+		}
+		return newMCPScrubber(s.store, s.Language(), addresses...)
+	})
+}
+
+// cardReason is why an image did not come (or is held back) in words fit for a
+// card. A task's own words can carry Go's network error, with the service's full
+// address and the address dialled; in a hosted edition that is the provider's.
+// The service's own words of refusal stay.
+func (s *Service) cardReason(t Task, scrub func() mcpScrubber) string {
+	switch {
+	case t.Status == "download_failed":
+		return s.msg("genImage.reason.download")
+	case t.Status == "failed" && t.Diagnostic.NetworkError != "" && t.Diagnostic.HTTPStatus == 0:
+		return s.msg("genImage.reason.notConnected")
+	}
+	why := scrub().message(t.Error)
+	if utf8.RuneCountInString(why) > 600 {
+		why = string([]rune(why)[:600]) + "…"
+	}
+	return why
+}
+
+// cardRequest is the saved canvas and the 出图卡片 that holds requestID, and no
+// other card or 生成图片 request with it: an id written twice (a damaged or
+// externally written canvas) must not let one card stop or take another's images.
+// Every action on a request starts here: the page only acts on what it has saved.
 func (s *Service) cardRequest(canvasID, cardID, requestID string) (Canvas, CanvasCard, error) {
 	c, e := s.loadCanvas(canvasID)
 	if e != nil {
@@ -141,7 +213,8 @@ func (s *Service) cardRequest(canvasID, cardID, requestID string) (Canvas, Canva
 	if e != nil {
 		return c, card, e
 	}
-	if !slices.Contains(card.Requests, requestID) {
+	if !slices.Contains(card.Requests, requestID) || onAnotherShot(c, card.ID, requestID) ||
+		slices.ContainsFunc(c.Generations, func(g CanvasGeneration) bool { return g.ID == requestID }) {
 		return c, card, s.fail("canvas.generate.notRecorded")
 	}
 	return c, card, nil

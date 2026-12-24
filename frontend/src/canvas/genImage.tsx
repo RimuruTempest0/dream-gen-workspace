@@ -26,6 +26,10 @@ type CardImagePlan = Omit<CanvasImagePlan, "references"> & {
 type CardImageState = ShotImageState & {
   unknown?: number;
   undownloaded?: number;
+  /** `paused`, else `error`, without any service's address: what a card shows. */
+  reason?: string;
+  /** Why the program's own resend of an unknown image was refused. */
+  resend?: "auth" | "balance" | "other";
 };
 
 const money = (n: number, digits: number) =>
@@ -84,7 +88,10 @@ function planOf(p: CardImagePlan): GenPlan {
 
 /**
  * How a request stands on the card. A result that is unknown is never called
- * failed; images that were made and not saved are fetched again, not made again.
+ * failed, also beside pictures that are held back or can be had for nothing;
+ * images that were made and not saved are fetched again, not made again. The
+ * words shown are the program's `reason`, never the task's own `error`, which
+ * can hold a service's address.
  */
 function stateOf(s: CardImageState): GenRequestState {
   const base = {
@@ -92,33 +99,42 @@ function stateOf(s: CardImageState): GenRequestState {
     startedAt: s.startedAt,
     results: s.assetIDs,
   };
+  const count = s.unknown ?? 0;
   if (s.state === "unsent") return { ...base, state: "unsent" };
-  if (s.state === "waiting")
-    return s.paused
-      ? { ...base, state: "paused", error: s.paused }
-      : { ...base, state: "waiting" };
+  if (s.state === "waiting") {
+    if (!s.paused) return { ...base, state: "waiting" };
+    const reason = s.reason ?? "";
+    return {
+      ...base,
+      state: "paused",
+      // The note about the charge first: a long reason is cut off on the card.
+      error: count ? t("genImage.pausedUnknown", { count, reason }) : reason,
+    };
+  }
+  const recover = s.undownloaded
+    ? {
+        label: t("genImage.recover"),
+        note: count
+          ? t("genImage.recoverNoteSome", { count: s.undownloaded })
+          : t("genImage.recoverNote"),
+      }
+    : undefined;
   // Short words of the card's own: the task's long ones are in 生成记录, and on
   // the card they would push the note about the charge out of sight.
-  if (s.unknown)
+  if (count)
     return {
       ...base,
       state: "unknown",
-      error: t("genImage.unknownWhy", { count: s.unknown }),
+      error: s.resend
+        ? t(`genImage.unknownResend.${s.resend}`, { count })
+        : t("genImage.unknownWhy", { count }),
       mayBeCharged: true,
+      recover,
     };
-  if (s.undownloaded)
-    return {
-      ...base,
-      state: "failed",
-      error: s.error,
-      recover: {
-        label: t("genImage.recover"),
-        note: t("genImage.recoverNote"),
-      },
-    };
+  if (recover) return { ...base, state: "failed", error: s.reason, recover };
   return s.state === "done"
     ? { ...base, state: "done", missed: s.failed }
-    : { ...base, state: "failed", error: s.error };
+    : { ...base, state: "failed", error: s.reason };
 }
 
 /** The card's picture: the card takes its height from the picture's shape. */

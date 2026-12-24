@@ -10,7 +10,12 @@
     "genImage.refs": "参考图 {count} 张，按下面的编号一起发送",
     "genImage.recover": "重新下载",
     "genImage.recoverNote": "图片已经做好，只是没下载下来。重新下载不再计费。",
-    "genImage.unknownWhy": "有 {count} 张的请求发出后没有收到结果，详情见“生成记录”。"
+    "genImage.unknownWhy": "有 {count} 张的请求发出后没有收到结果，详情见“生成记录”。",
+    "genImage.unknownResend.auth": "有 {count} 张的请求发出后没有收到结果，自动重发因 API Key 无效被拒绝。详情见“生成记录”。",
+    "genImage.unknownResend.balance": "有 {count} 张的请求发出后没有收到结果，自动重发因额度用完被拒绝。详情见“生成记录”。",
+    "genImage.unknownResend.other": "有 {count} 张的请求发出后没有收到结果，自动重发也没有成功。详情见“生成记录”。",
+    "genImage.pausedUnknown": "另外有 {count} 张的请求发出后没有收到结果，可能已经计费。{reason}",
+    "genImage.recoverNoteSome": "另有 {count} 张已经做好，只是没下载下来。重新下载不再计费。"
   },
   "en": {
     "genImage.what": "Images: {count}, size {size}",
@@ -23,7 +28,12 @@
     "genImage.refs": "Reference images: {count}, sent in the order numbered below",
     "genImage.recover": "Download again",
     "genImage.recoverNote": "The images were made and only the download failed. Downloading again costs nothing.",
-    "genImage.unknownWhy": "No result came back for {count} of the images sent. See “History” for details."
+    "genImage.unknownWhy": "No result came back for {count} of the images sent. See “History” for details.",
+    "genImage.unknownResend.auth": "No result came back for {count} of the images sent, and the automatic resend was refused: invalid API key. See “History”.",
+    "genImage.unknownResend.balance": "No result came back for {count} of the images sent, and the automatic resend was refused: quota used up. See “History”.",
+    "genImage.unknownResend.other": "No result came back for {count} of the images sent, and the automatic resend did not work either. See “History”.",
+    "genImage.pausedUnknown": "Also, no result came back for {count} of the images sent; they may have been charged. {reason}",
+    "genImage.recoverNoteSome": "Images made but not downloaded: {count}. Downloading them again costs nothing."
   },
   "vi": {
     "genImage.what": "Số ảnh: {count}, kích thước {size}",
@@ -36,7 +46,12 @@
     "genImage.refs": "Số ảnh tham chiếu: {count}, gửi theo số thứ tự bên dưới",
     "genImage.recover": "Tải lại",
     "genImage.recoverNote": "Ảnh đã được tạo, chỉ là chưa tải về được. Tải lại không tính phí.",
-    "genImage.unknownWhy": "Có {count} ảnh đã gửi đi mà không nhận được kết quả. Xem chi tiết trong “Lịch sử tạo ảnh”."
+    "genImage.unknownWhy": "Có {count} ảnh đã gửi đi mà không nhận được kết quả. Xem chi tiết trong “Lịch sử tạo ảnh”.",
+    "genImage.unknownResend.auth": "Có {count} ảnh đã gửi mà không nhận được kết quả; lần gửi lại tự động bị từ chối vì API Key không hợp lệ. Xem “Lịch sử tạo ảnh”.",
+    "genImage.unknownResend.balance": "Có {count} ảnh đã gửi mà không nhận được kết quả; lần gửi lại tự động bị từ chối vì hết hạn mức. Xem “Lịch sử tạo ảnh”.",
+    "genImage.unknownResend.other": "Có {count} ảnh đã gửi mà không nhận được kết quả; lần gửi lại tự động cũng không thành công. Xem “Lịch sử tạo ảnh”.",
+    "genImage.pausedUnknown": "Ngoài ra, có {count} ảnh đã gửi mà không nhận được kết quả, có thể đã bị tính phí. {reason}",
+    "genImage.recoverNoteSome": "Số ảnh đã tạo nhưng chưa tải về: {count}. Tải lại không tính phí."
   },
   "ja": {
     "genImage.what": "画像 {count} 枚を生成、サイズ {size}",
@@ -49,7 +64,12 @@
     "genImage.refs": "参考画像 {count} 枚を、下の番号順で一緒に送ります",
     "genImage.recover": "もう一度ダウンロード",
     "genImage.recoverNote": "画像はできていて、ダウンロードだけ失敗しました。もう一度ダウンロードしても料金はかかりません。",
-    "genImage.unknownWhy": "{count} 枚のリクエストは送信後に結果が返ってきませんでした。詳しくは「生成履歴」をご覧ください。"
+    "genImage.unknownWhy": "{count} 枚のリクエストは送信後に結果が返ってきませんでした。詳しくは「生成履歴」をご覧ください。",
+    "genImage.unknownResend.auth": "{count} 枚は送信後に結果が返らず、自動再送は API Key が無効なため拒否されました。詳しくは「生成履歴」へ。",
+    "genImage.unknownResend.balance": "{count} 枚は送信後に結果が返らず、自動再送は利用枠切れで拒否されました。詳しくは「生成履歴」へ。",
+    "genImage.unknownResend.other": "{count} 枚は送信後に結果が返らず、自動再送もうまくいきませんでした。詳しくは「生成履歴」へ。",
+    "genImage.pausedUnknown": "ほかに {count} 枚が送信後に結果が返っておらず、課金されている可能性があります。{reason}",
+    "genImage.recoverNoteSome": "ほかに {count} 枚は画像ができていて、ダウンロードだけ失敗しました。もう一度ダウンロードしても料金はかかりません。"
   },
   "ko": {
     "genImage.what": "이미지 {count}장 생성, 크기 {size}",
@@ -62,6 +82,11 @@
     "genImage.refs": "참고 이미지 {count}장을 아래 번호 순서대로 함께 보냅니다",
     "genImage.recover": "다시 내려받기",
     "genImage.recoverNote": "이미지는 만들어졌고 내려받기만 실패했습니다. 다시 내려받아도 요금이 들지 않습니다.",
-    "genImage.unknownWhy": "{count}장은 요청을 보낸 뒤 결과를 받지 못했습니다. 자세한 내용은 “생성 기록”에서 확인하세요."
+    "genImage.unknownWhy": "{count}장은 요청을 보낸 뒤 결과를 받지 못했습니다. 자세한 내용은 “생성 기록”에서 확인하세요.",
+    "genImage.unknownResend.auth": "{count}장은 보낸 뒤 결과를 받지 못했고, 자동 재전송은 API Key가 올바르지 않아 거절되었습니다. “생성 기록”을 확인하세요.",
+    "genImage.unknownResend.balance": "{count}장은 보낸 뒤 결과를 받지 못했고, 자동 재전송은 한도 소진으로 거절되었습니다. “생성 기록”을 확인하세요.",
+    "genImage.unknownResend.other": "{count}장은 보낸 뒤 결과를 받지 못했고, 자동 재전송도 성공하지 못했습니다. “생성 기록”을 확인하세요.",
+    "genImage.pausedUnknown": "그 밖에 {count}장은 보낸 뒤 결과를 받지 못했으며 요금이 청구되었을 수 있습니다. {reason}",
+    "genImage.recoverNoteSome": "만들어졌지만 내려받지 못한 이미지: {count}장. 다시 내려받아도 요금이 들지 않습니다."
   }
 }
