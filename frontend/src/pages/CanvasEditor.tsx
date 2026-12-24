@@ -146,10 +146,28 @@ import { type PointerMode, type ToolbarButtonId } from "../canvas/toolbar";
 import {
   CanvasCardView,
   type FilmInfo,
+  type GenInfo,
   type ScriptInfo,
   type ShotInfo,
 } from "../canvas/CanvasCardView";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
+import { GenComposer } from "../canvas/GenComposer";
+import { GenGlyph } from "../canvas/GenGlyph";
+import { useGenCards } from "../canvas/useGenCards";
+import {
+  GEN_KINDS,
+  GEN_MAX_PICTURES,
+  GEN_MAX_TEXTS,
+  addInputs,
+  composerView,
+  genInputs,
+  genRequests,
+  inputLinkBetween,
+  isGenCard,
+  judgeInput,
+  pictureOf,
+  type CanvasGenCard,
+} from "../canvas/gen";
 import type { FilmStats } from "../canvas/FilmCard";
 import { scriptNextStep, type NextStep } from "../canvas/nextStep";
 import { SEND_HALTED } from "../canvas/autopilot";
@@ -248,7 +266,7 @@ import {
   retryCount,
   reuseSlots,
 } from "../canvas/generate";
-import { LinkPicker, type LinkPick } from "../canvas/LinkPicker";
+import { InputPicker, LinkPicker, type LinkPick } from "../canvas/LinkPicker";
 import type { SlotInfo } from "../canvas/LinkSlot";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
 import { CanvasTourLayer, useCanvasTour } from "../canvas/CanvasTour";
@@ -260,6 +278,8 @@ import {
 } from "../canvas/frame";
 
 const NO_ASSETS = new Set<string>();
+/** The composer's height before it is drawn: the room a new card is placed with. */
+const COMPOSER_ROOM = 190;
 const NO_IDS: string[] = [];
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
@@ -617,6 +637,10 @@ function Editor({
   const [unsentGens, setUnsentGens] = useState<string[]>([]);
   // The card whose 角色图 / 参考图 slot is being filled (its picker is open).
   const [slotTarget, setSlotTarget] = useState<string | null>(null);
+  // The same for a card that generates (the composer's ＋), and the one whose
+  // prompt is to take the keyboard.
+  const [inputTarget, setInputTarget] = useState<string | null>(null);
+  const [composerFocus, setComposerFocus] = useState("");
   // The card the keyboard is on (the one stop of the cards in the Tab order).
   const [focusId, setFocusId] = useState("");
   // Leaving with unsaved changes: the question.
@@ -764,7 +788,11 @@ function Editor({
     doc,
     selected,
     size,
-    picker: picker || slotTarget !== null || genDialog !== null,
+    picker:
+      picker ||
+      slotTarget !== null ||
+      inputTarget !== null ||
+      genDialog !== null,
     conflict,
     asking,
     settings: settings !== null,
@@ -893,6 +921,8 @@ function Editor({
   const change = useCallback(
     (next: Doc) => {
       nudged.current = { at: 0, key: "" };
+      // Typing that comes after another change is an undo step of its own.
+      editSession.current = "";
       apply(commit(hist.current, next));
     },
     [apply],
@@ -908,6 +938,22 @@ function Editor({
   // would leave a paid clip with nowhere to go: it is refused.
   const refusesClips = (h: History) => {
     const keep = new Set(h.present.cards.map((c) => c.id));
+    // The same for a card that generates and still waits for what it asked for.
+    const waiting =
+      genRef.current?.running(
+        new Set(
+          hist.current.present.cards
+            .filter((c) => !keep.has(c.id))
+            .map((c) => c.id),
+        ),
+      ) ?? 0;
+    if (waiting > 0) {
+      notification.warning({
+        message: t("canvas.make.busyUndo", { count: waiting }),
+        duration: 8,
+      });
+      return true;
+    }
     const lost = shotsHoldingClips(
       hist.current.present.cards,
       clipStatesRef.current,
@@ -968,6 +1014,14 @@ function Editor({
       });
       return;
     }
+    const generating = genRef.current?.running(going) ?? 0;
+    if (generating > 0) {
+      notification.warning({
+        message: t("canvas.make.busyDelete", { count: generating }),
+        duration: 8,
+      });
+      return;
+    }
     // A film that is being made has to land on its card: the card (and its
     // script) stay until it is over.
     const making = filmsMakingIn(
@@ -987,6 +1041,22 @@ function Editor({
     select(new Set());
   }, [change, select, notification, t]);
 
+  // What the cards that generate can do (made below, after the saver's helpers).
+  const genRef = useRef<ReturnType<typeof useGenCards> | null>(null);
+  /** A card that generates was added, or is to be written in: its composer in the window. */
+  const genAdded = useCallback(
+    (card: CanvasGenCard) => {
+      setComposerFocus(card.id);
+      const next = composerView(
+        view.current,
+        live.current.size,
+        card,
+        COMPOSER_ROOM,
+      );
+      if (next !== view.current) glideTo(next);
+    },
+    [glideTo],
+  );
   /** The shots of a script that is being split again are about to be replaced. */
   const isSplitting = (card: CanvasCard | undefined) =>
     card?.kind === "shot" && splitsRef.current.has(card.scriptID);
@@ -996,9 +1066,11 @@ function Editor({
       if (!card || card.kind === "image" || isSplitting(card)) return;
       editSession.current = "";
       select(new Set([id]));
+      // A card that generates is written in its composer, not on the card.
+      if (isGenCard(card)) return genAdded(card);
       setEditing({ id, field });
     },
-    [select],
+    [genAdded, select],
   );
   // ---- adding cards (frontend/src/canvas/useAddCards.ts) ----
   const {
@@ -1030,6 +1102,7 @@ function Editor({
     setPicker,
     setGenDialog,
     reserved: () => gensRef.current.flatMap(openSlots),
+    genAdded,
   });
 
   // ---- copy and paste (frontend/src/canvas/useCanvasClipboard.ts) ----
@@ -1186,6 +1259,7 @@ function Editor({
     (id: string, assetID: string) => {
       const d = hist.current.present;
       const card = d.cards.find((c) => c.id === id);
+      if (card?.kind === "imagegen") return genRef.current?.choose(id, assetID);
       if (
         !card ||
         card.kind !== "shot" ||
@@ -1586,6 +1660,68 @@ function Editor({
     }
     return end;
   }, []);
+  // ---- 出图卡片, 视频卡片, 音频卡片 (frontend/src/canvas/useGenCards.tsx) ----
+  const genCards = useGenCards({
+    canvasID: initial.id,
+    cards: doc.cards,
+    hist,
+    view,
+    lineRef,
+    apply,
+    change,
+    flush: savedPatiently,
+    dialogOpen: () => hasOpenCanvasModal(live.current),
+    actions,
+    notification,
+    t,
+    announce: setAnnouncement,
+    warnCardsMax,
+  });
+  genRef.current = genCards;
+  /** The composer's words go on the card as they are typed: one undo step for the lot. */
+  const endPrompt = useCallback(() => {
+    editSession.current = "";
+  }, []);
+  /** The composer's ＋: link the ticked cards and works into the card, one undo step. */
+  const confirmInputs = useCallback(
+    (picks: LinkPick[]) => {
+      const d = hist.current.present;
+      const card = d.cards.find((c) => c.id === inputTarget);
+      if (!card || !isGenCard(card) || !picks.length) return;
+      const have = new Map<string, string>();
+      for (const c of d.cards)
+        if (c.kind === "image") have.set(c.assetID, c.id);
+      const fresh = picks.flatMap((p) =>
+        !p.cardID && !have.has(p.assetID) && p.asset ? [p.asset] : [],
+      );
+      if (d.cards.length + fresh.length > MAX_CARDS) return warnCardsMax();
+      // A picture from the works lands to the left of the card it goes into.
+      const long = newCardLongSide(view.current.k);
+      const added = imageCardsFor(fresh, d.cards, {
+        x: card.x - long,
+        y: card.y + card.h / 2,
+      });
+      const made = new Map(fresh.map((a, i) => [a.id, added[i].id]));
+      const ids = picks.flatMap((p) => {
+        const id = p.cardID ?? have.get(p.assetID) ?? made.get(p.assetID);
+        return id ? [id] : [];
+      });
+      const next = addInputs(
+        { ...d, cards: [...d.cards, ...added] },
+        card.id,
+        ids,
+        () => crypto.randomUUID(),
+      );
+      if (next.links === d.links) return;
+      change(next);
+      setAnnouncement(
+        t("canvas.make.linkedIn", {
+          count: next.links.length - d.links.length,
+        }),
+      );
+    },
+    [inputTarget, change, warnCardsMax, t, imageCardsFor],
+  );
   const submitDraw = useCallback(
     // The first refusal's words come back ("" when none). `quiet`: no message of
     // its own (一键做成视频 says it on its card); `guard` is asked just before the
@@ -2610,6 +2746,10 @@ function Editor({
     pickLink,
     unlink: unlinkSlot,
     commitGroupTitle,
+    genChoose: genCards.choose,
+    genRetry: (id) => void genCards.press(id),
+    genDismiss: genCards.dismiss,
+    genFit: genCards.fit,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
   const ops = useMemo<CardOps>(
@@ -2646,6 +2786,10 @@ function Editor({
       pickLink: (...a) => handlers.current.pickLink(...a),
       unlink: (...a) => handlers.current.unlink(...a),
       commitGroupTitle: (...a) => handlers.current.commitGroupTitle(...a),
+      genChoose: (...a) => handlers.current.genChoose(...a),
+      genRetry: (...a) => handlers.current.genRetry(...a),
+      genDismiss: (...a) => handlers.current.genDismiss(...a),
+      genFit: (...a) => handlers.current.genFit(...a),
     }),
     [],
   );
@@ -2738,14 +2882,17 @@ function Editor({
     selectedCards.length === 2
       ? linkBetween(selectedCards[0], selectedCards[1])
       : null;
-  const linkNow = linkSpec
-    ? doc.links.find(
-        (l) =>
-          l.from === linkSpec.from &&
-          l.to === linkSpec.to &&
-          l.role === linkSpec.role,
-      )
-    : undefined;
+  const linkNow = !linkSpec
+    ? undefined
+    : linkSpec.role === "input"
+      ? // Two 出图卡片 may be linked either way round.
+        inputLinkBetween(doc.links, linkSpec.from, linkSpec.to)
+      : doc.links.find(
+          (l) =>
+            l.from === linkSpec.from &&
+            l.to === linkSpec.to &&
+            l.role === linkSpec.role,
+        );
   // Linking by the handle (made below the menu); Alt-drop and the bar use it too.
   const connectRef = useRef<ConnectApi | null>(null);
   const toggleLink = useCallback(() => {
@@ -2761,7 +2908,12 @@ function Editor({
           viewer.open(selectedCards[0].id);
           break;
         case "save":
-          viewer.save(selectedCards[0].id);
+          if (isGenCard(selectedCards[0]))
+            genRef.current?.save(selectedCards[0].id);
+          else viewer.save(selectedCards[0].id);
+          break;
+        case "place":
+          void genRef.current?.place(selectedCards[0].id);
           break;
         case "generate":
           void openGenerate();
@@ -2924,7 +3076,7 @@ function Editor({
     // A playing video keeps its card whole too: the film would stop mid-play. The
     // media events do not bubble, so they are heard on the way down.
     const cardOf = (e: Event) =>
-      e.target instanceof HTMLVideoElement
+      e.target instanceof HTMLMediaElement
         ? (e.target.closest<HTMLElement>("[data-card]")?.dataset.card ?? "")
         : "";
     const hold = (e: Event) => {
@@ -3205,6 +3357,18 @@ function Editor({
     for (const c of cards) if (isScript(c)) m.set(c.id, m.size + 1);
     return m;
   }, [cards]);
+  // And of each card that generates among its own kind.
+  const genNo = useMemo(() => {
+    const m = new Map<string, number>();
+    const counts = new Map<string, number>();
+    for (const c of cards)
+      if (isGenCard(c)) {
+        const n = (counts.get(c.kind) ?? 0) + 1;
+        counts.set(c.kind, n);
+        m.set(c.id, n);
+      }
+    return m;
+  }, [cards]);
   // The 角色图 and 参考图 slots of every 文字稿 and 镜头 card (one pass over the
   // document, only when its cards or links change).
   const slots = useMemo(() => {
@@ -3239,6 +3403,7 @@ function Editor({
     film: new Map<string, FilmInfo>(),
     stats: new Map<string, FilmStats>(),
     next: new Map<string, NextStep>(),
+    gen: new Map<string, GenInfo>(),
   });
   // The next step of a script: what its 文字稿 card and its 成片 card both show.
   // The same answer is the same object, so the cards are not drawn again.
@@ -3332,7 +3497,17 @@ function Editor({
     let script: ScriptInfo | undefined;
     let shot: ShotInfo | undefined;
     let film: FilmInfo | undefined;
-    if (isScript(c)) {
+    let gen: GenInfo | undefined;
+    if (isGenCard(c)) {
+      gen = keep(infos.current.gen, c.id, {
+        no: genNo.get(c.id) ?? n,
+        states: ownStates(
+          infos.current.gen.get(c.id)?.states,
+          genRequests(c),
+          genCards.states,
+        ),
+      });
+    } else if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
       const next = nextOf(c);
       script = keep(infos.current.script, c.id, {
@@ -3433,6 +3608,7 @@ function Editor({
         script={script}
         shot={shot}
         film={film}
+        gen={gen}
         overview={
           faces &&
           hasFace(c) &&
@@ -3466,6 +3642,50 @@ function Editor({
     "--k": viewNow.k,
   } as CSSProperties;
   const percent = Math.round(shown.k * 100);
+  // The one selected card that generates has its composer.
+  const composerCard =
+    selected.size === 1 &&
+    selectedCards[0] &&
+    isGenCard(selectedCards[0]) &&
+    !conflict &&
+    !asking
+      ? selectedCards[0]
+      : null;
+  // What the composer's ＋ offers (the last one stays while the window closes).
+  const openInput = (() => {
+    const target = doc.cards.find((c) => c.id === inputTarget);
+    if (!target || !isGenCard(target)) return undefined;
+    const { pictures, texts } = genInputs(doc, target.id);
+    const linked = new Set([...pictures, ...texts].map((x) => x.card.id));
+    // Cards that could be linked but for the room left, which the window counts.
+    const takes = (c: CanvasCard) => {
+      const v = judgeInput(doc, c.id, target.id);
+      return (
+        v.ok || v.why === "pictures" || v.why === "texts" || linked.has(c.id)
+      );
+    };
+    return {
+      pictureRoom: GEN_MAX_PICTURES[target.kind] - pictures.length,
+      takesPictures: GEN_MAX_PICTURES[target.kind] > 0,
+      textRoom: GEN_MAX_TEXTS - texts.length,
+      linked,
+      pictures: cards.flatMap((c) =>
+        (c.kind === "image" || c.kind === "imagegen") &&
+        pictureOf(c) &&
+        takes(c)
+          ? [{ cardID: c.id, assetID: pictureOf(c) }]
+          : [],
+      ),
+      texts: cards.flatMap((c) =>
+        c.kind === "script" && takes(c)
+          ? [{ cardID: c.id, text: c.text ?? "" }]
+          : [],
+      ),
+    };
+  })();
+  const lastInput = useRef<typeof openInput>(undefined);
+  if (openInput) lastInput.current = openInput;
+  const shownInput = openInput ?? lastInput.current;
 
   const reload = async () => {
     try {
@@ -3525,6 +3745,10 @@ function Editor({
         return addScript();
       case "pick":
         return addCard({ kind: "pick" });
+      case "imagegen":
+      case "videogen":
+      case "audiogen":
+        return addCard({ kind: id });
       case "generate":
         return void openGenerate();
       case "group":
@@ -3605,6 +3829,14 @@ function Editor({
         <div className="canvas-banner" role="status">
           <WarningOutlined aria-hidden="true" />
           <span>{t("canvas.clips.pollFailed", { reason: clipPollError })}</span>
+        </div>
+      )}
+      {genCards.pollError && (
+        <div className="canvas-banner" role="status">
+          <WarningOutlined aria-hidden="true" />
+          <span>
+            {t("canvas.make.pollFailed", { reason: genCards.pollError })}
+          </span>
         </div>
       )}
       {saver.state === "failed" && (
@@ -3758,9 +3990,61 @@ function Editor({
                   </button>
                 </div>
               </div>
+              <div
+                className="canvas-entry-make"
+                role="group"
+                aria-label={t("canvas.make.entry")}
+              >
+                {GEN_KINDS.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className="canvas-entry-gen"
+                    data-entry-gen={kind}
+                    onClick={() => addCard({ kind })}
+                  >
+                    <GenGlyph kind={kind} />
+                    {t(`canvas.make.${kind}`)}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
+        {composerCard && (
+          <GenComposer
+            key={composerCard.id}
+            card={composerCard}
+            no={genNo.get(composerCard.id) ?? 1}
+            doc={doc}
+            canvasID={initial.id}
+            canvasRatio={line.ratio}
+            saved={saver.state === "saved"}
+            lines={JSON.stringify(line)}
+            view={shown}
+            stage={size}
+            hidden={
+              gesturing !== "" ||
+              viewportMoving ||
+              editing !== null ||
+              menu.open
+            }
+            states={genCards.states}
+            focusWanted={composerFocus === composerCard.id}
+            onFocused={() => setComposerFocus("")}
+            onPrompt={(value) => editChange(composerCard.id, "prompt", value)}
+            onPromptStart={endPrompt}
+            onPromptEnd={endPrompt}
+            onOptions={(patch) =>
+              void genCards.setOptions(composerCard.id, patch)
+            }
+            onUnlink={unlinkSlot}
+            onAddRef={() => setInputTarget(composerCard.id)}
+            onSend={() => genCards.press(composerCard.id)}
+            onLeave={() => focusCard(composerCard.id)}
+            say={(words) => sayAgain(words)}
+          />
+        )}
         <SelectionBar
           selectedCards={selectedCards}
           links={doc.links}
@@ -4059,6 +4343,18 @@ function Editor({
         onCanvas={onCanvas}
         onClose={() => setSlotTarget(null)}
         onConfirm={confirmLink}
+      />
+      <InputPicker
+        open={!!openInput}
+        pictureRoom={shownInput?.pictureRoom ?? 0}
+        textRoom={shownInput?.textRoom ?? 0}
+        linked={shownInput?.linked ?? NO_ASSETS}
+        pictures={shownInput?.pictures ?? []}
+        texts={shownInput?.texts ?? []}
+        takesPictures={shownInput?.takesPictures ?? true}
+        onCanvas={onCanvas}
+        onClose={() => setInputTarget(null)}
+        onConfirm={confirmInputs}
       />
       <Modal
         open={conflict}

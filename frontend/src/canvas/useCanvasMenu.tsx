@@ -27,6 +27,7 @@ import type { CanvasCard, CanvasLink } from "../api";
 import { useI18n } from "../i18n";
 import type { CanvasPoint } from "./addCard";
 import { selectionBarIcon } from "./CanvasSelectionBar";
+import { GEN_ICONS } from "./GenGlyph";
 import { DRAG_SLOP, type View } from "./geometry";
 import {
   addMenuItems,
@@ -64,6 +65,9 @@ type OpenMenu =
 
 const ICONS: Record<AddKind, LucideIcon> = {
   script: Type,
+  imagegen: GEN_ICONS.imagegen,
+  videogen: GEN_ICONS.videogen,
+  audiogen: GEN_ICONS.audiogen,
   pick: ImageIcon,
   import: Upload,
   generate: Sparkles,

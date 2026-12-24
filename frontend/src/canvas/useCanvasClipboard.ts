@@ -19,6 +19,7 @@ import {
   type ClipboardPayload,
 } from "./clipboard";
 import { scriptSpotAt } from "./addCard";
+import { MAX_GEN_CARDS } from "./gen";
 import type { Size, View } from "./geometry";
 import type { Doc, History } from "./history";
 import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
@@ -95,7 +96,11 @@ export function useCanvasClipboard({
       );
       if (!res.ok) {
         if (res.reason === "cards-max") warnCardsMax();
-        else if (res.reason === "scripts-max") {
+        else if (res.reason === "gen-max") {
+          notification.warning({
+            message: t("canvas.make.pasteMax", { max: MAX_GEN_CARDS }),
+          });
+        } else if (res.reason === "scripts-max") {
           notification.warning({
             message: t("canvas.scriptsMax", { max: MAX_SCRIPTS }),
           });

@@ -18,10 +18,18 @@ import {
   emptyGroupAt,
   imageCardsAt,
   putCards,
+  putGenCard,
   scriptSpotAt,
 } from "./addCard";
 import type { CanvasPoint } from "./addCard";
 import { sourceStanding } from "./connect";
+import {
+  GEN_MAX_PICTURES,
+  MAX_GEN_CARDS,
+  isGenKind,
+  type CanvasGenCard,
+} from "./gen";
+import type { GenKind } from "./genDriver";
 import {
   focusView,
   visibleRect,
@@ -57,7 +65,12 @@ export type NewCard =
    * A group: round the selected cards, or an empty one (only then at the point).
    * A group is linked to nothing.
    */
-  | { kind: "group" };
+  | { kind: "group" }
+  /**
+   * An 出图卡片, 视频卡片 or 音频卡片, its composer open. With no `linkFrom` the
+   * selected image cards are linked into it.
+   */
+  | { kind: GenKind };
 
 export type AddCardOptions = {
   /** A canvas point. */
@@ -67,8 +80,13 @@ export type AddCardOptions = {
    * the two go together (linkBetween); otherwise they are added unlinked.
    */
   linkFrom?: string;
-  /** Image cards only: what is selected stays selected. */
+  /**
+   * What is selected stays selected, and nothing takes the keyboard or moves the
+   * view (a card added for the customer, not by them).
+   */
   keepSelection?: boolean;
+  /** Cards that generate only: these cards are linked into the new one. */
+  linkIn?: string[];
 };
 
 type Notifier = {
@@ -95,6 +113,7 @@ export function useAddCards({
   reserved,
   announce,
   splits,
+  genAdded,
 }: {
   hist: MutableRefObject<History>;
   view: MutableRefObject<View>;
@@ -117,6 +136,8 @@ export function useAddCards({
   announce: (words: string) => void;
   /** The scripts being split now, by id: their 镜头 are about to be replaced. */
   splits: MutableRefObject<ReadonlyMap<string, unknown>>;
+  /** A card that generates was added by the customer: show it and its composer. */
+  genAdded: (card: CanvasGenCard) => void;
 }) {
   // Where the library window's picks are to go and what they are linked with
   // (set each time it is opened).
@@ -190,7 +211,9 @@ export function useAddCards({
           t(
             pairs[0].role === "character"
               ? "canvas.connect.doneCharacter"
-              : "canvas.connect.doneReference",
+              : pairs[0].role === "reference"
+                ? "canvas.connect.doneReference"
+                : "canvas.connect.doneInput",
           ),
         );
     },
@@ -234,13 +257,17 @@ export function useAddCards({
   );
 
   const createGroup = useCallback(
-    (at?: CanvasPoint) => {
+    // `keepSelection`: an empty group, and the selection stays as it is.
+    (at?: CanvasPoint, keepSelection?: boolean) => {
       const d = hist.current.present;
       if (addRefusal(d.cards, 1)) {
         warnCardsMax();
         return null;
       }
-      const action = resolveGroupAction(d.cards, live.current.selected);
+      const action = resolveGroupAction(
+        d.cards,
+        keepSelection ? new Set() : live.current.selected,
+      );
       if (action.kind === "only-groups") {
         notification.info({
           message: t("canvas.group.noNesting"),
@@ -263,7 +290,7 @@ export function useAddCards({
         h: rect.h,
       };
       change({ ...d, cards: [...d.cards, card] });
-      select(new Set([card.id]));
+      if (!keepSelection) select(new Set([card.id]));
       return [card.id];
     },
     [change, notification, select, t, warnCardsMax],
@@ -273,7 +300,7 @@ export function useAddCards({
   // entry of an empty canvas); otherwise it sits to the left with room for its
   // shots on the right (the toolbar button).
   const addScript = useCallback(
-    (middle = false, { at, linkFrom }: AddCardOptions = {}) => {
+    (middle = false, { at, linkFrom, keepSelection }: AddCardOptions = {}) => {
       const d = hist.current.present;
       const refused = addRefusal(d.cards, 1, 1);
       if (refused === "scripts-max") {
@@ -302,6 +329,7 @@ export function useAddCards({
       if (!put) return null;
       change(put.doc);
       tellLinked(d, put.doc, [card], link);
+      if (keepSelection) return put.ids;
       // Below the scripts already there it may be out of the window: the
       // window goes to it, so what is typed is seen.
       const shown = visibleRect(v, area, 0);
@@ -322,6 +350,72 @@ export function useAddCards({
       notification,
       startEdit,
       tellLinked,
+      warnCardsMax,
+    ],
+  );
+
+  const addGen = useCallback(
+    (
+      kind: GenKind,
+      { at, linkFrom, linkIn, keepSelection }: AddCardOptions = {},
+    ) => {
+      const d = hist.current.present;
+      if (addRefusal(d.cards, 1, 0, { [kind]: 1 }) === "gen-max") {
+        notification.warning({
+          message: t("canvas.make.max", {
+            max: MAX_GEN_CARDS,
+            name: t(`canvas.make.name.${kind}`),
+          }),
+        });
+        return null;
+      }
+      const link = linkStanding(d, linkFrom);
+      // The selected pictures go along (in the order they were selected).
+      const pictures =
+        linkIn ??
+        (keepSelection || linkFrom || !GEN_MAX_PICTURES[kind]
+          ? []
+          : [...live.current.selected].filter(
+              (id) => d.cards.find((c) => c.id === id)?.kind === "image",
+            ));
+      const sources = link ? [link] : pictures;
+      const put = putGenCard(
+        d,
+        kind,
+        view.current,
+        live.current.size,
+        () => crypto.randomUUID(),
+        sources,
+        at,
+      );
+      if (!put) {
+        warnCardsMax();
+        return null;
+      }
+      change(put.doc);
+      const linked = put.doc.links.length - d.links.length;
+      if (linked < sources.length)
+        notification.warning({
+          message: t("canvas.make.partial", {
+            count: linked,
+            max: GEN_MAX_PICTURES[kind],
+          }),
+        });
+      else if (linked) announce(t("canvas.make.linkedIn", { count: linked }));
+      if (!keepSelection) {
+        select(new Set([put.card.id]));
+        genAdded(put.card);
+      }
+      return [put.card.id];
+    },
+    [
+      announce,
+      change,
+      genAdded,
+      linkStanding,
+      notification,
+      select,
+      t,
       warnCardsMax,
     ],
   );
@@ -351,6 +445,7 @@ export function useAddCards({
     what: NewCard,
     opts: AddCardOptions = {},
   ): string[] | null => {
+    if (isGenKind(what.kind)) return addGen(what.kind, opts);
     switch (what.kind) {
       case "script":
         return addScript(what.middle, opts);
@@ -366,8 +461,9 @@ export function useAddCards({
         void openGenerate(opts.at);
         return [];
       case "group":
-        return createGroup(opts.at);
+        return createGroup(opts.at, opts.keepSelection);
     }
+    return null;
   };
 
   return {

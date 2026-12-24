@@ -100,7 +100,9 @@ export function LinkDropHint({
           t(
             hint.role === "character"
               ? "canvas.link.dropCharacter"
-              : "canvas.link.dropReference",
+              : hint.role === "reference"
+                ? "canvas.link.dropReference"
+                : "canvas.link.dropInput",
           )}
       </span>
     </div>

@@ -7,6 +7,7 @@ import {
   DownloadOutlined,
   EditOutlined,
   ExpandOutlined,
+  FileImageOutlined,
   GroupOutlined,
   LinkOutlined,
   ThunderboltOutlined,
@@ -28,6 +29,8 @@ export function selectionBarIcon(icon: SelectionBarIcon) {
       return <ExpandOutlined aria-hidden="true" />;
     case "save":
       return <DownloadOutlined aria-hidden="true" />;
+    case "place":
+      return <FileImageOutlined aria-hidden="true" />;
     case "generate":
       return <ThunderboltOutlined aria-hidden="true" />;
     case "link":
