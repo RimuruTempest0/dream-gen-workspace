@@ -21,6 +21,7 @@ import {
   genStatus,
   hasEmptyInput,
   inputKind,
+  isHeld,
   isRunning,
   judgeInput,
   latestProblem,
@@ -32,9 +33,11 @@ import {
   ratioOf,
   recordGenRequest,
   secondsOf,
+  sendKey,
   sentPrompt,
   withGenResults,
   withOptions,
+  withoutMissed,
 } from "../src/canvas/gen";
 import type { GenKind, GenRequestState } from "../src/canvas/genDriver";
 import type { Doc } from "../src/canvas/history";
@@ -591,4 +594,95 @@ test("tidying keeps the pictures of a card that generates under it, and settles"
   expect(of("i").y).toBeGreaterThanOrEqual(of("a").y + of("a").h);
   expect(of("i").x).toBe(of("a").x);
   expect(arrangeCards(tidy, links)).toBeNull();
+});
+
+test("what a confirmation was for changes with what is sent, and only with that", () => {
+  const cards = [
+    image("i", "pic"),
+    script("s", "words"),
+    gen("imagegen", "a", { prompt: "p" }),
+  ];
+  const links = [link("i", "a"), link("s", "a")];
+  const key = (more: object = {}, others = cards, lines = "9:16") =>
+    sendKey(
+      doc(
+        others.map((c) =>
+          c.id === "a" ? ({ ...c, ...more } as CanvasCard) : c,
+        ),
+        links,
+      ),
+      { ...others[2], ...more } as CanvasCard,
+      lines,
+    );
+  const asked = key();
+  // Where the card lies, what it has and what it waits for are not sent.
+  expect(
+    key({ x: 50, h: 400, candidates: ["x"], requests: ["r"], missed: 1 }),
+  ).toBe(asked);
+  expect(key({ prompt: "other" })).not.toBe(asked);
+  expect(key({ count: 4 })).not.toBe(asked);
+  expect(key({ ratio: "1:1" })).not.toBe(asked);
+  expect(key({}, [image("i", "new"), cards[1], cards[2]])).not.toBe(asked);
+  expect(key({}, [cards[0], script("s", "more"), cards[2]])).not.toBe(asked);
+  expect(key({}, cards, "16:9")).not.toBe(asked);
+});
+
+test("a paused request holds its card and speaks first", () => {
+  const card = gen("imagegen", "a", { requests: ["held", "later"] });
+  const got = states(state("held", "paused"), state("later", "failed"));
+  expect(isRunning(card, got)).toBe(false);
+  expect(isHeld(card, got)).toBe(true);
+  expect(latestProblem(card, got)?.requestID).toBe("held");
+  expect(genStatus(card, got)).toBe("paused");
+  // It stays on the card until the person says.
+  expect(
+    mergeGenStates(genSlots("imagegen"), card, got, guard, false).card,
+  ).toBe(card);
+});
+
+test("a retry takes the place of its request, but never of an unknown one", () => {
+  const slots = genSlots("imagegen");
+  const card = gen("imagegen", "a", { requests: ["held", "lost"] });
+  const got = states(state("held", "paused"), state("lost", "unknown"));
+  expect(recordGenRequest(slots, card, "new", got)).toMatchObject({
+    requests: ["held", "lost", "new"],
+  });
+  expect(recordGenRequest(slots, card, "new", got, "held")).toMatchObject({
+    requests: ["lost", "new"],
+  });
+  expect(recordGenRequest(slots, card, "new", got, "lost")).toMatchObject({
+    requests: ["held", "lost", "new"],
+  });
+});
+
+test("a result that can still be had for nothing is kept when the card is sent again", () => {
+  const card = gen("videogen", "v", { clipRequests: ["paid", "bad"] });
+  const got = states(
+    {
+      ...state("paid", "failed"),
+      recover: { label: "again", note: "free" },
+    },
+    state("bad", "failed"),
+  );
+  expect(
+    recordGenRequest(genSlots("videogen"), card, "new", got),
+  ).toMatchObject({ clipRequests: ["paid", "new"] });
+});
+
+test("the pictures of a finished request that did not come are counted on the card", () => {
+  const slots = genSlots("imagegen");
+  const card = gen("imagegen", "a", { requests: ["r1", "r2"], missed: 1 });
+  const got = states(
+    { ...state("r1", "done", ["x"]), missed: 2 },
+    state("r2", "waiting"),
+  );
+  const out = mergeGenStates(slots, card, got, guard, false).card;
+  expect(out).toMatchObject({ missed: 3, requests: ["r2"] });
+  // Merged again, nothing is counted twice.
+  expect(mergeGenStates(slots, out, got, guard, false).card).toBe(out);
+  const full = gen("imagegen", "a", { requests: ["r1"], missed: 31 });
+  expect(mergeGenStates(slots, full, got, guard, false).card).toMatchObject({
+    missed: 32,
+  });
+  expect(withoutMissed(out)).not.toHaveProperty("missed");
 });

@@ -371,8 +371,14 @@ test("with words on the card, using a narration asks first: 替换现在的旁�
   await dialog().locator('[data-draft-example="3"]').click();
   await dialog().locator('[data-draft-length="short"]').click();
   const before = asked.length;
+  // Each is a paid request: the person's own press.
+  await expect(write()).toHaveAttribute("data-assist-person", "true");
   await write().click();
   await expect(result()).toBeVisible();
+  await expect(dialog().locator("[data-draft-again]")).toHaveAttribute(
+    "data-assist-person",
+    "true",
+  );
   expect(asked.length).toBe(before + 1);
   // 再写一次 is a new request.
   await dialog().locator("[data-draft-again]").click();

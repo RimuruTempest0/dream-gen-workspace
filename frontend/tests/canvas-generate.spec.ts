@@ -239,6 +239,8 @@ test("生成图片 is a direct button in the bottom toolbar and opens a window w
   await expect(ok).toBeDisabled();
   await dialog().getByLabel("画面描述").fill("一只红色的自行车");
   await expect(ok).toBeEnabled();
+  // It starts a paid request: marked as the person's own press.
+  await expect(ok).toHaveAttribute("data-assist-person", "true");
   // The count is limited to what one request can draw.
   await dialog().getByLabel("张数").fill("30");
   await dialog().getByLabel("画面描述").click();

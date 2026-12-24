@@ -34,6 +34,7 @@ import {
   nothingToSend,
   promptLength,
   screenRect,
+  sendKey,
   type CanvasGenCard,
   type GenInput,
 } from "./gen";
@@ -167,17 +168,7 @@ export function GenComposer({
       : hasEmptyInput(doc, card.id)
         ? t("canvas.make.why.emptyRef")
         : "";
-  const key = JSON.stringify([
-    card.prompt,
-    "count" in card ? card.count : 0,
-    "ratio" in card ? card.ratio : "",
-    "seconds" in card ? card.seconds : 0,
-    "voice" in card ? card.voice : "",
-    pictures.map((p) => p.assetID),
-    texts.map((x) => x.text),
-    canvasRatio,
-    lines,
-  ]);
+  const key = sendKey(doc, card, lines);
   const [plan, setPlan] = useState<GenPlan | null>(null);
   const [sending, setSending] = useState(false);
   useEffect(() => {
@@ -223,7 +214,13 @@ export function GenComposer({
     Math.min(COMPOSER_W, stage.w - 2 * COMPOSER_MARGIN),
   );
   const spot = composerSpot(rect, stage, { w: width, h: height });
-  const away = !intersects(rect, { x: 0, y: 0, w: stage.w, h: stage.h });
+  // With its card off the window it goes too, out of the Tab order, unless the
+  // keyboard is in it: then it stays, along the edge, where it can be seen.
+  const [inside, setInside] = useState(false);
+  const away =
+    !inside &&
+    !focusWanted &&
+    !intersects(rect, { x: 0, y: 0, w: stage.w, h: stage.h });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     // Its keys are its own: Delete and the arrows are not the cards'. Undo and
@@ -270,7 +267,17 @@ export function GenComposer({
   return (
     <div
       ref={box}
-      className={"canvas-composer" + (hidden || away ? " is-out-of-sight" : "")}
+      className={
+        "canvas-composer" +
+        (hidden || away ? " is-out-of-sight" : "") +
+        (away ? " is-away" : "")
+      }
+      onFocus={() => setInside(true)}
+      onBlur={(e) => {
+        // (A window that lost the focus keeps its element.)
+        const next = e.relatedTarget ?? document.activeElement;
+        setInside(e.currentTarget.contains(next));
+      }}
       data-composer={card.id}
       data-nodrag
       role="group"

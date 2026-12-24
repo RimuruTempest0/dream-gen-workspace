@@ -39,6 +39,8 @@ function State({ state }: { state: FaceState | null }) {
       <QuestionCircleOutlined aria-hidden="true" />
     ) : state === "failed" ? (
       <CloseCircleOutlined aria-hidden="true" />
+    ) : state === "paused" ? (
+      <PauseCircleOutlined aria-hidden="true" />
     ) : (
       <CheckCircleOutlined aria-hidden="true" />
     );

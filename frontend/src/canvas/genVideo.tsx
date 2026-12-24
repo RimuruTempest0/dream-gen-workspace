@@ -12,7 +12,7 @@ import {
   type GenModule,
   type GenOptionsProps,
 } from "./genDriver";
-import { RatioSelect } from "./genImage";
+import { RatioSelect } from "./GenOptions";
 import { Player } from "./TextCards";
 
 /** The card's video: nothing is loaded until it is asked to play. */

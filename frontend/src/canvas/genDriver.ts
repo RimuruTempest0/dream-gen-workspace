@@ -22,14 +22,34 @@ export type GenPlan = {
   token: string; // passed back to start ("" when the kind has none)
 };
 
+/**
+ * How one request stands, as the card shows it.
+ * - "waiting": being made or still asked about. Also a clip the program is
+ *   `watching` whatever its last attempt said, with the results it has already:
+ *   the page forgets the id on "done" and offers 重试 / 忽略 on "failed" and
+ *   "unknown", none of which fits a request that may still bring something.
+ * - "paused": some of it is held back and not sent (`error` is why), and none is
+ *   being made. The card offers 重试 and 忽略, both after `release`.
+ * - "done": over; the id is forgotten and `missed` is added to the card's.
+ * - "failed", "unknown" (may have been charged), "unsent" (never queued).
+ */
 export type GenRequestState = {
   requestID: string;
-  state: "waiting" | "done" | "failed" | "unknown" | "unsent";
+  state: "waiting" | "paused" | "done" | "failed" | "unknown" | "unsent";
   stage?: string; // words for the card while waiting, in the interface language
   startedAt?: string;
   results: string[]; // asset ids / clip ids / audio ids, in order
   error?: string; // in the interface language
   mayBeCharged?: boolean;
+  /** Pictures of a "done" request that did not come (出图卡片). */
+  missed?: number;
+  /**
+   * The result of a "failed" request can still be had without paying again (a
+   * video that was made and whose download failed). The card offers this button
+   * instead of 重试, keeps the request when it is sent again, and calls
+   * `driver.recover`. Words in the interface language.
+   */
+  recover?: { label: string; note: string };
 };
 
 export interface GenDriver {
@@ -43,6 +63,24 @@ export interface GenDriver {
     plan: GenPlan,
   ): Promise<void>;
   states(requestIDs: string[]): Promise<GenRequestState[]>;
+  /**
+   * Stops whatever of a request has not been sent yet, so that it is never sent
+   * (and charged) later; nothing to do for a request with nothing left to send.
+   * The page awaits it, with the request still on the saved canvas, before a
+   * 重试 replaces the request (after the person confirmed) and before 忽略
+   * forgets it. A rejection keeps the request, sends nothing and is shown.
+   */
+  release?(
+    canvasID: string,
+    card: CanvasCard,
+    requestID: string,
+  ): Promise<void>;
+  /** The free way of a state's `recover`. A rejection is shown. */
+  recover?(
+    canvasID: string,
+    card: CanvasCard,
+    requestID: string,
+  ): Promise<void>;
   /** The filled body of the card (picture / player). */
   Body: ComponentType<{ card: CanvasCard; result: string; active: boolean }>;
   /** Where results and requests live on the card. */

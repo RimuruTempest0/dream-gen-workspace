@@ -8,6 +8,7 @@ import {
   CloseCircleOutlined,
   LeftOutlined,
   LoadingOutlined,
+  PauseCircleOutlined,
   QuestionCircleOutlined,
   RightOutlined,
 } from "@ant-design/icons";
@@ -49,25 +50,43 @@ export function GenDoc({
   const busy = isRunning(card, states);
   const waiting = waitingRequest(card, states);
   const problem = latestProblem(card, states);
+  // Pictures of a finished request that did not come (出图卡片).
+  const missed =
+    !busy && !problem && card.kind === "imagegen" ? (card.missed ?? 0) : 0;
+  const tone = problem?.state ?? (missed ? "short" : "");
+  const toneLabel = !tone
+    ? ""
+    : tone === "short"
+      ? t("canvas.shot.missed", { count: missed })
+      : t(
+          `canvas.make.status.${tone === "unknown" || tone === "paused" ? tone : "failed"}`,
+        );
   const fit = useCallback(
     (shown: string, aspect: number) => ops.genFit(card.id, shown, aspect),
     [card.id, ops],
   );
-  const why = problem && (
+  const reason = problem?.error || t("ui.action.failed");
+  // A result that was paid for already is fetched again, not made again.
+  const free = problem?.state === "failed" ? problem.recover : undefined;
+  const why = tone && (
     <>
       <p className="gen-reason">
-        {t(
-          problem.state === "unknown"
-            ? "canvas.make.unknown"
-            : "canvas.make.failed",
-          { reason: problem.error || t("ui.action.failed") },
-        )}
-        {problem.state === "unknown" &&
-          problem.mayBeCharged !== false &&
+        {tone === "short"
+          ? toneLabel
+          : t(
+              tone === "unknown"
+                ? "canvas.make.unknown"
+                : tone === "paused"
+                  ? "canvas.gen.paused"
+                  : "canvas.make.failed",
+              { reason },
+            )}
+        {tone === "unknown" &&
+          problem?.mayBeCharged !== false &&
           ` ${t("canvas.make.mayCharge")}`}
       </p>
       <p className="gen-charge" id={`${card.id}-retry`}>
-        {t("canvas.make.retryCharge")}
+        {free ? free.note : t("canvas.make.retryCharge")}
       </p>
       <span className="gen-actions">
         <Button
@@ -75,15 +94,23 @@ export function GenDoc({
           data-nodrag
           tabIndex={tab}
           aria-describedby={`${card.id}-retry`}
-          onClick={() => ops.genRetry(card.id)}
+          onClick={() =>
+            free
+              ? ops.genRecover(card.id, problem!.requestID)
+              : ops.genRetry(card.id, problem?.requestID ?? "")
+          }
         >
-          {t("canvas.make.retry")}
+          {free ? free.label : t("canvas.make.retry")}
         </Button>
         <Button
           size="small"
           data-nodrag
           tabIndex={tab}
-          onClick={() => ops.genDismiss(card.id, problem.requestID)}
+          onClick={() =>
+            problem
+              ? ops.genDismiss(card.id, problem.requestID)
+              : ops.genDismissMissed(card.id)
+          }
         >
           {t("canvas.make.dismiss")}
         </Button>
@@ -101,6 +128,8 @@ export function GenDoc({
               <LoadingOutlined aria-hidden="true" />
             ) : status === "unknown" ? (
               <QuestionCircleOutlined aria-hidden="true" />
+            ) : status === "paused" ? (
+              <PauseCircleOutlined aria-hidden="true" />
             ) : (
               <CloseCircleOutlined aria-hidden="true" />
             )}
@@ -118,14 +147,12 @@ export function GenDoc({
           <GenFitContext.Provider value={fit}>
             <Body key={result} card={card} result={result} active={active} />
           </GenFitContext.Provider>
-        ) : problem ? (
+        ) : tone ? (
           <div
             className="gen-problem"
-            data-gen-problem={problem.state}
+            data-gen-problem={tone}
             role="group"
-            aria-label={t(
-              `canvas.make.status.${problem.state === "unknown" ? "unknown" : "failed"}`,
-            )}
+            aria-label={toneLabel}
           >
             {why}
           </div>
@@ -139,14 +166,12 @@ export function GenDoc({
             </p>
           </div>
         )}
-        {result && problem && (
+        {result && tone && (
           <div
             className="gen-problem is-over"
-            data-gen-problem={problem.state}
+            data-gen-problem={tone}
             role="group"
-            aria-label={t(
-              `canvas.make.status.${problem.state === "unknown" ? "unknown" : "failed"}`,
-            )}
+            aria-label={toneLabel}
           >
             {why}
           </div>

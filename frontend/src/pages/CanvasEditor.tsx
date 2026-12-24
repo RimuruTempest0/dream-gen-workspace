@@ -939,17 +939,23 @@ function Editor({
   const refusesClips = (h: History) => {
     const keep = new Set(h.present.cards.map((c) => c.id));
     // The same for a card that generates and still waits for what it asked for.
-    const waiting =
-      genRef.current?.running(
-        new Set(
-          hist.current.present.cards
-            .filter((c) => !keep.has(c.id))
-            .map((c) => c.id),
-        ),
-      ) ?? 0;
+    const leaving = new Set(
+      hist.current.present.cards
+        .filter((c) => !keep.has(c.id))
+        .map((c) => c.id),
+    );
+    const waiting = genRef.current?.running(leaving) ?? 0;
     if (waiting > 0) {
       notification.warning({
         message: t("canvas.make.busyUndo", { count: waiting }),
+        duration: 8,
+      });
+      return true;
+    }
+    const held = genRef.current?.held(leaving) ?? 0;
+    if (held > 0) {
+      notification.warning({
+        message: t("canvas.make.pausedHold", { count: held }),
         duration: 8,
       });
       return true;
@@ -1022,6 +1028,15 @@ function Editor({
       });
       return;
     }
+    // Held-back pictures could still be sent: their card stays until then.
+    const held = genRef.current?.held(going) ?? 0;
+    if (held > 0) {
+      notification.warning({
+        message: t("canvas.make.pausedHold", { count: held }),
+        duration: 8,
+      });
+      return;
+    }
     // A film that is being made has to land on its card: the card (and its
     // script) stay until it is over.
     const making = filmsMakingIn(
@@ -1047,15 +1062,13 @@ function Editor({
   const genAdded = useCallback(
     (card: CanvasGenCard) => {
       setComposerFocus(card.id);
-      const next = composerView(
-        view.current,
-        live.current.size,
-        card,
-        COMPOSER_ROOM,
-      );
-      if (next !== view.current) glideTo(next);
+      // From where a glide under way is going (Enter on a face zooms in first),
+      // not from where the view is now: that glide is kept, only moved.
+      const from = glideBase();
+      const next = composerView(from, live.current.size, card, COMPOSER_ROOM);
+      if (next !== from) glideTo(next);
     },
-    [glideTo],
+    [glideBase, glideTo],
   );
   /** The shots of a script that is being split again are about to be replaced. */
   const isSplitting = (card: CanvasCard | undefined) =>
@@ -2747,8 +2760,10 @@ function Editor({
     unlink: unlinkSlot,
     commitGroupTitle,
     genChoose: genCards.choose,
-    genRetry: (id) => void genCards.press(id),
-    genDismiss: genCards.dismiss,
+    genRetry: (id, requestID) => void genCards.press(id, requestID),
+    genRecover: (id, requestID) => void genCards.recover(id, requestID),
+    genDismissMissed: genCards.dismissMissed,
+    genDismiss: (id, requestID) => void genCards.dismiss(id, requestID),
     genFit: genCards.fit,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
@@ -2789,6 +2804,8 @@ function Editor({
       genChoose: (...a) => handlers.current.genChoose(...a),
       genRetry: (...a) => handlers.current.genRetry(...a),
       genDismiss: (...a) => handlers.current.genDismiss(...a),
+      genRecover: (...a) => handlers.current.genRecover(...a),
+      genDismissMissed: (...a) => handlers.current.genDismissMissed(...a),
       genFit: (...a) => handlers.current.genFit(...a),
     }),
     [],

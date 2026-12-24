@@ -3024,6 +3024,7 @@
 }
 /* 结果未知 is not a failure: it may have been billed, so it has its own look. */
 .canvas-face-state.is-unknown,
+.canvas-face-state.is-paused,
 .canvas-face-state.is-note {
   background: var(--warningBg);
   color: var(--warning);
@@ -3538,7 +3539,8 @@
 .gen-status.is-failed {
   color: var(--danger);
 }
-.gen-status.is-unknown {
+.gen-status.is-unknown,
+.gen-status.is-paused {
   color: var(--warning);
 }
 .gen-body {
@@ -3725,6 +3727,10 @@
 .canvas-composer.is-out-of-sight {
   pointer-events: none;
   opacity: 0;
+}
+/* Its card is off the window and the keyboard is elsewhere: gone for it too. */
+.canvas-composer.is-away {
+  visibility: hidden;
 }
 .canvas-refs {
   display: flex;

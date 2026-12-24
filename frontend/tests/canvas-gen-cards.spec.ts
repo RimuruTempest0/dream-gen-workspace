@@ -52,6 +52,8 @@ type StoredCard = {
   chosen?: string;
   requests?: string[];
   assetID?: string;
+  missed?: number;
+  clipRequests?: string[];
 };
 type Stored = {
   cards: StoredCard[];
@@ -178,7 +180,9 @@ async function pick(id: string) {
 /**
  * Stands in for the three drivers' calls: the plan is fixed, each request sent
  * is noted with the canvas as the program held it then, and the answers are
- * what the test sets in window.__qa.answers (none: still being made).
+ * what the test sets in window.__qa.answers (none: still being made). With
+ * window.__qa.hold set, plans wait until window.__qa.holds are called. What is
+ * released and recovered is noted too.
  */
 async function fakeDrivers(
   options: { startFails?: boolean; blocked?: string } = {},
@@ -186,15 +190,36 @@ async function fakeDrivers(
   await page.evaluate(
     ({ startFails, blocked }) => {
       const w = window as unknown as Record<string, any>;
-      w.__qa = { started: [] as unknown[], answers: {} as object };
+      w.__qa = {
+        started: [] as unknown[],
+        answers: {} as object,
+        released: [] as unknown[],
+        recovered: [] as string[],
+        holds: [] as (() => void)[],
+        hold: false,
+      };
       const driver = {
-        plan: async () => ({
-          ok: !blocked,
-          blocked,
-          summary: ["生成 1 张图片", "线路 QA · model-x", "约 ¥0.32"],
-          cost: "约 ¥0.32",
-          token: "qa-token",
-        }),
+        plan: async () => {
+          if (w.__qa.hold)
+            await new Promise<void>((go) => w.__qa.holds.push(go));
+          return {
+            ok: !blocked,
+            blocked,
+            summary: ["生成 1 张图片", "线路 QA · model-x", "约 ¥0.32"],
+            cost: "约 ¥0.32",
+            token: "qa-token",
+          };
+        },
+        release: async (canvas: string, _card: unknown, requestID: string) => {
+          w.__qa.released.push({
+            requestID,
+            started: w.__qa.started.length,
+            stored: await w.go.main.App.GetCanvas(canvas),
+          });
+        },
+        recover: async (_canvas: string, _card: unknown, requestID: string) => {
+          w.__qa.recovered.push(requestID);
+        },
         start: async (
           canvas: string,
           _card: unknown,
@@ -233,6 +258,11 @@ async function answer(requestID: string, value: object) {
     { requestID, value },
   );
 }
+const qa = <T>(key: string) =>
+  page.evaluate(
+    (key) => (window as unknown as Record<string, any>).__qa[key],
+    key,
+  ) as Promise<T>;
 const started = () =>
   page.evaluate(
     () =>
@@ -764,8 +794,231 @@ test("send: failed, unknown and a call that is refused", async () => {
   await send().click();
   await confirm().locator(".ant-btn-primary").click();
   await expect(notice().last()).toContainText("线路拒绝了这次请求");
+  // Said once, not again beside it.
+  await page.waitForTimeout(500);
+  await expect(notice().filter({ hasText: "线路拒绝了这次请求" })).toHaveCount(
+    1,
+  );
   await saved();
   expect((await stored()).cards[0].requests).toBeUndefined();
+});
+
+test("only what was confirmed is sent", async () => {
+  await reset({
+    cards: [
+      gen("a", "imagegen", 0, 0, {
+        prompt: "海边",
+        candidates: [assets[0].id],
+        requests: ["r-a"],
+      }),
+      gen("b", "imagegen", 360, 0, { prompt: "一只白猫" }),
+    ],
+    links: [{ from: "a", to: "b", role: "input" }],
+  });
+  await fakeDrivers();
+  await pick("b");
+  await expect(cost()).toHaveText("约 ¥0.32");
+  await send().click();
+  await expect(confirm().getByRole("img", { name: "参考图 1" })).toBeVisible();
+  // The picture that goes along becomes another while the question is open.
+  await answer("r-a", { state: "done", results: [assets[1].id] });
+  await expect(card("a")).toContainText("2/2");
+  await confirm().locator(".ant-btn-primary").click();
+  await expect(notice().last()).toContainText("卡片刚刚改过了");
+  await expect(confirm()).toHaveCount(0);
+  await saved();
+  expect((await stored()).cards[1].requests).toBeUndefined();
+  expect(await started()).toHaveLength(0);
+
+  // The card changes while the cost is being asked for: no question at all.
+  await page.evaluate(() => {
+    (window as unknown as Record<string, any>).__qa.hold = true;
+  });
+  await send().click();
+  await expect.poll(async () => (await qa<unknown[]>("holds")).length).toBe(1);
+  await composer().locator(".canvas-composer-count").click();
+  await page.getByTitle("4 张").click();
+  await page.evaluate(() => {
+    const w = (window as unknown as Record<string, any>).__qa;
+    w.hold = false;
+    for (const go of w.holds) go();
+  });
+  await expect(
+    notice().filter({ hasText: "卡片刚刚改过了" }).first(),
+  ).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toHaveLength(0);
+});
+
+test("paused, pictures that did not come, and a free download", async () => {
+  await reset({ cards: [gen("a", "imagegen", 0, 0, { prompt: "一只白猫" })] });
+  await fakeDrivers();
+  await pick("a");
+  await send().click();
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(async () => (await started()).length).toBe(1);
+  const [first] = await started();
+  await answer(first.requestID, { state: "paused", error: "程序关闭时暂停了" });
+  await expect(card("a")).toContainText("已暂停，还没有发出：程序关闭时暂停了");
+  await expect(card("a").locator("[data-gen-status=paused]")).toContainText(
+    "已暂停",
+  );
+  await shot("light-paused");
+  // Its pictures could still be sent: the card is not deleted.
+  await pick("a");
+  await page.keyboard.press("Delete");
+  await expect(notice().last()).toContainText("暂停着");
+  await expect(cards()).toHaveCount(1);
+  // 重试 asks first; nothing is stopped by a question answered no.
+  await card("a").getByRole("button", { name: "重试" }).click();
+  await confirm().getByRole("button", { name: "取消" }).click();
+  await expect(confirm()).toHaveCount(0);
+  expect(await qa<unknown[]>("released")).toHaveLength(0);
+  await card("a").getByRole("button", { name: "重试" }).click();
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(async () => (await started()).length).toBe(2);
+  const [released] =
+    await qa<{ requestID: string; started: number; stored: Stored }[]>(
+      "released",
+    );
+  // Stopped before the new one went out, while it was still on the saved canvas.
+  expect(released.requestID).toBe(first.requestID);
+  expect(released.started).toBe(1);
+  expect(released.stored.cards[0].requests).toEqual([first.requestID]);
+  const second = (await started())[1].requestID;
+  await saved();
+  expect((await stored()).cards[0].requests).toEqual([second]);
+
+  // Some of the pictures did not come.
+  await answer(second, { state: "done", results: [assets[0].id], missed: 2 });
+  await expect(card("a")).toContainText("有 2 张没生成成功");
+  await expect(card("a").locator(".canvas-image img")).toHaveCount(1);
+  await saved();
+  await expect.poll(async () => (await stored()).cards[0].missed).toBe(2);
+  await shot("light-missed");
+  await card("a").getByRole("button", { name: "忽略" }).click();
+  await expect(card("a")).not.toContainText("没生成成功");
+  await saved();
+  expect((await stored()).cards[0].missed).toBeUndefined();
+
+  // 忽略 of a paused one stops it first.
+  await pick("a");
+  await send().click();
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(async () => (await started()).length).toBe(3);
+  const third = (await started())[2].requestID;
+  await answer(third, { state: "paused", error: "程序关闭时暂停了" });
+  await card("a").getByRole("button", { name: "忽略" }).click();
+  await expect(card("a")).not.toContainText("已暂停");
+  expect((await qa<{ requestID: string }[]>("released"))[1].requestID).toBe(
+    third,
+  );
+  await saved();
+  expect((await stored()).cards[0].requests).toBeUndefined();
+
+  // A video that was made and not downloaded: fetched again, not paid again.
+  await reset({ cards: [gen("v", "videogen", 0, 0, { prompt: "推近" })] });
+  await fakeDrivers();
+  await pick("v");
+  await send().click();
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(async () => (await started()).length).toBe(1);
+  const paid = (await started())[0].requestID;
+  await answer(paid, {
+    state: "failed",
+    error: "视频下载失败",
+    recover: { label: "重新下载", note: "视频已经做好，重新下载不再计费。" },
+  });
+  await expect(card("v")).toContainText("重新下载不再计费");
+  await expect(card("v")).not.toContainText("重试是一次新的计费请求");
+  await expect(card("v").getByRole("button", { name: "重试" })).toHaveCount(0);
+  await card("v").getByRole("button", { name: "重新下载" }).click();
+  await expect.poll(async () => await qa("recovered")).toEqual([paid]);
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toHaveLength(1);
+  // Sent again from the composer: the paid one is not let go.
+  await pick("v");
+  await send().click();
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(async () => (await started()).length).toBe(2);
+  await saved();
+  expect((await stored()).cards[0].clipRequests).toEqual([
+    paid,
+    (await started())[1].requestID,
+  ]);
+});
+
+test("a pick made while a result may still come is not taken over", async () => {
+  await reset({
+    cards: [
+      gen("a", "imagegen", 0, 0, {
+        prompt: "海边",
+        candidates: [assets[0].id, assets[1].id],
+        requests: ["r-late"],
+      }),
+    ],
+  });
+  await fakeDrivers();
+  await answer("r-late", {
+    state: "unknown",
+    error: "回复没有读完",
+    mayBeCharged: true,
+  });
+  await expect(card("a")).toContainText("结果未知");
+  await card("a").getByRole("button", { name: "上一个结果" }).click();
+  await expect(card("a")).toContainText("1/2");
+  await saved();
+  // Away from the canvas and back before it arrives.
+  await page.goto("http://wails.localhost/#/canvas");
+  await expect(stage()).toHaveCount(0);
+  await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  await expect(card("a")).toContainText("结果未知");
+  await answer("r-late", { state: "done", results: [assets[2].id] });
+  await expect(card("a")).toContainText("1/3");
+  await saved();
+  expect((await stored()).cards[0].chosen).toBe(assets[0].id);
+});
+
+test("a composer whose card left the window is out of reach, unless it has the keyboard", async () => {
+  await reset({ cards: [gen("a", "imagegen", 200, 0, { prompt: "海边" })] });
+  await pick("a");
+  await expect(composer()).toBeVisible();
+  const empty = await spot(30, 30);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.wheel(3000, 0);
+  await expect(composer()).toBeHidden();
+  // (Still the selected card's: only out of sight and out of reach.)
+  await expect(composer()).toHaveCount(1);
+  await page.mouse.wheel(-3000, 0);
+  await expect(composer()).toBeVisible();
+
+  // With the keyboard in it, it stays where it can be seen.
+  await prompt().click();
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.wheel(3000, 0);
+  await page.waitForTimeout(600);
+  await expect(prompt()).toBeFocused();
+  await expect(composer()).toBeVisible();
+  await expect(composer()).not.toHaveClass(/is-out-of-sight/);
+  await prompt().evaluate((el: HTMLElement) => el.blur());
+  await expect(composer()).toBeHidden();
+});
+
+test("Enter on the face of a generating card low in the window zooms in", async () => {
+  await reset();
+  const room = (await stage().boundingBox())!;
+  // Zoomed out to faces, the card near the bottom of the stage.
+  const k = 0.3;
+  await reset({
+    cards: [gen("v", "videogen", 400, (room.height - 190 - 70) / k)],
+    k,
+  });
+  await expect(card("v")).toHaveAttribute("data-face", "overview");
+  await card("v").focus();
+  await page.keyboard.press("Enter");
+  await expect(prompt()).toBeFocused();
+  await expect(card("v")).not.toHaveAttribute("data-face", "overview");
 });
 
 test("five languages, light and dark: the card and composer fit and pass the check", async () => {

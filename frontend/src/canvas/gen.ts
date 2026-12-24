@@ -52,6 +52,8 @@ export const GEN_MAX_RESULTS: Record<GenKind, number> = {
 };
 /** The most request ids a card holds. */
 export const GEN_MAX_REQUESTS = 8;
+/** The most pictures an 出图卡片 counts as not having come (`missed`). */
+export const GEN_MAX_MISSED = GEN_MAX_REQUESTS * GEN_MAX_COUNT;
 /** Pictures that may be linked into a card (an 音频卡片 takes none), and 文字稿. */
 export const GEN_MAX_PICTURES: Record<GenKind, number> = {
   imagegen: 4,
@@ -277,6 +279,18 @@ export function isRunning(
   });
 }
 
+/**
+ * Some of a request is held back, not sent yet: the card may be sent again, but
+ * not deleted or undone away (those pictures could still be sent and charged,
+ * with no card to land on).
+ */
+export function isHeld(
+  card: CanvasCard,
+  states: ReadonlyMap<string, GenRequestState>,
+) {
+  return genRequests(card).some((id) => states.get(id)?.state === "paused");
+}
+
 /** The waiting request the card shows the time of (the latest one). */
 export function waitingRequest(
   card: CanvasCard,
@@ -291,8 +305,9 @@ export function waitingRequest(
 }
 
 /**
- * What did not come of the card's latest request (failed or 结果未知); null when
- * a request is still under way or the latest one is fine.
+ * What the card has to say about a request: a held-back one first (it waits for
+ * the person), else what did not come of the latest one (failed or 结果未知);
+ * null when a request is still under way or the latest one is fine.
  */
 export function latestProblem(
   card: CanvasCard,
@@ -300,6 +315,8 @@ export function latestProblem(
 ): GenRequestState | null {
   if (isRunning(card, states)) return null;
   const ids = genRequests(card);
+  const held = ids.find((id) => states.get(id)?.state === "paused");
+  if (held) return states.get(held)!;
   const last = states.get(ids[ids.length - 1] ?? "");
   return last && (last.state === "failed" || last.state === "unknown")
     ? last
@@ -310,27 +327,35 @@ export function latestProblem(
 export function genStatus(
   card: CanvasCard,
   states: ReadonlyMap<string, GenRequestState>,
-): "working" | "unknown" | "failed" | "done" | null {
+): "working" | "paused" | "unknown" | "failed" | "done" | null {
   if (isRunning(card, states)) return "working";
   const problem = latestProblem(card, states);
-  if (problem) return problem.state === "unknown" ? "unknown" : "failed";
+  if (problem)
+    return problem.state === "unknown" || problem.state === "paused"
+      ? problem.state
+      : "failed";
   return genResults(card).length ? "done" : null;
 }
 
 /**
  * The card with a new request written on it (before it is sent). Failed ones
- * are let go; 结果未知 stays, its result may still come; no more than
- * GEN_MAX_REQUESTS are kept, the oldest going first.
+ * are let go, except one whose result can still be had for nothing (`recover`);
+ * so is the one a 重试 replaces, unless it is 结果未知: that stays, its result may
+ * still come. No more than GEN_MAX_REQUESTS are kept, the oldest going first.
  */
 export function recordGenRequest(
   slots: GenSlots,
   card: CanvasCard,
   requestID: string,
   states: ReadonlyMap<string, GenRequestState>,
+  replaces = "",
 ): CanvasCard {
-  const kept = slots
-    .requests(card)
-    .filter((id) => id !== requestID && states.get(id)?.state !== "failed");
+  const kept = slots.requests(card).filter((id) => {
+    const s = states.get(id);
+    if (id === requestID) return false;
+    if (id === replaces) return s?.state === "unknown";
+    return s?.state !== "failed" || !!s.recover;
+  });
   return slots.withRequests(
     card,
     [...kept, requestID].slice(-GEN_MAX_REQUESTS),
@@ -354,8 +379,9 @@ export function forgetGenRequest(
 /**
  * The card after the states of its requests were looked up. Results go on the
  * card (also the ones a failed or unknown request did bring); a finished request
- * is forgotten; one the program never got is forgotten once `unsent` believes
- * it; failed and unknown ones stay to be shown. When results arrive the newest
+ * is forgotten (the pictures of it that did not come are counted in `missed`);
+ * one the program never got is forgotten once `unsent` believes it; failed,
+ * unknown and paused ones stay to be shown. When results arrive the newest
  * is shown, unless the person picked one since sending (`keepChosen`). Over the
  * cap the oldest that is not picked makes room. The same card comes back when
  * nothing changed.
@@ -371,6 +397,7 @@ export function mergeGenStates(
   if (!requests.length) return { card, added: [] };
   const had = slots.results(card);
   let results = had;
+  let missed = 0;
   const keep: string[] = [];
   for (const id of requests) {
     const st = states.get(id);
@@ -380,7 +407,10 @@ export function mergeGenStates(
     }
     for (const r of st.results)
       if (!results.includes(r)) results = [...results, r];
-    if (st.state === "done") continue;
+    if (st.state === "done") {
+      missed += st.missed ?? 0;
+      continue;
+    }
     if (st.state === "unsent" && guard.unsent(id)) continue;
     keep.push(id);
   }
@@ -398,7 +428,20 @@ export function mergeGenStates(
     next = slots.withResults(next, results, chosen);
   }
   if (keep.length !== requests.length) next = slots.withRequests(next, keep);
+  if (missed > 0 && next.kind === "imagegen")
+    next = {
+      ...next,
+      missed: Math.min(GEN_MAX_MISSED, (next.missed ?? 0) + missed),
+    };
   return { card: next, added };
+}
+
+/** The card with no pictures counted as not come. The same card with none. */
+export function withoutMissed<T extends CanvasCard>(card: T): T {
+  if (!("missed" in card) || card.kind !== "imagegen") return card;
+  const next = { ...card };
+  delete (next as { missed?: number }).missed;
+  return next;
 }
 
 // ---- input links ------------------------------------------------------------------------------------
@@ -609,6 +652,29 @@ export function addInputs(
       };
   }
   return next;
+}
+
+// ---- what a request is made of ----------------------------------------------------------------------
+
+/**
+ * Everything of the canvas that decides what a card sends and what it costs: the
+ * prompt, the options, the linked pictures and texts in order, and the canvas's
+ * 生成设置 with its 画面比例 (`lines`). The same string: the same request. Where
+ * the card lies, its own results and its requests are no part of it.
+ */
+export function sendKey(doc: Doc, card: CanvasCard, lines: string) {
+  const { pictures, texts } = genInputs(doc, card.id);
+  return JSON.stringify([
+    card.kind,
+    promptOf(card),
+    countOf(card),
+    "ratio" in card ? (card.ratio ?? "") : "",
+    secondsOf(card),
+    card.kind === "audiogen" ? (card.voice ?? "") : "",
+    pictures.map((p) => p.assetID),
+    texts.map((t) => t.text),
+    lines,
+  ]);
 }
 
 // ---- the composer -----------------------------------------------------------------------------------

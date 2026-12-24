@@ -109,7 +109,9 @@ export type CardOps = {
   // 出图卡片 / 视频卡片 / 音频卡片 (0.9.18): the shown result, 重试 (a new paid
   // request, asked first), 忽略, and the shape of what the card shows.
   genChoose: (id: string, result: string) => void;
-  genRetry: (id: string) => void;
+  genRetry: (id: string, requestID: string) => void;
+  genRecover: (id: string, requestID: string) => void;
+  genDismissMissed: (id: string) => void;
   genDismiss: (id: string, requestID: string) => void;
   genFit: (id: string, result: string, aspect: number) => void;
 };

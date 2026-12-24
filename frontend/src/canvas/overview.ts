@@ -60,7 +60,7 @@ export function isOverview(zoom: number, was: boolean): boolean {
  * request went out and nobody knows whether it was made or billed): never worded
  * as a failure, which would send the customer to retry without checking.
  */
-export type FaceState = "working" | "unknown" | "failed" | "done";
+export type FaceState = "working" | "paused" | "unknown" | "failed" | "done";
 
 /**
  * The work of 一键做成视频 on a 文字稿 card, as the card that runs it says it (the

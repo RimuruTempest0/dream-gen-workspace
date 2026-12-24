@@ -26,13 +26,16 @@ import {
   genResults,
   hasEmptyInput,
   isGenCard,
+  isHeld,
   isRunning,
   mergeGenStates,
   nothingToSend,
   ratioOf,
   recordGenRequest,
+  sendKey,
   withGenResults,
   withOptions,
+  withoutMissed,
   GEN_PROMPT_MAX,
   GEN_KINDS,
   type CanvasGenCard,
@@ -49,11 +52,21 @@ import {
 import { mapAll, type Doc, type History } from "./history";
 import { MAX_CARDS, UnsentTracker, updateStates } from "./script";
 
-export type GenSendResult = "confirmed" | "declined" | { blocked: string };
+export type GenSendResult =
+  | "confirmed"
+  | "declined"
+  // `told`: the person has been shown the reason already.
+  | { blocked: string; told?: boolean };
 
 /** How often the requests are looked up (events come sooner). */
 const POLL_MS = 4000;
 const EVENT_QUIET_MS = 400;
+/**
+ * The cards (canvas and card id) whose result the person picked since they were
+ * last sent: a result that comes later does not take the pick's place. Kept
+ * while the program runs, so leaving the canvas and coming back keeps it.
+ */
+const picked = new Set<string>();
 
 type Notifier = {
   info: (m: { message: string; duration?: number }) => void;
@@ -102,11 +115,10 @@ export function useGenCards({
   statesRef.current = states;
   const [pollError, setPollError] = useState("");
   const polls = useRef({ asked: 0, applied: 0, failed: 0 });
-  // Requests being sent now, the ones believed never sent, the cards whose
-  // result the customer picked since sending, and the cards being sent.
+  // Requests being sent now, the ones believed never sent, and the cards being
+  // sent.
   const sending = useRef(new Set<string>());
   const tracker = useRef(new UnsentTracker());
-  const chose = useRef(new Set<string>());
   const planning = useRef(new Set<string>());
   const downloads = useImageDownloads();
 
@@ -193,7 +205,7 @@ export function useGenCards({
             c,
             known,
             guard,
-            chose.current.has(c.id),
+            picked.has(`${canvasID}/${c.id}`),
           );
           if (d === now) for (const id of r.added) arrived.add(id);
           let out = r.card;
@@ -210,7 +222,7 @@ export function useGenCards({
       if (arrived.size)
         announce(t("canvas.make.done", { count: arrived.size }));
     },
-    [announce, apply, hist, lineRef, t],
+    [announce, apply, canvasID, hist, lineRef, t],
   );
   const requestKey = pending(cards).join(",");
   useEffect(() => {
@@ -247,28 +259,78 @@ export function useGenCards({
     return card;
   };
 
-  /** After the confirmation: the id on the card, saved, and only then the call. */
-  const commit = async (id: string, plan: GenPlan): Promise<GenSendResult> => {
-    const card = sendable(id);
-    if ("why" in card) {
-      notification.info({ message: card.why });
-      return { blocked: card.why };
-    }
+  /** What this card would send now (gen.ts sendKey). */
+  const keyOf = (card: CanvasCard) =>
+    sendKey(hist.current.present, card, JSON.stringify(lineRef.current));
+  const failure = (e: unknown) =>
+    notification.error({
+      message: t("ui.action.failed"),
+      description: canvasErrorText(e),
+      duration: 0,
+    });
+  /** Saved as it is now, or an error that says nothing went out. */
+  const mustSave = async () => {
+    if ((await flush()) !== "saved")
+      throw new Error(t("canvas.make.why.notSaved"));
+  };
+
+  /**
+   * After the confirmation: the id on the card, saved, and only then the call.
+   * Only what was confirmed (`asked`) is sent; `replaces` is the request a 重试
+   * takes the place of. Why nothing went out is told here, once.
+   */
+  const commit = async (
+    id: string,
+    plan: GenPlan,
+    asked: string,
+    replaces: string,
+  ): Promise<GenSendResult> => {
+    const stop = (why: string): GenSendResult => {
+      notification.info({ message: why, duration: 5 });
+      return { blocked: why, told: true };
+    };
+    /** The card, when it can still be sent and is still what was confirmed. */
+    const confirmed = (): CanvasGenCard | { why: string } => {
+      const card = sendable(id);
+      if ("why" in card || keyOf(card) === asked) return card;
+      return { why: t("canvas.make.why.changed") };
+    };
+    let card = confirmed();
+    if ("why" in card) return stop(card.why);
     const { driver } = genModule(card.kind);
+    if (
+      replaces &&
+      driver.release &&
+      driver.requests(card).includes(replaces)
+    ) {
+      try {
+        await mustSave();
+        await driver.release(canvasID, card, replaces);
+      } catch (e) {
+        failure(e);
+        return { blocked: canvasErrorText(e), told: true };
+      }
+      card = confirmed();
+      if ("why" in card) return stop(card.why);
+    }
     const requestID = crypto.randomUUID();
     const before = driver.requests(card);
     sending.current.add(requestID);
     tracker.current.note([requestID]);
-    chose.current.delete(id);
+    picked.delete(`${canvasID}/${id}`);
     amendAll(id, (c) =>
-      recordGenRequest(driver, c, requestID, statesRef.current),
+      recordGenRequest(driver, c, requestID, statesRef.current, replaces),
     );
     try {
-      if ((await flush()) !== "saved")
-        throw new Error(t("canvas.make.why.notSaved"));
+      await mustSave();
+      // The save took a moment: what the program now holds is checked again.
       const written = cardOf(id);
       if (!written) throw new Error(t("canvas.make.why.gone"));
+      if (keyOf(written) !== asked)
+        throw new Error(t("canvas.make.why.changed"));
       await driver.start(canvasID, written, requestID, plan);
+      // The pictures that did not come are asked for anew now.
+      amendAll(id, withoutMissed);
       announce(t("canvas.make.sent"));
       return "confirmed";
     } catch (e) {
@@ -282,12 +344,8 @@ export function useGenCards({
           ...now.filter((r) => r !== requestID),
         ]);
       });
-      notification.error({
-        message: t("ui.action.failed"),
-        description: canvasErrorText(e),
-        duration: 0,
-      });
-      return { blocked: canvasErrorText(e) };
+      failure(e);
+      return { blocked: canvasErrorText(e), told: true };
     } finally {
       sending.current.delete(requestID);
       void poll(true);
@@ -297,9 +355,10 @@ export function useGenCards({
   /**
    * Plan, ask the customer, send. "confirmed" only when the customer pressed the
    * confirmation and the request went out; `blocked` says why nothing was asked
-   * or sent. Nothing is ever sent without that press.
+   * or sent. Nothing is ever sent without that press, and nothing but what the
+   * confirmation showed.
    */
-  const send = async (id: string): Promise<GenSendResult> => {
+  const send = async (id: string, replaces = ""): Promise<GenSendResult> => {
     const first = sendable(id);
     if ("why" in first) return { blocked: first.why };
     if (planning.current.has(id)) return { blocked: t("canvas.make.why.busy") };
@@ -310,6 +369,7 @@ export function useGenCards({
         return { blocked: t("canvas.make.why.notSaved") };
       const card = sendable(id);
       if ("why" in card) return { blocked: card.why };
+      const asked = keyOf(card);
       let plan: GenPlan;
       try {
         plan = await genModule(card.kind).driver.plan(canvasID, card);
@@ -320,6 +380,11 @@ export function useGenCards({
       }
       if (!plan.ok) return { blocked: plan.blocked };
       if (dialogOpen()) return { blocked: t("canvas.make.why.dialog") };
+      // The plan took a moment: it may be of a card that has changed since.
+      const now = sendable(id);
+      if ("why" in now) return { blocked: now.why };
+      if (keyOf(now) !== asked)
+        return { blocked: t("canvas.make.why.changed") };
       const { pictures } = genInputs(hist.current.present, id);
       return await new Promise<GenSendResult>((resolve) => {
         let out: GenSendResult = "declined";
@@ -347,7 +412,7 @@ export function useGenCards({
             </p>
           </div>,
           async () => {
-            out = await commit(id, plan);
+            out = await commit(id, plan, asked, replaces);
           },
           false,
           t("canvas.make.confirmOk"),
@@ -362,27 +427,58 @@ export function useGenCards({
     }
   };
 
-  /** The customer's press: the same way, and why not when it cannot go. */
-  const press = async (id: string) => {
-    const out = await send(id);
-    if (typeof out === "object" && out.blocked)
+  /**
+   * The customer's press (`replaces`: a 重试 of that request): the same way, and
+   * why not when it cannot go and nothing has said so yet.
+   */
+  const press = async (id: string, replaces = "") => {
+    const out = await send(id, replaces);
+    if (typeof out === "object" && out.blocked && !out.told)
       notification.info({ message: out.blocked, duration: 5 });
   };
 
   // ---- the cards' own actions ----
-  const dismiss = (id: string, requestID: string) =>
-    amendAll(id, (c) =>
-      isGenCard(c)
-        ? forgetGenRequest(genModule(c.kind).driver, c, requestID)
-        : c,
-    );
+  /** 忽略: what was not sent is stopped first, then the card forgets the id. */
+  const dismiss = async (id: string, requestID: string) => {
+    const card = cardOf(id);
+    if (!card) return;
+    const { driver } = genModule(card.kind);
+    if (driver.release) {
+      try {
+        await mustSave();
+        await driver.release(canvasID, card, requestID);
+      } catch (e) {
+        failure(e);
+        return;
+      }
+    }
+    amendAll(id, (c) => forgetGenRequest(driver, c, requestID));
+  };
+
+  /** 忽略 of the pictures that did not come. */
+  const dismissMissed = (id: string) => amendAll(id, withoutMissed);
+
+  /** The free way to a result that was paid for already. */
+  const recover = async (id: string, requestID: string) => {
+    const card = cardOf(id);
+    const way = card && genModule(card.kind).driver.recover;
+    if (!card || !way) return;
+    try {
+      await way(canvasID, card, requestID);
+    } catch (e) {
+      failure(e);
+    } finally {
+      void poll(true);
+    }
+  };
 
   /** One undo step: the card shows this result. */
   const choose = (id: string, result: string) => {
     const card = cardOf(id);
     if (!card || genChosen(card) === result) return;
     if (!genResults(card).includes(result)) return;
-    if (isRunning(card, statesRef.current)) chose.current.add(id);
+    // A result may still come (also from a 结果未知 one): the pick stays.
+    if (genRequests(card).length) picked.add(`${canvasID}/${id}`);
     const d = hist.current.present;
     change({
       ...d,
@@ -476,6 +572,11 @@ export function useGenCards({
     hist.current.present.cards.filter(
       (c) => ids.has(c.id) && isRunning(c, statesRef.current),
     ).length;
+  /** How many of these cards hold a request that is paused, not sent yet. */
+  const held = (ids: ReadonlySet<string>) =>
+    hist.current.present.cards.filter(
+      (c) => ids.has(c.id) && isHeld(c, statesRef.current),
+    ).length;
 
   return {
     states,
@@ -483,6 +584,8 @@ export function useGenCards({
     send,
     press,
     dismiss,
+    dismissMissed,
+    recover,
     choose,
     fit,
     setOptions,
@@ -490,5 +593,6 @@ export function useGenCards({
     place,
     save,
     running,
+    held,
   };
 }

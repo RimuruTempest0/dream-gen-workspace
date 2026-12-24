@@ -1,53 +1,21 @@
 // 出图卡片 (0.9.18): what only this kind knows. The calls are not connected yet:
 // planning says so, and nothing is sent.
 import { Select } from "antd";
-import { useI18n, t, type MessageKey } from "../i18n";
+import { useI18n, t } from "../i18n";
 import { CanvasImage } from "./CanvasImage";
-import { GEN_MAX_COUNT, GEN_RATIOS, countOf, genSlots } from "./gen";
+import { GEN_MAX_COUNT, countOf, genSlots } from "./gen";
 import {
   useFitResult,
   type GenDriver,
   type GenModule,
   type GenOptionsProps,
 } from "./genDriver";
+import { RatioSelect } from "./GenOptions";
 
 /** The card's picture: the card takes its height from the picture's shape. */
 function Body({ result }: { result: string }) {
   const fit = useFitResult(result);
   return <CanvasImage assetID={result} tier="preview" onSize={fit} />;
-}
-
-/** 比例 of a picture or a video: the canvas's own, or one of the five. */
-export function RatioSelect({
-  value,
-  canvasRatio,
-  onChange,
-}: {
-  value: string;
-  canvasRatio: string;
-  onChange: (ratio: string) => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <Select
-      size="small"
-      className="canvas-composer-ratio"
-      aria-label={t("canvas.make.ratio")}
-      popupMatchSelectWidth={false}
-      value={value}
-      onChange={onChange}
-      options={[
-        {
-          value: "",
-          label: t("canvas.make.ratioCanvas", { ratio: canvasRatio }),
-        },
-        ...GEN_RATIOS.map((r) => ({
-          value: r as string,
-          label: t(`canvas.ratio.${r.replace(":", "x")}` as MessageKey),
-        })),
-      ]}
-    />
-  );
 }
 
 function Options({ card, canvasRatio, set }: GenOptionsProps) {
