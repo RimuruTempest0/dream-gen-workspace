@@ -42,8 +42,9 @@ export type ConnectApi = {
   cancel: () => void;
   /** Link two cards that are there; a refusal is told. */
   link: (a: string, b: string) => void;
-  /** Why the two cannot be linked now, in words; "" when they can. */
-  refusal: (a: string, b: string) => string;
+  /** Why the two cannot be linked now, in words; "" when they can. `d`: in
+   * that document (a card not on the canvas yet). */
+  refusal: (a: string, b: string, d?: Doc) => string;
 };
 
 /** `over`: the card under the end; `menu`: the line waits for the add menu. */
@@ -153,9 +154,14 @@ export function useCanvasConnect({
     if (message) notification.info({ message, duration: 4 });
   };
 
-  const refusal = (a: string, b: string) => {
-    const v = judgeLink(hist.current.present, a, b, splitting);
-    return v.ok ? "" : words(v, cardOf(a));
+  const refusal = (a: string, b: string, d = hist.current.present) => {
+    const v = judgeLink(d, a, b, splitting);
+    return v.ok
+      ? ""
+      : words(
+          v,
+          d.cards.find((c) => c.id === a),
+        );
   };
   const link = (a: string, b: string) => {
     const d = hist.current.present;

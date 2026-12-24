@@ -48,6 +48,14 @@
     "assistWorld.label.type": "填写“{control}”",
     "assistWorld.label.key": "按 {key} 键",
     "assistWorld.label.look": "看{name}的图片",
+    "assistWorld.why.gone": "这个控件已经不在了",
+    "assistWorld.why.person": "这个只能由你来点",
+    "assistWorld.why.off": "这个按钮现在点不了",
+    "assistWorld.why.typing": "你正在画布上打字，请稍后再试",
+    "assistWorld.why.notField": "这不是可以填写的输入框",
+    "assistWorld.why.nothingOpen": "现在没有打开的菜单或窗口",
+    "assistWorld.why.nothingToPress": "现在没有选中可以按的按钮",
+    "assistWorld.why.splitting": "正在拆镜头，拆完再改",
     "assistWorld.delete.question": "删除这 {count} 张卡片吗？{names}。删除后可以用撤销找回。"
   },
   "en": {
@@ -99,6 +107,14 @@
     "assistWorld.label.type": "Fill in “{control}”",
     "assistWorld.label.key": "Press the {key} key",
     "assistWorld.label.look": "Look at the picture of {name}",
+    "assistWorld.why.gone": "That control is no longer there",
+    "assistWorld.why.person": "Only you can press this",
+    "assistWorld.why.off": "This button cannot be used now",
+    "assistWorld.why.typing": "You are typing on the canvas: try again in a moment",
+    "assistWorld.why.notField": "This is not a text field that can be filled in",
+    "assistWorld.why.nothingOpen": "No menu or window is open",
+    "assistWorld.why.nothingToPress": "No button has the keyboard now",
+    "assistWorld.why.splitting": "The shots are being split: change it when that is done",
     "assistWorld.delete.question": "Delete these cards ({count})? {names}. Undo brings them back."
   },
   "vi": {
@@ -150,6 +166,14 @@
     "assistWorld.label.type": "Điền “{control}”",
     "assistWorld.label.key": "Nhấn phím {key}",
     "assistWorld.label.look": "Xem ảnh của {name}",
+    "assistWorld.why.gone": "Nút này không còn nữa",
+    "assistWorld.why.person": "Chỉ bạn mới bấm được nút này",
+    "assistWorld.why.off": "Hiện chưa dùng được nút này",
+    "assistWorld.why.typing": "Bạn đang gõ trên canvas, hãy thử lại sau giây lát",
+    "assistWorld.why.notField": "Đây không phải là ô nhập có thể điền",
+    "assistWorld.why.nothingOpen": "Hiện không có menu hay cửa sổ nào đang mở",
+    "assistWorld.why.nothingToPress": "Hiện không có nút nào đang được chọn",
+    "assistWorld.why.splitting": "Đang chia cảnh quay, chia xong rồi hãy sửa",
     "assistWorld.delete.question": "Xoá {count} thẻ này? {names}. Có thể lấy lại bằng Hoàn tác."
   },
   "ja": {
@@ -201,6 +225,14 @@
     "assistWorld.label.type": "「{control}」に入力",
     "assistWorld.label.key": "{key} キーを押す",
     "assistWorld.label.look": "{name}の画像を確認",
+    "assistWorld.why.gone": "その操作ボタンはもうありません",
+    "assistWorld.why.person": "これはあなただけが押せます",
+    "assistWorld.why.off": "このボタンは今は使えません",
+    "assistWorld.why.typing": "キャンバスで入力中です。少し待ってからもう一度お試しください",
+    "assistWorld.why.notField": "これは入力できる欄ではありません",
+    "assistWorld.why.nothingOpen": "開いているメニューやウィンドウはありません",
+    "assistWorld.why.nothingToPress": "今は押せるボタンが選ばれていません",
+    "assistWorld.why.splitting": "ショットに分けています。終わってから変更してください",
     "assistWorld.delete.question": "カード {count} 枚を削除しますか？ {names}。元に戻すで復元できます。"
   },
   "ko": {
@@ -252,6 +284,14 @@
     "assistWorld.label.type": "“{control}” 입력",
     "assistWorld.label.key": "{key} 키 누르기",
     "assistWorld.label.look": "{name}의 이미지 보기",
+    "assistWorld.why.gone": "그 버튼은 이제 없습니다",
+    "assistWorld.why.person": "이것은 직접 눌러야 합니다",
+    "assistWorld.why.off": "지금은 이 버튼을 사용할 수 없습니다",
+    "assistWorld.why.typing": "캔버스에서 입력 중입니다. 잠시 후 다시 시도하세요",
+    "assistWorld.why.notField": "입력할 수 있는 칸이 아닙니다",
+    "assistWorld.why.nothingOpen": "열려 있는 메뉴나 창이 없습니다",
+    "assistWorld.why.nothingToPress": "지금은 누를 수 있는 버튼이 선택되어 있지 않습니다",
+    "assistWorld.why.splitting": "샷을 나누는 중입니다. 끝난 뒤에 바꿔 주세요",
     "assistWorld.delete.question": "카드 {count}장을 삭제할까요? {names}. 실행 취소로 되돌릴 수 있습니다."
   }
 }

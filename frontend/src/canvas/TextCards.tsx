@@ -358,6 +358,9 @@ export function TextField({
             type="text"
             size="small"
             className="doc-edit"
+            // The assistant writes with its own tool: opening a text for typing
+            // would take the person's selection and keyboard.
+            data-assist-skip
             icon={<EditOutlined aria-hidden="true" />}
             aria-label={editLabel}
             disabled={locked}
@@ -813,6 +816,8 @@ export const ShotDoc = memo(function ShotDoc({
                           size="small"
                           type="text"
                           tabIndex={tab}
+                          // It gives up a paid request's record: the person's.
+                          data-assist-person
                           onClick={() => ops.dismissClip(card.id, r.id)}
                         >
                           {t("canvas.clip.dismiss")}

@@ -123,6 +123,9 @@ import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
 import { AssistPanel } from "../assist/AssistPanel";
+import type { AssistPointer } from "../assist/AssistPointer";
+import { useAssistSession } from "../assist/useAssistSession";
+import { useAssistBridge } from "../canvas/useAssistBridge";
 import { freeStage } from "../assist/panelLogic";
 import {
   useAssist,
@@ -1007,62 +1010,52 @@ function Editor({
     apply(h, true);
     dropMissing(h);
   }, [apply]);
+  /** Why these cards (and what goes with them) cannot be deleted now; "" when
+   * they can. */
+  const removalProblem = useCallback(
+    (ids: ReadonlySet<string>) => {
+      // A clip being made (and paid for) has to land on its shot: shots that
+      // wait for one are not deleted, nor the script they belong to.
+      const going = withDependents(hist.current.present.cards, new Set(ids));
+      const waiting = hist.current.present.cards.filter(
+        (c) =>
+          c.kind === "shot" &&
+          going.has(c.id) &&
+          (c.clipRequests ?? []).some((r) =>
+            stillMakingClip(clipStatesRef.current, r),
+          ),
+      ).length;
+      if (waiting > 0) return t("canvas.clips.busyDelete", { count: waiting });
+      const generating = genRef.current?.running(going) ?? 0;
+      if (generating > 0)
+        return t("canvas.make.busyDelete", { count: generating });
+      // Held-back pictures could still be sent: their card stays until then.
+      const held = genRef.current?.held(going) ?? 0;
+      if (held > 0) return t("canvas.make.pausedHold", { count: held });
+      // A film that is being made has to land on its card: the card (and its
+      // script) stay until it is over.
+      const making = filmsMakingIn(
+        hist.current.present.cards,
+        going,
+        filmStatesRef.current,
+      ).length;
+      if (making > 0) return t("canvas.film.busyDelete", { count: making });
+      return "";
+    },
+    [t],
+  );
   const removeSelected = useCallback(() => {
     const ids = live.current.selected;
     if (!ids.size) return;
-    // A clip being made (and paid for) has to land on its shot: shots that wait
-    // for one are not deleted, nor the script they belong to.
-    const going = withDependents(hist.current.present.cards, ids);
-    const waiting = hist.current.present.cards.filter(
-      (c) =>
-        c.kind === "shot" &&
-        going.has(c.id) &&
-        (c.clipRequests ?? []).some((r) =>
-          stillMakingClip(clipStatesRef.current, r),
-        ),
-    ).length;
-    if (waiting > 0) {
-      notification.warning({
-        message: t("canvas.clips.busyDelete", { count: waiting }),
-        duration: 8,
-      });
-      return;
-    }
-    const generating = genRef.current?.running(going) ?? 0;
-    if (generating > 0) {
-      notification.warning({
-        message: t("canvas.make.busyDelete", { count: generating }),
-        duration: 8,
-      });
-      return;
-    }
-    // Held-back pictures could still be sent: their card stays until then.
-    const held = genRef.current?.held(going) ?? 0;
-    if (held > 0) {
-      notification.warning({
-        message: t("canvas.make.pausedHold", { count: held }),
-        duration: 8,
-      });
-      return;
-    }
-    // A film that is being made has to land on its card: the card (and its
-    // script) stay until it is over.
-    const making = filmsMakingIn(
-      hist.current.present.cards,
-      going,
-      filmStatesRef.current,
-    ).length;
-    if (making > 0) {
-      notification.warning({
-        message: t("canvas.film.busyDelete", { count: making }),
-        duration: 8,
-      });
+    const why = removalProblem(ids);
+    if (why) {
+      notification.warning({ message: why, duration: 8 });
       return;
     }
     // A script takes its shots and its final video with it (neither can be saved without it).
     change(removeCards(hist.current.present, ids));
     select(new Set());
-  }, [change, select, notification, t]);
+  }, [change, select, notification, removalProblem]);
 
   // What the cards that generate can do (made below, after the saver's helpers).
   const genRef = useRef<ReturnType<typeof useGenCards> | null>(null);
@@ -1227,7 +1220,6 @@ function Editor({
   // only culling looks at the whole of it.
   const assist = useAssist();
   const assistOver = useAssistOverlay();
-  const assistPointer = useAssistPointer(assist.session);
   // (The same object until one of the three changes: effects depend on it.)
   const {
     area: free,
@@ -3041,16 +3033,6 @@ function Editor({
       ),
     [glideTo],
   );
-  // The panel's 看看: those cards into view and ringed, the selection as it was.
-  const showCards = useShowCards({
-    pointer: assistPointer.pointer,
-    stage,
-    view,
-    hist,
-    area: free,
-    glideTo,
-  });
-
   // ---- 新手指引 ----
   // "用示例文字试试": the sample text goes into the followed 文字稿 as one undo
   // step (the field is not being edited by then: pressing the button left it).
@@ -3207,6 +3189,7 @@ function Editor({
     onPointerMove,
     endGesture,
     canvasPointAt,
+    gestureCards,
   } = useCanvasPointer({
     stage,
     layer,
@@ -3779,6 +3762,61 @@ function Editor({
       : cards.some((c) => c.kind === "script" && auto.api.going(c.id))
         ? "autopilot"
         : undefined;
+  // ---- 协作助手: what it may see and do here, and the conversation ----
+  const assistPage = useAssistBridge({
+    root,
+    stage,
+    hist,
+    view,
+    live,
+    cardEls,
+    editSession,
+    generations: gensRef,
+    connect: connectRef,
+    doc,
+    name: saver.name,
+    ratio: line.ratio,
+    editing: editing?.id ?? "",
+    genCards,
+    images: imageStates,
+    clips: clipStates,
+    films: filmStates,
+    splitting: (id) => splitsRef.current.has(id),
+    autoGoing: (id) => auto.api.going(id),
+    stepOf: (id) => {
+      const card = hist.current.present.cards.find((c) => c.id === id);
+      return card && isScript(card) ? (nextOf(card).current ?? "done") : "";
+    },
+    gestureCards,
+    apply,
+    change,
+    select,
+    glideTo,
+    glideBase,
+    arrangeBlocked: arrangeBlocked ?? "",
+    removalProblem,
+    addWorks: () => addCard({ kind: "pick" }, { keepSelection: true }),
+  });
+  const pointerRef = useRef<AssistPointer | null>(null);
+  const assistSession = useAssistSession({
+    canvasID: initial.id,
+    page: assistPage,
+    pointer: pointerRef,
+    scripted: assist.scripted,
+    refresh: assist.refresh,
+  });
+  const assistPointer = useAssistPointer(assistSession);
+  pointerRef.current = assistPointer.pointer;
+  // The panel's 看看: those cards into view and ringed, the selection as it was.
+  const showCards = useShowCards({
+    pointer: assistPointer.pointer,
+    stage,
+    view,
+    hist,
+    area: free,
+    glideTo,
+  });
+
   const handleToolbarAction = (id: ToolbarButtonId) => {
     switch (id) {
       case "mode":
@@ -3865,6 +3903,7 @@ function Editor({
               type="text"
               icon={<ArrowLeftOutlined aria-hidden="true" />}
               aria-label={t("canvas.back")}
+              data-assist-person
               onClick={() => nav("/canvas")}
             />
           </Tooltip>
@@ -4013,6 +4052,7 @@ function Editor({
                     type="button"
                     className="canvas-entry is-main"
                     data-onboarding="entry-script"
+                    data-assist-skip
                     aria-labelledby="canvas-entry-script-title"
                     aria-describedby="canvas-entry-script-desc"
                     onClick={() => addScript(true)}
@@ -4030,6 +4070,7 @@ function Editor({
                       type="button"
                       className="canvas-entry"
                       data-onboarding="entry-images"
+                      data-assist-add="pick"
                       aria-labelledby="canvas-entry-images-title"
                       aria-describedby="canvas-entry-images-desc"
                       onClick={() => addCard({ kind: "pick" })}
@@ -4046,6 +4087,7 @@ function Editor({
                       type="button"
                       className="canvas-entry-import"
                       data-onboarding="entry-import"
+                      data-assist-person
                       disabled={actions.busy}
                       onClick={importLocal}
                     >
@@ -4065,6 +4107,7 @@ function Editor({
                       type="button"
                       className="canvas-entry-gen"
                       data-entry-gen={kind}
+                      data-assist-skip
                       onClick={() => addCard({ kind })}
                     >
                       <GenGlyph kind={kind} />
@@ -4181,7 +4224,7 @@ function Editor({
         {assist.open && (
           <AssistPanel
             assist={assist}
-            session={assist.session}
+            session={assistSession}
             pointer={assistPointer.pointer}
             overlay={assistOver}
             onShow={showCards}
@@ -4200,6 +4243,7 @@ function Editor({
       <Modal
         open={!!settings}
         title={t("canvas.settings.title")}
+        rootClassName="canvas-dialog"
         okText={t("canvas.settings.ok")}
         cancelText={t("canvas.settings.cancel")}
         onOk={applySettings}
@@ -4210,7 +4254,7 @@ function Editor({
             <h3 className="canvas-settings-head">
               {t("canvas.settings.imageHead")}
             </h3>
-            <div>
+            <div data-assist-person>
               <label htmlFor="canvas-image-service">
                 {t("canvas.settings.service")}
               </label>
@@ -4228,7 +4272,7 @@ function Editor({
                 }
               />
             </div>
-            <div>
+            <div data-assist-person>
               <label htmlFor="canvas-image-model">
                 {t("canvas.settings.model")}
               </label>
@@ -4274,7 +4318,7 @@ function Editor({
                 return (
                   <>
                     {!videoHosted && (
-                      <div>
+                      <div data-assist-person>
                         <label htmlFor="canvas-video-service">
                           {t("canvas.settings.videoService")}
                         </label>
@@ -4302,7 +4346,7 @@ function Editor({
                         />
                       </div>
                     )}
-                    <div>
+                    <div data-assist-person>
                       <label htmlFor="canvas-video-model">
                         {t("canvas.settings.videoModel")}
                       </label>
@@ -4435,6 +4479,7 @@ function Editor({
       <Modal
         open={conflict}
         title={t("canvas.conflict.title")}
+        rootClassName="canvas-dialog assist-person-dialog"
         closable={false}
         maskClosable={false}
         keyboard={false}
@@ -4452,6 +4497,7 @@ function Editor({
       <Modal
         open={asking}
         title={t("canvas.leave.title")}
+        rootClassName="canvas-dialog assist-person-dialog"
         okText={t("canvas.leave.ok")}
         cancelText={t("canvas.leave.cancel")}
         okButtonProps={{ danger: true }}

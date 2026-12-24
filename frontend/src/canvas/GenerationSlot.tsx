@@ -94,6 +94,8 @@ export function GenerationSlot({
         <Button
           size="small"
           aria-label={t("canvas.gen.ignoreOf", { prompt })}
+          // It stops and gives up a request: the person's.
+          data-assist-person
           onClick={() => onIgnore(g)}
         >
           {t("canvas.gen.ignore")}

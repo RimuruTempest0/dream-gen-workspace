@@ -87,8 +87,6 @@ export function AssistPanel({
     assist.draft.current = value;
     setDraftState(value);
   };
-  // No conversation to send to yet: said in one line (goes when it is mounted).
-  const [unmounted, setUnmounted] = useState(false);
   const [starting, setStarting] = useState(false);
   // The suggestion the box was filled with: sent unchanged, it says so.
   const suggested = useRef("");
@@ -182,11 +180,8 @@ export function AssistPanel({
 
   const send = () => {
     const text = draft.trim();
-    if (!text) return;
-    if (!session) {
-      setUnmounted(true);
-      return;
-    }
+    // (No conversation only in the first frame of the page: the words stay.)
+    if (!text || !session) return;
     session.send(text, text === suggested.current ? "suggestion" : "typed");
     suggested.current = "";
     setDraft("");
@@ -198,7 +193,6 @@ export function AssistPanel({
     label: lineName(l.name),
   }));
   const speakOff = noSpeech ? t("assist.composer.noSpeech") : "";
-  const micOff = speakOff || (session ? "" : t("assist.composer.connecting"));
   const setSpeak = (on: boolean) => {
     session?.setSpeak(on);
     void persist({ speak: on });
@@ -302,7 +296,6 @@ export function AssistPanel({
                   session?.reset();
                   suggested.current = "";
                   setDraft("");
-                  setUnmounted(false);
                   toEnd();
                   focusComposer();
                 }}
@@ -410,11 +403,6 @@ export function AssistPanel({
                 {state.speechError}
               </p>
             )}
-            {unmounted && !session && (
-              <p className="assist-line-note" role="status">
-                {t("assist.panel.notConnected")}
-              </p>
-            )}
             <AssistComposer
               ref={composer}
               value={draft}
@@ -427,7 +415,7 @@ export function AssistPanel({
               onLine={(id) => void persist({ lineID: id })}
               mic={state.mic}
               micLevel={state.micLevel}
-              micOff={micOff}
+              micOff={speakOff}
               onMic={() => void session?.setMic(!state.mic)}
               speak={settings!.speak}
               speakOff={speakOff}

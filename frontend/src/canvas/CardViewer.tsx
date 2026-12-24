@@ -164,6 +164,8 @@ export function useCardViewer({
               // and Esc with it.
               aria-disabled={downloads.busy || undefined}
               aria-busy={downloads.busy || undefined}
+              // A file written to this computer: the person's.
+              data-assist-person
               onClick={() => {
                 if (card && !downloads.busy) download(card, item.assetID);
               }}

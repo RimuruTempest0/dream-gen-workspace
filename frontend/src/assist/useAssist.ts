@@ -106,9 +106,9 @@ export function useAssist() {
     settingsError: query.error,
     refresh,
     save,
-    // The conversation itself (assist/session.ts) is mounted by the assistant's
-    // world; until then the panel only shows what it is.
-    session: qa()?.session ?? null,
+    // Desktop QA's scripted conversation, when there is one (else the real one
+    // is made by useAssistSession).
+    scripted: qa()?.session ?? null,
   };
 }
 

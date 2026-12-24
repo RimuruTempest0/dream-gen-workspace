@@ -16,6 +16,7 @@ import {
 import type { CanvasCard, CanvasLink } from "../api";
 import { t } from "../i18n";
 import type { Size, View } from "./geometry";
+import { ACTION_MARKS } from "./assistMarks";
 import {
   computeSelectionBarPosition,
   deriveSelectionBarActions,
@@ -131,6 +132,7 @@ export function SelectionBar({
             aria-label={action.words ? undefined : label}
             aria-disabled={off ? true : undefined}
             aria-describedby={off ? offID : undefined}
+            {...ACTION_MARKS[action.id]}
             onClick={() => {
               if (!off) onAction(action.id);
             }}

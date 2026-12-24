@@ -68,6 +68,7 @@ export function LinkPicker({
   };
   return (
     <Modal
+      rootClassName="canvas-dialog"
       title={t(
         role === "character"
           ? "canvas.slotPick.titleCharacter"
@@ -290,6 +291,7 @@ export function InputPicker({
   );
   return (
     <Modal
+      rootClassName="canvas-dialog"
       title={t("canvas.make.addRef")}
       open={open}
       onCancel={onClose}
