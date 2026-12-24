@@ -56,6 +56,7 @@
     "assistWorld.why.nothingOpen": "现在没有打开的菜单或窗口",
     "assistWorld.why.nothingToPress": "现在没有选中可以按的按钮",
     "assistWorld.why.splitting": "正在拆镜头，拆完再改",
+    "assistWorld.secretNames": "api key|密钥|密码|口令|访问令牌",
     "assistWorld.delete.question": "删除这 {count} 张卡片吗？{names}。删除后可以用撤销找回。"
   },
   "en": {
@@ -115,6 +116,7 @@
     "assistWorld.why.nothingOpen": "No menu or window is open",
     "assistWorld.why.nothingToPress": "No button has the keyboard now",
     "assistWorld.why.splitting": "The shots are being split: change it when that is done",
+    "assistWorld.secretNames": "api key|secret key|password|passcode|access token",
     "assistWorld.delete.question": "Delete these cards ({count})? {names}. Undo brings them back."
   },
   "vi": {
@@ -174,6 +176,7 @@
     "assistWorld.why.nothingOpen": "Hiện không có menu hay cửa sổ nào đang mở",
     "assistWorld.why.nothingToPress": "Hiện không có nút nào đang được chọn",
     "assistWorld.why.splitting": "Đang chia cảnh quay, chia xong rồi hãy sửa",
+    "assistWorld.secretNames": "api key|khóa bí mật|mật khẩu|mã truy cập",
     "assistWorld.delete.question": "Xoá {count} thẻ này? {names}. Có thể lấy lại bằng Hoàn tác."
   },
   "ja": {
@@ -233,6 +236,7 @@
     "assistWorld.why.nothingOpen": "開いているメニューやウィンドウはありません",
     "assistWorld.why.nothingToPress": "今は押せるボタンが選ばれていません",
     "assistWorld.why.splitting": "ショットに分けています。終わってから変更してください",
+    "assistWorld.secretNames": "api key|apiキー|シークレット|パスワード|アクセストークン",
     "assistWorld.delete.question": "カード {count} 枚を削除しますか？ {names}。元に戻すで復元できます。"
   },
   "ko": {
@@ -292,6 +296,7 @@
     "assistWorld.why.nothingOpen": "열려 있는 메뉴나 창이 없습니다",
     "assistWorld.why.nothingToPress": "지금은 누를 수 있는 버튼이 선택되어 있지 않습니다",
     "assistWorld.why.splitting": "샷을 나누는 중입니다. 끝난 뒤에 바꿔 주세요",
+    "assistWorld.secretNames": "api key|api 키|비밀 키|비밀번호|액세스 토큰",
     "assistWorld.delete.question": "카드 {count}장을 삭제할까요? {names}. 실행 취소로 되돌릴 수 있습니다."
   }
 }

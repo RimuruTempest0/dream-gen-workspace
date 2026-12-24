@@ -33,7 +33,7 @@ import genAudio from "./genAudio.json";
 // (With the attribute commands.ts needs: one module, imported one way.)
 import assistSession from "./assistSession.json" with { type: "json" };
 import assist from "./assist.json";
-import assistWorld from "./assistWorld.json";
+import assistWorld from "./assistWorld.json" with { type: "json" };
 
 // prettier-ignore
 export const areas = [

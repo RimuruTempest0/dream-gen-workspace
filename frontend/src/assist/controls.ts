@@ -6,6 +6,7 @@
 // visibility (assistControl.ts) with Ant Design's selectors. It reads the
 // document only: nothing here presses anything, and nothing is written to the
 // elements (their ids are kept in a WeakMap).
+import table from "../i18n/messages/assistWorld.json" with { type: "json" };
 import type { ClientRect, PageControl, PageDialog } from "./page";
 
 /** Marks the canvas's own code puts on elements. */
@@ -45,11 +46,23 @@ export type ControlFacts = {
 export const isPersonOnly = (f: ControlFacts) =>
   f.confirmButton || f.marked || f.personDialog || f.danger || f.link || f.file;
 
+// The words that name a key or a password, in all five languages (a "|" between
+// them in the text table: a field may be named in another than the interface's).
+const SECRET_NAMES = Object.values(
+  table as Record<string, Record<string, string>>,
+)
+  .flatMap((language) => language["assistWorld.secretNames"].split("|"))
+  .map(plain);
+
+/** Lower case, and "API_Key", "api-key" and "API Key" alike. */
+function plain(text: string) {
+  return text.toLowerCase().replace(/[\s_-]+/g, "");
+}
+
 /** A field whose words are a key or a password: never listed, never filled. */
 export function isSecretName(name: string): boolean {
-  return /api.?key|access.?key|secret|token|password|passcode|密钥|密码|口令|令牌/i.test(
-    name,
-  );
+  const said = plain(name);
+  return SECRET_NAMES.some((word) => said.includes(word));
 }
 
 const DANGER =
