@@ -776,7 +776,9 @@ test("send: failed, unknown and a call that is refused", async () => {
   });
   await expect(card("a")).toContainText("没做成：内容没有通过审核");
   await expect(card("a")).toContainText("重试是一次新的计费请求");
-  await expect(card("u")).toContainText("结果未知：回复没有读完 可能已经计费");
+  await expect(card("u")).toContainText(
+    "可能已经计费。 结果未知：回复没有读完",
+  );
   await expect(card("u")).not.toContainText("没做成");
   await shot("light-failed-unknown");
   // 重试 asks again; nothing is sent by itself.

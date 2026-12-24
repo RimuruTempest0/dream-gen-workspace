@@ -541,3 +541,17 @@ func TestClipStateCutsALongReasonByCharacters(t *testing.T) {
 		}
 	}
 }
+
+// A reason that carries Go's network error is shown without the service's address.
+func TestClipStateHidesTheServiceAddress(t *testing.T) {
+	s := testService(t)
+	task := VideoTask{ID: "cut", RequestID: "cut", Status: "unknown", CreatedAt: Now(), UpdatedAt: Now(),
+		Error: `提交后连接断开或超时，没有拿到任务号：Post "http://127.0.0.1:57882/vid/v1/videos": EOF`}
+	if e := s.store.Put("video_task", task.ID, task); e != nil {
+		t.Fatal(e)
+	}
+	st := clipState(t, s, "cut")
+	if strings.Contains(st.Error, "127.0.0.1") || strings.Contains(st.Error, "/vid/v1") || !strings.Contains(st.Error, "没有拿到任务号") {
+		t.Fatalf("reason: %q", st.Error)
+	}
+}

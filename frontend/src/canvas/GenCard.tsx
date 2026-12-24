@@ -71,6 +71,11 @@ export function GenDoc({
   const why = tone && (
     <>
       <p className="gen-reason">
+        {/* First: the paragraph is cut after a few lines, and of all its words
+            the ones about money must not be the ones cut. */}
+        {tone === "unknown" &&
+          problem?.mayBeCharged !== false &&
+          `${t("canvas.make.mayCharge")} `}
         {tone === "short"
           ? toneLabel
           : t(
@@ -81,9 +86,6 @@ export function GenDoc({
                   : "canvas.make.failed",
               { reason },
             )}
-        {tone === "unknown" &&
-          problem?.mayBeCharged !== false &&
-          ` ${t("canvas.make.mayCharge")}`}
       </p>
       <p className="gen-charge" id={`${card.id}-retry`}>
         {free ? free.note : t("canvas.make.retryCharge")}

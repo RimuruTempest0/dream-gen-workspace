@@ -19,6 +19,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -478,6 +479,10 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 	if e != nil {
 		return nil, e
 	}
+	// A task's reason can carry Go's network error with the service's full address;
+	// a card shows the reason, so the address goes (made only when there is one:
+	// it reads the saved connections).
+	scrub := sync.OnceValue(func() mcpScrubber { return newMCPScrubber(s.store, s.Language()) })
 	out := make([]ClipState, 0, len(requestIDs))
 	for _, id := range requestIDs {
 		st := ClipState{RequestID: id, State: "unsent"}
@@ -564,6 +569,12 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			st.State, st.Error = "failed", latest.Error
 		default:
 			st.State, st.Error = "unknown", latest.Error
+		}
+		if st.Error != "" {
+			st.Error = scrub().message(st.Error)
+		}
+		if st.LastUnknown != "" {
+			st.LastUnknown = scrub().message(st.LastUnknown)
 		}
 		if utf8.RuneCountInString(st.Error) > 600 {
 			st.Error = string([]rune(st.Error)[:600]) + "…"
