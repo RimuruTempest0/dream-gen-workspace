@@ -32,6 +32,7 @@ import genVideo from "./genVideo.json";
 import genAudio from "./genAudio.json";
 import assistSession from "./assistSession.json";
 import assist from "./assist.json";
+import assistWorld from "./assistWorld.json";
 
 // prettier-ignore
 export const areas = [
@@ -63,6 +64,7 @@ export const areas = [
   genAudio,
   assistSession,
   assist,
+  assistWorld,
 ] as const;
 
 type Area = (typeof areas)[number];

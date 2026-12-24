@@ -1,0 +1,955 @@
+// The assistant's world (spec 0.9.18 §5.1 to §5.4): what it sees of the canvas
+// and how one tool call is carried out: checked, refused where the thing is the
+// person's, shown with the assistant's own pointer, done through the page's
+// functions (page.ts), and told back to the model (English, short) and to the
+// panel (the interface language). It never confirms anything for the person.
+// Pure: the canvas is the AssistPage, the pointer is handed in.
+import type { CanvasCard } from "../api";
+import {
+  genChosen,
+  isGenCard,
+  screenRect,
+  type CanvasGenCard,
+} from "../canvas/gen";
+import { boundsOf, type Rect } from "../canvas/geometry";
+import { membersOfGroup } from "../canvas/group";
+import { chosenOf } from "../canvas/script";
+import type { AssistAct } from "./AssistPointer";
+import type {
+  AssistCall,
+  AssistOutcome,
+  AssistRunContext,
+  AssistText,
+  AssistWorld,
+} from "./contract";
+import {
+  buildObservation,
+  canvasSignature,
+  cardNames,
+  createRefs,
+  genOptions,
+  inputRefs,
+  inSight,
+  MODEL_KIND,
+} from "./observation";
+import type {
+  AssistPage,
+  Awaitable,
+  ClientRect,
+  PageControl,
+  PressResult,
+  WorldPointer,
+} from "./page";
+import {
+  appendBase,
+  checkTool,
+  textOf,
+  type ToolCommand,
+  type ToolLookup,
+} from "./tools";
+import { clampRunes } from "./turns";
+
+export type AssistWorldDeps = {
+  page: AssistPage;
+  /** The drawn pointer, or how to get it (it is made after the first render). */
+  pointer: WorldPointer | null | (() => WorldPointer | null);
+  t: AssistText;
+  now?: () => number;
+  /** Resolves early when the signal aborts. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+};
+
+export const WORLD_TIMES = {
+  /** The person has to have left the canvas alone this long before the view
+   * is moved to the card that is worked on. */
+  quiet: 2000,
+  /** How long the ring stays on a card that was worked on. */
+  ring: 1600,
+  /** How long the ring and note of point_at stay. */
+  pointing: 4000,
+  /** Between the pieces of a text being written (at most 8 of them). */
+  typing: 150,
+} as const;
+
+const TYPING_PIECES = 8;
+const PIECE_RUNES = 20;
+/** Cards a question or a label names before it only counts the rest. */
+const NAMED = 4;
+
+const REFUSED = "refused: only the person can press this";
+const IN_USE = "the person is using this card";
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const end = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", end);
+      resolve();
+    };
+    const timer = setTimeout(end, ms);
+    signal.addEventListener("abort", end, { once: true });
+  });
+}
+
+const ABORTED = Symbol("aborted");
+
+/** The promise, or ABORTED as soon as the signal says so; what comes late is
+ * ignored (also a late failure). */
+function until<T>(
+  value: Awaitable<T>,
+  signal: AbortSignal,
+): Promise<T | typeof ABORTED> {
+  return new Promise((resolve, reject) => {
+    const abort = () => resolve(ABORTED);
+    Promise.resolve(value).then(
+      (result) => {
+        signal.removeEventListener("abort", abort);
+        resolve(result);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+/** One tool call being carried out. */
+type Op = {
+  /** The turn was ended, or the person took over. */
+  signal: AbortSignal;
+  context: AssistRunContext;
+  id: string;
+  /** False while the person is being asked: their answer is no takeover. */
+  armed: boolean;
+  cards: Set<string>;
+  control: string;
+  takenOver: boolean;
+};
+
+export function createWorld(deps: AssistWorldDeps): AssistWorld {
+  const { page, t } = deps;
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? abortableSleep;
+  const pointer = () =>
+    typeof deps.pointer === "function" ? deps.pointer() : deps.pointer;
+  const refs = createRefs();
+  const takeovers = new Set<() => void>();
+
+  // ---- the canvas -------------------------------------------------------------
+
+  const cards = () => {
+    const all = page.doc().cards;
+    refs.assign(all);
+    return all;
+  };
+  const byID = (id: string) => cards().find((c) => c.id === id);
+  const lookup: ToolLookup = (ref) => {
+    const id = refs.id(ref);
+    return id === undefined ? undefined : (byID(id) ?? "gone");
+  };
+  const ref = (id: string) => refs.known(id) ?? "a card";
+  const name = (id: string) => cardNames(cards(), t)(id);
+  const names = (ids: string[]) => {
+    const all = cardNames(cards(), t);
+    const some = ids.slice(0, NAMED).map(all).join(t("assistWorld.list.sep"));
+    return ids.length > NAMED
+      ? t("assistWorld.list.more", { names: some, count: ids.length })
+      : some;
+  };
+
+  // ---- outcomes ---------------------------------------------------------------
+
+  const done = (
+    content: string,
+    label: string,
+    ids?: string[],
+  ): AssistOutcome => ({
+    ok: true,
+    content,
+    label,
+    ...(ids ? { cards: ids } : {}),
+  });
+  const fail = (
+    content: string,
+    label = "",
+    ids?: string[],
+  ): AssistOutcome => ({
+    ok: false,
+    content,
+    label,
+    ...(ids ? { cards: ids } : {}),
+  });
+  const OK = JSON.stringify({ ok: true });
+
+  /** Why the tool stops here, when it has to. */
+  const stopped = (op: Op, what = "nothing was changed", label = "") =>
+    op.signal.aborted
+      ? fail(
+          `${op.takenOver ? "the person took over" : "stopped"}: ${what}`,
+          label,
+        )
+      : null;
+
+  /** A window that needs the person is open: nothing is changed under it. */
+  const dialogBlock = (label = "") => {
+    const dialog = page.dialog();
+    return dialog?.personOnly
+      ? fail(`the person has a dialog open: ${dialog.title}`, label)
+      : null;
+  };
+  const useBlock = (ids: string[], label = "") => {
+    const used = page.inUse();
+    const hit = ids.find((id) => used.has(id));
+    return hit === undefined
+      ? null
+      : fail(`${IN_USE} (${ref(hit)})`, label, [hit]);
+  };
+  /** What has to hold before cards are changed, asked before the pointer goes
+   * there and again when it has arrived. */
+  const block = (op: Op, ids: string[], label: string) => {
+    const early = stopped(op, undefined, label) ?? dialogBlock(label);
+    if (early) return early;
+    const all = cards();
+    if (ids.some((id) => !all.some((c) => c.id === id)))
+      return fail("the card is no longer on the canvas", label);
+    return useBlock(ids, label);
+  };
+
+  // ---- the pointer ------------------------------------------------------------
+
+  /** A rect of the canvas as a rect of the window. */
+  function onScreen(rect: Rect) {
+    const area = page.area();
+    const r = screenRect(rect, page.view());
+    return {
+      left: area.left + r.x,
+      top: area.top + r.y,
+      width: r.w,
+      height: r.h,
+    };
+  }
+
+  /** Where to point at a rect: the middle of what of it is in sight, else its
+   * own middle (the pointer then waits at the nearest edge). */
+  function aim(rect: ClientRect) {
+    const area = page.area();
+    const middle = (from: number, size: number, lo: number, span: number) => {
+      const a = Math.max(from, lo);
+      const b = Math.min(from + size, lo + span);
+      return b > a ? (a + b) / 2 : from + size / 2;
+    };
+    return {
+      x: middle(rect.left, rect.width, area.left, area.width),
+      y: middle(rect.top, rect.height, area.top, area.height),
+    };
+  }
+
+  const visible = (card: CanvasCard) => {
+    const area = page.area();
+    return inSight(card, page.view(), { w: area.width, h: area.height });
+  };
+
+  async function glide(op: Op, x: number, y: number, intent: string) {
+    const moving = pointer()?.moveTo(x, y, intent);
+    if (moving) await until(moving, op.signal);
+  }
+
+  async function glideToRect(op: Op, rect: ClientRect, intent: string) {
+    const at = aim(rect);
+    await glide(op, at.x, at.y, intent);
+  }
+
+  /** With no card to point at: the middle of what is in sight. */
+  async function glideToMiddle(op: Op, intent: string) {
+    const area = page.area();
+    await glide(
+      op,
+      area.left + area.width / 2,
+      area.top + area.height / 2,
+      intent,
+    );
+  }
+
+  /** Acts where the pointer is, with the ring on the card when it is in sight. */
+  function mark(op: Op, kind: AssistAct, id?: string) {
+    if (op.signal.aborted) return;
+    pointer()?.act(kind);
+    const card = id === undefined ? undefined : byID(id);
+    if (card && visible(card))
+      pointer()?.ring(onScreen(card), "", WORLD_TIMES.ring);
+  }
+
+  /**
+   * To the first of these cards. When one of them is out of sight the view goes
+   * to them only if the person has left the canvas alone for a while.
+   */
+  async function show(op: Op, ids: string[], intent: string) {
+    if (op.signal.aborted) return;
+    const targets = ids.flatMap((id) => byID(id) ?? []);
+    if (!targets.length) return glideToMiddle(op, intent);
+    if (
+      targets.some((c) => !visible(c)) &&
+      now() - page.lastTouch() >= WORLD_TIMES.quiet
+    )
+      page.reveal(targets.map((c) => c.id));
+    const first = byID(targets[0].id);
+    if (first) await glideToRect(op, onScreen(first), intent);
+  }
+
+  // ---- asking the person -------------------------------------------------------
+
+  /** Waits for the person's answer; what they press meanwhile is no takeover. */
+  async function theirs<T>(op: Op, answer: Promise<T>) {
+    op.armed = false;
+    try {
+      return await until(answer, op.signal);
+    } finally {
+      op.armed = true;
+    }
+  }
+
+  // ---- the tools --------------------------------------------------------------
+
+  async function addCard(
+    op: Op,
+    cmd: Extract<ToolCommand, { tool: "add_card" }>,
+  ): Promise<AssistOutcome> {
+    const plain = t("assistWorld.label.add", {
+      name: t(`assistWorld.kind.${cmd.kind}`),
+    });
+    const sources = cmd.links.map((c) => c.id);
+    const near = cmd.near?.id;
+    const early = stopped(op, undefined, plain) ?? dialogBlock(plain);
+    if (early) return early;
+    if (near) op.cards.add(near);
+    await show(op, near ? [near] : [], t("assistWorld.intent.add"));
+    const late = stopped(op, undefined, plain) ?? dialogBlock(plain);
+    if (late) return late;
+    mark(op, "press");
+    const result = page.addCard({
+      kind: cmd.kind,
+      ...(near && byID(near) ? { near } : {}),
+      ...(cmd.text ? { text: cmd.text } : {}),
+      ...(sources.length ? { links: sources } : {}),
+    });
+    if (!result.ok) return fail(result.reason, plain);
+    const card = byID(result.id);
+    const made = card ? refs.of(card) : "";
+    if (card) {
+      op.cards.add(card.id);
+      await show(op, [card.id], t("assistWorld.intent.add"));
+      mark(op, "point", card.id);
+    }
+    return done(
+      JSON.stringify({
+        card: made,
+        ...(result.refused.length
+          ? {
+              not_linked: result.refused.map((r) => ({
+                card: ref(r.from),
+                reason: r.reason,
+              })),
+            }
+          : {}),
+      }),
+      card && card.kind !== "group"
+        ? t("assistWorld.label.add", { name: name(card.id) })
+        : plain,
+      [result.id],
+    );
+  }
+
+  async function writeText(
+    op: Op,
+    { card, text, mode }: Extract<ToolCommand, { tool: "write_text" }>,
+  ): Promise<AssistOutcome> {
+    const id = card.id;
+    const label = t("assistWorld.label.write", { name: name(id) });
+    const early = block(op, [id], label);
+    if (early) return early;
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.write"));
+    const late = block(op, [id], label);
+    if (late) return late;
+    mark(op, "type", id);
+    const read = () => {
+      const c = byID(id);
+      return c ? textOf(c) : undefined;
+    };
+    const base = mode === "append" ? appendBase(read()!) : "";
+    const letters = [...text];
+    const pieces = Math.min(
+      TYPING_PIECES,
+      Math.max(1, Math.ceil(letters.length / PIECE_RUNES)),
+    );
+    let written = 0;
+    let last = "";
+    const partly = (why: string) =>
+      fail(
+        `${why} after ${written} of ${letters.length} characters were written; the card holds only that part`,
+        label,
+        [id],
+      );
+    for (let i = 1; i <= pieces; i++) {
+      if (i > 1) {
+        await sleep(WORLD_TIMES.typing, op.signal);
+        if (op.signal.aborted)
+          return partly(op.takenOver ? "the person took over" : "stopped");
+        const current = read();
+        if (current === undefined) return partly("the card was removed");
+        if (page.inUse().has(id)) return partly(IN_USE);
+        if (current !== last) return partly("the person changed the card");
+        if (page.dialog()?.personOnly)
+          return partly("the person opened a dialog");
+      }
+      const upTo = Math.ceil((letters.length * i) / pieces);
+      const result = page.writeText(
+        id,
+        base + letters.slice(0, upTo).join(""),
+        op.id,
+      );
+      if (!result.ok)
+        return written
+          ? partly(result.reason)
+          : fail(result.reason, label, [id]);
+      written = upTo;
+      last = read() ?? "";
+    }
+    return done(OK, label, [id]);
+  }
+
+  async function setOptions(
+    op: Op,
+    { card, patch }: Extract<ToolCommand, { tool: "set_options" }>,
+  ): Promise<AssistOutcome> {
+    const id = card.id;
+    const label = t("assistWorld.label.options", { name: name(id) });
+    const early = block(op, [id], label);
+    if (early) return early;
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.options"));
+    const late = block(op, [id], label);
+    if (late) return late;
+    mark(op, "press", id);
+    const result = page.setOptions(id, patch);
+    return result.ok ? done(OK, label, [id]) : fail(result.reason, label, [id]);
+  }
+
+  async function linkCards(
+    op: Op,
+    {
+      tool,
+      from,
+      to,
+    }: Extract<ToolCommand, { tool: "connect" | "disconnect" }>,
+  ): Promise<AssistOutcome> {
+    const both = [from.id, to.id];
+    const label = t(`assistWorld.label.${tool}`, {
+      from: name(from.id),
+      to: name(to.id),
+    });
+    // A picture linked to a 文字稿 or 镜头 goes from the picture, whichever way
+    // it was asked for; with a card that generates the direction is what it is.
+    const eitherWay = !isGenCard(from) && !isGenCard(to);
+    const receiver = eitherWay && to.kind === "image" ? from.id : to.id;
+    const linkOf = () =>
+      page
+        .doc()
+        .links.find(
+          (l) =>
+            (l.from === from.id && l.to === to.id) ||
+            (eitherWay && l.from === to.id && l.to === from.id),
+        );
+    const missing = () =>
+      fail(`there is no link from ${ref(from.id)} to ${ref(to.id)}`, label);
+    const guard = () =>
+      block(op, [receiver], label) ??
+      (both.every(byID)
+        ? tool === "disconnect" && !linkOf()
+          ? missing()
+          : null
+        : fail("the card is no longer on the canvas", label));
+    const early = guard();
+    if (early) return early;
+    op.cards.add(from.id).add(to.id);
+    const intent = t(`assistWorld.intent.${tool}`);
+    await show(op, both, intent);
+    mark(op, "drag", from.id);
+    const target = byID(to.id);
+    if (target) await glideToRect(op, onScreen(target), intent);
+    const late = guard();
+    if (late) return late;
+    const result =
+      tool === "connect"
+        ? page.link(from.id, to.id)
+        : page.unlink(linkOf()!.id);
+    if (!result.ok) return fail(result.reason, label, both);
+    mark(op, "point", to.id);
+    return done(OK, label, both);
+  }
+
+  async function moveCards(
+    op: Op,
+    { moves }: Extract<ToolCommand, { tool: "move_cards" }>,
+  ): Promise<AssistOutcome> {
+    const ids = moves.map((m) => m.card.id);
+    const label = t("assistWorld.label.move", { count: ids.length });
+    // A 分组 takes its members along, so they must be free too.
+    const touched = () => {
+      const all = cards();
+      return [
+        ...ids,
+        ...all
+          .filter((c) => c.kind === "group" && ids.includes(c.id))
+          .flatMap((g) => membersOfGroup(all, g).map((c) => c.id)),
+      ];
+    };
+    const early = block(op, touched(), label);
+    if (early) return early;
+    for (const id of touched()) op.cards.add(id);
+    const intent = t("assistWorld.intent.move");
+    await show(op, ids, intent);
+    const late = block(op, touched(), label);
+    if (late) return late;
+    mark(op, "drag", ids[0]);
+    const result = page.move(
+      moves.map((m) => ({ id: m.card.id, x: m.x, y: m.y })),
+    );
+    if (!result.ok) return fail(result.reason, label, ids);
+    const first = byID(ids[0]);
+    if (first) {
+      await glideToRect(op, onScreen(first), intent);
+      mark(op, "point", first.id);
+    }
+    return done(OK, label, ids);
+  }
+
+  async function arrange(op: Op): Promise<AssistOutcome> {
+    const label = t("assistWorld.label.arrange");
+    const guard = () => {
+      const early = stopped(op, undefined, label) ?? dialogBlock(label);
+      if (early) return early;
+      const used = page.inUse();
+      const busy = cards().find((c) => used.has(c.id));
+      return busy
+        ? fail(
+            `the person is using a card (${ref(busy.id)}); arranging would move it`,
+            label,
+            [busy.id],
+          )
+        : null;
+    };
+    const early = guard();
+    if (early) return early;
+    await glideToMiddle(op, t("assistWorld.intent.arrange"));
+    const late = guard();
+    if (late) return late;
+    mark(op, "press");
+    const result = page.arrange();
+    return result.ok ? done(OK, label) : fail(result.reason, label);
+  }
+
+  async function pointAt(
+    op: Op,
+    { cards: targets, note }: Extract<ToolCommand, { tool: "point_at" }>,
+  ): Promise<AssistOutcome> {
+    const ids = targets.map((c) => c.id);
+    const label = t("assistWorld.label.point", { names: names(ids) });
+    const early = stopped(op, undefined, label);
+    if (early) return early;
+    // The one tool that moves the view whatever the person is doing. It takes no
+    // card over: a press on what it points at is what was asked for.
+    page.reveal(ids);
+    const present = cards().filter((c) => ids.includes(c.id));
+    if (!present.length)
+      return fail("the card is no longer on the canvas", label);
+    const rect = onScreen(boundsOf(present)!);
+    const words = note || t("assistWorld.intent.point");
+    await glideToRect(op, rect, words);
+    const late = stopped(op, "the cards were brought into view", label);
+    if (late) return late;
+    pointer()?.act("point");
+    pointer()?.ring(rect, note, WORLD_TIMES.pointing);
+    return done(OK, label, ids);
+  }
+
+  async function deleteCards(
+    op: Op,
+    { cards: targets }: Extract<ToolCommand, { tool: "delete_cards" }>,
+  ): Promise<AssistOutcome> {
+    const ids = targets.map((c) => c.id);
+    const counted = (count: number) => t("assistWorld.label.delete", { count });
+    const early = stopped(op) ?? dialogBlock(counted(ids.length));
+    if (early) return early;
+    const plan = page.removalPlan(ids);
+    if (!plan.ok) return fail(plan.reason, counted(ids.length), ids);
+    const all = plan.ids;
+    const label = counted(all.length);
+    const busy = block(op, all, label);
+    if (busy) return busy;
+    for (const id of all) op.cards.add(id);
+    await show(op, ids, t("assistWorld.intent.delete"));
+    const late = block(op, all, label);
+    if (late) return late;
+    const question = t("assistWorld.delete.question", {
+      count: all.length,
+      names: names(all),
+    });
+    const allowed = await theirs(op, op.context.approve(question));
+    const ended = stopped(op, "nothing was deleted", label);
+    if (allowed === ABORTED || ended) return ended!;
+    if (!allowed)
+      return done("declined", t("assistWorld.label.deleteDeclined"), ids);
+    // The canvas went on while they were deciding.
+    const after = block(op, all, label);
+    if (after) return after;
+    const again = page.removalPlan(ids);
+    if (!again.ok) return fail(again.reason, label, ids);
+    if (
+      again.ids.length !== all.length ||
+      again.ids.some((id) => !all.includes(id))
+    )
+      return fail(
+        "the canvas changed while the person was deciding, so nothing was deleted; look at it again",
+        label,
+      );
+    const gone = all.map(ref);
+    mark(op, "press");
+    const result = page.remove(ids);
+    return result.ok
+      ? done(JSON.stringify({ ok: true, deleted: gone }), label)
+      : fail(result.reason, label, ids);
+  }
+
+  async function requestGeneration(
+    op: Op,
+    { card }: Extract<ToolCommand, { tool: "request_generation" }>,
+  ): Promise<AssistOutcome> {
+    const id = card.id;
+    const its = name(id);
+    const label = t("assistWorld.label.generate", { name: its });
+    const early = block(op, [id], label);
+    if (early) return early;
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.generate"));
+    const late = block(op, [id], label);
+    if (late) return late;
+    mark(op, "point", id);
+    const current = byID(id) as CanvasGenCard;
+    const sent = {
+      card: ref(id),
+      kind: MODEL_KIND[current.kind],
+      prompt: clampRunes(current.prompt ?? "", 400),
+      options: genOptions(current, page.info().ratio),
+      inputs: inputRefs(page.doc(), id, refs),
+    };
+    // Disarmed before the window opens: from here on it is theirs.
+    op.armed = false;
+    const asked = page.requestGeneration(id);
+    const at = aim(onScreen(current));
+    void glide(op, at.x, at.y, t("assistWorld.intent.decide"));
+    const decision = await theirs(op, asked);
+    if (decision === ABORTED)
+      return fail(
+        "stopped while the person was deciding: the confirmation is theirs to answer, and nothing is sent unless they confirm it",
+        label,
+        [id],
+      );
+    if (decision === "confirmed")
+      return done(
+        `confirmed: ${JSON.stringify(sent)}`,
+        t("assistWorld.label.confirmed", { name: its }),
+        [id],
+      );
+    if (decision === "declined")
+      return done("declined", t("assistWorld.label.declined", { name: its }), [
+        id,
+      ]);
+    return fail(
+      `blocked: ${decision.blocked}`,
+      t("assistWorld.label.blocked", { name: its }),
+      [id],
+    );
+  }
+
+  // ---- controls ---------------------------------------------------------------
+
+  /** The control as it is now, when the assistant may use it; else why not. */
+  function usable(
+    control: string,
+    label: (c: PageControl) => string,
+  ): { c: PageControl } | { no: AssistOutcome } {
+    const c = page.controls().find((x) => x.id === control);
+    if (!c)
+      return {
+        no: fail(
+          `there is no control ${control.slice(0, 40)} now: use the ids in the newest canvas_state`,
+        ),
+      };
+    if (c.personOnly || c.secret)
+      return {
+        no: {
+          ok: false,
+          refused: true,
+          content: REFUSED,
+          label: t("assistWorld.label.personOnly", { control: c.name }),
+        },
+      };
+    const its = label(c);
+    const dialog = dialogBlock(its);
+    if (dialog) return { no: dialog };
+    const used = c.cardID ? useBlock([c.cardID], its) : null;
+    if (used) return { no: used };
+    if (c.off)
+      return {
+        no: fail(
+          `this control is switched off${c.state ? `: ${c.state}` : ""}`,
+          its,
+        ),
+      };
+    return { c };
+  }
+
+  /** Points at a control and checks it again on arrival. */
+  async function reach(
+    op: Op,
+    control: string,
+    label: (c: PageControl) => string,
+    intent: (c: PageControl) => string,
+  ): Promise<{ c: PageControl } | { no: AssistOutcome }> {
+    const early = stopped(op);
+    if (early) return { no: early };
+    const first = usable(control, label);
+    if ("no" in first) return first;
+    op.control = control;
+    if (first.c.cardID) op.cards.add(first.c.cardID);
+    const rect = page.controlRect(control);
+    if (rect) await glideToRect(op, rect, intent(first.c));
+    const late = stopped(op, undefined, label(first.c));
+    if (late) return { no: late };
+    const second = usable(control, label);
+    if ("no" in second) return second;
+    const there = page.controlRect(control);
+    if (there) pointer()?.ring(there, "", WORLD_TIMES.ring);
+    return second;
+  }
+
+  /** After a press: what the app asked of the person, if it asked anything. */
+  async function pressed(
+    op: Op,
+    press: Awaitable<PressResult>,
+    label: string,
+  ): Promise<AssistOutcome> {
+    const result = await until(press, op.signal);
+    if (result === ABORTED)
+      return stopped(op, "while it was being pressed; look again", label)!;
+    if (!result.ok) return fail(result.reason, label);
+    if (!result.decision) return done(OK, label);
+    const decision = await theirs(op, result.decision);
+    if (decision === ABORTED)
+      return fail(
+        "pressed; stopped while the person was deciding in the confirmation it opened, which stays theirs to answer",
+        label,
+      );
+    return done(JSON.stringify({ ok: true, person: decision }), label);
+  }
+
+  async function press(op: Op, control: string): Promise<AssistOutcome> {
+    const label = (c: PageControl) =>
+      t("assistWorld.label.press", { control: c.name });
+    const found = await reach(op, control, label, () =>
+      t("assistWorld.intent.press"),
+    );
+    if ("no" in found) return found.no;
+    pointer()?.act("press");
+    return pressed(op, page.pressControl(control), label(found.c));
+  }
+
+  async function typeText(
+    op: Op,
+    control: string,
+    text: string,
+  ): Promise<AssistOutcome> {
+    const label = (c: PageControl) =>
+      t("assistWorld.label.type", { control: c.name });
+    const found = await reach(op, control, label, () =>
+      t("assistWorld.intent.type"),
+    );
+    if ("no" in found) return found.no;
+    const its = label(found.c);
+    if (!found.c.fillable) return fail("this control is not a text field", its);
+    pointer()?.act("type");
+    const result = await until(page.typeInto(control, text), op.signal);
+    if (result === ABORTED)
+      return stopped(op, "while the field was being filled; look again", its)!;
+    return result.ok ? done(OK, its) : fail(result.reason, its);
+  }
+
+  async function pressKey(
+    op: Op,
+    key: "Escape" | "Enter",
+  ): Promise<AssistOutcome> {
+    const label = t("assistWorld.label.key", { key });
+    const early = stopped(op, undefined, label) ?? dialogBlock(label);
+    if (early) return early;
+    pointer()?.act("press");
+    return pressed(op, page.pressKey(key), label);
+  }
+
+  async function lookAt(
+    op: Op,
+    { card }: Extract<ToolCommand, { tool: "look_at_image" }>,
+  ): Promise<AssistOutcome> {
+    const id = card.id;
+    const label = t("assistWorld.label.look", { name: name(id) });
+    const picture =
+      card.kind === "image"
+        ? card.assetID
+        : card.kind === "imagegen"
+          ? genChosen(card)
+          : card.kind === "shot"
+            ? chosenOf(card)
+            : "";
+    if (!picture) return fail("this card has no picture yet", label, [id]);
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.look"));
+    const late = stopped(op, "the picture was not looked at", label);
+    if (late) return late;
+    mark(op, "look", id);
+    return {
+      ...done(`the picture of ${ref(id)} is attached`, label, [id]),
+      image: picture,
+    };
+  }
+
+  function carry(op: Op, cmd: ToolCommand): Promise<AssistOutcome> {
+    switch (cmd.tool) {
+      case "add_card":
+        return addCard(op, cmd);
+      case "write_text":
+        return writeText(op, cmd);
+      case "set_options":
+        return setOptions(op, cmd);
+      case "connect":
+      case "disconnect":
+        return linkCards(op, cmd);
+      case "move_cards":
+        return moveCards(op, cmd);
+      case "arrange":
+        return arrange(op);
+      case "point_at":
+        return pointAt(op, cmd);
+      case "delete_cards":
+        return deleteCards(op, cmd);
+      case "request_generation":
+        return requestGeneration(op, cmd);
+      case "press":
+        return press(op, cmd.control);
+      case "type_text":
+        return typeText(op, cmd.control, cmd.text);
+      case "press_key":
+        return pressKey(op, cmd.key);
+      case "look_at_image":
+        return lookAt(op, cmd);
+    }
+  }
+
+  async function run(
+    call: AssistCall,
+    context: AssistRunContext,
+  ): Promise<AssistOutcome> {
+    if (context.signal.aborted) return fail("stopped: nothing was changed");
+    const stop = new AbortController();
+    const abort = () => stop.abort();
+    context.signal.addEventListener("abort", abort, { once: true });
+    const op: Op = {
+      signal: stop.signal,
+      context,
+      id: call.id,
+      armed: true,
+      cards: new Set(),
+      control: "",
+      takenOver: false,
+    };
+    let off = () => {};
+    try {
+      off = page.onPersonInput((input) => {
+        if (!op.armed || op.signal.aborted) return;
+        const mine =
+          input.kind === "escape" ||
+          (input.cardID !== undefined && op.cards.has(input.cardID)) ||
+          (input.controlID !== undefined && input.controlID === op.control);
+        if (!mine) return;
+        op.takenOver = true;
+        stop.abort();
+        pointer()?.takeover();
+        pointer()?.ring(null);
+        for (const listener of [...takeovers]) listener();
+      });
+      const checked = checkTool(call.name, call.input, lookup);
+      if (!checked.ok) return fail(checked.content);
+      return await carry(op, checked.cmd);
+    } catch (error) {
+      return fail(
+        `the canvas could not do that: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      off();
+      context.signal.removeEventListener("abort", abort);
+    }
+  }
+
+  return {
+    observe() {
+      try {
+        const doc = page.doc();
+        const area = page.area();
+        return buildObservation(
+          {
+            ...page.info(),
+            cards: doc.cards,
+            links: doc.links,
+            view: page.view(),
+            area: { w: area.width, h: area.height },
+            selected: page.selection(),
+            inUse: page.inUse(),
+            activity: (id) => page.activity(id),
+            controls: page.controls(),
+            dialog: page.dialog(),
+            person: page.takePersonActs(),
+          },
+          refs,
+          t,
+        );
+      } catch {
+        return JSON.stringify({ notes: ["the canvas could not be read"] });
+      }
+    },
+    signature() {
+      try {
+        const doc = page.doc();
+        return canvasSignature({
+          ratio: page.info().ratio,
+          cards: doc.cards,
+          links: doc.links,
+          activity: (id) => page.activity(id),
+          dialog: page.dialog(),
+        });
+      } catch {
+        return "";
+      }
+    },
+    run,
+    setPhase(phase) {
+      pointer()?.setPhase(phase);
+    },
+    onTakeover(listener) {
+      takeovers.add(listener);
+      return () => void takeovers.delete(listener);
+    },
+  };
+}
