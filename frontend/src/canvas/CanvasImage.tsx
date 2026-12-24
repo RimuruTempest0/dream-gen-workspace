@@ -16,9 +16,12 @@ const RETRY_DELAY = 1200;
 export function CanvasImage({
   assetID,
   tier,
+  onSize,
 }: {
   assetID: string;
   tier: Tier;
+  /** The picture's own shape, once it is shown (any tier keeps it). */
+  onSize?: (width: number, height: number) => void;
 }) {
   const { t } = useI18n();
   const base = mediaURL(assetID, tier);
@@ -76,6 +79,14 @@ export function CanvasImage({
           draggable={false}
           decoding="async"
           onDragStart={(e) => e.preventDefault()}
+          onLoad={
+            onSize &&
+            ((e) =>
+              onSize(
+                e.currentTarget.naturalWidth,
+                e.currentTarget.naturalHeight,
+              ))
+          }
           className={waited.current ? "is-waited" : undefined}
         />
       )}

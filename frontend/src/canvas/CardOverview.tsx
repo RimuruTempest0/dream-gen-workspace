@@ -22,6 +22,7 @@ import {
 import { useI18n } from "../i18n";
 import type { Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
+import { GenGlyph } from "./GenGlyph";
 import type { Face, FaceNeed, FaceState } from "./overview";
 
 /** The id of the line that says how to get in, which the card points to. */
@@ -139,6 +140,30 @@ export function CardOverview({
     </p>
   );
   switch (face.kind) {
+    case "gen": {
+      const name = t(`canvas.make.name.${face.gen}`);
+      return face.picture ? (
+        <div className="canvas-face is-gen has-picture">
+          <CanvasImage assetID={face.picture} tier={tier} />
+          <div className="canvas-face-over">
+            <div className="canvas-face-row">
+              <span className="canvas-face-tag">{name}</span>
+              <State state={face.state} />
+            </div>
+          </div>
+          {hintLine}
+        </div>
+      ) : (
+        <div className="canvas-face is-gen">
+          <div className="canvas-face-body">
+            <Kind icon={<GenGlyph kind={face.gen} />}>{name}</Kind>
+            {face.head && <p className="canvas-face-sub">{face.head}</p>}
+            <State state={face.state} />
+          </div>
+          {hintLine}
+        </div>
+      );
+    }
     case "script": {
       const run = face.run;
       return (
