@@ -28,6 +28,25 @@ import {
 
 const NOW = 1_000_000;
 
+const SETTINGS: AssistSettings = {
+  available: true,
+  blocked: "",
+  lines: [],
+  lineID: "l",
+  speech: "no",
+  voice: "",
+  speak: false,
+  consent: true,
+};
+const reply = (text: string): AssistReply => ({
+  blocks: text ? [{ type: "text", text }] : [],
+  text,
+  calls: [],
+  stopReason: "end_turn",
+  inputTokens: 1,
+  outputTokens: 1,
+});
+
 function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
   const f = fakePage(cards, links);
   const p = fakePointer();
@@ -549,6 +568,132 @@ test("a model's mistake and a page that throws are outcomes, never throws", asyn
     await h.run("move_cards", { moves: [{ card: "i1", x: 0, y: 0 }] }),
   ).toMatchObject({ ok: false, content: "the canvas could not do that: boom" });
   expect(h.listening()).toBe(0);
+});
+
+test("request_generation: stopped or taken over while the cost is worked out, no window", async () => {
+  for (const how of ["stop", "escape", "press"] as const) {
+    const h = harness([gen("imagegen", "g")]);
+    h.state.planning = true;
+    const run = h.start("request_generation", { card: "g1" });
+    await settle();
+    expect(h.named("requestGeneration")).toHaveLength(1);
+    // Nothing to decide yet: the pointer does not say there is.
+    expect(h.p.moves.map((m) => m.intent)).not.toContain(
+      "assistWorld.intent.decide",
+    );
+    if (how === "stop") run.abort.abort();
+    else if (how === "escape") h.input({ kind: "escape" });
+    else h.input({ kind: "press", cardID: "g" });
+    await run.promise;
+    expect(run.state.out!.content, how).toBe(
+      `${how === "stop" ? "stopped" : "the person took over"}: no confirmation was opened and nothing was sent`,
+    );
+    expect(h.takeovers(), how).toBe(how === "stop" ? 0 : 1);
+    // The page is told the same: it opens nothing when the plan arrives.
+    expect(h.state.turn!.signal.aborted, how).toBe(true);
+  }
+});
+
+test("what the person did is told again until a reply shows the model had it", async () => {
+  const h = harness([image("i")]);
+  const person = () => JSON.parse(h.world.observe()).person;
+  h.state.acts.push({ act: "moved", cardID: "i" });
+  expect(person()).toEqual(["moved i1"]);
+  // The step was stopped or failed: the next one carries it, and what is new.
+  h.state.acts.push({ act: "undid" });
+  expect(person()).toEqual(["moved i1", "undid a change"]);
+  h.world.heard!();
+  expect(person()).toEqual([]);
+});
+
+test("the session: a steered step tells the person's acts again, an answered one does not", async () => {
+  const f = fakePage([image("i")]);
+  const world = createWorld({
+    page: f.page,
+    pointer: fakePointer().pointer,
+    t: words,
+  });
+  const told: string[][] = [];
+  let answer = false;
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => SETTINGS,
+    backend: {
+      async step(input) {
+        told.push(JSON.parse(input.observation).person);
+        // The first reply never comes.
+        if (!answer) return new Promise<AssistReply>(() => {});
+        return reply(`ok`);
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  f.state.acts.push({ act: "moved", cardID: "i" });
+  session.send("first");
+  await settle();
+  answer = true;
+  session.send("second");
+  await settle();
+  session.send("third");
+  await settle();
+  expect(told).toEqual([["moved i1"], ["moved i1"], []]);
+  session.dispose();
+});
+
+test("presses that change the view or a window do not count as nothing happening", async () => {
+  const f = fakePage([image("i")]);
+  const world = createWorld({
+    page: f.page,
+    pointer: fakePointer().pointer,
+    t: words,
+  });
+  // (The same button each time: the next picture of a window.)
+  f.state.controls = [
+    { id: "c1", role: "button", name: "Next", where: "dialog" },
+  ];
+  let picture = 0;
+  f.state.dialog = { title: "Pictures", personOnly: false, content: "0" };
+  f.page.pressControl = () => {
+    f.state.dialog = { ...f.state.dialog!, content: String(++picture) };
+    return { ok: true };
+  };
+  let steps = 0;
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => SETTINGS,
+    backend: {
+      async step() {
+        if (++steps > 4) return reply("done");
+        const call = {
+          id: `p${steps}`,
+          name: "press",
+          input: { control: "c1" },
+        };
+        return {
+          ...reply(""),
+          blocks: [{ type: "tool_use", ...call }],
+          calls: [call],
+          stopReason: "tool_use",
+        };
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  session.send("next, four times");
+  for (let i = 0; i < 6; i++) await settle();
+  expect(steps).toBe(5);
+  expect(picture).toBe(4);
+  session.dispose();
 });
 
 // ---- the view ---------------------------------------------------------------

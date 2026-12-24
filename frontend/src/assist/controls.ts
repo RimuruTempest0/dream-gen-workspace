@@ -156,6 +156,7 @@ export function dialogInfo(root: HTMLElement): PageDialog | null {
   );
   return {
     title,
+    content: shown(wrap),
     personOnly:
       !!wrap.querySelector(".ant-modal-confirm") ||
       !!wrap.closest(`.${PERSON_DIALOG}`) ||
@@ -163,6 +164,14 @@ export function dialogInfo(root: HTMLElement): PageDialog | null {
       !canvasOwns(wrap, root),
   };
 }
+
+/** What a window shows, for telling whether it changed: its words and its
+ * pictures. */
+const shown = (wrap: HTMLElement) =>
+  [
+    words(wrap),
+    ...[...wrap.querySelectorAll("img")].map((img) => img.getAttribute("src")),
+  ].join(" ");
 
 const POPUPS =
   ".ant-dropdown:not(.ant-dropdown-hidden), .ant-select-dropdown:not(.ant-select-dropdown-hidden), .ant-popover:not(.ant-popover-hidden)";
@@ -183,6 +192,23 @@ export function openPopups(scope: HTMLElement): HTMLElement[] {
       !/-leave(\s|-|$)/.test(popup.className),
   );
 }
+
+// ---- the windows and menus that can be open -----------------------------------
+
+const SURFACES = `.ant-modal-wrap, .canvas-menu, ${POPUPS}`;
+
+/** The window, list or menu this element is in. */
+export const surfaceOf = (el: Element) => el.closest<HTMLElement>(SURFACES);
+
+export function surfaceOpen(el: HTMLElement): boolean {
+  if (el.classList.contains("ant-modal-wrap")) return dialogOpen(el);
+  return visible(el) && !/-leave(\s|-|$)/.test(el.className);
+}
+
+export const openSurfaces = () =>
+  [...document.querySelectorAll<HTMLElement>(SURFACES)].filter(
+    (el) => !el.closest(MARKS.ui) && surfaceOpen(el),
+  );
 
 // ---- names and states ---------------------------------------------------------
 
@@ -332,6 +358,8 @@ export type Controls = {
   element(id: string): HTMLElement | null;
   /** The id of the listed control this element is, or is in. */
   idOf(el: Element): string | undefined;
+  /** It is one that would be listed now. */
+  lists(el: HTMLElement): boolean;
 };
 
 export function createControls(root: () => HTMLElement | null): Controls {
@@ -421,5 +449,9 @@ export function createControls(root: () => HTMLElement | null): Controls {
       }
       return undefined;
     },
+    lists: (el) =>
+      el.matches(CANDIDATES) &&
+      scopes().some((scope) => scope.contains(el)) &&
+      listed(el),
   };
 }

@@ -386,6 +386,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       emit();
       const reply = await step(turn);
       if (!reply) break;
+      // The model has what that step told it.
+      world.heard?.();
       const blocks = reply.blocks ?? [];
       // An empty reply after tool results is the end of the turn; it is not
       // part of the history.

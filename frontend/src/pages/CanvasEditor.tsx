@@ -534,6 +534,7 @@ const ZoomControls = memo(function ZoomControls({
           type="text"
           icon={<MinusOutlined aria-hidden="true" />}
           aria-label={t("canvas.zoom.out")}
+          data-assist-skip
           onClick={onOut}
         />
       </Tooltip>
@@ -542,6 +543,7 @@ const ZoomControls = memo(function ZoomControls({
           type="text"
           className="canvas-zoom-level"
           aria-label={t("canvas.zoom.resetAt", { percent: `${percent}%` })}
+          data-assist-skip
           onClick={onReset}
         >
           {percent}%
@@ -552,6 +554,7 @@ const ZoomControls = memo(function ZoomControls({
           type="text"
           icon={<PlusOutlined aria-hidden="true" />}
           aria-label={t("canvas.zoom.in")}
+          data-assist-skip
           onClick={onIn}
         />
       </Tooltip>
@@ -561,6 +564,7 @@ const ZoomControls = memo(function ZoomControls({
           type="text"
           icon={<ExpandOutlined aria-hidden="true" />}
           aria-label={t("canvas.zoom.fit")}
+          data-assist-skip
           onClick={onFit}
         />
       </Tooltip>
@@ -610,7 +614,14 @@ function Editor({
   const { t, lang } = useI18n();
   const nav = useNavigate();
   const { notification } = AntApp.useApp();
-  const actions = useActions();
+  // The canvas's confirmations, which the assistant's side may keep closed
+  // (useAssistBridge: an act of it that was stopped, or words being typed).
+  const assistHold = useRef<() => boolean>(() => false);
+  const ownActions = useActions();
+  const actions: typeof ownActions = {
+    ...ownActions,
+    confirm: (...args) => !assistHold.current() && ownActions.confirm(...args),
+  };
   const license = useLicense().data;
 
   // The document: cards and links, with undo history. The viewport is separate.
@@ -3796,6 +3807,7 @@ function Editor({
     arrangeBlocked: arrangeBlocked ?? "",
     removalProblem,
     addWorks: () => addCard({ kind: "pick" }, { keepSelection: true }),
+    confirmHold: assistHold,
   });
   const pointerRef = useRef<AssistPointer | null>(null);
   const assistSession = useAssistSession({

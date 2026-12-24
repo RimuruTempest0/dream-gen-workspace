@@ -10,6 +10,7 @@ import {
   type ControlFacts,
 } from "../src/assist/controls";
 import { personActs } from "../src/assist/personLog";
+import { typeOn } from "../src/assist/typing";
 import {
   ACTION_MARKS,
   ADD_MARKS,
@@ -68,6 +69,11 @@ test("the canvas's own buttons that delete or write outside are the person's", (
     TOOLBAR_MARKS.audiogen,
     TOOLBAR_MARKS.group,
     TOOLBAR_MARKS.assist,
+    // What would take back or move the person's work, or the view.
+    TOOLBAR_MARKS.undo,
+    TOOLBAR_MARKS.redo,
+    TOOLBAR_MARKS.arrange,
+    TOOLBAR_MARKS.focus,
     ADD_MARKS.script,
     ADD_MARKS.imagegen,
   ])
@@ -149,6 +155,43 @@ test("the person's acts: undo, redo, a tidy-up, and typing that goes on", () => 
   expect(personActs(typed, more)).toEqual([{ act: "edited", cardID: "s" }]);
 });
 
+test("a text written in pieces is one undo step, whatever the person does between", () => {
+  const before = doc([script("s", 0, 0, "old"), image("i", 400, 0)]);
+  // The first piece: a step of its own.
+  const older = new WeakSet<Doc>();
+  let h = startHistory(before);
+  for (const d of [...h.past, h.present]) older.add(d);
+  const at = (text: string, x: number) =>
+    doc([script("s", 0, 0, text), image("i", x, 0)]);
+  h = commit(h, at("ab", 400));
+  // The person moves a card, twice (a nudge keeps no session of its own).
+  h = commit(h, at("ab", 500));
+  h = typeOn(h, older, "s", "text", "ab", "abcd");
+  h = commit(h, at("abcd", 510));
+  h = typeOn(h, older, "s", "text", "abcd", "abcdef");
+  expect(h.present).toEqual(at("abcdef", 510));
+  h = undo(h);
+  expect(h.present).toEqual(at("abcdef", 500));
+  h = undo(h);
+  expect(h.present).toEqual(at("abcdef", 400));
+  h = undo(h);
+  expect(h.present).toBe(before);
+  expect(redo(h).present).toEqual(at("abcdef", 400));
+  // A text from before that reads the same as a piece stays as it was.
+  const same = startHistory(doc([script("s", 0, 0, "ab")]));
+  const kept = new WeakSet<Doc>([same.present]);
+  const written = typeOn(
+    commit(same, doc([script("s", 0, 0, "ab"), image("i")])),
+    kept,
+    "s",
+    "text",
+    "ab",
+    "abcd",
+  );
+  expect(written.past[0]).toBe(same.present);
+  expect((written.present.cards[0] as { text?: string }).text).toBe("abcd");
+});
+
 const input = (more: Partial<ActivityInput> = {}): ActivityInput => ({
   generating: new Map(),
   images: new Map(),
@@ -210,4 +253,19 @@ test("how a card's work stands", () => {
   expect(
     cardActivity(shot({ candidates: ["a"], clips: ["c"] }), input()),
   ).toEqual({ state: "done", clip: "done" });
+  // Pictures held back with none being made: paused, not working.
+  const held = (requestID: string, paused?: string): ShotImageState => ({
+    requestID,
+    state: "waiting",
+    assetIDs: [],
+    failed: 0,
+    ...(paused ? { paused } : {}),
+  });
+  const waiting = (...list: ShotImageState[]) =>
+    cardActivity(
+      shot({ requests: list.map((s) => s.requestID) }),
+      input({ images: new Map(list.map((s) => [s.requestID, s])) }),
+    ).state;
+  expect(waiting(held("a", "quota"))).toBe("paused");
+  expect(waiting(held("a", "quota"), held("b"))).toBe("working");
 });

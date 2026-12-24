@@ -23,6 +23,7 @@ import type {
   AssistPage,
   CardActivity,
   GenDecision,
+  GenTurn,
   PageControl,
   PageDialog,
   PersonAct,
@@ -105,6 +106,10 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     /** Set to have addCard's links, or an act, refused with these words. */
     refuse: {} as Record<string, string>,
     generation: null as null | ReturnType<typeof deferred<GenDecision>>,
+    /** The plan of a generation is still being made: no window yet. */
+    planning: false,
+    /** What the world passed for the last request. */
+    turn: null as null | GenTurn,
     press: { ok: true } as PressResult | Promise<PressResult>,
   };
   const log = (...call: unknown[]) => state.calls.push(call);
@@ -245,8 +250,10 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
       change(removeCards(doc(), new Set(list)));
       return ok;
     },
-    requestGeneration(id) {
+    requestGeneration(id, turn) {
       log("requestGeneration", id);
+      state.turn = turn;
+      if (!state.planning) turn.opening();
       state.generation = deferred<GenDecision>();
       return state.generation.promise;
     },

@@ -338,6 +338,8 @@ export const ScriptDoc = memo(function ScriptDoc({
               className="doc-failed-shot"
               tabIndex={tab}
               data-failed-shot={n}
+              // It moves the view and takes the keyboard: the person's.
+              data-assist-skip
               onClick={() => ops.focusShot(card.id, n)}
             >
               <WarningOutlined aria-hidden="true" />
@@ -402,6 +404,9 @@ export const ScriptDoc = memo(function ScriptDoc({
               aria-describedby={rows[action].disabled ? autoWhy : undefined}
               tabIndex={tab}
               data-next-main={action}
+              // 写文字稿 opens the text for typing: it would take the person's
+              // open editor and keyboard (the assistant has write_text).
+              data-assist-skip={action === "write" || undefined}
               onClick={rows[action].run}
             >
               {rows[action].label}

@@ -80,6 +80,8 @@ export type PageDialog = {
   /** It needs the person: a cost confirmation, a delete question, any
    * actions.confirm, the save conflict, the leave question. */
   personOnly: boolean;
+  /** What it shows now, only to tell whether it changed. */
+  content?: string;
 };
 
 /** Something the person did on the canvas, in coarse words. */
@@ -102,6 +104,8 @@ export type PersonAct = {
   cardID?: string;
   /** linked / unlinked: the card that takes (cardID is the one that gives). */
   otherID?: string;
+  /** confirmed / declined: what the confirmation asked. */
+  title?: string;
 };
 
 /** A real (isTrusted) press or Escape of the person, as it happens. */
@@ -141,6 +145,14 @@ export type PressResult =
 export type RemovalPlan =
   | { ok: true; /** Every card that would go, dependents too. */ ids: string[] }
   | { ok: false; reason: string };
+
+/** What a request for a generation is told of the turn it is part of. */
+export type GenTurn = {
+  /** Aborted: the confirmation is not opened any more. */
+  signal: AbortSignal;
+  /** The confirmation is about to open: from here on it is the person's. */
+  opening(): void;
+};
 
 /** What useGenCards.send resolves to. */
 export type GenDecision = "confirmed" | "declined" | { blocked: string };
@@ -203,19 +215,25 @@ export interface AssistPage {
 
   // ---- acts that need the page's windows --------------------------------------
   /** genCards.send(id): opens the app's own cost confirmation and resolves to
-   * what the person decided. Never presses it. */
-  requestGeneration(cardID: string): Promise<GenDecision>;
+   * what the person decided. Never presses it. The confirmation waits for a
+   * pause while the person types, and does not open once the turn is aborted. */
+  requestGeneration(cardID: string, turn: GenTurn): Promise<GenDecision>;
   /** Brings these cards into sight (no selection, no focus); nothing when they
    * are all in sight. view() answers the new view at once. */
   reveal(ids: string[]): void;
-  /** Presses a listed control without moving the focus. */
-  pressControl(id: string): Awaitable<PressResult>;
+  /** Presses a listed control without moving the focus. Not in a window, list
+   * or menu that the person has opened or used; waits while they type, and is
+   * not done once the signal is aborted. */
+  pressControl(id: string, signal?: AbortSignal): Awaitable<PressResult>;
   /** Replaces the text of a listed text field. */
   typeInto(id: string, text: string): Awaitable<ActResult>;
-  /** To the open menu or dialog, else the focused control. Refused while the
-   * person types in a field, and where the key would press what only the
-   * person may. */
-  pressKey(key: "Escape" | "Enter"): Awaitable<PressResult>;
+  /** To the open menu or dialog, else the focused control. Waits while the
+   * person types; refused in a window or menu of theirs, and where the key
+   * would press what only the person may or what is not listed. */
+  pressKey(
+    key: "Escape" | "Enter",
+    signal?: AbortSignal,
+  ): Awaitable<PressResult>;
 }
 
 /** The part of the drawn pointer (AssistPointer.ts) the world uses. */

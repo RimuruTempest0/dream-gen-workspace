@@ -18,6 +18,12 @@ const skip: AssistMark = { "data-assist-skip": true };
 
 export const TOOLBAR_MARKS: Partial<Record<ToolbarButtonId, AssistMark>> = {
   mode: skip,
+  // They would take back, or move, what the person is working on.
+  undo: skip,
+  redo: skip,
+  arrange: skip,
+  // It moves the view.
+  focus: skip,
   import: person,
   addScript: skip,
   pick: { "data-assist-add": "pick" },

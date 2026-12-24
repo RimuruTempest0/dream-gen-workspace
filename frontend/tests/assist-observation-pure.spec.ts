@@ -107,6 +107,7 @@ test("every card kind with its own fields, from the document", () => {
         { act: "edited", cardID: "s" },
         { act: "linked", cardID: "i", otherID: "g" },
         { act: "declined" },
+        { act: "confirmed", title: "Replace the text?" },
         { act: "deleted", cardID: "gone-before-it-was-seen" },
       ],
     }),
@@ -188,6 +189,7 @@ test("every card kind with its own fields, from the document", () => {
     "edited s1",
     "linked i1 to g1",
     "declined a confirmation",
+    "confirmed: Replace the text?",
     "deleted a card",
   ]);
   expect(seen.notes).toEqual([]);
@@ -335,9 +337,16 @@ test("controls: never a secret one, the person's marked, at most 60", () => {
   expect(seen.notes).toContain("11 controls are not listed");
 });
 
-test("the fingerprint changes with the document, a card's state and the dialog only", () => {
+test("the fingerprint changes with what an observation would show", () => {
   const cards = [gen("imagegen", "g"), script("s", 0, 0, "text")];
   const states = new Map<string, "idle" | "working">();
+  const button: PageControl = {
+    id: "c1",
+    role: "button",
+    name: "Next",
+    where: "dialog",
+  };
+  const other: PageControl = { ...button, id: "c2", name: "Close" };
   const sign = (more: Partial<Parameters<typeof canvasSignature>[0]> = {}) =>
     canvasSignature({
       ratio: "9:16",
@@ -345,6 +354,8 @@ test("the fingerprint changes with the document, a card's state and the dialog o
       links: [],
       activity: (id) => ({ state: states.get(id) ?? "idle" }),
       dialog: null,
+      view: { x: 0, y: 0, k: 1 },
+      controls: [button, other],
       ...more,
     });
   const first = sign();
@@ -359,6 +370,17 @@ test("the fingerprint changes with the document, a card's state and the dialog o
   expect(sign({ ratio: "1:1" })).not.toBe(first);
   expect(sign({ dialog: { title: "Sure?", personOnly: true } })).not.toBe(
     first,
+  );
+  // The view, a control's words or standing, and what a window shows.
+  expect(sign({ view: { x: 0, y: 0, k: 0.8 } })).not.toBe(first);
+  expect(sign({ view: { x: 40, y: 0, k: 1 } })).not.toBe(first);
+  expect(sign({ controls: [button] })).not.toBe(first);
+  expect(sign({ controls: [{ ...button, off: true }, other] })).not.toBe(first);
+  // Not their order or their ids.
+  expect(sign({ controls: [{ ...other, id: "c9" }, button] })).toBe(first);
+  const open = { title: "Sure?", personOnly: false, content: "1 / 3" };
+  expect(sign({ dialog: open })).not.toBe(
+    sign({ dialog: { ...open, content: "2 / 3" } }),
   );
   states.set("g", "working");
   expect(sign()).not.toBe(first);

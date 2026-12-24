@@ -37,6 +37,7 @@ import type {
   Awaitable,
   ClientRect,
   PageControl,
+  PersonAct,
   PressResult,
   WorldPointer,
 } from "./page";
@@ -138,6 +139,11 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     typeof deps.pointer === "function" ? deps.pointer() : deps.pointer;
   const refs = createRefs();
   const takeovers = new Set<() => void>();
+  // Calls run: a call's own name in the undo history, whatever id the model
+  // gave it (one may come twice).
+  let calls = 0;
+  // What the person did, until a reply shows that the model was told.
+  let unheard: PersonAct[] = [];
 
   // ---- the canvas -------------------------------------------------------------
 
@@ -647,18 +653,31 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       options: genOptions(current, page.info().ratio),
       inputs: inputRefs(page.doc(), id, refs),
     };
-    // Disarmed before the window opens: from here on it is theirs.
-    op.armed = false;
-    const asked = page.requestGeneration(id);
-    const at = aim(onScreen(current));
-    void glide(op, at.x, at.y, t("assistWorld.intent.decide"));
-    const decision = await theirs(op, asked);
+    let opened = false;
+    const asked = page.requestGeneration(id, {
+      signal: op.signal,
+      // Until here a press on the card or Escape is still a takeover: from here
+      // on they are the person's answer.
+      opening() {
+        opened = true;
+        op.armed = false;
+        const at = aim(onScreen(current));
+        void glide(op, at.x, at.y, t("assistWorld.intent.decide"));
+      },
+    });
+    const decision = await until(asked, op.signal);
     if (decision === ABORTED)
-      return fail(
-        "stopped while the person was deciding: the confirmation is theirs to answer, and nothing is sent unless they confirm it",
-        label,
-        [id],
-      );
+      return opened
+        ? fail(
+            "stopped while the person was deciding: the confirmation is theirs to answer, and nothing is sent unless they confirm it",
+            label,
+            [id],
+          )
+        : stopped(
+            op,
+            "no confirmation was opened and nothing was sent",
+            label,
+          )!;
     if (decision === "confirmed")
       return done(
         `confirmed: ${JSON.stringify(sent)}`,
@@ -766,7 +785,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     );
     if ("no" in found) return found.no;
     pointer()?.act("press");
-    return pressed(op, page.pressControl(control), label(found.c));
+    return pressed(op, page.pressControl(control, op.signal), label(found.c));
   }
 
   async function typeText(
@@ -797,7 +816,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const early = stopped(op, undefined, label) ?? dialogBlock(label);
     if (early) return early;
     pointer()?.act("press");
-    return pressed(op, page.pressKey(key), label);
+    return pressed(op, page.pressKey(key, op.signal), label);
   }
 
   async function lookAt(
@@ -869,7 +888,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const op: Op = {
       signal: stop.signal,
       context,
-      id: call.id,
+      id: `${++calls}:${call.id}`,
       armed: true,
       cards: new Set(),
       control: "",
@@ -908,6 +927,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       try {
         const doc = page.doc();
         const area = page.area();
+        unheard = [...unheard, ...page.takePersonActs()].slice(-50);
         return buildObservation(
           {
             ...page.info(),
@@ -920,7 +940,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
             activity: (id) => page.activity(id),
             controls: page.controls(),
             dialog: page.dialog(),
-            person: page.takePersonActs(),
+            person: unheard,
           },
           refs,
           t,
@@ -929,10 +949,15 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         return JSON.stringify({ notes: ["the canvas could not be read"] });
       }
     },
+    heard() {
+      unheard = [];
+    },
     signature() {
       try {
         const doc = page.doc();
         return canvasSignature({
+          view: page.view(),
+          controls: page.controls(),
           ratio: page.info().ratio,
           cards: doc.cards,
           links: doc.links,

@@ -110,6 +110,7 @@ function PromptDialog({
       onContextMenu={stop}
     >
       <Modal
+        rootClassName="canvas-dialog"
         title={t("canvas.dev.title")}
         open={open}
         onCancel={onClose}

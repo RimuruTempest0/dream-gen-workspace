@@ -30,6 +30,9 @@ import {
   isPersonControl,
   isSecret,
   openPopups,
+  openSurfaces,
+  surfaceOf,
+  surfaceOpen,
   topDialog,
 } from "../assist/controls";
 import type {
@@ -37,12 +40,14 @@ import type {
   AddRequest,
   AddResult,
   AssistPage,
+  GenTurn,
   PersonAct,
   PersonInput,
   PressResult,
 } from "../assist/page";
 import { showPlan } from "../assist/panelLogic";
 import { personActs } from "../assist/personLog";
+import { typeOn } from "../assist/typing";
 import {
   addRefusal,
   emptyGroupAt,
@@ -74,7 +79,7 @@ import {
   membersOfGroup,
   normalizeGroupTitle,
 } from "./group";
-import { amend, type Doc, type History } from "./history";
+import type { Doc, History } from "./history";
 import { typing } from "./keyScope";
 import {
   MAX_CARDS,
@@ -130,14 +135,27 @@ export type AssistBridgeDeps = {
   removalProblem: (ids: ReadonlySet<string>) => string;
   /** 从作品添加 with the selection left alone. */
   addWorks: () => void;
+  /** The canvas asks it before each of its confirmations: true keeps one from
+   * opening (an assistant's press was stopped, or the person is typing). */
+  confirmHold: MutableRefObject<() => boolean>;
 };
 
 /** How long after the person touched something a change counts as theirs. */
 const THEIRS_MS = 1500;
-/** A field with the keyboard and a touch this recent: the person is typing. */
+/** A field with the keyboard and a key this recent: the person is typing. */
 const TYPING_MS = 4000;
+/** How long an act that would take the keyboard waits for them to pause. */
+const PAUSE_MS = 20_000;
 /** How long a press may take to open its confirmation. */
 const PRESS_MS = 8000;
+/** A press whose confirmation has not come after this long has none. */
+const FLOW_MS = 60_000;
+/** Time enough for a press to have taken the focus or the selection. */
+const TAKEN_MS = 40;
+/** How long a dialog that just opened may still give its button the focus. */
+const ARM_MS = 1500;
+/** What the program answers that says nothing about a press. */
+const UNRELATED = /Assist(Step|Speak|Transcribe)|States-/;
 /** The words the program may still be answering are quiet this long. */
 const QUIET_TICKS = 5;
 const GLIDE_CLASS = "is-assist-gliding";
@@ -151,18 +169,23 @@ const no = (reason: string): { ok: false; reason: string } => ({
 });
 const ok: ActResult = { ok: true };
 
-/** Calls to the program still waiting for their answer. */
+/** Calls to the program still waiting for their answer (speech and the polls
+ * apart: they come and go by themselves). */
 const calling = () =>
   Object.keys(
     (window as unknown as { wails?: { callbacks?: object } }).wails
       ?.callbacks ?? {},
-  ).length;
+  ).filter((id) => !UNRELATED.test(id)).length;
 
 /** The app confirmations open now. */
 const confirmations = () =>
   [...document.querySelectorAll<HTMLElement>(".ant-modal-wrap")].filter(
     (w) => !!w.querySelector(".ant-modal-confirm") && dialogOpen(w),
   );
+
+/** A window is fading away: its mask still covers what is behind it, so a
+ * look now would miss those controls. */
+const leaving = () => !!document.querySelector(".ant-modal[class*='-leave']");
 
 /** A keydown as antd and the canvas's menu read one. */
 function keydown(target: Element, key: "Escape" | "Enter") {
@@ -194,9 +217,27 @@ function makePage(deps: () => AssistBridgeDeps) {
   let held = false;
   const acts: PersonAct[] = [];
   let seen = deps().hist.current;
-  // The field the person last pressed or typed in, and when.
+  // The field the person last pressed or typed in, and when; the same in the
+  // assistant's panel, which is no touch of the canvas.
   let theirField: Element | null = null;
   let theirFieldAt = 0;
+  let panelField: Element | null = null;
+  let panelFieldAt = 0;
+  let composing = false;
+  /** Every press and key of the person anywhere: a count to compare. */
+  let inputs = 0;
+  /** The windows and lists that the assistant's own presses opened and that
+   * the person has not used since. All others are theirs. */
+  const ours = new Set<HTMLElement>();
+  /** The assistant's press whose confirmation may still be on its way. */
+  let flight: {
+    signal?: AbortSignal;
+    at: number;
+    /** It was held back because the person was typing. */
+    typed: boolean;
+  } | null = null;
+  /** The undo step of the text being written now (assist/typing.ts). */
+  let writing = { key: "", value: "", older: new WeakSet<Doc>() };
   /** What the person chose in a confirmation. */
   const verdicts = new WeakMap<Element, "confirmed" | "declined">();
 
@@ -228,8 +269,25 @@ function makePage(deps: () => AssistBridgeDeps) {
   };
 
   const verdict = (wrap: Element, said: "confirmed" | "declined") => {
+    // Once confirmed it stays so: a 取消 or Escape while it is being sent
+    // takes nothing back.
+    if (verdicts.get(wrap) === "confirmed") return;
     verdicts.set(wrap, said);
-    logged({ act: said });
+    const title = wrap
+      .querySelector(".ant-modal-confirm-title")
+      ?.textContent?.trim();
+    logged({ act: said, ...(title ? { title } : {}) });
+  };
+
+  const purge = () => {
+    for (const s of ours) if (!surfaceOpen(s)) ours.delete(s);
+  };
+  /** The person pressed or typed: a window of ours they use is theirs now. */
+  const used = (target: EventTarget | null) => {
+    inputs++;
+    purge();
+    const surface = target instanceof Element ? surfaceOf(target) : null;
+    if (surface) ours.delete(surface);
   };
 
   function listen() {
@@ -239,6 +297,14 @@ function makePage(deps: () => AssistBridgeDeps) {
       for (const listener of [...listeners]) listener(input);
     };
     const press = (target: Element) => {
+      // A button or a choice of their own: what it asks is theirs. (A click on
+      // the canvas or in a field is not: the assistant's press stays held.)
+      if (
+        target.closest(
+          "button, [role='button'], [role='menuitem'], [role='option'], .ant-select",
+        )
+      )
+        flight = null;
       const cardID = cardOfElement(target);
       const controlID = controls.idOf(target);
       tell({
@@ -251,12 +317,19 @@ function makePage(deps: () => AssistBridgeDeps) {
       touched = Date.now();
     };
     const inField = (target: EventTarget | null) => {
-      if (!typing(target) || inUI(target)) return;
-      theirField = target as Element;
-      theirFieldAt = Date.now();
+      if (!typing(target)) return;
+      if (inUI(target)) {
+        panelField = target as Element;
+        panelFieldAt = Date.now();
+      } else {
+        theirField = target as Element;
+        theirFieldAt = Date.now();
+      }
     };
     const down = (e: PointerEvent) => {
-      if (!e.isTrusted || inUI(e.target)) return;
+      if (!e.isTrusted) return;
+      used(e.target);
+      if (inUI(e.target)) return;
       held = true;
       touch();
       inField(e.target);
@@ -272,12 +345,20 @@ function makePage(deps: () => AssistBridgeDeps) {
     };
     // (What an input method composes arrives as input events.)
     const input = (e: Event) => {
-      if (!e.isTrusted || inUI(e.target)) return;
-      touch();
+      if (!e.isTrusted) return;
+      used(e.target);
+      inField(e.target);
+      if (!inUI(e.target)) touch();
+    };
+    const composition = (e: Event) => {
+      if (!e.isTrusted) return;
+      composing = e.type === "compositionstart";
       inField(e.target);
     };
     const key = (e: KeyboardEvent) => {
       if (!e.isTrusted) return;
+      used(e.target);
+      inField(e.target);
       // Escape anywhere, the panel too (its keys stop there): "stop". Not the
       // one that only drops what an input method was composing.
       if (e.key === "Escape" && !e.isComposing) {
@@ -288,7 +369,6 @@ function makePage(deps: () => AssistBridgeDeps) {
       }
       if (inUI(e.target)) return;
       touch();
-      inField(e.target);
     };
     const click = (e: MouseEvent) => {
       if (!e.isTrusted || inUI(e.target) || !(e.target instanceof Element))
@@ -312,6 +392,8 @@ function makePage(deps: () => AssistBridgeDeps) {
       ["pointercancel", up],
       ["keydown", key],
       ["input", input],
+      ["compositionstart", composition],
+      ["compositionend", composition],
       ["click", click],
       ["wheel", other],
       ["paste", other],
@@ -329,10 +411,59 @@ function makePage(deps: () => AssistBridgeDeps) {
 
   /** The person is typing in a field of the canvas or its windows: one they
    * went to themselves (not one a window focused as it opened), lately. */
-  const theyType = () =>
+  const theyTypeHere = () =>
     document.activeElement === theirField &&
     typing(theirField) &&
-    Date.now() - theirFieldAt < TYPING_MS;
+    (composing || Date.now() - theirFieldAt < TYPING_MS);
+  /** The same in the assistant's panel, while there are words not sent. */
+  const theyTypeThere = () =>
+    document.activeElement === panelField &&
+    typing(panelField) &&
+    (composing ||
+      (!!(panelField as HTMLTextAreaElement).value?.trim() &&
+        Date.now() - panelFieldAt < TYPING_MS));
+  const theyType = () => theyTypeHere() || theyTypeThere();
+
+  /** Before an act that would take the keyboard: waits while the person types.
+   * Why to give it up, "" to go on. */
+  async function pause(signal?: AbortSignal) {
+    const end = Date.now() + PAUSE_MS;
+    while (theyType() && !signal?.aborted && Date.now() < end) await wait(200);
+    if (signal?.aborted) return t("assistWorld.why.stopped");
+    return theyType() ? t("assistWorld.why.typing") : "";
+  }
+
+  /** A confirmation that the assistant's act opens keeps the keyboard itself
+   * instead of handing it to 取消: a Space or Enter the person had under their
+   * fingers answers nothing. Their own Tab reaches the buttons. */
+  function guardButtons() {
+    const at = inputs;
+    const before = new Set(confirmations());
+    const on = (e: FocusEvent) => {
+      const wrap = (e.target as Element)
+        .closest?.(".ant-modal-confirm-btns")
+        ?.closest<HTMLElement>(".ant-modal-wrap");
+      if (wrap && !before.has(wrap) && inputs === at)
+        wrap.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", on, true);
+    window.setTimeout(
+      () => document.removeEventListener("focusin", on, true),
+      ARM_MS,
+    );
+  }
+
+  /** Asked by the canvas before each of its confirmations. */
+  function holds() {
+    const mine = flight;
+    // The first confirmation is the end of a press's flow.
+    flight = null;
+    if (!mine || Date.now() - mine.at > FLOW_MS) return false;
+    if (mine.signal?.aborted) return true;
+    if (theyType()) return (mine.typed = true);
+    guardButtons();
+    return false;
+  }
 
   // ---- reads -----------------------------------------------------------------
 
@@ -470,13 +601,28 @@ function makePage(deps: () => AssistBridgeDeps) {
         c.id === id ? ({ ...c, [field]: value } as CanvasCard) : c,
       ),
     };
-    const key = `assist:${step}`;
     own(() => {
       // One undo step for all the pieces of one call.
-      if (d.editSession.current === key) d.apply(amend(d.hist.current, next));
-      else {
+      if (writing.key === step) {
+        d.apply(
+          typeOn(
+            d.hist.current,
+            writing.older,
+            id,
+            field,
+            writing.value,
+            value,
+          ),
+        );
+        writing.value = value;
+      } else {
+        const h = d.hist.current;
+        writing = {
+          key: step,
+          value,
+          older: new WeakSet([...h.past, h.present]),
+        };
         d.change(next);
-        d.editSession.current = key;
       }
     });
     return ok;
@@ -570,7 +716,7 @@ function makePage(deps: () => AssistBridgeDeps) {
     while (Date.now() - started < PRESS_MS) {
       await wait(50);
       if (opened()) return;
-      quiet = calling() ? 0 : quiet + 1;
+      quiet = calling() || leaving() ? 0 : quiet + 1;
       if (quiet >= QUIET_TICKS) return;
     }
   }
@@ -578,36 +724,22 @@ function makePage(deps: () => AssistBridgeDeps) {
   /** What the person chooses in this confirmation, once it has gone. */
   const decisionOf = (wrap: HTMLElement) =>
     new Promise<"confirmed" | "declined">((resolve) => {
+      let closed = 0;
       const timer = window.setInterval(() => {
         if (dialogOpen(wrap)) return;
+        closed ||= Date.now();
+        if (leaving() && Date.now() - closed < 1000) return;
         window.clearInterval(timer);
         resolve(verdicts.get(wrap) ?? "declined");
       }, 100);
     });
 
-  /**
-   * Runs a press and leaves the person's selection and focus as they were: a
-   * button that selects or focuses something for the person who presses it does
-   * not do so for the assistant.
-   */
-  async function pressed(act: () => void): Promise<PressResult> {
+  /** What a press took from the person, given back. */
+  function restore(selected: Set<string>, focus: Element | null) {
     const d = deps();
-    const before = new Set(confirmations());
-    const selected = d.live.current.selected;
-    const focus = document.activeElement;
-    const at = touched;
-    const opened = () => confirmations().find((w) => !before.has(w));
-    see();
-    act();
-    skip();
-    await settled(() => !!opened());
-    const wrap = opened();
-    if (wrap) return { ok: true, decision: decisionOf(wrap) };
     const root = d.root.current;
-    // A window or a list that opened keeps the focus; so does whatever the
-    // person went to meanwhile.
-    if (touched !== at || !root || topDialog() || openPopups(root).length)
-      return { ok: true };
+    // A window or a list that opened keeps the focus.
+    if (!root || topDialog() || openPopups(root).length) return;
     const now = d.live.current.selected;
     if (now !== selected) {
       const present = new Set(cards().map((c) => c.id));
@@ -618,13 +750,69 @@ function makePage(deps: () => AssistBridgeDeps) {
       active !== focus &&
       active instanceof HTMLElement &&
       root.contains(active) &&
+      !active.closest("[data-assist-ui]") &&
       (active.matches("[data-card]") || typing(active))
     ) {
       if (focus instanceof HTMLElement && focus.isConnected)
         focus.focus({ preventScroll: true });
       if (document.activeElement === active) active.blur();
     }
-    return { ok: true };
+  }
+
+  /**
+   * Runs a press and leaves the person's selection and focus as they were: a
+   * button that selects or focuses something for the person who presses it does
+   * not do so for the assistant. What it opens is the assistant's.
+   */
+  async function pressed(
+    act: () => void,
+    signal?: AbortSignal,
+  ): Promise<PressResult> {
+    purge();
+    const open = new Set(openSurfaces());
+    const before = new Set(confirmations());
+    const selected = deps().live.current.selected;
+    const focus = document.activeElement;
+    const at = inputs;
+    const mine = (flight = { signal, at: Date.now(), typed: false });
+    // The confirmation the press opens, caught as it appears: the person may
+    // answer it before the next look.
+    let asked: HTMLElement | undefined;
+    const opened = () =>
+      (asked ??= confirmations().find((w) => !before.has(w)));
+    const watch = new MutationObserver(() => void opened());
+    watch.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style"],
+    });
+    // (Not when the person did something meanwhile: that may be theirs.)
+    const claim = () => {
+      if (inputs !== at) return;
+      for (const s of openSurfaces()) if (!open.has(s)) ours.add(s);
+    };
+    guardButtons();
+    see();
+    act();
+    skip();
+    // Given back at once, before the person can have moved on.
+    await wait(TAKEN_MS);
+    claim();
+    if (inputs === at && !signal?.aborted && !opened())
+      restore(selected, focus);
+    await settled(() => !!opened());
+    claim();
+    const wrap = opened();
+    watch.disconnect();
+    if (wrap) return { ok: true, decision: decisionOf(wrap) };
+    return mine.typed ? no(t("assistWorld.why.typing")) : { ok: true };
+  }
+
+  /** Whether this window, list or menu is the person's (none: it is not). */
+  function theirs(surface: HTMLElement | null) {
+    purge();
+    return !!surface && !ours.has(surface);
   }
 
   /** The listed control, when it may be used; else why not. */
@@ -636,12 +824,40 @@ function makePage(deps: () => AssistBridgeDeps) {
       return no(t("assistWorld.why.person"));
     if (isOff(el)) return no(t("assistWorld.why.off"));
     if (el === deps().stage.current) return no(t("assistWorld.why.gone"));
-    if (theyType()) return no(t("assistWorld.why.typing"));
+    // The selection bar and a card's menu act on what is selected.
+    if (el.closest(".canvas-selection-bar, .canvas-menu")) {
+      const busy = inUse();
+      if ([...deps().live.current.selected].some((c) => busy.has(c)))
+        return no(t("assistWorld.why.inUse"));
+    }
     return el;
   }
 
-  async function pressControl(id: string): Promise<PressResult> {
+  /** The control to press now; else why not. */
+  function pressable(id: string): HTMLElement | { ok: false; reason: string } {
     const el = usable(id);
+    if (!(el instanceof HTMLElement)) return el;
+    if (theirs(surfaceOf(el))) return no(t("assistWorld.why.theirs"));
+    // Opening a list would close one the person has open.
+    if (
+      el.classList.contains("ant-select") &&
+      openSurfaces().some(
+        (s) => !s.classList.contains("ant-modal-wrap") && theirs(s),
+      )
+    )
+      return no(t("assistWorld.why.theirs"));
+    return el;
+  }
+
+  async function pressControl(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<PressResult> {
+    const first = pressable(id);
+    if (!(first instanceof HTMLElement)) return first;
+    const why = await pause(signal);
+    if (why) return no(why);
+    const el = pressable(id);
     if (!(el instanceof HTMLElement)) return el;
     return pressed(() => {
       if (el.dataset.assistAdd === "pick") deps().addWorks();
@@ -651,16 +867,20 @@ function makePage(deps: () => AssistBridgeDeps) {
           new MouseEvent("mousedown", { bubbles: true }),
         );
       else el.click();
-    });
+    }, signal);
   }
 
   function typeInto(id: string, text: string): ActResult {
     const el = usable(id);
     if (!(el instanceof HTMLElement)) return el;
     if (!isFillable(el)) return no(t("assistWorld.why.notField"));
-    // A field the person is in (not one a window merely focused as it opened).
-    if (el === document.activeElement && el === theirField)
+    // A field the person is in (not one a window merely focused as it opened),
+    // or any field while they type on the canvas.
+    if (theyTypeHere() || (el === document.activeElement && el === theirField))
       return no(t("assistWorld.why.typing"));
+    // In their window only an empty box is filled.
+    if (el.value && theirs(surfaceOf(el)))
+      return no(t("assistWorld.why.theirs"));
     const value = el.maxLength > 0 ? text.slice(0, el.maxLength) : text;
     const proto =
       el instanceof HTMLTextAreaElement
@@ -676,14 +896,18 @@ function makePage(deps: () => AssistBridgeDeps) {
     return ok;
   }
 
-  async function pressKey(key: "Escape" | "Enter"): Promise<PressResult> {
+  /** What the key would do now, or why it is not pressed. */
+  function keyAct(
+    key: "Escape" | "Enter",
+  ): (() => void) | { ok: false; reason: string } {
     const root = deps().root.current;
     if (!root) return no(t("assistWorld.why.gone"));
-    if (theyType()) return no(t("assistWorld.why.typing"));
     const dialog = topDialog();
     if (dialog && dialogInfo(root)?.personOnly)
       return no(t("assistWorld.why.person"));
-    const menu = dialog ? null : root.querySelector(".canvas-menu");
+    const menu = dialog
+      ? null
+      : root.querySelector<HTMLElement>(".canvas-menu");
     const active = document.activeElement;
     if (key === "Escape") {
       const popups = openPopups(dialog ?? root);
@@ -694,11 +918,14 @@ function makePage(deps: () => AssistBridgeDeps) {
         : null;
       const scope = trigger ?? menu ?? dialog;
       if (!scope) return no(t("assistWorld.why.nothingOpen"));
+      // What it would close has to be the assistant's own.
+      if (theirs(popups.at(-1) ?? menu ?? dialog))
+        return no(t("assistWorld.why.theirs"));
       const target =
         active && scope.contains(active)
           ? active
           : (scope.querySelector("[role='menuitem']") ?? scope);
-      return pressed(() => keydown(target, "Escape"));
+      return () => keydown(target, "Escape");
     }
     const scope = dialog ?? menu ?? root;
     const button =
@@ -712,7 +939,26 @@ function makePage(deps: () => AssistBridgeDeps) {
         : null;
     if (!button) return no(t("assistWorld.why.nothingToPress"));
     if (isPersonControl(button)) return no(t("assistWorld.why.person"));
-    return pressed(() => button.click());
+    // Only what press could press: the person may have the keyboard on a
+    // button that is kept from the assistant.
+    if (!controls.lists(button)) return no(t("assistWorld.why.nothingToPress"));
+    if (isOff(button)) return no(t("assistWorld.why.off"));
+    const card = cardOfElement(button);
+    if (card && inUse().has(card)) return no(t("assistWorld.why.inUse"));
+    if (theirs(surfaceOf(button))) return no(t("assistWorld.why.theirs"));
+    return () => button.click();
+  }
+
+  async function pressKey(
+    key: "Escape" | "Enter",
+    signal?: AbortSignal,
+  ): Promise<PressResult> {
+    const first = keyAct(key);
+    if (typeof first !== "function") return first;
+    const why = await pause(signal);
+    if (why) return no(why);
+    const act = keyAct(key);
+    return typeof act === "function" ? pressed(act, signal) : act;
   }
 
   const page: AssistPage = {
@@ -796,10 +1042,18 @@ function makePage(deps: () => AssistBridgeDeps) {
     arrange,
     removalPlan,
     remove,
-    async requestGeneration(id) {
-      // The confirmation takes the keyboard: not from someone who is typing.
-      if (theyType()) return { blocked: t("assistWorld.why.typing") };
-      const out = await deps().genCards.send(id);
+    async requestGeneration(id, turn: GenTurn) {
+      // Its own confirmation, not one of an earlier press.
+      flight = null;
+      // Asked when the plan is there, just before the confirmation: it takes
+      // the keyboard, so not from someone typing, and not after a stop.
+      const out = await deps().genCards.send(id, "", async () => {
+        const why = await pause(turn.signal);
+        if (why) return why;
+        guardButtons();
+        turn.opening();
+        return "";
+      });
       return typeof out === "string" ? out : { blocked: out.blocked };
     },
     reveal(ids) {
@@ -815,7 +1069,7 @@ function makePage(deps: () => AssistBridgeDeps) {
     typeInto,
     pressKey,
   };
-  return { page, listen, see };
+  return { page, listen, see, holds };
 }
 
 export function useAssistBridge(next: AssistBridgeDeps): AssistPage {
@@ -823,6 +1077,13 @@ export function useAssistBridge(next: AssistBridgeDeps): AssistPage {
   latest.current = next;
   const [made] = useState(() => makePage(() => latest.current));
   useEffect(() => made.listen(), [made]);
+  useEffect(() => {
+    const { confirmHold } = latest.current;
+    confirmHold.current = made.holds;
+    return () => {
+      confirmHold.current = () => false;
+    };
+  }, [made]);
   // Every change of the document is looked at while the touch that made it is
   // still fresh.
   useEffect(() => made.see(), [made, next.doc]);

@@ -31,10 +31,12 @@ export type ActivityInput = {
 
 function shotActivity(card: CanvasShotCard, i: ActivityInput): CardActivity {
   const pictures = (card.candidates?.length ?? 0) > 0;
-  const state: CardState = (card.requests ?? []).some((r) =>
-    stillMaking(i.images, r),
-  )
-    ? "working"
+  const waiting = (card.requests ?? []).filter((r) => stillMaking(i.images, r));
+  const state: CardState = waiting.length
+    ? // Held back, and none being made: the person has to act.
+      waiting.every((r) => i.images.get(r)?.paused)
+      ? "paused"
+      : "working"
     : latestRequestFailed(
           card.requests,
           pictures,

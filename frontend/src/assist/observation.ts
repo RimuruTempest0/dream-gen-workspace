@@ -264,17 +264,17 @@ function cardData(
 function personWords(acts: readonly PersonAct[], refs: Refs): string[] {
   const named = (id: string | undefined) => (id && refs.known(id)) || "a card";
   const out: string[] = [];
-  for (const { act, cardID, otherID } of acts) {
+  for (const { act, cardID, otherID, title } of acts) {
     let words: string;
     if (act === "linked" || act === "unlinked")
       words = `${act} ${named(cardID)} ${act === "linked" ? "to" : "from"} ${named(otherID)}`;
     else if (act === "confirmed" || act === "declined")
-      // Every confirmation of the canvas is one that starts something paid.
+      // Not every confirmation starts something paid: say what it asked.
       words = cardID
         ? `${act} the confirmation of ${named(cardID)}`
-        : act === "confirmed"
-          ? "confirmed a generation"
-          : "declined a confirmation";
+        : title
+          ? `${act}: ${clampRunes(title, 60)}`
+          : `${act} a confirmation`;
     else if (act === "arranged") words = "tidied the canvas";
     else if (act === "undid") words = "undid a change";
     else if (act === "redid") words = "redid a change";
@@ -471,9 +471,12 @@ function hash(text: string) {
   return `${text.length.toString(36)}-${(h >>> 0).toString(36)}`;
 }
 
-/** Changes when the document, a card's generation state or the open dialog
- * does; the view, the selection and the person's acts are no part of it. */
+/** Changes when what an observation would show does: the document, a card's
+ * generation state, the view, the controls and the open window. The selection
+ * and the person's acts are no part of it. */
 export function canvasSignature(input: {
+  view: View;
+  controls: PageControl[];
   ratio: string;
   cards: CanvasCard[];
   links: CanvasLink[];
@@ -489,7 +492,18 @@ export function canvasSignature(input: {
         const { state, clip, step } = input.activity(c.id);
         return `${state}/${clip ?? ""}/${step ?? ""}`;
       }),
-      input.dialog && [input.dialog.title, input.dialog.personOnly],
+      input.dialog && [
+        input.dialog.title,
+        input.dialog.personOnly,
+        input.dialog.content,
+      ],
+      [input.view.x, input.view.y].map(Math.round),
+      Math.round(input.view.k * 100),
+      // By what they say and how they stand: their ids and order are not the
+      // canvas's.
+      input.controls
+        .map((c) => [c.where, c.name, c.state, c.off].join("|"))
+        .sort(),
     ]),
   );
 }
