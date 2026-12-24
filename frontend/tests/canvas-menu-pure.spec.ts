@@ -7,9 +7,12 @@ import {
   placeMenu,
 } from "../src/canvas/menu";
 
-test("the add menu has five items in one order", () => {
+test("the add menu has eight items in one order", () => {
   expect(addMenuItems().map((i) => i.kind)).toEqual([
     "script",
+    "imagegen",
+    "videogen",
+    "audiogen",
     "pick",
     "import",
     "generate",

@@ -17,6 +17,7 @@ import type {
   CanvasScriptCard,
   CanvasShotCard,
 } from "../api";
+import { isGenCard } from "./gen";
 import { boundsOf, GAP, slideDown, type Rect, type Size } from "./geometry";
 import { isCenterInGroup, isGroupCard, membersOfGroup } from "./group";
 import {
@@ -345,15 +346,34 @@ export function arrangeCards(
     shifted(p.item.puts, p.x, p.y),
   );
 
+  // A card that generates keeps the pictures linked into it under it, as one.
   const rest = inReadingOrder(
     [...new Set(units.values())].filter((u) => !used.has(u)),
     (u) => u.box,
     byFirstID,
   );
-  const loose = fit(rest, scriptFootprint(ratio).w);
+  const made = new Map(
+    rest
+      .filter(
+        (u) =>
+          u.cards.some(isGenCard) && u.cards.some((c) => linkedTo.has(c.id)),
+      )
+      .filter(claim)
+      .map((u) => [u, withRefs(u)]),
+  );
+  const loose = fit(
+    rest.flatMap((u) => {
+      const layout = made.get(u);
+      if (layout) return [layout];
+      return used.has(u)
+        ? []
+        : [{ puts: [{ unit: u, x: 0, y: 0 }], w: u.w, h: u.h }];
+    }),
+    scriptFootprint(ratio).w,
+  );
   const below = blocks.length ? stacked.h + GAP : 0;
   for (const p of loose.puts)
-    puts.push({ unit: p.item, x: p.x, y: below + p.y });
+    puts.push(...shifted(p.item.puts, p.x, below + p.y));
 
   // The layout starts where the cards start now, so the canvas does not drift:
   // counted from the first unit, so a second run finds the very same start.

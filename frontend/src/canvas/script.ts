@@ -14,6 +14,7 @@ import type {
 } from "../api";
 import { intersects, placeCards, slideDown, type Rect } from "./geometry";
 import type { FrameKind } from "./frame";
+import { addInputs, inputBetween, inputKind, isGenCard } from "./gen";
 
 export const SCRIPT_MAX = 3000;
 export const LOOK_MAX = 1000;
@@ -870,11 +871,15 @@ export function boundsOfCards(cards: Rect[]): Rect | null {
 
 // ---- links ------------------------------------------------------------------------------------------
 
-/** What a link is: a 角色图 of a 文字稿 (character) or a 参考图 of a 镜头 (reference). */
-export type LinkRole = "character" | "reference";
+/**
+ * What a link is: a 角色图 of a 文字稿 (character), a 参考图 of a 镜头
+ * (reference), or what a card that generates is given (input, gen.ts).
+ */
+export type LinkRole = "character" | "reference" | "input";
 
 /**
- * The link role between two selected cards: character (image to script) or
+ * The link role between two cards: input (a picture or a text into a card that
+ * generates; `a` gives when both ways go), character (image to script) or
  * reference (image to shot), with the cards the right way round; null when the
  * two cards do not go together.
  */
@@ -882,6 +887,8 @@ export function linkBetween(
   a: CanvasCard,
   b: CanvasCard,
 ): { from: string; to: string; role: LinkRole } | null {
+  const input = inputBetween(a, b);
+  if (input) return input;
   const [image, other] = a.kind === "image" ? [a, b] : [b, a];
   if (image.kind !== "image") return null;
   if (other.kind === "script")
@@ -953,6 +960,9 @@ export function addLinks(
   newID: () => string,
 ): Doc {
   const target = doc.cards.find((c) => c.id === targetID);
+  // A card that generates has no slot: its own rules and caps (gen.ts).
+  if (target && isGenCard(target))
+    return addInputs(doc, targetID, sourceIDs, newID);
   const slot = target && linkSlot(doc, target);
   if (!slot) return doc;
   const byID = new Map(doc.cards.map((c) => [c.id, c]));
@@ -976,21 +986,26 @@ export function addLinks(
 }
 
 /**
- * The card an image dragged to the world point p would link to: the topmost
- * card under p that takes it (a script, as a character image, or a shot, as a
- * reference image). Another image lying there does not block the card below it.
+ * The card a card dragged to the world point p would link to: the topmost card
+ * under p that takes it. An image goes to a script (as a character image), a
+ * shot (as a reference image) or a card that generates; an 出图卡片 and a 文字稿
+ * only to a card that generates. A card there that takes nothing does not block
+ * the card below it.
  */
 export function linkTarget(
   cards: CanvasCard[],
   dragged: CanvasCard,
   p: { x: number; y: number },
 ): CanvasCard | null {
-  if (dragged.kind !== "image") return null;
+  const image = dragged.kind === "image";
+  if (!image && dragged.kind !== "imagegen" && dragged.kind !== "script")
+    return null;
   for (let i = cards.length - 1; i >= 0; i--) {
     const c = cards[i];
     if (c.id === dragged.id) continue;
     if (p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
-    if (linkBetween(dragged, c)) return c;
+    if (image ? linkBetween(dragged, c) : inputKind(dragged.kind, c.kind))
+      return c;
   }
   return null;
 }
