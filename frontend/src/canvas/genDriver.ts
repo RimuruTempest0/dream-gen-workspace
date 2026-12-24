@@ -8,6 +8,8 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
+  useState,
   type ComponentType,
 } from "react";
 import type { CanvasCard } from "../api";
@@ -44,10 +46,10 @@ export type GenRequestState = {
   /** Pictures of a "done" request that did not come (出图卡片). */
   missed?: number;
   /**
-   * The result of a "failed" request can still be had without paying again (a
-   * video that was made and whose download failed). The card offers this button
-   * instead of 重试, keeps the request when it is sent again, and calls
-   * `driver.recover`. Words in the interface language.
+   * A result of a "failed" or "unknown" request can still be had without paying
+   * again (a video or picture that was made and whose download failed). The card
+   * offers this button instead of 重试, keeps the request when it is sent again,
+   * and calls `driver.recover`. Words in the interface language.
    */
   recover?: { label: string; note: string };
 };
@@ -128,6 +130,21 @@ export type GenModule = {
 export const GenFitContext = createContext<
   ((result: string, aspect: number) => void) | null
 >(null);
+
+/**
+ * Counts the changes of the 协作助手's settings, which say which service reads an
+ * 音频卡片: what was asked about a card is asked again.
+ */
+export function useAssistChanges() {
+  const [changes, setChanges] = useState(0);
+  useEffect(() => {
+    const off = window.runtime?.EventsOn("assist:settings", () =>
+      setChanges((n) => n + 1),
+    );
+    return () => off?.();
+  }, []);
+  return changes;
+}
 
 /** For a Body: call with the media's own width and height. */
 export function useFitResult(result: string) {

@@ -27,6 +27,9 @@ import feedback from "./feedback.json";
 import feedbackImages from "./feedbackImages.json";
 import externalTools from "./externalTools.json";
 import externalConfirm from "./externalConfirm.json";
+import genImage from "./genImage.json";
+import genVideo from "./genVideo.json";
+import genAudio from "./genAudio.json";
 import assist from "./assist.json";
 
 // prettier-ignore
@@ -54,6 +57,9 @@ export const areas = [
   feedbackImages,
   externalTools,
   externalConfirm,
+  genImage,
+  genVideo,
+  genAudio,
   assist,
 ] as const;
 

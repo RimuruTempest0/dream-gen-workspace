@@ -378,16 +378,16 @@ func (s *Service) videoFail(id, reason string, status int) {
 	}
 }
 
-// requestHeldLocked says whether the shot card still holds the request: a request
-// of a canvas or shot that was deleted meanwhile is never sent, and never sent
-// again. The caller holds the lock.
+// requestHeldLocked says whether the card (a shot, or a 视频卡片) still holds the
+// request: a request of a canvas or card that was deleted meanwhile is never sent,
+// and never sent again. The caller holds the lock.
 func (s *Service) requestHeldLocked(t VideoTask) bool {
 	c, e := s.loadCanvas(t.CanvasID)
 	if e != nil {
 		return false
 	}
 	for _, card := range c.Cards {
-		if card.ID == t.CardID && card.Kind == cardShot && slices.Contains(card.ClipRequests, t.RequestID) {
+		if card.ID == t.CardID && (card.Kind == cardShot || card.Kind == cardVideoGen) && slices.Contains(card.ClipRequests, t.RequestID) {
 			return true
 		}
 	}

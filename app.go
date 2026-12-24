@@ -257,7 +257,7 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 	if ext == "" {
 		ext = ".png"
 	}
-	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".zip" && ext != ".csv" && ext != ".mp4" && ext != ".srt" {
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".zip" && ext != ".csv" && ext != ".mp4" && ext != ".srt" && ext != ".wav" {
 		return "", errors.New(a.msg("app.export.format"))
 	}
 	title := a.msg("app.dialog.saveImage")
@@ -277,6 +277,10 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 	if ext == ".srt" {
 		title = a.msg("app.dialog.saveSrt")
 		label = a.msg("app.filter.srt")
+	}
+	if ext == ".wav" {
+		title = a.msg("genAudio.export.title")
+		label = a.msg("genAudio.export.filter")
 	}
 	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: sanitizeExportFilename(name, ext), Filters: []runtime.FileFilter{{DisplayName: label, Pattern: "*" + ext}}})
 }

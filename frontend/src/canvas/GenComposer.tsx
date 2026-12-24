@@ -38,7 +38,12 @@ import {
   type CanvasGenCard,
   type GenInput,
 } from "./gen";
-import type { GenPatch, GenPlan, GenRequestState } from "./genDriver";
+import {
+  useAssistChanges,
+  type GenPatch,
+  type GenPlan,
+  type GenRequestState,
+} from "./genDriver";
 import { genModule } from "./genRegistry";
 import { intersects, type Size, type View } from "./geometry";
 import type { Doc } from "./history";
@@ -171,6 +176,7 @@ export function GenComposer({
   const key = sendKey(doc, card, lines);
   const [plan, setPlan] = useState<GenPlan | null>(null);
   const [sending, setSending] = useState(false);
+  const assist = useAssistChanges();
   useEffect(() => {
     if (!saved || here) return;
     let alive = true;
@@ -194,7 +200,7 @@ export function GenComposer({
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [key, saved, here]);
+  }, [key, saved, here, assist]);
   const reason = here || (plan && !plan.ok ? plan.blocked : "");
   const costLine = here ? "" : plan ? (plan.ok ? plan.cost : plan.blocked) : "";
   const sendLabel = t(`canvas.make.send.${card.kind}`, {

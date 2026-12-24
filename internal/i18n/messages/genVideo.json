@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "genVideo.err.gone": "这张视频卡片已经不在了",
+    "genVideo.err.empty": "先写下提示词，或连一张有内容的文字稿",
+    "genVideo.err.emptyRef": "引用的卡片还没有内容",
+    "genVideo.err.refs": "有一张参考图读不出来，请去掉它再连一张",
+    "genVideo.err.notRecorded": "这个视频请求没有记在画布的卡片上，没有发出",
+    "genVideo.err.changed": "确认之后卡片、设置或价格有变化，没有发出任何请求。请重新确认。",
+    "genVideo.export.noPath": "没有选择保存位置",
+    "genVideo.export.notReady": "这个视频还没有做好，或文件找不到了",
+    "genVideo.export.write": "保存失败：{error}",
+    "genVideo.dialog.save": "保存视频"
+  },
+  "en": {
+    "genVideo.err.gone": "This video generation card is no longer there",
+    "genVideo.err.empty": "Write a prompt first, or link a script that has text",
+    "genVideo.err.emptyRef": "A linked card has nothing in it yet",
+    "genVideo.err.refs": "A reference picture cannot be read. Take it off and link another one.",
+    "genVideo.err.notRecorded": "This video request is not recorded on the card of the canvas, so it was not sent",
+    "genVideo.err.changed": "The card, the settings or the price changed after you confirmed. Nothing was sent. Please confirm again.",
+    "genVideo.export.noPath": "No place to save was chosen",
+    "genVideo.export.notReady": "This video is not finished yet, or its file cannot be found",
+    "genVideo.export.write": "Saving failed: {error}",
+    "genVideo.dialog.save": "Save the video"
+  },
+  "vi": {
+    "genVideo.err.gone": "Thẻ tạo video này không còn nữa",
+    "genVideo.err.empty": "Hãy viết prompt trước, hoặc nối một kịch bản đã có chữ",
+    "genVideo.err.emptyRef": "Thẻ được nối chưa có nội dung",
+    "genVideo.err.refs": "Không đọc được một ảnh tham chiếu. Hãy gỡ ảnh đó và nối ảnh khác.",
+    "genVideo.err.notRecorded": "Yêu cầu video này chưa được ghi trên thẻ của canvas nên chưa được gửi",
+    "genVideo.err.changed": "Thẻ, cài đặt hoặc giá đã thay đổi sau khi bạn xác nhận. Chưa gửi yêu cầu nào. Hãy xác nhận lại.",
+    "genVideo.export.noPath": "Chưa chọn nơi lưu",
+    "genVideo.export.notReady": "Video này chưa làm xong, hoặc không tìm thấy tệp",
+    "genVideo.export.write": "Lưu không thành công: {error}",
+    "genVideo.dialog.save": "Lưu video"
+  },
+  "ja": {
+    "genVideo.err.gone": "この動画生成カードはもうありません",
+    "genVideo.err.empty": "先にプロンプトを書くか、内容のある原稿をつないでください",
+    "genVideo.err.emptyRef": "つないだカードにまだ内容がありません",
+    "genVideo.err.refs": "読み取れない参照画像があります。外して別の画像をつないでください",
+    "genVideo.err.notRecorded": "この動画リクエストはキャンバスのカードに記録されていないため、送信していません",
+    "genVideo.err.changed": "確認のあとでカード、設定、または価格が変わったため、何も送信していません。もう一度確認してください。",
+    "genVideo.export.noPath": "保存先が選ばれていません",
+    "genVideo.export.notReady": "この動画はまだできていないか、ファイルが見つかりません",
+    "genVideo.export.write": "保存できませんでした：{error}",
+    "genVideo.dialog.save": "動画を保存"
+  },
+  "ko": {
+    "genVideo.err.gone": "이 동영상 생성 카드는 더 이상 없습니다",
+    "genVideo.err.empty": "먼저 프롬프트를 쓰거나 내용이 있는 대본을 연결하세요",
+    "genVideo.err.emptyRef": "연결한 카드에 아직 내용이 없습니다",
+    "genVideo.err.refs": "읽을 수 없는 참조 이미지가 있습니다. 빼고 다른 이미지를 연결하세요",
+    "genVideo.err.notRecorded": "이 동영상 요청은 캔버스의 카드에 기록되어 있지 않아 보내지 않았습니다",
+    "genVideo.err.changed": "확인한 뒤에 카드, 설정 또는 가격이 바뀌어 아무것도 보내지 않았습니다. 다시 확인하세요.",
+    "genVideo.export.noPath": "저장할 위치를 선택하지 않았습니다",
+    "genVideo.export.notReady": "이 동영상은 아직 완성되지 않았거나 파일을 찾을 수 없습니다",
+    "genVideo.export.write": "저장하지 못했습니다: {error}",
+    "genVideo.dialog.save": "동영상 저장"
+  }
+}

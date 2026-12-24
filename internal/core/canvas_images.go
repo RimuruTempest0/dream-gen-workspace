@@ -337,6 +337,19 @@ type ShotImageState struct {
 	// when the program closed"), when none of them is being made: State is still
 	// "waiting", for a pause ends by itself or is ended by the customer.
 	Paused string `json:"paused,omitempty"`
+	// Two sorts of the Failed ones that are not simply failed (an 出图卡片 says so,
+	// 0.9.18): Unknown did not come and may have been charged (some attempt of the
+	// image was sent and no result came: see mayHaveBeenCharged);
+	// Undownloaded were made and could not be saved, so they can be downloaded
+	// again at no cost.
+	Unknown      int `json:"unknown,omitempty"`
+	Undownloaded int `json:"undownloaded,omitempty"`
+	// Also for the 出图卡片: Reason is Paused, else Error, in words fit for a card,
+	// with no address of any service (cardReason); Resend says why the program's
+	// own resend of an Unknown image did not bring it ("balance", "auth" or
+	// "other"; "" when nothing was refused).
+	Reason string `json:"reason,omitempty"`
+	Resend string `json:"resend,omitempty"`
 }
 
 // maxStateRequests is the most requests a canvas can have on its shots (five
@@ -408,6 +421,7 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 		}
 	}
 	out := make([]ShotImageState, 0, len(requestIDs))
+	scrub := s.scrubberFor(tasksOf)
 	for _, id := range requestIDs {
 		st := ShotImageState{RequestID: id, State: "unsent", AssetIDs: []string{}}
 		batch, sent := batchOf[id]
@@ -422,7 +436,9 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			}
 			return tasks[i].ID < tasks[j].ID
 		})
+		before := replacedAttempts(tasks)
 		waiting, going, held := false, false, ""
+		heldWhy, errorWhy := "", ""
 		for _, t := range tasks {
 			if t.AutoRetriedAs != "" || t.PolicyRetriedAs != "" {
 				continue // replaced by the attempt that follows it
@@ -434,8 +450,14 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			case active(t.Status) || t.Status == "blocked":
 				// A paused image (blocked) goes on by itself when the pause ends.
 				waiting = true
+				// The resend of an unknown image that has not gone out yet does not
+				// undo what the first one may have cost.
+				if mayHaveBeenCharged(t, before) {
+					st.Unknown++
+				}
 				if t.Status == "blocked" {
 					held = cmp.Or(held, t.Error, "paused")
+					heldWhy = cmp.Or(heldWhy, s.cardReason(t, scrub))
 				} else {
 					going = true
 				}
@@ -445,6 +467,19 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 				st.Failed++
 				if st.Error == "" {
 					st.Error = t.Error
+					errorWhy = s.cardReason(t, scrub)
+				}
+				if mayHaveBeenCharged(t, before) {
+					st.Unknown++
+					// The resend was refused: the card says for what (an empty
+					// account or a refused key need the person).
+					if t.Status == "failed" {
+						st.Resend = resendRefusal(t)
+					}
+				}
+				// Both counts for a resend that was made and not saved.
+				if t.Status == "download_failed" && len(t.Results) > 0 {
+					st.Undownloaded++
 				}
 			}
 		}
@@ -453,6 +488,7 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			st.State = "waiting"
 			if !going {
 				st.Paused = held
+				st.Reason = heldWhy
 			}
 		case len(st.AssetIDs) > 0:
 			st.State = "done"
@@ -463,6 +499,9 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			if utf8.RuneCountInString(st.Error) > 600 {
 				st.Error = string([]rune(st.Error)[:600]) + "…"
 			}
+		}
+		if st.Paused == "" {
+			st.Reason = errorWhy
 		}
 		out = append(out, st)
 	}

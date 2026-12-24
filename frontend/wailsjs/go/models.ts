@@ -1538,6 +1538,195 @@ export namespace core {
 	    }
 	}
 	
+	export class CardAudioLine {
+	    id: string;
+	    name: string;
+	    model: string;
+	    managed: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardAudioLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	        this.managed = source["managed"];
+	    }
+	}
+	export class CardAudioPlan {
+	    line: CardAudioLine;
+	    characters: number;
+	    billed: number;
+	    voice: string;
+	    blocked: string;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardAudioPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CardAudioLine);
+	        this.characters = source["characters"];
+	        this.billed = source["billed"];
+	        this.voice = source["voice"];
+	        this.blocked = source["blocked"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CardAudioState {
+	    requestID: string;
+	    state: string;
+	    audioID?: string;
+	    seconds?: number;
+	    error?: string;
+	    startedAt?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardAudioState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.state = source["state"];
+	        this.audioID = source["audioID"];
+	        this.seconds = source["seconds"];
+	        this.error = source["error"];
+	        this.startedAt = source["startedAt"];
+	    }
+	}
+	export class CardClipPlan {
+	    line: CanvasVideoLine;
+	    seconds: number;
+	    ratio: string;
+	    refs: string[];
+	    texts: number;
+	    estimateYuan: number;
+	    priced: boolean;
+	    resends: number;
+	    trial: boolean;
+	    trialLeft: number;
+	    blocked: string;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardClipPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasVideoLine);
+	        this.seconds = source["seconds"];
+	        this.ratio = source["ratio"];
+	        this.refs = source["refs"];
+	        this.texts = source["texts"];
+	        this.estimateYuan = source["estimateYuan"];
+	        this.priced = source["priced"];
+	        this.resends = source["resends"];
+	        this.trial = source["trial"];
+	        this.trialLeft = source["trialLeft"];
+	        this.blocked = source["blocked"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CardImageRef {
+	    cardID: string;
+	    assetID: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardImageRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.assetID = source["assetID"];
+	    }
+	}
+	export class CardImagePlan {
+	    line: CanvasImageLine;
+	    size: string;
+	    images: number;
+	    references: CardImageRef[];
+	    texts: string[];
+	    estimate: SuiteEstimate;
+	    blocked?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardImagePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasImageLine);
+	        this.size = source["size"];
+	        this.images = source["images"];
+	        this.references = this.convertValues(source["references"], CardImageRef);
+	        this.texts = source["texts"];
+	        this.estimate = this.convertValues(source["estimate"], SuiteEstimate);
+	        this.blocked = source["blocked"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ClipPlanItem {
 	    cardID: string;
 	    order: number;
@@ -3297,6 +3486,10 @@ export namespace core {
 	    failed: number;
 	    error?: string;
 	    paused?: string;
+	    unknown?: number;
+	    undownloaded?: number;
+	    reason?: string;
+	    resend?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ShotImageState(source);
@@ -3311,6 +3504,10 @@ export namespace core {
 	        this.failed = source["failed"];
 	        this.error = source["error"];
 	        this.paused = source["paused"];
+	        this.unknown = source["unknown"];
+	        this.undownloaded = source["undownloaded"];
+	        this.reason = source["reason"];
+	        this.resend = source["resend"];
 	    }
 	}
 	export class ShotImageSubmitted {

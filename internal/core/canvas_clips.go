@@ -19,6 +19,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"unicode/utf8"
 )
 
 // maxClipRequestsAtOnce bounds one call: five scripts of thirty shots.
@@ -414,7 +416,7 @@ type ClipState struct {
 	Seconds  int    `json:"seconds,omitempty"`
 	Resends  int    `json:"resends"`
 	Error    string `json:"error,omitempty"`
-	// LastUnknown is the reason the result of an earlier attempt was unknown, while a resend is under way.
+	// LastUnknown is the reason the result of an earlier attempt is unknown, when a resend followed it.
 	LastUnknown string `json:"lastUnknown,omitempty"`
 	// Problem is why the last look at the request failed (no network, a bad answer):
 	// the program keeps asking, and nothing is resent for it.
@@ -477,6 +479,10 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 	if e != nil {
 		return nil, e
 	}
+	// A task's reason can carry Go's network error with the service's full address;
+	// a card shows the reason, so the address goes (made only when there is one:
+	// it reads the saved connections).
+	scrub := sync.OnceValue(func() mcpScrubber { return newMCPScrubber(s.store, s.Language()) })
 	out := make([]ClipState, 0, len(requestIDs))
 	for _, id := range requestIDs {
 		st := ClipState{RequestID: id, State: "unsent"}
@@ -501,7 +507,8 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 			if t.AcceptedAt != "" {
 				st.EstimateYuan += t.EstimateYuan
 			}
-			if (t.Status == "unknown" || t.Lost) && t.Attempt < latest.Attempt && t.Error != "" {
+			// (A task given up on keeps Lost when the service later calls it failed.)
+			if (t.Status == "unknown" || t.Lost && t.Status != "failed") && t.Attempt < latest.Attempt && t.Error != "" {
 				st.LastUnknown = t.Error
 			}
 			switch t.Status {
@@ -563,7 +570,13 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 		default:
 			st.State, st.Error = "unknown", latest.Error
 		}
-		if len(st.Error) > 600 {
+		if st.Error != "" {
+			st.Error = scrub().message(st.Error)
+		}
+		if st.LastUnknown != "" {
+			st.LastUnknown = scrub().message(st.LastUnknown)
+		}
+		if utf8.RuneCountInString(st.Error) > 600 {
 			st.Error = string([]rune(st.Error)[:600]) + "…"
 		}
 		out = append(out, st)
