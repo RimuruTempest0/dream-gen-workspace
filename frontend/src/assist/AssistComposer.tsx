@@ -1,13 +1,41 @@
 // The box at the foot of the panel: what is typed, the language model, the
 // microphone with its level, reading aloud, and sending (停止 while a turn runs
 // and nothing is typed).
-import { forwardRef } from "react";
+import { forwardRef, useId, type ReactElement } from "react";
 import { Input, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
 import { ArrowUp, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
 import { ASSIST_LIMITS } from "./contract";
 import { clampMessage, messageLength, sendsOnKey } from "./panelLogic";
+
+/** A toggle with its tooltip. While it is off the reason also describes it and
+ * comes with the keyboard's focus too. (The tooltip writes its own
+ * aria-describedby on its child, so the button is wrapped.) */
+function Tip({
+  title,
+  off,
+  id,
+  children,
+}: {
+  title: string;
+  off: string;
+  id: string;
+  children: ReactElement;
+}) {
+  return (
+    <Tooltip title={title} trigger={off ? ["hover", "focus"] : "hover"}>
+      <span className="assist-tip">
+        {children}
+        {off && (
+          <span id={id} className="sr-only">
+            {off}
+          </span>
+        )}
+      </span>
+    </Tooltip>
+  );
+}
 
 /** How high each of the three level bars goes, of the loudest. */
 const BARS = [0.65, 1, 0.8];
@@ -44,8 +72,13 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
     const sendLabel = t(
       stops ? "assist.composer.stop" : "assist.composer.send",
     );
+    // The reason only keeps it from being switched on: an open microphone can
+    // always be closed.
+    const micBlocked = mic ? "" : micOff;
     const micTip =
-      micOff || t(mic ? "assist.composer.micOn" : "assist.composer.micOff");
+      micBlocked || t(mic ? "assist.composer.micOn" : "assist.composer.micOff");
+    const micWhy = useId();
+    const speakWhy = useId();
     const speakTip =
       speakOff ||
       t(speak ? "assist.composer.speakOn" : "assist.composer.speakOff");
@@ -96,15 +129,16 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
             popupMatchSelectWidth={false}
             onChange={props.onLine}
           />
-          <Tooltip title={micTip}>
+          <Tip title={micTip} off={micBlocked} id={micWhy}>
             <button
               type="button"
               className="assist-icon assist-mic"
               aria-label={t("assist.composer.mic")}
               aria-pressed={mic}
-              aria-disabled={micOff ? true : undefined}
+              aria-disabled={micBlocked ? true : undefined}
+              aria-describedby={micBlocked ? micWhy : undefined}
               onClick={() => {
-                if (!micOff) props.onMic();
+                if (!micBlocked) props.onMic();
               }}
             >
               {mic ? (
@@ -125,14 +159,15 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
                 </span>
               )}
             </button>
-          </Tooltip>
-          <Tooltip title={speakTip}>
+          </Tip>
+          <Tip title={speakTip} off={speakOff} id={speakWhy}>
             <button
               type="button"
               className="assist-icon assist-speak"
               aria-label={t("assist.composer.speak")}
               aria-pressed={speak && !speakOff}
               aria-disabled={speakOff ? true : undefined}
+              aria-describedby={speakOff ? speakWhy : undefined}
               onClick={() => {
                 if (!speakOff) props.onSpeak();
               }}
@@ -143,7 +178,7 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
                 <VolumeX size={16} aria-hidden="true" />
               )}
             </button>
-          </Tooltip>
+          </Tip>
           {busy && typed && (
             <Tooltip title={t("assist.composer.stop")}>
               <button

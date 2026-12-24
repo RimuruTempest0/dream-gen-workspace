@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "../api";
+import { t } from "../i18n";
 import type { Size, View } from "../canvas/geometry";
 import type { History } from "../canvas/history";
 import { createPointer, type AssistPointer } from "./AssistPointer";
@@ -179,6 +180,8 @@ export function useShowCards({
       const cards = hist.current.present.cards.filter((c) =>
         ids.includes(c.id),
       );
+      // Undone or deleted since: said, so that the chip does not seem broken.
+      if (!cards.length) return pointer?.note(t("assist.show.gone"));
       const plan = showPlan(view.current, cards, area);
       const at = stage.current?.getBoundingClientRect();
       if (!plan || !at) return;

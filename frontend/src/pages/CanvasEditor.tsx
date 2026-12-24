@@ -1223,15 +1223,22 @@ function Editor({
 
   // ---- 协作助手 (0.9.18; frontend/src/assist) ----
   // The panel beside the canvas (over it in a narrow window) and the drawn
-  // pointer on the stage. `free` is the part of the stage it leaves uncovered.
+  // pointer on the stage. `free` is the part of the stage it leaves uncovered:
+  // only culling looks at the whole of it.
   const assist = useAssist();
   const assistOver = useAssistOverlay();
   const assistPointer = useAssistPointer(assist.session);
+  // (The same object until one of the three changes: effects depend on it.)
   const {
-    size: free,
-    covered,
-    seen,
-  } = freeStage(size, assist.open, assistOver);
+    area: free,
+    aside,
+    tight,
+  } = useMemo(
+    () => freeStage(size, assist.open, assistOver),
+    [size, assist.open, assistOver],
+  );
+  // What moves the view and what places a new card go by what is in sight.
+  live.current.size = free;
 
   // ---- 文字稿 and 镜头: editing ----
   // Every keystroke goes into the document (so a close in the middle of typing
@@ -3040,7 +3047,7 @@ function Editor({
     stage,
     view,
     hist,
-    area: seen,
+    area: free,
     glideTo,
   });
 
@@ -3760,7 +3767,7 @@ function Editor({
     present: doc,
     generations: gensRef,
     ratio: line.ratio,
-    size,
+    size: free,
     change,
     undo: doUndo,
     glideTo,
@@ -3902,7 +3909,8 @@ function Editor({
           "canvas-work" +
           (assist.open && assistOver ? " is-assist-over" : "") +
           (assist.open && !assistOver ? " is-assist-docked" : "") +
-          (covered ? " is-assist-aside" : "")
+          (aside ? " is-assist-aside" : "") +
+          (tight ? " is-assist-tight" : "")
         }
       >
         <div className="canvas-body">
@@ -3987,7 +3995,7 @@ function Editor({
               cards={cards}
               pending={generations.flatMap(openSlots)}
               view={shown}
-              size={size}
+              size={free}
               moving={viewportMoving}
               suppressed={tour !== null || conflict}
               stage={stage}
@@ -4131,13 +4139,13 @@ function Editor({
             arrangeBlocked={arrangeBlocked}
             assistOpen={assist.open}
             stageWidth={free.w}
-            zoomWidth={zoomWidth}
+            zoomWidth={tight ? 0 : zoomWidth}
             onAction={handleToolbarAction}
           />
           <Minimap
             cards={cards}
             view={shown}
-            stageSize={size}
+            stageSize={free}
             collapsed={minimapCollapsed}
             onPanTo={moveView}
             onPanEnd={armSettle}
@@ -4156,7 +4164,7 @@ function Editor({
           <CanvasTipLayer
             tip={tips.tip}
             view={shown}
-            size={size}
+            size={free}
             onDone={tips.dismiss}
           />
           <CanvasTourLayer

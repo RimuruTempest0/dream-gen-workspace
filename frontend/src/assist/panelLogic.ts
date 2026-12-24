@@ -17,23 +17,22 @@ export const PANEL_DOCKED = 380;
 export const PANEL_OVER = 340;
 /** Window widths below this overlay the panel instead of docking it. */
 export const OVERLAY_QUERY = "(max-width: 1099.98px)";
-/** An overlaid panel pushes the canvas's own controls aside only when this much
- * of the stage stays free; with less, it simply lies over them. */
+/** With less than this left beside an overlaid panel, the zoom controls and the
+ * minimap do not fit beside the toolbar: they go to the top. */
 export const OVERLAY_ROOM = 480;
 
-/** What the panel leaves of the stage. `size`: where the canvas's own controls
- * are laid out, `covered` how wide they step aside (0: the panel is not over
- * them, or there is no room to). `seen`: the part that is really in sight. */
+/** What the panel leaves of the stage. `area`: the part in sight, where the
+ * canvas lays out its controls and moves its view to. `aside`: the panel lies
+ * over the stage, so the controls step aside; `tight`: so little is left that
+ * they have to stack. */
 export function freeStage(
   stage: Size,
   open: boolean,
   overlay: boolean,
-): { size: Size; covered: number; seen: Size } {
-  if (!open || !overlay) return { size: stage, covered: 0, seen: stage };
-  const seen = { w: Math.max(0, stage.w - PANEL_OVER), h: stage.h };
-  return seen.w < OVERLAY_ROOM
-    ? { size: stage, covered: 0, seen }
-    : { size: seen, covered: PANEL_OVER, seen };
+): { area: Size; aside: boolean; tight: boolean } {
+  if (!open || !overlay) return { area: stage, aside: false, tight: false };
+  const area = { w: Math.max(0, stage.w - PANEL_OVER), h: stage.h };
+  return { area, aside: true, tight: area.w < OVERLAY_ROOM };
 }
 
 /** Enter sends; Shift + Enter is a new line; while an input method is composing
@@ -118,9 +117,35 @@ export function glideMs(distance: number): number {
   return Math.round(Math.min(540, Math.max(220, 170 + distance * 0.38)));
 }
 
-/** Which side of the pointer its words go, so that they stay on the stage. */
-export function intentSide(p: Point, size: Size) {
-  return { left: p.x > size.w - 250, up: p.y > size.h - 100 };
+/** The largest the pointer's words get (assist.css): three lines. */
+export const INTENT_MAX: Size = { w: 260, h: 62 };
+/** Where they start beside the tip: right of the "AI" mark or left of the tip,
+ * and how far down; and the room kept to the stage's edge. */
+export const INTENT_AT = { right: 44, left: 8, down: 17 };
+export const WORDS_MARGIN = 8;
+
+/** Which side of the pointer its words go, so that they stay on the stage.
+ * `box` is what the words measure. */
+export function intentSide(p: Point, size: Size, box: Size = INTENT_MAX) {
+  return {
+    left: p.x + INTENT_AT.right + box.w > size.w - WORDS_MARGIN,
+    up: p.y + INTENT_AT.down + box.h > size.h - WORDS_MARGIN,
+  };
+}
+
+/** A narrow stage, where neither side holds the words: how far from the tip
+ * they start so that they are whole on the stage (they then stand under or over
+ * the pointer). Null when a side does. */
+export function intentSlide(p: Point, size: Size, box: Size): number | null {
+  if (!intentSide(p, size, box).left) return null;
+  if (p.x - INTENT_AT.left - box.w >= WORDS_MARGIN) return null;
+  return keptIn(p.x - box.w / 2, box.w, size.w) - p.x;
+}
+
+/** The left edge of a label of this width, moved as little as keeps it on a
+ * stage of that width. */
+export function keptIn(x: number, width: number, stage: number): number {
+  return Math.max(WORDS_MARGIN, Math.min(x, stage - WORDS_MARGIN - width));
 }
 
 /** Where the pointer rests when it has nothing to point at. */

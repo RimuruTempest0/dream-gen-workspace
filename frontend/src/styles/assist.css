@@ -11,11 +11,36 @@
 .canvas-work > .canvas-body {
   min-width: 0;
 }
-/* A narrow window: the panel lies over the right edge. The canvas's own
-   controls step aside when there is room for them beside it. */
+/* A narrow window: the panel lies over the right edge, and what the canvas
+   keeps on the stage steps aside. */
 .canvas-work.is-assist-aside .canvas-zoom,
 .canvas-work.is-assist-aside .canvas-minimap {
   right: 356px;
+}
+.canvas-work.is-assist-aside .canvas-offscreen,
+.canvas-work.is-assist-aside .canvas-drop,
+.canvas-work.is-assist-aside:not(.is-assist-tight) .canvas-blank {
+  right: 340px;
+}
+/* Too little is left for the zoom controls beside the toolbar: they and the
+   minimap go to the top, and the toolbar has the whole bottom. */
+.canvas-work.is-assist-tight .canvas-zoom {
+  top: 12px;
+  right: 348px;
+  bottom: auto;
+  max-width: calc(100% - 352px);
+}
+.canvas-work.is-assist-tight .canvas-zoom .ant-btn {
+  min-width: 30px;
+  padding-inline: 4px;
+}
+.canvas-work.is-assist-tight .canvas-minimap {
+  top: 60px;
+  right: 348px;
+  bottom: auto;
+}
+.canvas-work.is-assist-tight .assist-toast {
+  top: 60px;
 }
 /* The pointer's ground: the stage, never the panel over it. */
 .assist-host {
@@ -614,6 +639,10 @@
   color: var(--muted);
   font-size: 12px;
 }
+.assist-tip {
+  display: inline-flex;
+  flex: none;
+}
 .assist-mic {
   display: inline-flex;
   align-items: center;
@@ -717,22 +746,34 @@
     0 0 0 2px var(--background),
     0 0 0 6px color-mix(in srgb, var(--primary) 20%, transparent);
 }
-.assist-ring-label {
+/* The words at the pointer and on the ring: up to three lines, so that a note
+   of 40 characters is read whole. */
+.assist-ring-label,
+.assist-intent {
   position: absolute;
-  bottom: calc(100% + 8px);
-  left: 0;
-  max-width: 240px;
+  display: -webkit-box;
   overflow: hidden;
-  padding: 2px 10px;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 3px 10px;
   border: 1px solid var(--toolbarBorder);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--elevated);
   box-shadow: var(--toolbarShadow);
   color: var(--text);
   font-size: 12px;
   line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.assist-ring-label[hidden],
+.assist-intent[hidden] {
+  display: none;
+}
+.assist-ring-label {
+  bottom: calc(100% + 8px);
+  left: 0;
 }
 .assist-ring.is-below .assist-ring-label {
   top: calc(100% + 8px);
@@ -790,29 +831,24 @@
   animation: assist-breathe 1.6s ease-in-out infinite;
 }
 .assist-intent {
-  position: absolute;
   top: 17px;
   left: 44px;
-  max-width: 190px;
-  overflow: hidden;
-  padding: 2px 10px;
-  border: 1px solid var(--toolbarBorder);
-  border-radius: 999px;
-  background: var(--elevated);
-  box-shadow: var(--toolbarShadow);
-  color: var(--text);
-  font-size: 12px;
   font-style: normal;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .assist-pointer.is-left .assist-intent {
   right: 30px;
   left: auto;
 }
 .assist-pointer.is-up .assist-intent {
-  top: -24px;
+  top: auto;
+  bottom: 26px;
+}
+/* Neither side holds them: under (or over) the pointer, where it is told to. */
+.assist-pointer.is-slid .assist-intent {
+  right: auto;
+}
+.assist-pointer.is-slid:not(.is-up) .assist-intent {
+  top: 42px;
 }
 .assist-ripple {
   position: absolute;

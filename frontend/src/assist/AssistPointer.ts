@@ -14,7 +14,11 @@ import {
   clampPoint,
   glideMs,
   intentSide,
+  intentSlide,
+  keptIn,
   restPoint,
+  INTENT_MAX,
+  WORDS_MARGIN,
   type Point,
 } from "./panelLogic";
 
@@ -42,6 +46,8 @@ export type AssistPointer = {
   park(): void;
   /** The person took over: says so for a moment. */
   takeover(): void;
+  /** A short line at the top of the stage, seen and read out, for a moment. */
+  note(text: string): void;
   dispose(): void;
 };
 
@@ -100,10 +106,19 @@ export function createPointer(root: HTMLElement): AssistPointer {
   const size = () => ({ w: root.clientWidth, h: root.clientHeight });
   const translate = (p: Point) => `translate3d(${p.x}px, ${p.y}px, 0)`;
 
+  /** A label is at most this wide, and never wider than the stage. */
+  const widest = () =>
+    `${Math.min(INTENT_MAX.w, size().w - 2 * WORDS_MARGIN)}px`;
+
   function place(p: Point) {
     at = p;
     pointer.style.transform = translate(p);
-    const side = intentSide(p, size());
+    intent.style.maxWidth = widest();
+    const box = { w: intent.offsetWidth, h: intent.offsetHeight };
+    const side = intentSide(p, size(), box);
+    const slide = intentSlide(p, size(), box);
+    intent.style.left = slide === null ? "" : `${slide}px`;
+    pointer.classList.toggle("is-slid", slide !== null);
     pointer.classList.toggle("is-left", side.left);
     pointer.classList.toggle("is-up", side.up);
   }
@@ -198,6 +213,17 @@ export function createPointer(root: HTMLElement): AssistPointer {
     pointer.classList.remove("is-leaving", "is-paused");
   }
 
+  function say(text: string) {
+    if (disposed) return;
+    window.clearTimeout(toastTimer);
+    toast.textContent = text;
+    toast.classList.add("is-on");
+    toastTimer = window.setTimeout(() => {
+      toast.classList.remove("is-on");
+      toast.textContent = "";
+    }, TOAST_MS);
+  }
+
   // A smaller stage (the window, the panel): it stays on it.
   const watch = new ResizeObserver(() => {
     if (at && !pointer.hidden) place(clampPoint(at, size()));
@@ -262,12 +288,17 @@ export function createPointer(root: HTMLElement): AssistPointer {
       ringEl.style.transform = translate({ x, y });
       ringEl.style.width = `${rect.width + 2 * RING_PAD}px`;
       ringEl.style.height = `${rect.height + 2 * RING_PAD}px`;
-      // Near the top the label goes under the ring.
-      ringEl.classList.toggle("is-below", y < 30);
       ringLabel.textContent = label;
       ringLabel.hidden = !label;
       const fresh = ringEl.hidden;
       ringEl.hidden = false;
+      if (label) {
+        ringLabel.style.maxWidth = widest();
+        // Kept on the stage sideways; near the top it goes under the ring.
+        const width = ringLabel.offsetWidth;
+        ringLabel.style.left = `${keptIn(x, width, size().w) - x - 2}px`;
+        ringEl.classList.toggle("is-below", y < ringLabel.offsetHeight + 12);
+      }
       if (fresh)
         ringEl.animate([{ opacity: 0 }, { opacity: 1 }], {
           duration: ms(motion.base),
@@ -295,15 +326,9 @@ export function createPointer(root: HTMLElement): AssistPointer {
     },
     park,
     takeover() {
-      if (disposed) return;
-      window.clearTimeout(toastTimer);
-      toast.textContent = t("assist.pointer.takeover");
-      toast.classList.add("is-on");
-      toastTimer = window.setTimeout(() => {
-        toast.classList.remove("is-on");
-        toast.textContent = "";
-      }, TOAST_MS);
+      say(t("assist.pointer.takeover"));
     },
+    note: say,
     dispose() {
       if (disposed) return;
       disposed = true;

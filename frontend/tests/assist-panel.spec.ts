@@ -98,7 +98,16 @@ const settings = () =>
 
 /** The canvas opened afresh, the panel closed, with a scripted conversation or
  * without one. */
-async function open(opts: { fake?: boolean; panel?: boolean } = {}) {
+async function open(
+  opts: {
+    fake?: boolean;
+    panel?: boolean;
+    id?: string;
+    drawn?: number | "any";
+    view?: { x: number; y: number; k: number };
+  } = {},
+) {
+  const id = opts.id ?? canvasID;
   await page.goto("http://wails.localhost/#/canvas");
   // (A reload with a save still on its way would leave its reply unheard.)
   await callsSettled(page);
@@ -106,14 +115,16 @@ async function open(opts: { fake?: boolean; panel?: boolean } = {}) {
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(() => sessionStorage.removeItem("canvas-assist-open"));
   // The view is kept with the canvas: put it back where every check starts.
-  const saved = await go<Record<string, unknown>>("GetCanvas", canvasID);
-  await go("SaveCanvas", { ...saved, viewport: { x: 40, y: 60, k: 1 } });
+  const saved = await go<Record<string, unknown>>("GetCanvas", id);
+  const viewport = opts.view ?? { x: 40, y: 60, k: 1 };
+  await go("SaveCanvas", { ...saved, viewport });
   if (opts.fake ?? true) await page.evaluate(installFakeSession);
   await page.evaluate((id) => {
     window.location.hash = `#/canvas/${id}`;
-  }, canvasID);
+  }, id);
   // (The third card lies far off the window: cards out of sight are not drawn.)
-  await expect(cards()).toHaveCount(2);
+  if (opts.drawn === "any") await expect(cards().first()).toBeVisible();
+  else await expect(cards()).toHaveCount(opts.drawn ?? 2);
   if (opts.panel ?? true) {
     await toggle().click();
     await expect(panel()).toBeVisible();
@@ -121,6 +132,8 @@ async function open(opts: { fake?: boolean; panel?: boolean } = {}) {
 }
 
 async function consent() {
+  // (A check run on its own has no line yet.)
+  lineA ||= await newLine("QA 语言模型");
   await go("SetAssistSettings", {
     lineID: lineA,
     voice: "",
@@ -664,6 +677,10 @@ test("a service without speech turns the microphone and reading off, and says wh
   await open();
   const why = "这个语言模型服务没有语音功能，请打字";
   for (const name of ["麦克风", "朗读"]) {
+    // The one before has gone, so what is seen is this button's own.
+    await box().focus();
+    await page.mouse.move(0, 0);
+    await expect(panel().locator(".ant-tooltip:visible")).toHaveCount(0);
     await expect(button(name)).toHaveAttribute("aria-disabled", "true");
     await button(name).click({ force: true });
     await button(name).hover();
@@ -1127,5 +1144,346 @@ test("light and dark, with no accessibility violations", async () => {
     await go("SetInterfaceLanguage", "zh-CN");
     await go("SetAppearance", "dark");
     await resize(1440, 860);
+  }
+});
+
+/** A language model line of its own, at the local service that has no speech. */
+async function newLine(name: string) {
+  return (
+    await go<{ id: string }>("SaveConnection", {
+      kind: "llm",
+      name,
+      baseURL: `http://127.0.0.1:${port}/llm/v1`,
+      model: "qa-llm",
+      key: "qa-key",
+      mode: "claude",
+      authMode: "api-key",
+    })
+  ).id;
+}
+const useLine = (lineID: string) =>
+  go("SetAssistSettings", { lineID, voice: "", speak: true, consent: true });
+
+test("an open microphone goes off when the line turns out to have no speech, and can always be switched off", async () => {
+  await useLine(await newLine("QA 语音试验"));
+  await open();
+  const mic = button("麦克风");
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  // The first reading finds that the service has no speech (404).
+  await page.evaluate(() =>
+    window.go!.main!.App!.AssistSpeak("qa-mic-off", "你好", "").then(
+      () => "spoke",
+      () => "failed",
+    ),
+  );
+  await set({ speechError: "没能读出来，可以继续打字。" });
+  await expect.poll(lastCall).toEqual(["setMic", false]);
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  // Off, it says why, to the keyboard and to a screen reader too.
+  const why = "这个语言模型服务没有语音功能，请打字";
+  await expect(mic).toHaveAttribute("aria-disabled", "true");
+  await expect(mic).toHaveAccessibleDescription(why);
+  await box().focus();
+  await mic.focus();
+  await expect(
+    panel().locator(".ant-tooltip:visible").filter({ hasText: why }),
+  ).toBeVisible();
+  // Should the conversation still hold it open, the button closes it.
+  await page.evaluate(() => {
+    const w = window as unknown as FakeWindow;
+    (w.__assistPanelQA!.session as { setMic: unknown }).setMic = async (
+      on: boolean,
+    ) => void w.__fake.calls.push(["setMic", on]);
+    w.__fake.calls.length = 0;
+  });
+  await set({ mic: true });
+  await expect.poll(async () => (await calls()).length).toBe(1);
+  await expect(mic).not.toHaveAttribute("aria-disabled", "true");
+  await mic.click();
+  expect(await calls()).toEqual([
+    ["setMic", false],
+    ["setMic", false],
+  ]);
+});
+
+test("only what waits for the person is announced; 看看 says when the cards are gone", async () => {
+  await consent();
+  await open();
+  const said = panel().locator("[data-assist-announce]");
+  await expect(phase()).not.toHaveAttribute("role", "status");
+  await expect(said).toHaveAttribute("role", "status");
+  for (const quiet of ["thinking", "acting", "waiting", "listening"]) {
+    await set({ phase: quiet, busy: true });
+    await expect(phase()).toHaveAttribute("data-phase", quiet);
+    await expect(said).toHaveText("");
+  }
+  await set({ phase: "asking", busy: true });
+  await expect(said).toHaveText("等你回答");
+  await set({ phase: "paused", busy: false });
+  await expect(said).toHaveText("已暂停");
+  await push({
+    kind: "action",
+    id: "g1",
+    tool: "add_card",
+    label: "添加了一张卡片",
+    state: "done",
+    cards: ["gone"],
+  });
+  await panel()
+    .getByRole("button", { name: "在画布上看看：添加了一张卡片" })
+    .click();
+  await expect(toast()).toHaveText("这些卡片已经不在画布上了");
+  await expect(ring()).toBeHidden();
+});
+
+test("a note of 40 characters is read whole, beside the pointer and on the ring", async () => {
+  await consent();
+  const note = [
+    ..."这三张图片的画风不太一样，你更喜欢哪一张？我建议先把第二张放到最前面，再继续做后面的镜头。",
+  ]
+    .slice(0, 40)
+    .join("");
+  expect([...note].length).toBe(40);
+  /** The label shows all of its words, on the stage the panel leaves free. */
+  const whole = async (selector: string, what: string) => {
+    const label = page.locator(selector);
+    await expect(label).toHaveText(note);
+    await expect
+      .poll(
+        () =>
+          label.evaluate((el) => {
+            const host = el.closest(".assist-host")!.getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            return [
+              el.scrollWidth - el.clientWidth,
+              el.scrollHeight - el.clientHeight,
+              Math.max(0, Math.round(host.left - r.left)),
+              Math.max(0, Math.round(r.right - host.right)),
+              Math.max(0, Math.round(host.top - r.top)),
+              Math.max(0, Math.round(r.bottom - host.bottom)),
+            ].map((n) => Math.max(0, n));
+          }),
+        { message: what },
+      )
+      .toEqual([0, 0, 0, 0, 0, 0]);
+  };
+  try {
+    for (const [width, height] of [
+      [1440, 860],
+      [800, 600],
+    ]) {
+      await resize(width, height);
+      await open();
+      await set({ phase: "acting", busy: true });
+      const host = (await page.locator(".assist-host").boundingBox())!;
+      const spots = [
+        ["left", host.x + 20, host.y + 20],
+        ["middle", host.x + host.width / 2, host.y + host.height / 2],
+        ["corner", host.x + host.width, host.y + host.height],
+      ] as const;
+      for (const [name, x, y] of spots) {
+        await pointerDo("moveTo", x, y, note);
+        await whole(".assist-intent", `${width} pointer ${name}`);
+        // The words do not lie over the tip they belong to. (Both are read in
+        // one go: the pointer may still be gliding.)
+        const covered = await pointer().evaluate((el) => {
+          const tip = el.getBoundingClientRect();
+          const words = el
+            .querySelector(".assist-intent")!
+            .getBoundingClientRect();
+          const x = tip.left + 2;
+          const y = tip.top + 2;
+          return (
+            x >= words.left &&
+            x <= words.right &&
+            y >= words.top &&
+            y <= words.bottom
+          );
+        });
+        expect(covered, `${width} ${name}: words over the tip`).toBe(false);
+      }
+      await shot(`dark-note-${width}`);
+      for (const [name, left, top] of [
+        ["top left", host.x + 10, host.y + 10],
+        ["low right", host.x + host.width - 90, host.y + host.height - 90],
+      ] as const) {
+        await pointerDo("ring", { left, top, width: 80, height: 60 }, note);
+        await whole(".assist-ring-label", `${width} ring ${name}`);
+      }
+      await shot(`dark-ring-${width}`);
+    }
+  } finally {
+    await resize(1440, 860);
+  }
+});
+
+/** Whether a press at the middle of the element reaches it (or what is in it). */
+const reachable = (selector: string) =>
+  page.locator(selector).evaluateAll((all) =>
+    all.map((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      return !!at && el.contains(at);
+    }),
+  );
+
+test("over a narrow canvas the composer, its send button and the zoom controls stay in reach", async () => {
+  await consent();
+  const id = (await go<{ id: string }>("CreateCanvas", "窄窗口 QA")).id;
+  const base = await go<Record<string, unknown>>("GetCanvas", id);
+  await go("SaveCanvas", {
+    ...base,
+    viewport: { x: 40, y: 60, k: 1 },
+    links: [],
+    cards: [0, 1, 2].map((i) => ({
+      id: `gen${i + 1}`,
+      kind: "imagegen",
+      x: i * 380,
+      y: 0,
+      w: 320,
+      h: 300,
+      prompt: "海边的清晨",
+    })),
+  });
+  try {
+    for (const [width, height] of [
+      [1000, 700],
+      [900, 640],
+      [800, 600],
+    ]) {
+      await resize(width, height);
+      await open({ id, drawn: "any" });
+      await card("gen1").click({ position: { x: 14, y: 10 } });
+      const composer = page.locator("[data-composer]");
+      await expect(composer).toBeVisible();
+      const over = (await panel().boundingBox())!;
+      await expect
+        .poll(async () => {
+          const c = (await composer.boundingBox())!;
+          return Math.round(c.x + c.width - over.x);
+        })
+        .toBeLessThanOrEqual(0);
+      await expect
+        .poll(() => reachable(".canvas-composer-send"), {
+          message: `${width} send`,
+        })
+        .toEqual([true]);
+      await expect
+        .poll(
+          async () =>
+            (await reachable(".canvas-zoom button")).filter((ok) => !ok).length,
+          { message: `${width} zoom` },
+        )
+        .toBe(0);
+      expect((await controls()).overlap, `${width} overlap`).toBe(false);
+      const stage = (await page.locator(".canvas-stage").boundingBox())!;
+      for (const b of Object.values(await controls()).filter(
+        (b) => typeof b === "object",
+      )) {
+        const box = b as { x: number; width: number };
+        expect(box.x, `${width} left edge`).toBeGreaterThanOrEqual(stage.x);
+        expect(box.x + box.width, `${width} panel`).toBeLessThanOrEqual(
+          over.x + 1,
+        );
+      }
+      await shot(`dark-composer-${width}`);
+    }
+  } finally {
+    await resize(1440, 860);
+    await page.goto("http://wails.localhost/#/canvas");
+    await callsSettled(page);
+    await go("DeleteCanvas", id);
+  }
+});
+
+test("with the panel over the canvas, the view's own moves keep cards out from under it", async () => {
+  await consent();
+  const id = (await go<{ id: string }>("CreateCanvas", "看得见 QA")).id;
+  const empty = (await go<{ id: string }>("CreateCanvas", "空画布 QA")).id;
+  const base = await go<Record<string, unknown>>("GetCanvas", id);
+  await go("SaveCanvas", {
+    ...base,
+    viewport: { x: 40, y: 60, k: 1 },
+    links: [],
+    cards: [
+      ...[0, 1, 2].map((i) => ({
+        id: `gen${i + 1}`,
+        kind: "imagegen",
+        x: i * 380,
+        y: 0,
+        w: 320,
+        h: 300,
+      })),
+      {
+        id: "words",
+        kind: "script",
+        x: 0,
+        y: 340,
+        w: 300,
+        h: 354,
+        text: "清晨，女孩推开窗。",
+      },
+    ],
+  });
+  try {
+    await resize(1090, 760);
+    await open({ id, drawn: "any" });
+    const over = (await panel().boundingBox())!;
+    const rightmost = async () => {
+      const all = await cards().evaluateAll((els) =>
+        els.map((el) => el.getBoundingClientRect().right),
+      );
+      return all.length === 4 ? Math.round(Math.max(...all) - over.x) : 9999;
+    };
+    await card("gen1").click({ position: { x: 14, y: 10 } });
+    await page.getByRole("button", { name: "显示全部卡片" }).click();
+    await expect.poll(rightmost).toBeLessThanOrEqual(0);
+    await shot("dark-fit-1090");
+
+    // Tab to a button of a card that lies under the panel: it is brought out.
+    await open({ id, drawn: "any", view: { x: 420, y: -300, k: 1 } });
+    await expect(card("words")).toBeVisible();
+    await card("words").focus();
+    const focused = () =>
+      page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        return el.tagName === "BUTTON" && el.closest('[data-card="words"]')
+          ? el.getBoundingClientRect().right
+          : 0;
+      });
+    let right = 0;
+    for (let i = 0; i < 12 && !right; i++) {
+      await page.keyboard.press("Tab");
+      right = await focused();
+    }
+    expect(right, "a button of the card takes the keyboard").toBeGreaterThan(0);
+    await expect
+      .poll(async () => (await focused()) - over.x)
+      .toBeLessThanOrEqual(0);
+
+    // An empty canvas: its ways in are not under the panel.
+    await open({ id: empty, drawn: 0 });
+    const panelAt = (await panel().boundingBox())!;
+    await expect
+      .poll(() =>
+        page
+          .locator(".canvas-blank button")
+          .evaluateAll((els) =>
+            Math.round(
+              Math.max(...els.map((el) => el.getBoundingClientRect().right)),
+            ),
+          ),
+      )
+      .toBeLessThanOrEqual(Math.round(panelAt.x));
+  } finally {
+    await resize(1440, 860);
+    await page.goto("http://wails.localhost/#/canvas");
+    await callsSettled(page);
+    await go("DeleteCanvas", id);
+    await go("DeleteCanvas", empty);
   }
 });

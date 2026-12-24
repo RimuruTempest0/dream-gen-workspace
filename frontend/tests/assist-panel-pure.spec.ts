@@ -13,6 +13,8 @@ import {
   freeStage,
   glideMs,
   intentSide,
+  intentSlide,
+  keptIn,
   messageLength,
   restPoint,
   sendsOnKey,
@@ -134,26 +136,47 @@ test("the words turn away from the right and bottom edges", () => {
     left: true,
     up: true,
   });
+  // By what the words measure: short ones stay on the right.
+  expect(intentSide({ x: 700, y: 540 }, stage, { w: 100, h: 24 })).toEqual({
+    left: false,
+    up: false,
+  });
+  expect(intentSide({ x: 700, y: 540 }, stage, { w: 260, h: 62 })).toEqual({
+    left: true,
+    up: true,
+  });
 });
 
-test("the canvas's controls step aside of an overlaid panel only when there is room", () => {
+test("on a narrow stage the words slide until they are whole on it", () => {
+  const narrow = { w: 244, h: 500 };
+  const box = { w: 228, h: 62 };
+  // Neither right nor left of the pointer: from the stage's margin.
+  expect(intentSlide({ x: 122, y: 100 }, narrow, box)).toBe(8 - 122);
+  expect(intentSlide({ x: 200, y: 100 }, narrow, box)).toBe(8 - 200);
+  // A side that holds them is used.
+  expect(intentSlide({ x: 40, y: 100 }, { w: 900, h: 500 }, box)).toBeNull();
+  expect(intentSlide({ x: 800, y: 100 }, { w: 900, h: 500 }, box)).toBeNull();
+  expect(keptIn(-30, 100, 500)).toBe(8);
+  expect(keptIn(450, 100, 500)).toBe(392);
+  expect(keptIn(200, 100, 500)).toBe(200);
+});
+
+test("an overlaid panel leaves the part beside it; with little left, controls stack", () => {
   const wide = { w: 1000, h: 600 };
-  const whole = { size: wide, covered: 0, seen: wide };
+  const whole = { area: wide, aside: false, tight: false };
   expect(freeStage(wide, false, true)).toEqual(whole);
   // Docked: the stage itself is already narrower.
   expect(freeStage(wide, true, false)).toEqual(whole);
-  const beside = { w: 1000 - PANEL_OVER, h: 600 };
   expect(freeStage(wide, true, true)).toEqual({
-    size: beside,
-    covered: PANEL_OVER,
-    seen: beside,
+    area: { w: 1000 - PANEL_OVER, h: 600 },
+    aside: true,
+    tight: false,
   });
-  // No room to step aside: the controls stay, and what is in sight is less.
-  const narrow = { w: 600, h: 500 };
-  expect(freeStage(narrow, true, true)).toEqual({
-    size: narrow,
-    covered: 0,
-    seen: { w: 600 - PANEL_OVER, h: 500 },
+  // However little is left, nothing is laid out under the panel.
+  expect(freeStage({ w: 600, h: 500 }, true, true)).toEqual({
+    area: { w: 600 - PANEL_OVER, h: 500 },
+    aside: true,
+    tight: true,
   });
 });
 

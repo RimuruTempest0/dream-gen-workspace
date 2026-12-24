@@ -47,6 +47,9 @@ const NOTHING: AssistState = {
   steps: 0,
 };
 
+/** The phases that wait for the person. */
+const NEEDS_PERSON: AssistState["phase"][] = ["ready", "asking", "paused"];
+
 function useSessionState(session: AssistSession | null) {
   const subscribe = useCallback(
     (changed: () => void) =>
@@ -113,6 +116,12 @@ export function AssistPanel({
 
   // Whether the line has speech is only known after a reading or a recognition.
   useEffect(() => refresh(), [state.busy, state.speechError, refresh]);
+  // A line that turns out to have none (or one chosen that has none) is not
+  // listened for: nothing more that is said goes to it.
+  const noSpeech = settings?.speech === "no";
+  useEffect(() => {
+    if (noSpeech && state.mic) void session?.setMic(false);
+  }, [session, noSpeech, state.mic]);
 
   // Opened by the person: the keyboard goes where the next thing is done.
   const ready = !!settings?.available && settings.consent;
@@ -188,8 +197,7 @@ export function AssistPanel({
     value: l.id,
     label: lineName(l.name),
   }));
-  const speakOff =
-    settings?.speech === "no" ? t("assist.composer.noSpeech") : "";
+  const speakOff = noSpeech ? t("assist.composer.noSpeech") : "";
   const micOff = speakOff || (session ? "" : t("assist.composer.connecting"));
   const setSpeak = (on: boolean) => {
     session?.setSpeak(on);
@@ -252,14 +260,17 @@ export function AssistPanel({
         <header className="assist-head">
           <h2>{t("assist.title")}</h2>
           {ready && (
-            <span
-              className="assist-phase"
-              data-phase={state.phase}
-              role="status"
-            >
+            <span className="assist-phase" data-phase={state.phase}>
               {t(`assist.phase.${state.phase}`)}
             </span>
           )}
+          {/* Read out only when it is the person's turn: a turn of many steps
+              would otherwise talk over its own words. */}
+          <span className="sr-only" role="status" data-assist-announce>
+            {ready && NEEDS_PERSON.includes(state.phase)
+              ? t(`assist.phase.${state.phase}`)
+              : ""}
+          </span>
           <div className="assist-head-actions">
             {session && (paused || canPause(state.phase, state.busy)) && (
               <button

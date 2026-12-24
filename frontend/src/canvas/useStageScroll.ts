@@ -72,6 +72,9 @@ export function useStageScroll(
         return;
       const s = el.getBoundingClientRect();
       const r = target.getBoundingClientRect();
+      // A panel lying over the stage (the assistant's) hides what is under it.
+      const over = document.querySelector(".assist-panel.is-over");
+      const right = over ? over.getBoundingClientRect().left : s.right;
       let bottom = s.bottom;
       for (const bar of el.querySelectorAll(BARS)) {
         const b = bar.getBoundingClientRect();
@@ -79,7 +82,7 @@ export function useStageScroll(
           bottom = Math.min(bottom, b.top);
       }
       pan(
-        by(r.left, r.right, s.left + EDGE, s.right - EDGE),
+        by(r.left, r.right, s.left + EDGE, right - EDGE),
         by(r.top, r.bottom, s.top + EDGE, bottom - EDGE),
       );
     };
