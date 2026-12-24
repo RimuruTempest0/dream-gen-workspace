@@ -67,7 +67,7 @@ export function GenDoc({
   );
   const reason = problem?.error || t("ui.action.failed");
   // A result that was paid for already is fetched again, not made again.
-  const free = problem?.state === "failed" ? problem.recover : undefined;
+  const free = problem?.state !== "paused" ? problem?.recover : undefined;
   const why = tone && (
     <>
       <p className="gen-reason">

@@ -294,6 +294,10 @@ export function GenerateCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['GenerateCanvasImage'](arg1, arg2);
 }
 
+export function GenerateCardImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GenerateCardImage'](arg1, arg2, arg3);
+}
+
 export function GenerateClips(arg1, arg2, arg3) {
   return window['go']['main']['App']['GenerateClips'](arg1, arg2, arg3);
 }
@@ -490,6 +494,10 @@ export function PlanCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['PlanCanvasImage'](arg1, arg2);
 }
 
+export function PlanCardImage(arg1, arg2) {
+  return window['go']['main']['App']['PlanCardImage'](arg1, arg2);
+}
+
 export function PlanClips(arg1, arg2) {
   return window['go']['main']['App']['PlanClips'](arg1, arg2);
 }
@@ -522,12 +530,20 @@ export function RecordOnboardingStart() {
   return window['go']['main']['App']['RecordOnboardingStart']();
 }
 
+export function RecoverCardImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RecoverCardImage'](arg1, arg2, arg3);
+}
+
 export function RefineAgentImage(arg1) {
   return window['go']['main']['App']['RefineAgentImage'](arg1);
 }
 
 export function RegenerateMCPToken() {
   return window['go']['main']['App']['RegenerateMCPToken']();
+}
+
+export function ReleaseCardImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ReleaseCardImage'](arg1, arg2, arg3);
 }
 
 export function RemoveMCPFolder(arg1) {

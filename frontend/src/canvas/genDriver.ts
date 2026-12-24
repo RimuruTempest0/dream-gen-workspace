@@ -44,10 +44,10 @@ export type GenRequestState = {
   /** Pictures of a "done" request that did not come (出图卡片). */
   missed?: number;
   /**
-   * The result of a "failed" request can still be had without paying again (a
-   * video that was made and whose download failed). The card offers this button
-   * instead of 重试, keeps the request when it is sent again, and calls
-   * `driver.recover`. Words in the interface language.
+   * A result of a "failed" or "unknown" request can still be had without paying
+   * again (a video or picture that was made and whose download failed). The card
+   * offers this button instead of 重试, keeps the request when it is sent again,
+   * and calls `driver.recover`. Words in the interface language.
    */
   recover?: { label: string; note: string };
 };
