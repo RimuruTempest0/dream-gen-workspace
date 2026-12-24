@@ -1,12 +1,16 @@
 package core
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,8 +18,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
+
+	"imageworkbench/internal/i18n"
 )
 
 // ---- a fake language model ---------------------------------------------------------
@@ -134,11 +141,24 @@ func assistCalls(t *testing.T, s *Service) []LLMCall {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	all, e := List[LLMCall](s.store, "llm_call")
+	// In the order they were saved: two of them can carry the same time.
+	rows, e := s.store.db.Query(`SELECT body FROM objects WHERE kind='llm_call' ORDER BY rowid`)
 	if e != nil {
 		t.Fatal(e)
 	}
-	slices.SortStableFunc(all, func(a, b LLMCall) int { return strings.Compare(a.At, b.At) })
+	defer rows.Close()
+	all := []LLMCall{}
+	for rows.Next() {
+		var body []byte
+		var call LLMCall
+		if e = rows.Scan(&body); e == nil {
+			e = json.Unmarshal(body, &call)
+		}
+		if e != nil {
+			t.Fatal(e)
+		}
+		all = append(all, call)
+	}
 	return all
 }
 
@@ -576,11 +596,103 @@ func TestAssistStepTimeLimits(t *testing.T) {
 	if _, e := s.AssistStep(stepInput(canvas, "hi")); e == nil || !strings.Contains(e.Error(), "没有开始回答") || fake.hits() != 1 {
 		t.Fatal(e, fake.hits())
 	}
+	// The monitor says it waited too long, not that the connection dropped.
+	timedOut := func(n int) {
+		t.Helper()
+		monitor, e := s.LLMMonitor(MonitorQuery{Days: 7})
+		if e != nil || len(monitor.Drops) != n {
+			t.Fatalf("%+v %v", monitor.Drops, e)
+		}
+		for _, d := range monitor.Drops {
+			if d.Reason != "等待超时" || !strings.HasPrefix(d.Detail, "timeout: ") {
+				t.Errorf("%+v", d)
+			}
+		}
+	}
+	timedOut(1)
 	// Once the reply has begun, only the whole step's limit applies.
 	started = true
 	assistStepTimeout = 600 * time.Millisecond
 	if _, e := s.AssistStep(stepInput(canvas, "hi")); e == nil || !strings.Contains(e.Error(), "还没回答完") || fake.hits() != 2 {
 		t.Fatal(e, fake.hits())
+	}
+	timedOut(2)
+}
+
+func TestAssistStepMayEndWithoutAWordAfterToolResults(t *testing.T) {
+	stop := `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`
+	fake := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		switch n {
+		case 0:
+			sseEvents(w, `{"type":"message_start","message":{"usage":{"input_tokens":3}}}`, stop, `{"type":"message_stop"}`)
+		case 1:
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"content":[],"stop_reason":"end_turn"}`)
+		case 2:
+			// Nothing said it was the end.
+			sseEvents(w, `{"type":"message_start","message":{"usage":{"input_tokens":3}}}`, `{"type":"message_stop"}`)
+		default:
+			sseSaying(w, "好")
+		}
+	})
+	s, _, canvas := assistService(t, fake.URL)
+	turns := []AssistTurn{
+		{Role: "user", Text: "整理一下"},
+		{Role: "assistant", Blocks: []map[string]any{{"type": "tool_use", "id": "a", "name": "arrange", "input": map[string]any{}}}},
+		{Role: "tool", Results: []AssistToolResult{{ID: "a", Content: `{"ok":true}`}}},
+	}
+	step := func(turns []AssistTurn) (AssistReply, error) {
+		return s.AssistStep(AssistStepInput{RequestID: NewID(), CanvasID: canvas, Turns: turns, Observation: `{"cards":[]}`})
+	}
+	var reply AssistReply
+	for _, kind := range []string{"stream", "JSON"} {
+		var e error
+		reply, e = step(turns)
+		if e != nil || reply.Blocks == nil || len(reply.Blocks) != 0 || reply.Calls == nil || len(reply.Calls) != 0 || reply.Text != "" || reply.StopReason != "end_turn" {
+			t.Fatalf("%s: %+v %v", kind, reply, e)
+		}
+	}
+	for _, call := range assistCalls(t, s) {
+		if call.Status != "completed" || call.Error != "" {
+			t.Fatalf("%+v", call)
+		}
+	}
+	if _, e := step(turns); e == nil || !strings.Contains(e.Error(), "没有给出任何内容") {
+		t.Fatal("a reply without a stop reason:", e)
+	}
+	// The empty reply stays in the history without breaking the next request.
+	if _, e := step(append(turns, AssistTurn{Role: "assistant", Blocks: reply.Blocks}, AssistTurn{Role: "user", Text: "谢谢"})); e != nil {
+		t.Fatal(e)
+	}
+	messages := fake.call(3).body["messages"].([]any)
+	if len(messages) != 3 {
+		t.Fatal(messages)
+	}
+	if last := contentBlocks(t, messages[2]); len(last) != 3 || last[0]["type"] != "tool_result" || last[1]["text"] != "谢谢" {
+		t.Fatal(last)
+	}
+}
+
+func TestAssistStepKeepsThinkingThatBeginsInTheStartEvent(t *testing.T) {
+	fake := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		sseEvents(w,
+			`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"先加","signature":"sig-"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"卡片"}}`,
+			`{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"nature"}}`,
+			`{"type":"content_block_stop","index":0}`,
+			`{"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":"只在开头","signature":"whole"}}`,
+			`{"type":"content_block_stop","index":1}`,
+			`{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`,
+			`{"type":"message_stop"}`)
+	})
+	s, _, canvas := assistService(t, fake.URL)
+	reply, e := s.AssistStep(stepInput(canvas, "hi"))
+	want := []map[string]any{
+		{"type": "thinking", "thinking": "先加卡片", "signature": "sig-nature"},
+		{"type": "thinking", "thinking": "只在开头", "signature": "whole"},
+	}
+	if e != nil || !reflect.DeepEqual(reply.Blocks, want) {
+		t.Fatalf("%#v %v", reply.Blocks, e)
 	}
 }
 
@@ -746,6 +858,148 @@ func TestAssistKeepsNothingOfTheConversation(t *testing.T) {
 		rows.Close()
 		if n == 0 {
 			t.Fatal("nothing was read:", query)
+		}
+	}
+}
+
+// A service that cannot be reached, or whose connection breaks: neither the
+// person nor the monitor, whose table can be exported, gets its address.
+func TestAssistNeverShowsTheServiceAddress(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	reset := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		conn, buffered, _ := w.(http.Hijacker).Hijack()
+		if r.URL.Path == "/v1/tools/tts" {
+			buffered.WriteString("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: 4000\r\n\r\nRIFF")
+			buffered.Flush()
+		}
+		_ = conn.(*net.TCPConn).SetLinger(0)
+		conn.Close()
+	})
+	for name, c := range map[string]struct {
+		base, step, speak string
+	}{
+		"refused": {gone.URL, "没有连上语言模型服务：对方拒绝了连接", "没有连上语音服务，没有发出：对方拒绝了连接"},
+		"reset":   {reset.URL, "没有连上语言模型服务：", "声音没有完整传回来"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, canvas := assistService(t, c.base)
+			_, port, e := net.SplitHostPort(strings.TrimPrefix(c.base, "http://"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			private := []string{"127.0.0.1", port, "/anthropic", "/v1/tools", "http://"}
+			check := func(where, text string) {
+				t.Helper()
+				for _, p := range private {
+					if strings.Contains(text, p) {
+						t.Errorf("%s shows %q: %s", where, p, text)
+					}
+				}
+			}
+			_, e = s.AssistStep(stepInput(canvas, "hi"))
+			if e == nil || !strings.HasPrefix(e.Error(), c.step) {
+				t.Fatal(e)
+			}
+			check("the step", e.Error())
+			_, e = s.AssistSpeak(NewID(), "你好", "")
+			if e == nil || !strings.HasPrefix(e.Error(), c.speak) {
+				t.Fatal(e)
+			}
+			check("the reading", e.Error())
+			_, e = s.AssistTranscribe(NewID(), base64.StdEncoding.EncodeToString(testWAV(16000, 1, 1600)))
+			if e == nil {
+				t.Fatal("no error")
+			}
+			check("the recognition", e.Error())
+			// The audio card gets the same typed error.
+			s.mu.Lock()
+			line, key, e := s.speechLineLocked()
+			s.mu.Unlock()
+			if e != nil {
+				t.Fatal(e)
+			}
+			_, e = speechSynthesize(context.Background(), llmHTTPClient(), line, key, "你好", "")
+			var se *speechError
+			if !errors.As(e, &se) {
+				t.Fatal(e)
+			}
+			check("the error", e.Error())
+			check("its detail", se.Detail)
+
+			calls := assistCalls(t, s)
+			if len(calls) < 3 {
+				t.Fatalf("%+v", calls)
+			}
+			for _, call := range calls {
+				if call.Error == "" || call.Status != "dropped" {
+					t.Errorf("%+v", call)
+				}
+				check("a monitor row", call.Error+call.Stage)
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			rows, e := s.store.db.Query(`SELECT body FROM objects WHERE kind='llm_call' UNION ALL SELECT message FROM app_logs`)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var text string
+				if e = rows.Scan(&text); e != nil {
+					t.Fatal(e)
+				}
+				for _, p := range []string{"127.0.0.1", ":" + port, "/anthropic", "/v1/tools"} {
+					if strings.Contains(text, p) {
+						t.Error("kept:", text)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestNetFailuresAreNamedWithoutTheAddress(t *testing.T) {
+	remote := Connection{BaseURL: "https://relay.example.com/anthropic"}
+	local := Connection{BaseURL: "http://127.0.0.1:8080/v1"}
+	dialled := &net.TCPAddr{IP: net.IPv4(203, 0, 113, 7), Port: 443}
+	proxy := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7890}
+	sent := func(e error) error {
+		return &url.Error{Op: "Post", URL: "https://relay.example.com/anthropic/messages", Err: e}
+	}
+	socket := func(op string, to *net.TCPAddr, errno syscall.Errno) error {
+		out := &net.OpError{Op: op, Net: "tcp", Addr: to, Err: os.NewSyscallError(op, errno)}
+		if op != "dial" {
+			out.Source = proxy
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		line   Connection
+		e      error
+		record string
+		reason string
+	}{
+		"refused":       {remote, sent(socket("dial", dialled, 10061)), "connection refused", "连接中断"},
+		"reset":         {remote, sent(socket("read", dialled, 10054)), "connection reset", "连接被重置"},
+		"local proxy":   {remote, sent(socket("read", proxy, 10054)), "local proxy: connection reset", "本机代理断开连接"},
+		"local service": {local, sent(socket("read", proxy, 10054)), "connection reset", "连接被重置"},
+		"proxy":         {remote, sent(&net.OpError{Op: "proxyconnect", Net: "tcp", Err: socket("dial", proxy, 10061)}), "system proxy failed", "连接中断"},
+		"bad proxy":     {remote, &url.Error{Op: "proxy", URL: "[system proxy]", Err: errProxyAddress}, "system proxy failed", "连接中断"},
+		"no such name":  {remote, sent(&net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: "no such host", Name: "relay.example.com", IsNotFound: true}}), "host name not found", "连接中断"},
+		"timed out":     {remote, sent(context.DeadlineExceeded), "connection timeout", "等待超时"},
+		"no answer":     {remote, sent(io.EOF), "connection closed early (EOF)", "回复途中连接被关闭"},
+		"certificate":   {remote, sent(errors.New("tls: failed to verify certificate: x509: certificate is valid for a.example.com, not relay.example.com")), "TLS connection failed", "连接中断"},
+		"stopped":       {remote, sent(context.Canceled), "canceled", "连接中断"},
+		"unknown":       {remote, sent(errors.New("something at relay.example.com")), "connection failed", "连接中断"},
+	} {
+		record := netRecord(c.line, c.e)
+		if record != c.record || dropReason("zh-CN", record) != c.reason {
+			t.Error(name, record, dropReason("zh-CN", record))
+		}
+		text := i18n.T("zh-CN", netFailureOf(c.e).text)
+		if strings.Contains(text, "example") || strings.Contains(text, "assist.net") || text == "" {
+			t.Error(name, text)
 		}
 	}
 }

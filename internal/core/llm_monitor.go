@@ -237,7 +237,7 @@ func dropReason(lang, e string) string {
 	low := strings.ToLower(e)
 	key := "monitor.drop.other"
 	switch {
-	case localPeer.MatchString(e):
+	case localPeer.MatchString(e) || strings.HasPrefix(low, "local proxy:"):
 		key = "monitor.drop.localProxy"
 	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline"):
 		key = "monitor.drop.timeout"

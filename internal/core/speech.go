@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -89,9 +90,9 @@ type speechError struct {
 	Stage speechStage
 	// Status is the HTTP status when the service answered with one.
 	Status int
-	// Detail is what the service said, with the key hidden; "" when it said
-	// nothing. It may repeat what was sent, so it goes to the person only, never
-	// to a log or a monitor row.
+	// Detail is what the service said, with the key hidden, or why it could not
+	// be reached; "" when there is neither. The service's words may repeat what
+	// was sent, so it goes to the person only, never to a log or a monitor row.
 	Detail string
 	cause  error
 }
@@ -101,10 +102,14 @@ func (e *speechError) Error() string {
 	if e.Status != 0 && e.Status != 200 {
 		return fmt.Sprintf("speech: %s (HTTP %d)", stage, e.Status)
 	}
-	if e.cause != nil {
+	switch {
+	case e.cause == nil:
+		return "speech: " + stage
+	case errors.Is(e.cause, errSpeechInput) || errors.Is(e.cause, errSpeechAudio) || errors.Is(e.cause, errSpeechTooLong) || errors.Is(e.cause, errSpeechTooLarge) || errors.Is(e.cause, errSpeechReply):
 		return "speech: " + stage + ": " + e.cause.Error()
 	}
-	return "speech: " + stage
+	// A network error's own words hold the service's address.
+	return "speech: " + stage + ": " + netFailureOf(e.cause).record
 }
 
 func (e *speechError) Unwrap() error { return e.cause }
@@ -212,13 +217,17 @@ func speechPost(ctx context.Context, client *http.Client, c Connection, key, pat
 	if e != nil {
 		return nil, e
 	}
-	// Whether the whole request left decides what a failure may have cost.
-	sent := false
-	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteRequest: func(i httptrace.WroteRequestInfo) {
-		if i.Err == nil {
-			sent = true
-		}
-	}})
+	// How far the request got decides what a failure may have cost. The hooks run
+	// on the transport's own goroutines, also after Do has returned.
+	var headers, whole atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() { headers.Store(true) },
+		WroteRequest: func(i httptrace.WroteRequestInfo) {
+			if i.Err == nil {
+				whole.Store(true)
+			}
+		},
+	})
 	r, e := http.NewRequestWithContext(traced, "POST", origin+path, bytes.NewReader(body))
 	if e != nil {
 		return nil, &speechError{Stage: speechUnsent, cause: e}
@@ -228,10 +237,12 @@ func speechPost(ctx context.Context, client *http.Client, c Connection, key, pat
 	resp, e := client.Do(r)
 	if e != nil {
 		stage := speechUnsent
-		if sent {
+		// Stopped or out of time once the request was on its way: there is no
+		// telling how much of it arrived.
+		if whole.Load() || (headers.Load() && ctx.Err() != nil) {
 			stage = speechCut
 		}
-		return nil, &speechError{Stage: stage, Detail: redactIn(i18n.FromContext(ctx), e.Error(), key), cause: e}
+		return nil, &speechError{Stage: stage, Detail: i18n.T(i18n.FromContext(ctx), netFailureOf(e).text), cause: e}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -445,15 +456,14 @@ func (s *Service) speechDone(kind string, c Connection, started time.Time, e err
 		if se != nil {
 			call.HTTPStatus = se.Status
 			// The service's own words are left out: they may repeat what was sent.
-			// What is kept is the connection's error, or the status.
+			// What is kept is what went wrong with the connection, or the status.
 			switch {
 			case se.Stage == speechRefused:
 				call.Error = fmt.Sprintf("HTTP %d", se.Status)
+			case errors.Is(se, errSpeechReply):
+				call.Error = errSpeechReply.Error()
 			case se.cause != nil:
-				call.Error = s.redact(se.cause.Error(), "")
-				if !errors.Is(se, errSpeechReply) {
-					call.Status = "dropped"
-				}
+				call.Status, call.Error = "dropped", netRecord(c, se.cause)
 			}
 		}
 	}

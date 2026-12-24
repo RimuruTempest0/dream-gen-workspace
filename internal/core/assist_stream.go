@@ -111,8 +111,17 @@ func (b *assistBuild) frame(frame []byte) error {
 		text, _ := v.ContentBlock["text"].(string)
 		delete(v.ContentBlock, "text")
 		block := b.open(v.Index, v.ContentBlock)
-		if v.ContentBlock["type"] == "text" {
+		switch v.ContentBlock["type"] {
+		case "text":
 			return b.text(block, text)
+		case "thinking":
+			// The same for thinking and its signature, which go back as signed.
+			thinking, _ := v.ContentBlock["thinking"].(string)
+			if e := b.add(&block.thinking, thinking); e != nil {
+				return e
+			}
+			signature, _ := v.ContentBlock["signature"].(string)
+			return b.add(&block.signature, signature)
 		}
 	case "content_block_delta":
 		block := b.byAt[v.Index]

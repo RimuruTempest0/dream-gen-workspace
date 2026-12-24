@@ -215,6 +215,26 @@ func TestSpeechFailuresSayWhetherAnythingMayBeCharged(t *testing.T) {
 	}
 }
 
+// Stopped while the request is still on its way out: the service may have it,
+// so it is not "nothing was sent".
+func TestSpeechStoppedWhileSendingMayBeCharged(t *testing.T) {
+	arrived := make(chan struct{}, 1)
+	release := make(chan struct{})
+	c, _ := speechServer(t, func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		<-release // the body is not read, so it cannot all be written
+	})
+	t.Cleanup(func() { close(release) })
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go func() { <-arrived; stop() }()
+	_, e := speechPost(ctx, llmHTTPClient(), c, "k", "/v1/tools/asr", "application/octet-stream", make([]byte, 64<<20), 1<<10)
+	var se *speechError
+	if !errors.As(e, &se) || se.Stage != speechCut || !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+}
+
 func TestSpeechRecognize(t *testing.T) {
 	reply := `{"request_id":"r1","text":"  上海天气怎么样？\n","duration_ms":3200}`
 	wav := testWAV(16000, 1, 16000)

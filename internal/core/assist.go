@@ -791,6 +791,8 @@ type assistRun struct {
 	requestID string
 	sink      func(AssistDelta)
 	client    *http.Client
+	// afterTools: the step follows tool results, not words of the person.
+	afterTools bool
 }
 
 // AssistStep sends the conversation and the canvas state to the language model
@@ -818,7 +820,7 @@ func (s *Service) AssistStep(in AssistStepInput) (AssistReply, error) {
 		s.mu.Unlock()
 		return AssistReply{}, e
 	}
-	run := assistRun{line: line, requestID: in.RequestID, sink: s.assist.sink, client: s.assistClientLocked()}
+	run := assistRun{line: line, requestID: in.RequestID, sink: s.assist.sink, client: s.assistClientLocked(), afterTools: in.Turns[len(in.Turns)-1].Role == "tool"}
 	lineKey := line.c.ID + "|" + line.c.BaseURL + "|" + line.c.Model
 	thinkingOff := !s.assist.noThinking[lineKey]
 	lang := s.Language()
@@ -886,9 +888,18 @@ func (s *Service) assistCtxText(ctx context.Context) string {
 	return s.msg("assist.err.timeout", "seconds", int(assistStepTimeout.Seconds()))
 }
 
+// assistLimitRecord is the monitor's wording for a step that ran out of time.
+func assistLimitRecord(ctx context.Context) string {
+	if errors.Is(context.Cause(ctx), errAssistSilent) {
+		return fmt.Sprintf("timeout: no answer within %d s", int(assistFirstByteTimeout.Seconds()))
+	}
+	return fmt.Sprintf("timeout: not finished within %d s", int(assistStepTimeout.Seconds()))
+}
+
 // assistAsk is one attempt of a step, recorded for the model monitor. The
-// record holds the status and the connection's error, never what the service
-// wrote, which may repeat the conversation.
+// record holds the status and, in fixed words, what went wrong with the
+// connection: never the service's address, nor what it wrote, which may repeat
+// the conversation.
 func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]any, retry bool) (AssistReply, *assistFailure) {
 	c, key := run.line.c, run.line.key
 	actx, cancel := context.WithCancelCause(ctx)
@@ -909,8 +920,10 @@ func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]
 			f = assistFailure{text: s.msg("assist.canceled")}
 		} else {
 			if actx.Err() != nil {
-				status, record = "dropped", s.assistCtxText(actx)
-				f = assistFailure{text: record}
+				// The monitor reads "timeout" in any language; the person gets the
+				// sentence in theirs.
+				status, record = "dropped", assistLimitRecord(actx)
+				f = assistFailure{text: s.assistCtxText(actx)}
 			}
 			call.Status, call.Error = status, record
 		}
@@ -920,8 +933,7 @@ func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]
 
 	resp, e := messagesRequest(actx, run.client, c, key, body)
 	if e != nil {
-		reason := s.redact(e.Error(), key)
-		return failed("dropped", reason, assistFailure{text: s.msg("assist.err.connect", "error", reason), noAnswer: true})
+		return failed("dropped", netRecord(c, e), assistFailure{text: s.msg("assist.err.connect", "error", s.msg(netFailureOf(e).text)), noAnswer: true})
 	}
 	defer resp.Body.Close()
 	call.HTTPStatus = resp.StatusCode
@@ -970,7 +982,10 @@ func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]
 	}
 	reply := build.reply()
 	reply.InputTokens, reply.OutputTokens = call.InputTokens, call.OutputTokens
-	if len(reply.Blocks) == 0 && reply.StopReason != "max_tokens" {
+	// After tool results a model may end its turn without a word (it said
+	// end_turn itself): the task is done, not failed.
+	done := run.afterTools && build.stop == "end_turn"
+	if len(reply.Blocks) == 0 && reply.StopReason != "max_tokens" && !done {
 		return failed("error", s.msg("assist.err.empty"), assistFailure{text: s.msg("assist.err.empty")})
 	}
 	call.Status = "completed"

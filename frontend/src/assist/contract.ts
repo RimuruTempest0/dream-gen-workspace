@@ -69,6 +69,8 @@ export type AssistStepInput = {
 };
 
 export type AssistReply = {
+  /** Empty (with no text and no calls) when the model ends its turn without a
+   * word after tool results: the turn is finished, not failed. */
   blocks: unknown[];
   /** The text blocks joined: what the assistant says. */
   text: string;
@@ -107,6 +109,9 @@ export type AssistSound = {
 
 /** The Go side as the session sees it. */
 export interface AssistBackend {
+  /** One request to the language model. When no HTTP answer arrives, the Go
+   * side already sends it once more by itself (the one automatic retry of a
+   * step), so the session never retries a failed step on its own. */
   step(
     input: AssistStepInput,
     onDelta: (text: string) => void,
