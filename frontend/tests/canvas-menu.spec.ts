@@ -60,6 +60,9 @@ const dialog = () => page.getByRole("dialog");
 
 const ADD = [
   "添加文字稿",
+  "图片生成",
+  "视频生成",
+  "音频生成",
   "从作品添加",
   "导入本机图片",
   "生成图片",

@@ -237,11 +237,15 @@ test("drag to a card: the takers are marked, the whole card takes it, one undo",
   await shot("light-drag-target.png");
   const other = await middle(card("i2"));
   await page.mouse.move(other.x, other.y, { steps: 4 });
-  await expect(tail()).toHaveText("图片只能连到文字稿或镜头");
+  await expect(tail()).toHaveText(
+    "图片只能连到文字稿、镜头、出图卡片或视频卡片",
+  );
   await shot("light-drag-not-target.png");
   // Let go there: the reason, and nothing changes.
   await page.mouse.up();
-  await expect(notice()).toContainText("图片只能连到文字稿或镜头");
+  await expect(notice()).toContainText(
+    "图片只能连到文字稿、镜头、出图卡片或视频卡片",
+  );
   await expect(page.locator(".canvas-connect-line")).toHaveCount(0);
   expect(await links()).toEqual([]);
 
@@ -327,7 +331,7 @@ test("let go on blank: only what can follow, made linked, as one undo step", asy
   );
   await shot("light-drag-blank.png");
   await page.mouse.up();
-  await expect(items()).toHaveText(["添加文字稿"]);
+  await expect(items()).toHaveText(["添加文字稿", "图片生成", "视频生成"]);
   await expect(items().first()).toBeFocused();
   // The line waits with the menu.
   await expect(page.locator(".canvas-connect-line")).toHaveCount(1);
@@ -481,7 +485,7 @@ test("the keyboard: Tab to the handle, Enter for a linked card; a press does the
 
   await card("i1").hover();
   await handle("i1").click();
-  await expect(items()).toHaveText(["添加文字稿"]);
+  await expect(items()).toHaveText(["添加文字稿", "图片生成", "视频生成"]);
   await page.keyboard.press("Enter");
   const made = await links();
   expect(made).toHaveLength(1);
@@ -576,7 +580,7 @@ test("beside a neighbour the handle moves inside; with no room there, the keyboa
   await page.keyboard.press("Tab");
   await expect(handle("i1")).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
-  await expect(items()).toHaveText(["添加文字稿"]);
+  await expect(items()).toHaveText(["添加文字稿", "图片生成", "视频生成"]);
 });
 
 test("Tab to a handle or a button past the window edge: the view moves, the stage does not scroll", async () => {
