@@ -201,6 +201,7 @@ var (
 // mcpScrubber hides keys, the token and the addresses of the services.
 type mcpScrubber struct {
 	secrets []string
+	short   []string         // saved keys so short that they are also ordinary words
 	hosts   []*regexp.Regexp // in any case: addresses are saved as they were typed
 	lang    string
 }
@@ -214,9 +215,14 @@ func (s *Service) mcpScrubberLocked(addresses ...string) mcpScrubber {
 func newMCPScrubber(st *Store, lang string, addresses ...string) mcpScrubber {
 	c := mcpScrubber{lang: lang}
 	for _, v := range st.savedSecrets() {
-		// Anything shorter is no key, and hiding it would garble every answer.
-		if len(v) > 3 {
+		// Anything shorter is no key, and hiding it would garble every answer. A
+		// short one ("test") is also part of paths and prompts: it is hidden only in
+		// error text, the only place where a service can quote it.
+		switch {
+		case len(v) >= 8:
 			c.secrets = append(c.secrets, v)
+		case len(v) > 3:
+			c.short = append(c.short, v)
 		}
 	}
 	hosts := []string{}
@@ -267,7 +273,11 @@ func (c mcpScrubber) known(text string) string {
 // looked-up host and IP address goes.
 func (c mcpScrubber) message(text string) string {
 	hidden := i18n.T(c.lang, "log.addressHidden")
-	text = mcpAnyURL.ReplaceAllString(c.known(text), hidden)
+	text = c.known(text)
+	for _, v := range c.short {
+		text = strings.ReplaceAll(text, v, i18n.T(c.lang, "log.hidden"))
+	}
+	text = mcpAnyURL.ReplaceAllString(text, hidden)
 	text = mcpLookupHost.ReplaceAllString(text, "${1}"+hidden)
 	text = mcpCertHosts.ReplaceAllString(text, "${1}"+hidden)
 	text = mcpAddress.ReplaceAllString(text, hidden)

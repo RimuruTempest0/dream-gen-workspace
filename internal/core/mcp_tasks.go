@@ -108,10 +108,12 @@ type mcpBatchView struct {
 }
 
 type mcpCancelled struct {
-	Canceled int    `json:"canceled"`
-	Aborted  int    `json:"aborted"`
-	TooLate  int    `json:"tooLate"`
-	Note     string `json:"note"`
+	Canceled int `json:"canceled"`
+	Aborted  int `json:"aborted"`
+	TooLate  int `json:"tooLate"`
+	// AlreadyEnded had failed or been canceled before: nothing was left to stop.
+	AlreadyEnded int    `json:"alreadyEnded"`
+	Note         string `json:"note"`
 }
 
 // mcpAttemptRef names the newest attempt of an image in the details of an error.
@@ -179,7 +181,7 @@ func mcpTaskTools() []mcpTool {
 		{
 			name:        "cancel_batch",
 			destructive: true,
-			description: "取消一批里还没完成的图片。没发出的直接取消；正在生成的中止等待，但图片模型仍可能生成并收费；已经返回结果的取消不了",
+			description: "取消一批里还没完成的图片。没发出的直接取消；正在生成的中止等待，但图片模型仍可能生成并收费；已经返回结果的取消不了（tooLate），之前就失败或已取消的计入 alreadyEnded",
 			run:         runMCPCancelBatch,
 			schema:      toolSchema(map[string]any{"batchID": text("要取消的批次号")}, "batchID"),
 		},
@@ -908,7 +910,10 @@ func runMCPCancelBatch(_ context.Context, s *Service, args json.RawMessage) (mcp
 		if len(chain) == 0 {
 			continue
 		}
-		switch sent, ok := stopped[chain[len(chain)-1].ID]; {
+		newest := chain[len(chain)-1]
+		switch sent, ok := stopped[newest.ID]; {
+		case !ok && (newest.Status == "failed" || newest.Status == "canceled"):
+			out.AlreadyEnded++
 		case !ok:
 			out.TooLate++
 		case sent:
@@ -916,7 +921,7 @@ func runMCPCancelBatch(_ context.Context, s *Service, args json.RawMessage) (mcp
 		default:
 			out.Canceled++
 		}
-		if _, ok := stopped[chain[len(chain)-1].ID]; ok && mcpMayBeCharged(chain[:len(chain)-1]) {
+		if _, ok := stopped[newest.ID]; ok && mcpMayBeCharged(chain[:len(chain)-1]) {
 			earlier++
 		}
 	}

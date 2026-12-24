@@ -693,7 +693,7 @@ func TestMCPCancelBatch(t *testing.T) {
 		}
 	}
 	close(relay.hold)
-	if out = mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID}); out.Canceled != 0 || out.Aborted != 0 || out.TooLate != 3 {
+	if out = mcpTaskOK[mcpCancelled](t, s, "cancel_batch", map[string]any{"batchID": g.BatchID}); out.Canceled != 0 || out.Aborted != 0 || out.TooLate != 0 || out.AlreadyEnded != 3 {
 		t.Fatalf("%+v", out)
 	}
 	// The two that were never sent no longer count.

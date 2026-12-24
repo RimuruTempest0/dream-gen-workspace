@@ -163,3 +163,23 @@ func TestRealPathFollowsJunctions(t *testing.T) {
 		}
 	}
 }
+
+// A short key is also an ordinary word: paths and prompts keep it, error text does not.
+func TestMCPScrubberLeavesShortKeysInPaths(t *testing.T) {
+	s := newMCPService(t)
+	for name, key := range map[string]string{"A": "sk-long-enough", "B": "test"} {
+		if _, e := s.SaveConnection(ConnectionInput{Name: name, BaseURL: "https://relay.example.com/v1", Model: "m", Key: key}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	c := s.mcpScrubberLocked()
+	if path := `D:\games\test\hero.png`; c.known(path) != path {
+		t.Fatal(c.known(path))
+	}
+	if got := c.known("sk-long-enough"); strings.Contains(got, "sk-long") {
+		t.Fatal(got)
+	}
+	if got := c.message("invalid key test"); strings.Contains(got, "test") {
+		t.Fatal(got)
+	}
+}
