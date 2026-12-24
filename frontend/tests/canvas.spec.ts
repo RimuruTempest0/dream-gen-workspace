@@ -304,6 +304,7 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
     "生成图片",
     "新建分组",
     "生成设置",
+    "AI 协作",
   ]);
   await expect(toolbar().locator(".canvas-toolbar-sep")).toHaveCount(2);
   const pickBtn = toolbar().getByRole("button", { name: "从作品添加" });
