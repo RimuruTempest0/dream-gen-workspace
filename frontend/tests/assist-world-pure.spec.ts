@@ -587,7 +587,8 @@ test("point_at always brings the cards into view, rings them and says the note",
     cards: ["i", "j"],
   });
   expect(h.named("reveal")).toHaveLength(1);
-  expect(h.p.moves[0].intent).toBe("these two");
+  // The note is said once, on the ring.
+  expect(h.p.moves[0].intent).toBe("assistWorld.intent.point");
   expect(h.p.rings.at(-1)).toMatchObject({ width: 500, label: "these two" });
   expect(h.steps()).toBe(0);
 });

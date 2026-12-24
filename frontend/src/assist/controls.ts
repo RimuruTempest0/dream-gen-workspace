@@ -158,10 +158,11 @@ const TRIGGERS =
 
 /** The lists and menus that something in `scope` has open. */
 export function openPopups(scope: HTMLElement): HTMLElement[] {
-  const trigger = [...scope.querySelectorAll(TRIGGERS)].find(
+  const triggers = [...scope.querySelectorAll(TRIGGERS)].filter(
     (el) => !el.closest(MARKS.ui),
   );
-  if (!trigger) return [];
+  // (A list the person opened on something only they may choose stays theirs.)
+  if (!triggers.length || triggers.some(isPersonControl)) return [];
   return [...document.querySelectorAll<HTMLElement>(POPUPS)].filter(
     (popup) =>
       !popup.closest(MARKS.ui) &&

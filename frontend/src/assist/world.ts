@@ -568,8 +568,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (!present.length)
       return fail("the card is no longer on the canvas", label);
     const rect = onScreen(boundsOf(present)!);
-    const words = note || t("assistWorld.intent.point");
-    await glideToRect(op, rect, words);
+    // The note is on the ring, which stays for a while: once is enough.
+    await glideToRect(op, rect, t("assistWorld.intent.point"));
     const late = stopped(op, "the cards were brought into view", label);
     if (late) return late;
     pointer()?.act("point");

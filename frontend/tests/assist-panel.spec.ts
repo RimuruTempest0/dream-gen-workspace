@@ -403,13 +403,17 @@ test("the welcome's three ideas fill the box and send nothing", async () => {
   ]);
 });
 
-test("with no conversation mounted yet, sending says so and keeps the words", async () => {
+test("with no stand-in the real conversation is mounted: what is sent is shown, and a service that fails is said", async () => {
   await open({ fake: false });
+  await expect(button("麦克风")).not.toHaveAttribute("aria-disabled", "true");
   await box().fill("帮我整理一下");
   await page.keyboard.press("Enter");
-  await expect(panel()).toContainText("助手还在接入中，暂时不能回应。");
-  await expect(box()).toHaveValue("帮我整理一下");
-  await expect(button("麦克风")).toHaveAttribute("aria-disabled", "true");
+  // (This spec's service answers 404 to everything.)
+  const list = panel().getByRole("log");
+  await expect(list.locator(".assist-user")).toContainText("帮我整理一下");
+  await expect(list.locator(".assist-note.is-error")).toHaveCount(1);
+  await expect(box()).toHaveValue("");
+  await expect(phase()).toHaveText("等待指令");
 });
 
 test("Enter sends, Shift+Enter breaks the line, an input method keeps its Enter, 2000 at most", async () => {

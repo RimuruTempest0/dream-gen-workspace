@@ -194,6 +194,9 @@ function makePage(deps: () => AssistBridgeDeps) {
   let held = false;
   const acts: PersonAct[] = [];
   let seen = deps().hist.current;
+  // The field the person last pressed or typed in, and when.
+  let theirField: Element | null = null;
+  let theirFieldAt = 0;
   /** What the person chose in a confirmation. */
   const verdicts = new WeakMap<Element, "confirmed" | "declined">();
 
@@ -247,10 +250,16 @@ function makePage(deps: () => AssistBridgeDeps) {
     const touch = () => {
       touched = Date.now();
     };
+    const inField = (target: EventTarget | null) => {
+      if (!typing(target) || inUI(target)) return;
+      theirField = target as Element;
+      theirFieldAt = Date.now();
+    };
     const down = (e: PointerEvent) => {
       if (!e.isTrusted || inUI(e.target)) return;
       held = true;
       touch();
+      inField(e.target);
       if (e.target instanceof Element) press(e.target);
     };
     const up = () => {
@@ -261,16 +270,25 @@ function makePage(deps: () => AssistBridgeDeps) {
     const other = (e: Event) => {
       if (e.isTrusted && !inUI(e.target)) touch();
     };
+    // (What an input method composes arrives as input events.)
+    const input = (e: Event) => {
+      if (!e.isTrusted || inUI(e.target)) return;
+      touch();
+      inField(e.target);
+    };
     const key = (e: KeyboardEvent) => {
-      if (!e.isTrusted || e.isComposing) return;
-      // Escape anywhere, the panel too (its keys stop there): "stop".
-      if (e.key === "Escape") {
+      if (!e.isTrusted) return;
+      // Escape anywhere, the panel too (its keys stop there): "stop". Not the
+      // one that only drops what an input method was composing.
+      if (e.key === "Escape" && !e.isComposing) {
         const wrap = topDialog();
         if (!inUI(e.target) && wrap?.querySelector(".ant-modal-confirm"))
           verdict(wrap, "declined");
         tell({ kind: "escape" });
       }
-      if (!inUI(e.target)) touch();
+      if (inUI(e.target)) return;
+      touch();
+      inField(e.target);
     };
     const click = (e: MouseEvent) => {
       if (!e.isTrusted || inUI(e.target) || !(e.target instanceof Element))
@@ -293,6 +311,7 @@ function makePage(deps: () => AssistBridgeDeps) {
       ["pointerup", up],
       ["pointercancel", up],
       ["keydown", key],
+      ["input", input],
       ["click", click],
       ["wheel", other],
       ["paste", other],
@@ -308,15 +327,12 @@ function makePage(deps: () => AssistBridgeDeps) {
     };
   }
 
-  /** The person has the keyboard in a field of the canvas or its windows. */
-  const theyType = () => {
-    const at = document.activeElement;
-    return (
-      typing(at) &&
-      !at!.closest("[data-assist-ui]") &&
-      Date.now() - touched < TYPING_MS
-    );
-  };
+  /** The person is typing in a field of the canvas or its windows: one they
+   * went to themselves (not one a window focused as it opened), lately. */
+  const theyType = () =>
+    document.activeElement === theirField &&
+    typing(theirField) &&
+    Date.now() - theirFieldAt < TYPING_MS;
 
   // ---- reads -----------------------------------------------------------------
 
@@ -642,7 +658,9 @@ function makePage(deps: () => AssistBridgeDeps) {
     const el = usable(id);
     if (!(el instanceof HTMLElement)) return el;
     if (!isFillable(el)) return no(t("assistWorld.why.notField"));
-    if (el === document.activeElement) return no(t("assistWorld.why.typing"));
+    // A field the person is in (not one a window merely focused as it opened).
+    if (el === document.activeElement && el === theirField)
+      return no(t("assistWorld.why.typing"));
     const value = el.maxLength > 0 ? text.slice(0, el.maxLength) : text;
     const proto =
       el instanceof HTMLTextAreaElement
