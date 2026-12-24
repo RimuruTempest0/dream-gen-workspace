@@ -66,7 +66,12 @@ type Run = {
   stepID: string;
   /** The item of the reply that is arriving. */
   streamID: string;
+  count: Count;
 };
+
+/** What the limits of one message count. A turn that goes on by itself after a
+ * noise keeps it; only a new message or the person's 继续 starts again. */
+type Count = { steps: number; seen: Map<string, number> };
 
 type Answer =
   | { kind: "answered"; text: string }
@@ -80,7 +85,15 @@ type Pending = {
   settle(answer: Answer): void;
 };
 
-type Utterance = { done: boolean; text: string; failed: string };
+type Utterance = {
+  /** The request id of its recognition; cancel() takes it. */
+  id: string;
+  /** The question that was open when the person began to say it. */
+  about: string | undefined;
+  done: boolean;
+  text: string;
+  failed: string;
+};
 
 type Question = Extract<AssistItem, { kind: "question" }>;
 
@@ -167,6 +180,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let held = false;
   let pending: Pending | null = null;
   let steps = 0;
+  let count: Count = { steps: 0, seen: new Map() };
 
   let mic = false;
   let micRun = 0;
@@ -175,6 +189,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   // A new one when what was said before no longer counts.
   let voiceEpoch = 0;
   let speakingEpoch = 0;
+  let speakingAbout: string | undefined;
   let utterances: Utterance[] = [];
   let speakChoice: boolean | undefined;
   let speechError = "";
@@ -317,9 +332,12 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       });
   }
 
-  /** text: the person's new message; null goes on with the history as it is. */
-  function start(text: string | null) {
+  /** text: the person's new message; null goes on with the history as it is.
+   * byItself: nobody asked for it, so the limits go on counting. */
+  function start(text: string | null, byItself = false) {
+    if (!byItself) count = { steps: 0, seen: new Map() };
     const turn: Run = {
+      count,
       abort: new AbortController(),
       why: "end",
       phase: "thinking",
@@ -328,7 +346,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     };
     run = turn;
     paused = held = false;
-    steps = 0;
+    steps = count.steps;
     speechError = "";
     speech.begin();
     const before = last;
@@ -352,19 +370,18 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     if (born !== generation) return;
     if (text !== null) history.push({ role: "user", text });
     const signal = turn.abort.signal;
-    const seen = new Map<string, number>();
-    let taken = 0;
+    const { count } = turn;
     while (!signal.aborted) {
       const newest = history[history.length - 1];
       if (!newest || newest.role === "assistant") break;
-      if (taken >= ASSIST_LIMITS.steps) {
+      if (count.steps >= ASSIST_LIMITS.steps) {
         run = null;
         paused = true;
         note(t("assistSession.note.maxSteps"));
         return;
       }
       history = trimTurns(history);
-      steps = ++taken;
+      steps = ++count.steps;
       turn.phase = "thinking";
       emit();
       const reply = await step(turn);
@@ -396,10 +413,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         const result = await runCall(turn, call, born);
         if (born !== generation) return;
         results.push(result);
-        if (signal.aborted) continue;
+        // Waiting for a generation and pointing change nothing by their nature;
+        // the limit of steps still bounds them.
+        if (signal.aborted || call.name === "wait" || call.name === "point_at")
+          continue;
         const key = `${call.name} ${sameForm(call.input)} ${result.content} ${world.signature()}`;
-        const times = (seen.get(key) ?? 0) + 1;
-        seen.set(key, times);
+        const times = (count.seen.get(key) ?? 0) + 1;
+        count.seen.set(key, times);
         repeated = times >= ASSIST_LIMITS.repeats;
       }
       history.push({ role: "tool", results });
@@ -631,14 +651,21 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   // ---- what the person does ---------------------------------------------------
 
+  /** What is being said or written down no longer counts: its recognition is
+   * stopped, so that nothing more of it is sent or billed. */
   function dropVoice() {
     voiceEpoch++;
+    for (const u of utterances) if (!u.done) backend.cancel(u.id);
     utterances = [];
     speaking = false;
   }
 
-  /** Words of the person, typed, spoken or a suggestion. */
-  function say(text: string, source: AssistSendSource) {
+  /** Something of the person's words has not been acted on yet. */
+  const wordsOpen = () => speaking || utterances.length > 0;
+
+  /** Words of the person, typed, spoken or a suggestion. about: the question
+   * that was open when spoken words were begun. */
+  function say(text: string, source: AssistSendSource, about?: string) {
     if (disposed) return;
     const value = text.trim();
     if (!value) return;
@@ -648,6 +675,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         text: value,
         ...(source === "spoken" ? { spoken: true } : {}),
       });
+    // What is typed or clicked wins over what is still being written down.
+    const overrule = () => {
+      if (source !== "spoken") dropVoice();
+    };
     const command = source === "suggestion" ? null : localCommand(value);
     if (command === "stop" || command === "pause") {
       // Also with nothing running: it silences what is being read.
@@ -656,13 +687,16 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       else pause();
       return;
     }
-    if (pending) {
+    // Spoken words answer only the question they were spoken for, never one that
+    // opened afterwards and that the person may not have seen.
+    if (pending && (source !== "spoken" || pending.id === about)) {
       const approval = pending.purpose === "approve";
       const chosen = approval
         ? pending.options.find((o) => plainWords(o) === plainWords(value))
         : value;
       // Anything else than yes or no to an approval is a new message.
       if (chosen !== undefined) {
+        overrule();
         show();
         speech.clear();
         pending.settle({ kind: "answered", text: chosen });
@@ -670,6 +704,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       }
     }
     if (command === "resume" && (paused || held || run)) {
+      overrule();
       show();
       resume();
       return;
@@ -681,8 +716,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
       return;
     }
-    // What is typed wins over what is still being written down.
-    if (source !== "spoken") dropVoice();
+    overrule();
     show();
     atOnce(() => {
       interrupt("message");
@@ -690,9 +724,16 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     });
   }
 
+  /** With no turn to end, the words under way are still dropped. */
+  function dropWords() {
+    if (!wordsOpen()) return;
+    dropVoice();
+    emit();
+  }
+
   function stop() {
     speech.clear();
-    if (!run && !held && !paused) return;
+    if (!run && !held && !paused) return dropWords();
     atOnce(() => {
       interrupt("stop");
       held = paused = false;
@@ -703,7 +744,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   function pause() {
     speech.clear();
-    if (!run && !held) return;
+    if (!run && !held) return dropWords();
     atOnce(() => {
       interrupt("pause");
       held = false;
@@ -724,10 +765,17 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     mic = false;
     micLevel = 0;
     voice?.mute();
-    dropVoice();
-    // A turn that waited for these words goes on.
-    if (held) resume();
-    else emit();
+    if (!wordsOpen()) return emit();
+    atOnce(() => {
+      dropVoice();
+      // A turn that waited for these words does not go on without them: the
+      // person may have said not to. They decide.
+      if (held) {
+        held = false;
+        paused = true;
+      }
+      note(t("assistSession.note.micOff"));
+    });
   }
 
   function micFailed(message: string) {
@@ -740,18 +788,27 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     if (speaking || utterances.some((u) => !u.done)) return emit();
     const all = utterances;
     utterances = [];
-    const text = all
-      .map((u) => u.text)
-      .filter(Boolean)
-      .join(" ");
-    if (text) return say(clampRunes(text, ASSIST_LIMITS.message), "spoken");
-    if (held && all.some((u) => u.failed)) {
+    const said = all.filter((u) => u.text);
+    const text = said.map((u) => u.text).join(" ");
+    const failed = all.find((u) => u.failed)?.failed;
+    if (text) {
+      // One answer only when all of it was said to the same question.
+      const about = said.every((u) => u.about === said[0].about)
+        ? said[0].about
+        : undefined;
+      say(clampRunes(text, ASSIST_LIMITS.message), "spoken", about);
+      // A new turn clears the line: say again that part of the words was lost.
+      if (failed) speechFailed(failed);
+      return;
+    }
+    if (held && failed) {
       // Something was said and could not be written down: better not go on.
       held = false;
       paused = true;
       return emit();
     }
-    if (held) return resume();
+    // Only a noise: the turn goes on by itself.
+    if (held) return start(null, true);
     emit();
   }
 
@@ -762,6 +819,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         if (!current()) return;
         speaking = true;
         speakingEpoch = voiceEpoch;
+        speakingAbout = pending?.id;
         speech.clear();
         // An open question waits for these words; anything else stops.
         if (run && !pending) {
@@ -774,12 +832,18 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         if (!current()) return;
         speaking = false;
         if (speakingEpoch !== voiceEpoch) return emit();
-        const utterance: Utterance = { done: false, text: "", failed: "" };
+        const utterance: Utterance = {
+          id: newID(),
+          about: speakingAbout,
+          done: false,
+          text: "",
+          failed: "",
+        };
         const epoch = voiceEpoch;
         utterances.push(utterance);
         emit();
         void backend
-          .transcribe(newID(), wav)
+          .transcribe(utterance.id, wav)
           .then(
             (text) => {
               utterance.text = text.trim();
@@ -833,6 +897,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       if (pending?.id !== questionID) return;
       voice?.unlock();
       speech.clear();
+      // What is still being said or written down was meant for this question.
+      dropVoice();
       const value = text.trim();
       if (pending.purpose === "approve") {
         // "yes" for a panel that draws its own two buttons.

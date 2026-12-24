@@ -94,6 +94,7 @@ function harness(
   const phases: string[] = [];
   const ran: AssistCall[] = [];
   const transcripts: {
+    id: string;
     wav: string;
     resolve(text: string): void;
     reject(error: unknown): void;
@@ -161,9 +162,10 @@ function harness(
         spoken.push({ id, text });
         return { wav: text, seconds: 1 };
       },
-      transcribe(_, wav) {
+      transcribe(id, wav) {
         const answer = deferred<string>();
         transcripts.push({
+          id,
           wav,
           resolve: answer.resolve,
           reject: answer.reject,
@@ -1047,10 +1049,15 @@ test("a microphone that cannot open or goes away is one line", async () => {
   h.heard().onStart();
   h.heard().onError("unplugged");
   await settle();
-  // The turn that waited for the words goes on.
-  expect(h.state()).toMatchObject({ mic: false, phase: "thinking" });
+  // The words are lost, so the turn that waited for them does not go on by
+  // itself: the person decides.
+  expect(h.state()).toMatchObject({ mic: false, phase: "paused" });
   expect(h.state().speechError).toBe("unplugged");
-  expect(h.notes()).toEqual([]);
+  expect(h.notes()).toEqual(["assistSession.note.micOff"]);
+  expect(h.steps).toHaveLength(1);
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(2);
   expect(h.problems).toEqual([]);
 });
 
@@ -1080,4 +1087,263 @@ test("answering a question stops the reading of it", async () => {
   const silenced = h.voice.silenced;
   h.session.answer(h.of("question")[0].id, "the first");
   expect(h.voice.silenced).toBeGreaterThan(silenced);
+});
+
+// ---- words and the question they were spoken for ----------------------------------
+
+/** A tool that asks before it deletes; what the person answered is kept. */
+function approving() {
+  const answers: boolean[] = [];
+  const h = harness({
+    run: async (_, context) => {
+      const yes = await context.approve("Delete?");
+      answers.push(yes);
+      return { ok: yes, content: yes ? "ok" : "declined", label: "x" };
+    },
+  });
+  return { h, answers };
+}
+
+/** One utterance handed over to be written down; not written down yet. */
+function speakInto(h: ReturnType<typeof harness>) {
+  h.heard().onStart();
+  h.heard().onUtterance("w");
+  return h.transcripts.at(-1)!;
+}
+
+test("words spoken for one approval never answer the next one", async () => {
+  for (const settleBy of ["click", "typed"]) {
+    const { h, answers } = approving();
+    await h.session.setMic(true);
+    await h.send("delete two");
+    await h
+      .step()
+      .reply(uses("", ["delete_cards", { n: 1 }], ["delete_cards", { n: 2 }]));
+    const words = speakInto(h);
+    // Recognition is slow: the person answers by hand meanwhile.
+    if (settleBy === "click")
+      h.session.answer(h.of("question")[0].id, "assistSession.allow");
+    else h.session.send("assistSession.allow");
+    await settle();
+    expect(h.of("question"), settleBy).toHaveLength(2);
+    words.resolve("assistSession.allow");
+    await settle();
+    expect(answers, settleBy).toEqual([true]);
+    expect(h.of("question")[1].state, settleBy).toBe("open");
+    expect(h.cancelled, settleBy).toContain(words.id);
+    expect(h.state(), settleBy).toMatchObject({
+      phase: "asking",
+      transcribing: false,
+    });
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("words begun with no question open never allow one that opens later", async () => {
+  const { h, answers } = approving();
+  await h.session.setMic(true);
+  await h.send("delete them");
+  h.session.pause();
+  await settle();
+  const words = speakInto(h);
+  h.session.resume();
+  await settle();
+  await h.step().reply(uses("", ["delete_cards"]));
+  expect(h.of("question")).toMatchObject([{ state: "open" }]);
+  words.resolve("assistSession.allow");
+  await settle();
+  // The person had not seen it: it is declined, and the words are a message.
+  expect(answers).toEqual([false]);
+  expect(h.of("question")).toMatchObject([{ state: "dropped" }]);
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "assistSession.allow",
+  });
+  expect(h.problems).toEqual([]);
+});
+
+test("a spoken answer that arrives after a clicked one is dropped", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("go");
+  await h.step().reply(uses("", ["ask_user", { question: "Which?" }]));
+  const words = speakInto(h);
+  h.session.answer(h.of("question")[0].id, "A");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  words.resolve("A");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.cancelled).toEqual([words.id]);
+  expect(h.of("user").map((u) => u.text)).toEqual(["go"]);
+  expect(h.state()).toMatchObject({ phase: "thinking", transcribing: false });
+  expect(h.problems).toEqual([]);
+});
+
+test("a recognition that no longer counts is cancelled", async () => {
+  const ways: [string, (h: ReturnType<typeof harness>) => unknown][] = [
+    ["reset", (h) => h.session.reset()],
+    ["dispose", (h) => h.session.dispose()],
+    ["stop", (h) => h.session.stop()],
+    ["pause", (h) => h.session.pause()],
+    ["mic off", (h) => h.session.setMic(false)],
+    ["typed", (h) => h.session.send("something else")],
+    ["typed stop", (h) => h.session.send("stop")],
+    ["suggestion", (h) => h.session.send("an idea", "suggestion")],
+    ["takeover", (h) => h.takeover()],
+  ];
+  for (const [name, way] of ways) {
+    const h = harness();
+    await h.session.setMic(true);
+    await h.send("go");
+    const words = speakInto(h);
+    way(h);
+    await settle();
+    expect(h.cancelled, name).toContain(words.id);
+    expect(h.state().transcribing, name).toBe(false);
+    const steps = h.steps.length;
+    words.resolve("too late");
+    await settle();
+    expect(h.steps, name).toHaveLength(steps);
+    expect(
+      h.of("user").map((u) => u.text),
+      name,
+    ).not.toContain("too late");
+    expect(h.problems).toEqual([]);
+  }
+  // One that has been written down is not cancelled.
+  const h = harness();
+  await h.session.setMic(true);
+  const first = speakInto(h);
+  h.heard().onStart();
+  first.resolve("done");
+  await settle();
+  h.session.reset();
+  expect(h.cancelled).toEqual([]);
+});
+
+test("stop and pause with no turn running drop what is being written down", async () => {
+  for (const act of ["stop", "pause"] as const) {
+    const h = harness();
+    await h.session.setMic(true);
+    const words = speakInto(h);
+    expect(h.state().phase).toBe("listening");
+    h.session[act]();
+    expect(h.state(), act).toMatchObject({
+      phase: "ready",
+      transcribing: false,
+    });
+    words.resolve("make a picture");
+    await settle();
+    expect(h.steps, act).toHaveLength(0);
+    expect(h.items(), act).toEqual([]);
+    // Also while the person is still speaking.
+    h.heard().onStart();
+    h.session[act]();
+    expect(h.state().phase, act).toBe("ready");
+    h.heard().onUtterance("w");
+    await settle();
+    expect(h.transcripts, act).toHaveLength(1);
+  }
+});
+
+test("noises do not give a turn more than its 16 steps", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("keep going");
+  const noise = async () => {
+    speakInto(h).resolve("");
+    await settle();
+  };
+  for (let i = 1; i <= 40 && h.state().busy; i++) {
+    // Every fifth step is cut short by a noise, the rest run their tool.
+    if (i % 5 === 0) await noise();
+    else await h.step().reply(uses("", ["press", { control: `c${i}` }]));
+  }
+  expect(h.steps).toHaveLength(ASSIST_LIMITS.steps);
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  expect(h.notes()).toEqual(["assistSession.note.maxSteps"]);
+  // The person's own 继续 gives 16 new ones.
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(ASSIST_LIMITS.steps + 1);
+  expect(h.state().steps).toBe(1);
+  expect(h.problems).toEqual([]);
+});
+
+test("noises do not start the count of repeated actions again", async () => {
+  const h = harness({
+    run: async () => ({ ok: false, content: "switched off", label: "x" }),
+  });
+  await h.session.setMic(true);
+  await h.send("press it");
+  const again = () => h.step().reply(uses("", ["press", { control: "c1" }]));
+  await again();
+  await again();
+  speakInto(h).resolve("");
+  await settle();
+  expect(h.state().steps).toBe(4);
+  await again();
+  expect(h.ran).toHaveLength(3);
+  expect(h.notes()).toEqual(["assistSession.note.repeat"]);
+  expect(h.state().busy).toBe(false);
+  expect(h.problems).toEqual([]);
+});
+
+test("waiting and pointing again and again are not a repetition", async () => {
+  const h = harness({
+    run: async () => ({ ok: true, content: "there", label: "x" }),
+  });
+  await h.send("generate and watch");
+  for (let i = 0; i < 4; i++) {
+    await h.step().reply(uses("", ["wait", { seconds: 20, reason: "video" }]));
+    h.sleeps.at(-1)!.done();
+    await settle();
+    await h.step().reply(uses("", ["point_at", { cards: ["g1"] }]));
+  }
+  expect(h.steps).toHaveLength(9);
+  expect(h.notes()).toEqual([]);
+  expect(h.state().busy).toBe(true);
+  expect(h.problems).toEqual([]);
+});
+
+test("the microphone off while words are written down does not go on by itself", async () => {
+  for (const when of ["speaking", "writing down"]) {
+    const h = harness();
+    await h.session.setMic(true);
+    await h.send("do it");
+    h.heard().onStart();
+    if (when === "writing down") h.heard().onUtterance("w");
+    await h.session.setMic(false);
+    await settle();
+    expect(h.state(), when).toMatchObject({
+      mic: false,
+      phase: "paused",
+      busy: false,
+      transcribing: false,
+    });
+    expect(h.steps, when).toHaveLength(1);
+    expect(h.notes(), when).toEqual(["assistSession.note.micOff"]);
+    expect(h.problems).toEqual([]);
+  }
+  // With no turn waiting the person is told too, and nothing is paused.
+  const h = harness();
+  await h.session.setMic(true);
+  speakInto(h);
+  await h.session.setMic(false);
+  expect(h.state()).toMatchObject({ phase: "ready", mic: false });
+  expect(h.notes()).toEqual(["assistSession.note.micOff"]);
+});
+
+test("half of what was said could not be written down: the rest goes, and it says so", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  const first = speakInto(h);
+  const second = speakInto(h);
+  first.reject(new Error("cannot hear"));
+  await settle();
+  second.resolve("in red");
+  await settle();
+  expect(h.step().input.turns).toEqual([{ role: "user", text: "in red" }]);
+  expect(h.state().speechError).toBe("cannot hear");
 });
