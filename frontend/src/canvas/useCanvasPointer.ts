@@ -724,6 +724,11 @@ export function useCanvasPointer({
 
   /** A drag is under way now (`gesturing` is what the last render saw). */
   const isGesturing = () => gesture.current !== null;
+  /** The cards being dragged (a 分组 with its members) or resized now. */
+  const gestureCards = (): string[] => {
+    const g = gesture.current;
+    return g?.kind === "drag" ? g.ids : g?.kind === "resize" ? [g.id] : [];
+  };
 
   return {
     gesturing,
@@ -733,5 +738,6 @@ export function useCanvasPointer({
     onPointerMove,
     endGesture,
     canvasPointAt,
+    gestureCards,
   };
 }

@@ -29,6 +29,7 @@ import type { CanvasPoint } from "./addCard";
 import { selectionBarIcon } from "./CanvasSelectionBar";
 import { GEN_ICONS } from "./GenGlyph";
 import { DRAG_SLOP, type View } from "./geometry";
+import { ACTION_MARKS, ADD_MARKS, type AssistMark } from "./assistMarks";
 import {
   addMenuItems,
   isBlankDoubleClick,
@@ -386,13 +387,14 @@ export function useCanvasMenu({
       icon: ReactNode,
       off: string,
       danger = false,
+      mark: AssistMark | undefined = undefined,
     ) => ({
       key,
       icon,
       danger,
       className: off ? "canvas-menu-is-off" : undefined,
       label: (
-        <span data-menu-key={key}>
+        <span data-menu-key={key} {...mark}>
           {name}
           {off && <span className="canvas-menu-off">{off}</span>}
         </span>
@@ -409,6 +411,8 @@ export function useCanvasMenu({
                 <Icon size={14} aria-hidden="true" />
               </span>,
               kind === "import" && busy ? t("canvas.menu.busy") : "",
+              false,
+              ADD_MARKS[kind],
             );
           })
         : deriveSelectionBarActions(
@@ -422,6 +426,7 @@ export function useCanvasMenu({
               selectionBarIcon(a.icon),
               a.offKey ? t(a.offKey) : "",
               !!a.danger,
+              ACTION_MARKS[a.id],
             ),
           );
     element = (

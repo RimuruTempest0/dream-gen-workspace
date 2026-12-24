@@ -147,6 +147,10 @@ export type AssistOutcome = {
 export interface AssistWorld {
   /** The canvas now, for the model (JSON text, bounded in size). */
   observe(): string;
+  /** A reply to the step that carried the last observe() has arrived: what the
+   * person did need not be told again. Until then observe() repeats it (a step
+   * that was stopped or failed never reached the model). */
+  heard?(): void;
   /** A short fingerprint of what observe() would return, for noticing that
    * nothing changes. */
   signature(): string;

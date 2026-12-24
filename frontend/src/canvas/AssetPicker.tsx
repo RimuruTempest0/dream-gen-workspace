@@ -133,6 +133,7 @@ export function AssetPicker({
   };
   return (
     <Modal
+      rootClassName="canvas-dialog"
       title={t("canvas.pick.title")}
       open={open}
       onCancel={close}

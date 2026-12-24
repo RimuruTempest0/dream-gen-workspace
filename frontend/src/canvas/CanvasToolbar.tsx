@@ -36,6 +36,7 @@ import {
 import { useElementWidth } from "./useElementWidth";
 import { GEN_ICONS } from "./GenGlyph";
 import { useTabbed } from "./useTabbed";
+import { TOOLBAR_MARKS } from "./assistMarks";
 
 export type CanvasToolbarProps = {
   pointerMode: PointerMode;
@@ -259,6 +260,7 @@ export function CanvasToolbar({
           aria-pressed={item.pressed}
           aria-keyshortcuts={item.shortcut ? ariaKey(item.shortcut) : undefined}
           {...view.data?.(item)}
+          {...TOOLBAR_MARKS[item.id]}
           // A keyboard user reads here why a button is off.
           onFocus={(e) => {
             if (tabbed.current && e.currentTarget.matches(":focus-visible")) {

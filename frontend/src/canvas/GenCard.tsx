@@ -108,6 +108,8 @@ export function GenDoc({
           size="small"
           data-nodrag
           tabIndex={tab}
+          // It gives up a paid request: the person's.
+          data-assist-person
           onClick={() =>
             problem
               ? ops.genDismiss(card.id, problem.requestID)

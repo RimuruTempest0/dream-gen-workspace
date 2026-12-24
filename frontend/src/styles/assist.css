@@ -931,3 +931,12 @@
     stroke: Canvas;
   }
 }
+/* move_cards and 整理画布 by the assistant: the cards glide to their places. */
+.canvas-card.is-assist-gliding {
+  transition: transform var(--motion-layout) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card.is-assist-gliding {
+    transition: none;
+  }
+}

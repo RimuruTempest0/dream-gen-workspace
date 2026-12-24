@@ -46,6 +46,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         )
       }
       aria-label={`${t("canvas.dev.copy")}: ${label}`}
+      // It writes the person's clipboard.
+      data-assist-person
       disabled={!text}
       onClick={copy}
     >
@@ -108,6 +110,7 @@ function PromptDialog({
       onContextMenu={stop}
     >
       <Modal
+        rootClassName="canvas-dialog"
         title={t("canvas.dev.title")}
         open={open}
         onCancel={onClose}

@@ -174,6 +174,7 @@ export function DraftWindow({
       onKeyUp={stop}
     >
       <Modal
+        rootClassName="canvas-dialog"
         open={open}
         title={t("canvas.draft.title")}
         onCancel={requestClose}

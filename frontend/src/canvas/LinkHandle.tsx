@@ -24,6 +24,8 @@ export function LinkHandle({
       type="button"
       className={"canvas-link-handle" + PLACE[cramped]}
       data-link-handle
+      // The assistant links with its own tool.
+      data-assist-skip
       aria-haspopup="menu"
       aria-label={t("canvas.connect.handle")}
       title={t("canvas.connect.handleHint")}

@@ -59,6 +59,8 @@ function Box({
       <p>{t("canvas.offscreen.title")}</p>
       <Button
         type="primary"
+        // It moves the view and takes the keyboard: the person's.
+        data-assist-skip
         onClick={() => {
           stage.current?.focus({ preventScroll: true });
           onBack();

@@ -295,6 +295,8 @@ export const FilmDoc = memo(function FilmDoc({
                 <Button
                   size="small"
                   tabIndex={tab}
+                  // It opens a file of the computer: the person's.
+                  data-assist-person
                   onClick={() => ops.filmMusic(card.id)}
                 >
                   {t("canvas.film.musicChange")}
@@ -318,6 +320,7 @@ export const FilmDoc = memo(function FilmDoc({
                 size="small"
                 icon={<CustomerServiceOutlined aria-hidden="true" />}
                 tabIndex={tab}
+                data-assist-person
                 onClick={() => ops.filmMusic(card.id)}
               >
                 {t("canvas.film.musicPick")}
@@ -434,6 +437,8 @@ export const FilmDoc = memo(function FilmDoc({
                 size="small"
                 icon={<DownloadOutlined aria-hidden="true" />}
                 tabIndex={tab}
+                // Files of this computer are the person's.
+                data-assist-person
                 onClick={() => ops.filmExport(chosenID, "mp4")}
               >
                 {t("canvas.film.exportMp4")}
@@ -442,6 +447,7 @@ export const FilmDoc = memo(function FilmDoc({
                 size="small"
                 icon={<DownloadOutlined aria-hidden="true" />}
                 tabIndex={tab}
+                data-assist-person
                 onClick={() => ops.filmExport(chosenID, "srt")}
               >
                 {t("canvas.film.exportSrt")}
@@ -451,6 +457,7 @@ export const FilmDoc = memo(function FilmDoc({
                 type="text"
                 icon={<FolderOpenOutlined aria-hidden="true" />}
                 tabIndex={tab}
+                data-assist-person
                 onClick={() => ops.filmReveal(chosenID)}
               >
                 {t("canvas.film.reveal")}
@@ -488,6 +495,7 @@ export const FilmDoc = memo(function FilmDoc({
                   size="small"
                   type="text"
                   tabIndex={tab}
+                  data-assist-person
                   onClick={() => ops.filmDismiss(card.id, id)}
                 >
                   {t("canvas.clip.dismiss")}

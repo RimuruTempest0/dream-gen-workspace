@@ -59,6 +59,7 @@ export function GenerateImageDialog({
 }) {
   return (
     <Modal
+      rootClassName="canvas-dialog"
       open={open}
       title={t("canvas.gen.title")}
       onCancel={onClose}
@@ -255,6 +256,8 @@ function GenerateForm({
           <Button
             type="primary"
             data-gen-model="image"
+            // It leaves the canvas for 系统 → 连接.
+            data-assist-person
             onClick={() => nav(modelTabPath("image"))}
           >
             {t("canvas.next.model.image")}

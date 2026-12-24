@@ -356,9 +356,14 @@ export function useGenCards({
    * Plan, ask the customer, send. "confirmed" only when the customer pressed the
    * confirmation and the request went out; `blocked` says why nothing was asked
    * or sent. Nothing is ever sent without that press, and nothing but what the
-   * confirmation showed.
+   * confirmation showed. `gate`: asked just before the confirmation opens, for
+   * a sender other than the customer's own press; a reason keeps it closed.
    */
-  const send = async (id: string, replaces = ""): Promise<GenSendResult> => {
+  const send = async (
+    id: string,
+    replaces = "",
+    gate?: () => Promise<string>,
+  ): Promise<GenSendResult> => {
     const first = sendable(id);
     if ("why" in first) return { blocked: first.why };
     if (planning.current.has(id)) return { blocked: t("canvas.make.why.busy") };
@@ -379,6 +384,8 @@ export function useGenCards({
         };
       }
       if (!plan.ok) return { blocked: plan.blocked };
+      const held = await gate?.();
+      if (held) return { blocked: held };
       if (dialogOpen()) return { blocked: t("canvas.make.why.dialog") };
       // The plan took a moment: it may be of a card that has changed since.
       const now = sendable(id);
@@ -387,7 +394,9 @@ export function useGenCards({
         return { blocked: t("canvas.make.why.changed") };
       const { pictures } = genInputs(hist.current.present, id);
       return await new Promise<GenSendResult>((resolve) => {
-        let out: GenSendResult = "declined";
+        // Under way once OK is pressed: closing the window meanwhile does not
+        // make it declined.
+        let going: Promise<GenSendResult> | undefined;
         const opened = actions.confirm(
           t(`canvas.make.confirm.${card.kind}`, { count: countOf(card) }),
           <div className="canvas-gen-confirm" data-gen-confirm={card.kind}>
@@ -412,15 +421,21 @@ export function useGenCards({
             </p>
           </div>,
           async () => {
-            out = await commit(id, plan, asked, replaces);
+            going = commit(id, plan, asked, replaces);
+            await going;
           },
           false,
           t("canvas.make.confirmOk"),
           undefined,
           false,
-          () => resolve(out),
+          () => resolve(going ?? "declined"),
         );
-        if (!opened) resolve({ blocked: t("canvas.make.why.dialog") });
+        // (Kept closed with no window in the way: nothing to tell.)
+        if (!opened)
+          resolve({
+            blocked: t("canvas.make.why.dialog"),
+            told: !dialogOpen(),
+          });
       });
     } finally {
       planning.current.delete(id);
