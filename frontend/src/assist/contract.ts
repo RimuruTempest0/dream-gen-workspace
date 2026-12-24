@@ -1,0 +1,279 @@
+// The assistant on the canvas (0.9.18): the types its parts agree on. No code
+// that touches a window, a page or the text tables may live here, so the pure
+// unit tests can import it.
+//
+//   backend  Go: one language model step at a time, speech in and out
+//   session  the conversation loop and its state (assist/session.ts)
+//   world    what the assistant can see and do on the canvas page (the page
+//            implements it; every act is shown with the assistant's own pointer)
+//   panel    draws the session's state
+//
+// The spec is .scratch/canvas-0.9.18/spec.md.
+
+/** The tools the language model may call. The Go side declares the same list
+ * (AssistToolNames); a test compares the two. */
+export const ASSIST_TOOLS = [
+  "add_card",
+  "write_text",
+  "set_options",
+  "connect",
+  "disconnect",
+  "move_cards",
+  "arrange",
+  "point_at",
+  "delete_cards",
+  "request_generation",
+  "press",
+  "type_text",
+  "press_key",
+  "look_at_image",
+  "ask_user",
+  "wait",
+] as const;
+export type AssistToolName = (typeof ASSIST_TOOLS)[number];
+
+/** The session answers these two itself; every other tool goes to the world. */
+export const SESSION_TOOLS: readonly AssistToolName[] = ["ask_user", "wait"];
+
+export type AssistCall = {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+};
+
+export type AssistToolResult = {
+  /** The id of the call this answers. */
+  id: string;
+  /** What the model reads: short JSON or a sentence. */
+  content: string;
+  /** An image of the library to show the model with the result (asset id). */
+  image?: string;
+};
+
+/** One turn of the conversation as the page keeps it. An assistant turn holds
+ * the content blocks exactly as the model returned them (thinking and tool
+ * calls included): they go back unchanged. */
+export type AssistTurn =
+  | { role: "user"; text: string }
+  | { role: "assistant"; blocks: unknown[] }
+  | { role: "tool"; results: AssistToolResult[] };
+
+export type AssistStepInput = {
+  /** Made by the page, new for every step; CancelAssist takes it. */
+  requestID: string;
+  canvasID: string;
+  turns: AssistTurn[];
+  /** The canvas as it is now, JSON text made by the world. Only the newest
+   * one is sent; it is attached to the last turn. */
+  observation: string;
+};
+
+export type AssistReply = {
+  blocks: unknown[];
+  /** The text blocks joined: what the assistant says. */
+  text: string;
+  calls: AssistCall[];
+  /** end_turn, tool_use, max_tokens… as the model gave it. */
+  stopReason: string;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+export type AssistLine = { id: string; name: string; model: string };
+
+export type AssistSettings = {
+  /** False: no usable language model, or the licence does not allow it;
+   * blocked then says why, in the interface language. */
+  available: boolean;
+  blocked: string;
+  lines: AssistLine[];
+  /** The language model the assistant uses ("" when none). */
+  lineID: string;
+  /** Whether that line's service has speech: not tried yet, works, or not there. */
+  speech: "unknown" | "yes" | "no";
+  /** "" (the service's default), "stella" or "tide". */
+  voice: string;
+  /** Read the assistant's words aloud. */
+  speak: boolean;
+  /** The person has read what is sent to the model and agreed. */
+  consent: boolean;
+};
+
+export type AssistSound = {
+  /** A whole WAV file (16-bit PCM), base64. */
+  wav: string;
+  seconds: number;
+};
+
+/** The Go side as the session sees it. */
+export interface AssistBackend {
+  step(
+    input: AssistStepInput,
+    onDelta: (text: string) => void,
+  ): Promise<AssistReply>;
+  /** Stops a step, a reading or a recognition by its request id. */
+  cancel(requestID: string): void;
+  speak(requestID: string, text: string, voice: string): Promise<AssistSound>;
+  /** wav: base64 of a 16 kHz mono 16-bit WAV, at most 120 s. */
+  transcribe(requestID: string, wav: string): Promise<string>;
+}
+
+export type AssistRunContext = {
+  signal: AbortSignal;
+  /** Asks the person in the panel (for example before cards are deleted).
+   * Resolves false when they say no or the turn ends. */
+  approve(question: string): Promise<boolean>;
+};
+
+export type AssistOutcome = {
+  ok: boolean;
+  /** What the model reads back. */
+  content: string;
+  /** What was done, in the interface language, for the row in the panel. */
+  label: string;
+  /** Cards this touched; the row offers to show them. */
+  cards?: string[];
+  image?: string;
+  /** The act was not carried out because only the person may do it. */
+  refused?: boolean;
+};
+
+/** The canvas page as the session sees it. */
+export interface AssistWorld {
+  /** The canvas now, for the model (JSON text, bounded in size). */
+  observe(): string;
+  /** A short fingerprint of what observe() would return, for noticing that
+   * nothing changes. */
+  signature(): string;
+  /** Carries out one tool call, showing it with the assistant's pointer.
+   * Never throws for something the model got wrong: that is an outcome with
+   * ok false and the reason in content. */
+  run(call: AssistCall, context: AssistRunContext): Promise<AssistOutcome>;
+  /** The session tells the world what it is doing, for the pointer and frame. */
+  setPhase(phase: AssistPhase): void;
+  /** Called when the person takes over what the assistant is working on. */
+  onTakeover(listener: () => void): () => void;
+}
+
+export type AssistPhase =
+  | "ready"
+  | "listening"
+  | "thinking"
+  | "acting"
+  | "asking"
+  | "waiting"
+  | "paused";
+
+export type AssistItem =
+  | { kind: "user"; id: string; text: string; spoken?: boolean }
+  | { kind: "assistant"; id: string; text: string; streaming?: boolean }
+  | {
+      kind: "action";
+      id: string;
+      tool: string;
+      label: string;
+      state: "running" | "done" | "failed" | "refused";
+      cards?: string[];
+    }
+  | {
+      kind: "question";
+      id: string;
+      question: string;
+      options: string[];
+      /** approve: a yes/no the assistant needs before it acts. */
+      purpose: "ask" | "approve";
+      state: "open" | "answered" | "dropped";
+      answer?: string;
+    }
+  | { kind: "note"; id: string; text: string; tone: "info" | "error" };
+
+export type AssistState = {
+  phase: AssistPhase;
+  items: AssistItem[];
+  /** A turn is running (thinking, acting, asking or waiting). */
+  busy: boolean;
+  mic: boolean;
+  /** 0..1, for the level bars. */
+  micLevel: number;
+  transcribing: boolean;
+  speak: boolean;
+  /** The last thing that went wrong with speech, in the interface language. */
+  speechError: string;
+  /** Steps taken in the turn that is running. */
+  steps: number;
+};
+
+export type AssistSendSource = "typed" | "spoken" | "suggestion";
+
+export interface AssistSession {
+  getState(): AssistState;
+  subscribe(listener: () => void): () => void;
+  /** A new message from the person. While a turn runs it ends that turn's
+   * current step and continues with the message. */
+  send(text: string, source?: AssistSendSource): void;
+  /** Answers an open question card. */
+  answer(questionID: string, text: string): void;
+  /** Ends the running turn; what was done stays. */
+  stop(): void;
+  pause(): void;
+  /** Goes on with the paused turn after looking at the canvas again. */
+  resume(): void;
+  /** A new conversation: forgets the turns and the list. */
+  reset(): void;
+  setMic(on: boolean): Promise<void>;
+  setSpeak(on: boolean): void;
+  dispose(): void;
+}
+
+/** Microphone and loudspeaker as the session sees them (assist/voice.ts). */
+export interface AssistVoice {
+  /** Opens the microphone and cuts what is said into utterances. */
+  listen(handlers: {
+    /** The person started to speak. */
+    onStart(): void;
+    /** One utterance: base64 WAV, 16 kHz mono. */
+    onUtterance(wav: string): void;
+    onLevel(level: number): void;
+    onError(message: string): void;
+  }): Promise<void>;
+  mute(): void;
+  /** Plays a WAV; resolves when it has been played or was stopped. */
+  play(sound: AssistSound, signal: AbortSignal): Promise<void>;
+  /** Stops what is being played. */
+  silence(): void;
+  /** Must be called from a click or key press, so sound may play later. */
+  unlock(): void;
+  dispose(): void;
+}
+
+export type AssistText = (
+  key: string,
+  params?: Record<string, string | number>,
+) => string;
+
+export type AssistSessionDeps = {
+  canvasID: string;
+  backend: AssistBackend;
+  world: AssistWorld;
+  voice: AssistVoice | null;
+  /** The interface language's text for a key of the assist text table. */
+  t: AssistText;
+  settings(): AssistSettings;
+};
+
+/** Limits of one turn. */
+export const ASSIST_LIMITS = {
+  /** Model steps after one message of the person before the assistant stops
+   * and says so. */
+  steps: 16,
+  /** Turns kept and sent; older ones are dropped whole. */
+  turns: 40,
+  /** Runes of one message of the person. */
+  message: 2000,
+  /** Runes of the observation. */
+  observation: 24000,
+  /** Runes read aloud in one request. */
+  speech: 500,
+  /** The same call with the same outcome this many times ends the turn. */
+  repeats: 3,
+} as const;
