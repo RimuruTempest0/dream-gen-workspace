@@ -86,6 +86,10 @@ export function CancelUpdateWait() {
   return window['go']['main']['App']['CancelUpdateWait']();
 }
 
+export function CanvasAudioStates(arg1) {
+  return window['go']['main']['App']['CanvasAudioStates'](arg1);
+}
+
 export function CanvasClipStates(arg1) {
   return window['go']['main']['App']['CanvasClipStates'](arg1);
 }
@@ -250,6 +254,10 @@ export function ExportAssetsToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportAssetsToPath'](arg1, arg2);
 }
 
+export function ExportAudioToPath(arg1, arg2) {
+  return window['go']['main']['App']['ExportAudioToPath'](arg1, arg2);
+}
+
 export function ExportBatchToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportBatchToPath'](arg1, arg2);
 }
@@ -292,6 +300,10 @@ export function GatewayMonitor(arg1) {
 
 export function GenerateCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['GenerateCanvasImage'](arg1, arg2);
+}
+
+export function GenerateCardAudio(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['GenerateCardAudio'](arg1, arg2, arg3, arg4);
 }
 
 export function GenerateClips(arg1, arg2, arg3) {
@@ -488,6 +500,10 @@ export function OpenDataDirectory() {
 
 export function PlanCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['PlanCanvasImage'](arg1, arg2);
+}
+
+export function PlanCardAudio(arg1, arg2) {
+  return window['go']['main']['App']['PlanCardAudio'](arg1, arg2);
 }
 
 export function PlanClips(arg1, arg2) {

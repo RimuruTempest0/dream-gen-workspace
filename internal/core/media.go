@@ -142,6 +142,10 @@ func (s *Service) ServeMedia(w http.ResponseWriter, r *http.Request) {
 		s.serveFilmMedia(w, r, rest)
 		return
 	}
+	if rest, ok := strings.CutPrefix(r.URL.Path, MediaPrefix+"audio/"); ok {
+		s.serveAudioMedia(w, r, rest)
+		return
+	}
 	id := strings.TrimPrefix(r.URL.Path, MediaPrefix)
 	size := r.URL.Query().Get("size")
 	if !strings.HasPrefix(r.URL.Path, MediaPrefix) || !validMediaID(id) || (size != "thumb" && size != "preview" && size != "full") {

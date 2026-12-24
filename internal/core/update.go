@@ -391,6 +391,10 @@ func (s *Service) StartUpdate() error {
 	if s.filmBusyLocked() {
 		return updateBusy(s.msg("update.wait.film"))
 	}
+	// A reading cut by the restart would be lost, and may be charged all the same.
+	if s.audioBusyLocked() {
+		return updateBusy(s.msg("genAudio.wait.update"))
+	}
 	exe := filepath.Join(s.upd.staged, "ImageWorkbench.exe")
 	if e = startUpdater(exe, updateFlag, "-pid", fmt.Sprint(os.Getpid()), "-program", s.programDir, "-stage", s.upd.staged, "-lang", s.Language()); e != nil {
 		return s.fail("update.startFailed", "error", e)

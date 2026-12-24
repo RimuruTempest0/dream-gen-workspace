@@ -520,6 +520,8 @@ func (s *Service) Dashboard() (Summary, error) {
 	r.Active += s.videoUnsentLocked()
 	// A film being made (or waiting) is stopped by closing now.
 	r.Active += s.filmActiveLocked()
+	// A reading being asked for would be cut, and may be charged all the same.
+	r.Active += len(s.readings.running)
 	for status, n := range counts {
 		r.Tasks += n
 		if active(status) {

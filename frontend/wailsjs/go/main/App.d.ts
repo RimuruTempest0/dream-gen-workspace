@@ -44,6 +44,8 @@ export function CancelTask(arg1:string):Promise<void>;
 
 export function CancelUpdateWait():Promise<void>;
 
+export function CanvasAudioStates(arg1:Array<string>):Promise<Array<core.CardAudioState>>;
+
 export function CanvasClipStates(arg1:Array<string>):Promise<Array<core.ClipState>>;
 
 export function CanvasCloseHeld():Promise<void>;
@@ -126,6 +128,8 @@ export function ExportAssetToPath(arg1:string,arg2:string):Promise<void>;
 
 export function ExportAssetsToPath(arg1:Array<string>,arg2:string):Promise<number>;
 
+export function ExportAudioToPath(arg1:string,arg2:string):Promise<void>;
+
 export function ExportBatchToPath(arg1:string,arg2:string):Promise<number>;
 
 export function ExportDiagnosticsToPath(arg1:string):Promise<void>;
@@ -147,6 +151,8 @@ export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
 
 export function GenerateCanvasImage(arg1:string,arg2:string):Promise<void>;
+
+export function GenerateCardAudio(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function GenerateClips(arg1:string,arg2:Array<core.ClipRequest>,arg3:string):Promise<Array<core.ClipSubmitted>>;
 
@@ -245,6 +251,8 @@ export function OnboardingState():Promise<core.OnboardingState>;
 export function OpenDataDirectory():Promise<void>;
 
 export function PlanCanvasImage(arg1:string,arg2:core.CanvasImageInput):Promise<core.CanvasImagePlan>;
+
+export function PlanCardAudio(arg1:string,arg2:string):Promise<core.CardAudioPlan>;
 
 export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
 

@@ -48,6 +48,10 @@ const (
 	speechMaxBody   = 64 << 10
 	// The sound one reading may bring back.
 	speechMaxSound = 16 << 20
+	// The sound a reading of an 音频卡片 may bring back: the service makes up to
+	// half an hour in one request (24 kHz mono 16-bit, about 83 MiB), and a
+	// reading thrown away for its size would be paid for all the same.
+	speechMaxReading = 96 << 20
 	// One recording to write down.
 	speechMaxRecording        = 8 << 20
 	speechMaxRecordingSeconds = 120
@@ -147,6 +151,11 @@ func billedCharacters(text string) int {
 // (16-bit PCM) with true sizes in its header. voice is "", "stella" or "tide".
 // The caller's ctx bounds and stops it.
 func speechSynthesize(ctx context.Context, client *http.Client, c Connection, key, text, voice string) ([]byte, error) {
+	return speechSynthesizeUpTo(ctx, client, c, key, text, voice, speechMaxSound)
+}
+
+// speechSynthesizeUpTo is speechSynthesize for a sound of at most limit bytes.
+func speechSynthesizeUpTo(ctx context.Context, client *http.Client, c Connection, key, text, voice string, limit int64) ([]byte, error) {
 	input := func() ([]byte, error) {
 		return nil, &speechError{Stage: speechUnsent, cause: errSpeechInput}
 	}
@@ -164,7 +173,7 @@ func speechSynthesize(ctx context.Context, client *http.Client, c Connection, ke
 	if e := encoder.Encode(request); e != nil || body.Len() > speechMaxBody {
 		return input()
 	}
-	sound, e := speechPost(ctx, client, c, key, "/v1/tools/tts", "application/json", body.Bytes(), speechMaxSound)
+	sound, e := speechPost(ctx, client, c, key, "/v1/tools/tts", "application/json", body.Bytes(), limit)
 	if e != nil {
 		return nil, e
 	}
