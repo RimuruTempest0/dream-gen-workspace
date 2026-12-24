@@ -544,6 +544,41 @@ test("paused: 忽略 and 重试 stop what was not sent before anything else", as
   expect(held).toHaveLength(1);
 });
 
+test("a cost measured on this computer is said on the card and before sending", async () => {
+  // Only a hosted edition's main line measures one: the program's plan answer
+  // is given that estimate here, and nothing is sent.
+  await reset([gen("a", 0, 0, { prompt: "海边", count: 2 })]);
+  const before = sent.length;
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const app = w.go.main.App;
+    w.__plan = app.PlanCardImage;
+    app.PlanCardImage = async (...args: string[]) => {
+      const plan = await w.__plan(...args);
+      plan.estimate = {
+        images: 2,
+        costPerImage: 0.05,
+        cost: 0.1,
+        costUnit: "USD",
+      };
+      return plan;
+    };
+  });
+  await pick("a");
+  await expect(cost()).toHaveText("约 0.10 USD");
+  await send().click();
+  await expect(confirm()).toContainText(
+    "预计费用约 0.10 USD（每张约 0.050 USD）",
+  );
+  await no().click();
+  await expect(confirm()).toHaveCount(0);
+  expect(sent).toHaveLength(before);
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.go.main.App.PlanCardImage = w.__plan;
+  });
+});
+
 test("pictures made and not saved are offered to be downloaded again, free", async () => {
   // A real download gives up only after minutes of its own retries (the Go test
   // of RecoverCardImage does it): the program's answer is stood in for here.
