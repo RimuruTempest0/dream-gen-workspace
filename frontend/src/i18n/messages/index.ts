@@ -27,6 +27,7 @@ import feedback from "./feedback.json";
 import feedbackImages from "./feedbackImages.json";
 import externalTools from "./externalTools.json";
 import externalConfirm from "./externalConfirm.json";
+import assist from "./assist.json";
 
 // prettier-ignore
 export const areas = [
@@ -53,6 +54,7 @@ export const areas = [
   feedbackImages,
   externalTools,
   externalConfirm,
+  assist,
 ] as const;
 
 type Area = (typeof areas)[number];
