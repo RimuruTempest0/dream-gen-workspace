@@ -180,15 +180,17 @@ async function pick(id: string) {
  * is noted with the canvas as the program held it then, and the answers are
  * what the test sets in window.__qa.answers (none: still being made).
  */
-async function fakeDrivers(options: { startFails?: boolean } = {}) {
+async function fakeDrivers(
+  options: { startFails?: boolean; blocked?: string } = {},
+) {
   await page.evaluate(
-    ({ startFails }) => {
+    ({ startFails, blocked }) => {
       const w = window as unknown as Record<string, any>;
       w.__qa = { started: [] as unknown[], answers: {} as object };
       const driver = {
         plan: async () => ({
-          ok: true,
-          blocked: "",
+          ok: !blocked,
+          blocked,
           summary: ["生成 1 张图片", "线路 QA · model-x", "约 ¥0.32"],
           cost: "约 ¥0.32",
           token: "qa-token",
@@ -217,7 +219,7 @@ async function fakeDrivers(options: { startFails?: boolean } = {}) {
       };
       w.__genQA = { imagegen: driver, videogen: driver, audiogen: driver };
     },
-    { startFails: !!options.startFails },
+    { startFails: !!options.startFails, blocked: options.blocked ?? "" },
   );
 }
 /** The answer for a request, and the event that makes the page look. */
@@ -359,13 +361,14 @@ test("added from the empty canvas, the toolbar and the menu, with the composer o
 
 test("the prompt is saved, one undo step a session; the options and what the send says", async () => {
   await reset({ cards: [gen("a", "imagegen", 200, 0)] });
+  // A driver that cannot send: its reason is the cost line.
+  await fakeDrivers({ blocked: "还没有可用的图片模型" });
   await pick("a");
   await prompt().click();
   await page.keyboard.type("一只在海边的白猫");
   await saved();
   expect((await stored()).cards[0].prompt).toBe("一只在海边的白猫");
-  // The stand-in of this step: the plan says it is connected next.
-  await expect(cost()).toHaveText("这个功能下一步接通");
+  await expect(cost()).toHaveText("还没有可用的图片模型");
   await expect(send()).toHaveAccessibleName("生成 1 张图片…");
   await expect(send()).toHaveAttribute("aria-disabled", "true");
   await send().click({ force: true });
