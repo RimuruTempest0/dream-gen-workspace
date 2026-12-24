@@ -98,7 +98,11 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   imagegen: plain(GEN_ICONS.imagegen, "canvas.make.imagegen"),
   videogen: plain(GEN_ICONS.videogen, "canvas.make.videogen"),
   audiogen: plain(GEN_ICONS.audiogen, "canvas.make.audiogen"),
-  generate: plain(Sparkles, "canvas.generateImage"),
+  // Beside 图片生成 (a card) the tooltip says how this one differs: a window that
+  // draws several pictures at once.
+  generate: plain(Sparkles, "canvas.generateImage", {
+    tip: () => t("canvas.make.manyTip"),
+  }),
   group: plain(Group, "canvas.addGroup"),
   settings: plain(Settings2, "canvas.imageSettings"),
   delete: {

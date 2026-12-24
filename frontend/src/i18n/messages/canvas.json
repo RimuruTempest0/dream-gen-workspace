@@ -781,7 +781,8 @@
     "canvas.slotPick.hintTexts": "还能加 {texts} 条文字",
     "canvas.slotPick.confirmInput": "添加 {count} 个",
     "canvas.slotPick.emptyInput": "画布上还没有能用的图片或文字稿",
-    "canvas.slotPick.emptyTexts": "画布上还没有文字稿"
+    "canvas.slotPick.emptyTexts": "画布上还没有文字稿",
+    "canvas.make.manyTip": "生成图片（一次多张）"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -1565,7 +1566,8 @@
     "canvas.slotPick.hintTexts": "Room left for texts: {texts}",
     "canvas.slotPick.confirmInput": "Add ({count})",
     "canvas.slotPick.emptyInput": "No image or script on the canvas can be used yet",
-    "canvas.slotPick.emptyTexts": "No script on the canvas yet"
+    "canvas.slotPick.emptyTexts": "No script on the canvas yet",
+    "canvas.make.manyTip": "Generate image (several at once)"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -2349,7 +2351,8 @@
     "canvas.slotPick.hintTexts": "Còn thêm được {texts} văn bản",
     "canvas.slotPick.confirmInput": "Thêm ({count})",
     "canvas.slotPick.emptyInput": "Trên canvas chưa có ảnh hay kịch bản nào dùng được",
-    "canvas.slotPick.emptyTexts": "Trên canvas chưa có kịch bản"
+    "canvas.slotPick.emptyTexts": "Trên canvas chưa có kịch bản",
+    "canvas.make.manyTip": "Tạo ảnh (nhiều ảnh một lần)"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -3133,7 +3136,8 @@
     "canvas.slotPick.hintTexts": "追加できるテキストは {texts} 件",
     "canvas.slotPick.confirmInput": "{count} 件を追加",
     "canvas.slotPick.emptyInput": "キャンバスに使える画像や原稿がまだありません",
-    "canvas.slotPick.emptyTexts": "キャンバスに原稿がまだありません"
+    "canvas.slotPick.emptyTexts": "キャンバスに原稿がまだありません",
+    "canvas.make.manyTip": "画像を生成（まとめて複数枚）"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3819,9 +3823,9 @@
     "canvas.drop.unreadable": "{name}: 파일을 읽을 수 없습니다",
     "canvas.drop.empty": "받은 파일이 없습니다. “이 컴퓨터에서 가져오기”를 사용하세요",
     "canvas.drop.busy": "앞서 놓은 이미지를 아직 추가하는 중입니다. 끝난 뒤 다시 놓으세요",
-    "canvas.make.imagegen": "이미지 생성하기",
-    "canvas.make.videogen": "동영상 생성하기",
-    "canvas.make.audiogen": "오디오 생성하기",
+    "canvas.make.imagegen": "그림 생성",
+    "canvas.make.videogen": "동영상 생성",
+    "canvas.make.audiogen": "오디오 생성",
     "canvas.make.name.imagegen": "이미지 생성 카드",
     "canvas.make.name.videogen": "동영상 생성 카드",
     "canvas.make.name.audiogen": "오디오 생성 카드",
@@ -3917,6 +3921,7 @@
     "canvas.slotPick.hintTexts": "추가 가능한 글 {texts}개",
     "canvas.slotPick.confirmInput": "{count}개 추가",
     "canvas.slotPick.emptyInput": "캔버스에 쓸 수 있는 이미지나 대본이 아직 없습니다",
-    "canvas.slotPick.emptyTexts": "캔버스에 대본이 아직 없습니다"
+    "canvas.slotPick.emptyTexts": "캔버스에 대본이 아직 없습니다",
+    "canvas.make.manyTip": "이미지 생성(한 번에 여러 장)"
   }
 }

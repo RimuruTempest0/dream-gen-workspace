@@ -3749,6 +3749,8 @@
   font-size: 18px;
 }
 .canvas-ref img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   border-radius: 7px;

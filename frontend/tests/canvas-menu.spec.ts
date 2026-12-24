@@ -751,8 +751,8 @@ test("an item that is off is reached by the arrows, says why and does nothing", 
   await toolbar().getByRole("button", { name: "导入本机图片" }).click();
   await stage().focus();
   await page.keyboard.press("Shift+F10");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
+  for (let i = 0; i < ADD.indexOf("导入本机图片"); i++)
+    await page.keyboard.press("ArrowDown");
   const busy = item("导入本机图片");
   await expect(busy).toBeFocused();
   await expect(busy).toHaveAttribute("aria-disabled", "true");
