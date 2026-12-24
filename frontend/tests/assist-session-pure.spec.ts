@@ -875,7 +875,7 @@ test("nothing is read when switched off or when the line has no speech", async (
   expect(mute.state().mic).toBe(false);
 });
 
-test("a speech failure is one note and the task goes on", async () => {
+test("a speech failure is one line and the task goes on", async () => {
   let fail = 0;
   const h = harness();
   h.settings.speak = true;
@@ -887,7 +887,8 @@ test("a speech failure is one note and the task goes on", async () => {
   await h.step().reply(uses("One. Two. Three.", ["arrange"]));
   await h.step().reply(says("Four. Five."));
   expect(fail).toBe(1);
-  expect(h.notes()).toEqual(["no sound here"]);
+  // The panel shows speechError; nothing is added to the list as well.
+  expect(h.notes()).toEqual([]);
   expect(h.state()).toMatchObject({
     phase: "ready",
     speechError: "no sound here",
@@ -976,7 +977,7 @@ test("a noise that is no words lets the turn go on; words lost pause it", async 
     speechError: "cannot hear",
     mic: true,
   });
-  expect(h.notes()).toEqual(["cannot hear"]);
+  expect(h.notes()).toEqual([]);
   expect(h.problems).toEqual([]);
 });
 
@@ -1031,7 +1032,7 @@ test("typed words win over an utterance still being written down", async () => {
   expect(h.state().transcribing).toBe(false);
 });
 
-test("a microphone that cannot open or goes away is one note", async () => {
+test("a microphone that cannot open or goes away is one line", async () => {
   const h = harness();
   h.voice.listenError = "no microphone";
   await h.session.setMic(true);
@@ -1048,7 +1049,8 @@ test("a microphone that cannot open or goes away is one note", async () => {
   await settle();
   // The turn that waited for the words goes on.
   expect(h.state()).toMatchObject({ mic: false, phase: "thinking" });
-  expect(h.notes()).toEqual(["no microphone", "unplugged"]);
+  expect(h.state().speechError).toBe("unplugged");
+  expect(h.notes()).toEqual([]);
   expect(h.problems).toEqual([]);
 });
 

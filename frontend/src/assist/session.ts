@@ -264,9 +264,11 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   const note = (text: string, tone: "info" | "error" = "info") =>
     push({ kind: "note", text, tone });
 
+  /** The panel shows speechError as its one line about speech, so there is no
+   * note in the list as well. */
   function speechFailed(message: string) {
     speechError = message;
-    note(message);
+    emit();
   }
 
   /** The text of the reply that was arriving stays as far as it came. */
@@ -730,8 +732,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   function micFailed(message: string) {
     micOff();
-    speechError = message;
-    note(message, "error");
+    speechFailed(message);
   }
 
   /** All that was said is written down: act on it. */
