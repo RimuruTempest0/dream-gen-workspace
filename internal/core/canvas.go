@@ -17,13 +17,31 @@ import (
 	"unicode/utf8"
 )
 
-// The kinds of card, and the limits that belong to the text cards (0.9.1).
+// The kinds of card, and the limits that belong to the text cards (0.9.1) and to
+// the cards that generate (0.9.18).
 const (
 	cardImage  = "image"
 	cardScript = "script"
 	cardShot   = "shot"
 	cardFilm   = "film"
 	cardGroup  = "group"
+	// 出图卡片, 视频卡片 and 音频卡片: a card with a prompt of its own that generates
+	// pictures, one video or one reading of a text.
+	cardImageGen = "imagegen"
+	cardVideoGen = "videogen"
+	cardAudioGen = "audiogen"
+
+	maxGenCards         = 60 // of each of the three kinds on a canvas
+	maxGenPromptRunes   = 2000
+	maxAudioPromptRunes = 3000 // the text an 音频卡片 reads
+	maxGenImages        = 4    // pictures one request of an 出图卡片 asks for
+	maxGenCandidates    = 24
+	maxGenAudios        = 12
+	maxGenAudioRequests = 8
+	maxGenTexts         = 3 // 文字稿 linked into one card
+	// The voices of an 音频卡片 ("" is the service's own default).
+	cardVoiceStella = "stella"
+	cardVoiceTide   = "tide"
 
 	maxGroupTitleRunes = 80
 
@@ -54,10 +72,12 @@ const (
 	minZoom        = 0.01
 	maxZoom        = 100
 	defaultRatio   = "9:16"
-	// The only link roles so far: a reference image of the target, or a character
-	// image that goes into every shot.
+	// The link roles: a reference image of a shot, a character image that goes
+	// into every shot of a script, or what a generating card is given (a picture
+	// or a text, see inputKind).
 	canvasRoleReference = "reference"
 	canvasRoleCharacter = "character"
+	canvasRoleInput     = "input"
 	// CanvasConflictMarker starts the text of the error SaveCanvas returns when the
 	// page saved from an older revision. The text after it is in the interface
 	// language; the marker never changes, so the page can recognise the error
@@ -86,8 +106,9 @@ type CanvasViewport struct {
 }
 
 // CanvasCard is one thing on the canvas: an image (0.9.0), a 文字稿 or a 镜头
-// (0.9.1). The first six fields belong to every card; the others to one kind
-// only, and SaveCanvas refuses a card that fills in another kind's fields.
+// (0.9.1), a 成片 (0.9.3), a 分组 (0.9.11) or a card that generates (0.9.18). The
+// first six fields belong to every card; the others to the kinds named in their
+// comments, and SaveCanvas refuses a card that fills in another kind's fields.
 type CanvasCard struct {
 	ID   string  `json:"id"`
 	Kind string  `json:"kind"`
@@ -150,6 +171,38 @@ type CanvasCard struct {
 	MusicVolume *int     `json:"musicVolume,omitempty"`
 	Films       []string `json:"films,omitempty"`
 	ChosenFilm  string   `json:"chosenFilm,omitempty"`
+	// The cards that generate (0.9.18). All three have a Prompt (for an 音频卡片
+	// it is the text to read). The others reuse the shot's fields where they mean
+	// the same, so that the states, the merging and a backup treat them alike:
+	// an 出图卡片 ("imagegen") has Candidates (newest last), Chosen ("" means the
+	// newest), Requests and Missed, and with them Count (pictures a request asks
+	// for; 0 means 1) and Ratio ("" means the canvas's); a 视频卡片 ("videogen")
+	// has Seconds (0 means 5), Ratio, Clips, ChosenClip and ClipRequests; an
+	// 音频卡片 ("audiogen") has Voice ("", "stella" or "tide"), Audios (audio ids,
+	// oldest first), ChosenAudio ("" means the newest) and AudioRequests.
+	Prompt        string   `json:"prompt,omitempty"`
+	Count         int      `json:"count,omitempty"`
+	Ratio         string   `json:"ratio,omitempty"`
+	Voice         string   `json:"voice,omitempty"`
+	Audios        []string `json:"audios,omitempty"`
+	ChosenAudio   string   `json:"chosenAudio,omitempty"`
+	AudioRequests []string `json:"audioRequests,omitempty"`
+}
+
+// picture is the asset a card gives as a picture: an image card's own, and the
+// one an 出图卡片 shows (the chosen one, else the newest). "" when it has none.
+func (a CanvasCard) picture() string {
+	switch {
+	case a.Kind == cardImage:
+		return a.AssetID
+	case a.Kind != cardImageGen:
+		return ""
+	case a.Chosen != "":
+		return a.Chosen
+	case len(a.Candidates) > 0:
+		return a.Candidates[len(a.Candidates)-1]
+	}
+	return ""
 }
 
 // same compares every field (a card holds lists, so == does not apply).
@@ -161,20 +214,63 @@ func (a CanvasCard) same(b CanvasCard) bool {
 		slices.Equal(a.Candidates, b.Candidates) && slices.Equal(a.Requests, b.Requests) &&
 		slices.Equal(a.Clips, b.Clips) && a.ChosenClip == b.ChosenClip && slices.Equal(a.ClipRequests, b.ClipRequests) &&
 		a.Title == b.Title && a.Transition == b.Transition && a.Subtitles == b.Subtitles && a.MusicID == b.MusicID && a.MusicName == b.MusicName &&
-		sameInt(a.MusicVolume, b.MusicVolume) && slices.Equal(a.Films, b.Films) && a.ChosenFilm == b.ChosenFilm
+		sameInt(a.MusicVolume, b.MusicVolume) && slices.Equal(a.Films, b.Films) && a.ChosenFilm == b.ChosenFilm &&
+		a.Prompt == b.Prompt && a.Count == b.Count && a.Ratio == b.Ratio && a.Voice == b.Voice &&
+		slices.Equal(a.Audios, b.Audios) && a.ChosenAudio == b.ChosenAudio && slices.Equal(a.AudioRequests, b.AudioRequests)
 }
 
 func sameInt(a, b *int) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
-// CanvasLink says that card From is used as a reference of card To; Role names
-// how: canvasRoleReference or canvasRoleCharacter.
+// CanvasLink says that card From is used by card To; Role names how:
+// canvasRoleReference, canvasRoleCharacter or canvasRoleInput. The order of the
+// links of a canvas is the order of the references of a card (see genInputs).
 type CanvasLink struct {
 	ID   string `json:"id"`
 	From string `json:"from"`
 	To   string `json:"to"`
 	Role string `json:"role"`
+}
+
+// The two things an "input" link can give.
+const (
+	inputPicture = "picture"
+	inputText    = "text"
+)
+
+// inputKind is what an "input" link from a card of one kind gives a card of
+// another: a picture, a text, or "" when the two cannot be joined.
+func inputKind(from, to string) string {
+	switch {
+	case (from == cardImage || from == cardImageGen) && (to == cardImageGen || to == cardVideoGen):
+		return inputPicture
+	case from == cardScript && (to == cardImageGen || to == cardVideoGen || to == cardAudioGen):
+		return inputText
+	}
+	return ""
+}
+
+// genInputs are the cards linked into a generating card, in the order of the
+// links: pictures are numbered 参考 1, 2, … among pictures and texts among texts.
+// A card may still be empty (no picture yet, no text).
+func (c Canvas) genInputs(cardID string) (pictures, texts []CanvasCard) {
+	cards := make(map[string]CanvasCard, len(c.Cards))
+	for _, card := range c.Cards {
+		cards[card.ID] = card
+	}
+	for _, link := range c.Links {
+		if link.To != cardID || link.Role != canvasRoleInput {
+			continue
+		}
+		switch from := cards[link.From]; inputKind(from.Kind, cards[cardID].Kind) {
+		case inputPicture:
+			pictures = append(pictures, from)
+		case inputText:
+			texts = append(texts, from)
+		}
+	}
+	return pictures, texts
 }
 
 type Canvas struct {
@@ -211,7 +307,8 @@ type CanvasSummary struct {
 	ProjectID string `json:"projectID"`
 	Ratio     string `json:"ratio"`
 	CardCount int    `json:"cardCount"`
-	// CoverAssetID is the image of the first image card, for a list thumbnail ("" when none).
+	// CoverAssetID is the image of the first image card, else the picture of the
+	// first 出图卡片 that has one, for a list thumbnail ("" when none).
 	CoverAssetID string `json:"coverAssetID"`
 	Revision     int    `json:"revision"`
 	CreatedAt    string `json:"createdAt"`
@@ -244,6 +341,17 @@ func validBox(x, y, w, h float64) bool {
 func distinctMediaIDs(ids []string) bool {
 	for i, id := range ids {
 		if !validMediaID(id) || slices.Contains(ids[:i], id) {
+			return false
+		}
+	}
+	return true
+}
+
+// distinctCanvasIDs says whether every id is one the page could have made (a
+// request, a clip or an audio) and none repeats.
+func distinctCanvasIDs(ids []string) bool {
+	for i, id := range ids {
+		if !validCanvasID(id) || slices.Contains(ids[:i], id) {
 			return false
 		}
 	}
@@ -309,7 +417,8 @@ func (s *Service) checkCanvas(c *Canvas) error {
 	ids := make(map[string]bool, len(c.Cards)+len(c.Links))
 	kinds := make(map[string]string, len(c.Cards))
 	scripts, shots, filmCards := 0, map[string]int{}, map[string]int{}
-	numbers := map[string]bool{} // script + number of each shot
+	generating := map[string]int{} // cards of each generating kind
+	numbers := map[string]bool{}   // script + number of each shot
 	for _, card := range c.Cards {
 		if !validCanvasID(card.ID) || ids[card.ID] {
 			return s.fail("canvas.card.id")
@@ -335,6 +444,10 @@ func (s *Service) checkCanvas(c *Canvas) error {
 			numbers[key] = true
 		case cardFilm:
 			filmCards[card.ScriptID]++
+		case cardImageGen, cardVideoGen, cardAudioGen:
+			if generating[card.Kind]++; generating[card.Kind] > maxGenCards {
+				return s.fail("canvas.gen.max", "max", maxGenCards)
+			}
 		}
 	}
 	if scripts > maxScriptCards {
@@ -360,6 +473,8 @@ func (s *Service) checkCanvas(c *Canvas) error {
 		}
 	}
 	joined := make(map[CanvasLink]bool, len(c.Links)) // the same two cards and role, whatever the id
+	pictures, texts := map[string]int{}, map[string]int{}
+	chain := map[string][]string{} // 出图卡片 linked into other 出图卡片
 	for _, link := range c.Links {
 		if !validCanvasID(link.ID) || ids[link.ID] {
 			return s.fail("canvas.link.invalid")
@@ -368,38 +483,97 @@ func (s *Service) checkCanvas(c *Canvas) error {
 		if kinds[link.From] == "" || kinds[link.To] == "" || link.From == link.To {
 			return s.fail("canvas.link.invalid")
 		}
-		if link.Role != canvasRoleReference && link.Role != canvasRoleCharacter {
+		from, to := kinds[link.From], kinds[link.To]
+		switch link.Role {
+		case canvasRoleReference, canvasRoleCharacter:
+			// A 角色图 goes to a 文字稿 and a 参考图 to a 镜头; both start at an image.
+			want := cardShot
+			if link.Role == canvasRoleCharacter {
+				want = cardScript
+			}
+			if from != cardImage || to != want {
+				return s.fail("canvas.link.kinds")
+			}
+		case canvasRoleInput:
+			if inputKind(from, to) == "" {
+				return s.fail("canvas.link.inputKinds")
+			}
+		default:
 			return s.fail("canvas.link.role")
-		}
-		// A 角色图 goes to a 文字稿 and a 参考图 to a 镜头; both start at an image.
-		want := cardShot
-		if link.Role == canvasRoleCharacter {
-			want = cardScript
-		}
-		if kinds[link.From] != cardImage || kinds[link.To] != want {
-			return s.fail("canvas.link.kinds")
 		}
 		key := CanvasLink{From: link.From, To: link.To, Role: link.Role}
 		if joined[key] {
 			return s.fail("canvas.link.duplicate")
 		}
 		joined[key] = true
+		if link.Role != canvasRoleInput {
+			continue
+		}
+		switch inputKind(from, to) {
+		case inputPicture:
+			most := maxShotReferences
+			if to == cardVideoGen {
+				most = maxVideoRefs
+			}
+			if pictures[link.To]++; pictures[link.To] > most {
+				return s.fail("canvas.link.pictures", "max", most)
+			}
+		case inputText:
+			if texts[link.To]++; texts[link.To] > maxGenTexts {
+				return s.fail("canvas.link.texts", "max", maxGenTexts)
+			}
+		}
+		if from == cardImageGen && to == cardImageGen {
+			chain[link.From] = append(chain[link.From], link.To)
+		}
+	}
+	if hasCycle(chain) {
+		return s.fail("canvas.link.cycle")
 	}
 	return nil
+}
+
+// hasCycle says whether following the edges can come back to where it started.
+func hasCycle(edges map[string][]string) bool {
+	done := map[string]bool{} // false while on the way through, true when left
+	var visit func(string) bool
+	visit = func(node string) bool {
+		if left, seen := done[node]; seen {
+			return !left
+		}
+		done[node] = false
+		if slices.ContainsFunc(edges[node], visit) {
+			return true
+		}
+		done[node] = true
+		return false
+	}
+	for node := range edges {
+		if visit(node) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkCardFields checks what is particular to one kind of card: its own fields
 // are in range and the fields of the other kinds are empty.
 func (s *Service) checkCardFields(card CanvasCard) error {
 	isImage, isScript, isShot, isFilm, isGroup := card.Kind == cardImage, card.Kind == cardScript, card.Kind == cardShot, card.Kind == cardFilm, card.Kind == cardGroup
-	if !isImage && !isScript && !isShot && !isFilm && !isGroup {
+	isImageGen, isVideoGen, isAudioGen := card.Kind == cardImageGen, card.Kind == cardVideoGen, card.Kind == cardAudioGen
+	if !isImage && !isScript && !isShot && !isFilm && !isGroup && !isImageGen && !isVideoGen && !isAudioGen {
 		return s.fail("canvas.card.kind")
 	}
 	foreign := (!isImage && card.AssetID != "") ||
 		(!isScript && (card.Text != "" || card.Look != "" || card.SplitAt != "" || card.SplitJob != "" || card.Pace != "" || card.ShotCount != 0 || card.ShotGot != 0)) ||
 		(!isShot && !isFilm && card.ScriptID != "") ||
-		(!isShot && (card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Seconds != 0 || card.Check || len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0 ||
-			len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0)) ||
+		(!isShot && (card.Order != 0 || card.Narration != "" || card.Visual != "" || card.Check)) ||
+		(!isShot && !isImageGen && (len(card.Candidates) > 0 || card.Chosen != "" || len(card.Requests) > 0 || card.Missed != 0)) ||
+		(!isShot && !isVideoGen && (card.Seconds != 0 || len(card.Clips) > 0 || card.ChosenClip != "" || len(card.ClipRequests) > 0)) ||
+		(!isImageGen && !isVideoGen && !isAudioGen && card.Prompt != "") ||
+		(!isImageGen && card.Count != 0) ||
+		(!isImageGen && !isVideoGen && card.Ratio != "") ||
+		(!isAudioGen && (card.Voice != "" || len(card.Audios) > 0 || card.ChosenAudio != "" || len(card.AudioRequests) > 0)) ||
 		(!isFilm && !isGroup && card.Title != "") ||
 		(!isFilm && (card.Transition != "" || card.Subtitles != "" || card.MusicID != "" || card.MusicName != "" || card.MusicVolume != nil || len(card.Films) > 0 || card.ChosenFilm != ""))
 	if foreign {
@@ -483,6 +657,62 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 		if runes(card.Title) > maxGroupTitleRunes || strings.ContainsFunc(card.Title, unicode.IsControl) {
 			return s.fail("canvas.group.title", "max", maxGroupTitleRunes)
 		}
+	case isImageGen, isVideoGen, isAudioGen:
+		return s.checkGenFields(card)
+	}
+	return nil
+}
+
+// checkGenFields checks a card that generates: its prompt and options are in
+// range and its lists hold what the page can have made. An empty prompt is a
+// card nothing was written on yet.
+func (s *Service) checkGenFields(card CanvasCard) error {
+	most := maxGenPromptRunes
+	if card.Kind == cardAudioGen {
+		most = maxAudioPromptRunes
+	}
+	if utf8.RuneCountInString(card.Prompt) > most {
+		return s.fail("canvas.gen.prompt", "max", most)
+	}
+	if card.Ratio != "" && !validRatio(card.Ratio) {
+		return s.fail("canvas.gen.ratio")
+	}
+	// A list of ids, none twice, no longer than n.
+	listed := func(ids []string, n int) bool { return len(ids) <= n && distinctCanvasIDs(ids) }
+	switch card.Kind {
+	case cardImageGen:
+		if card.Count < 0 || card.Count > maxGenImages {
+			return s.fail("canvas.imagegen.count", "max", maxGenImages)
+		}
+		if len(card.Candidates) > maxGenCandidates || !distinctMediaIDs(card.Candidates) || !listed(card.Requests, maxShotRequests) {
+			return s.fail("canvas.imagegen.lists", "candidates", maxGenCandidates, "requests", maxShotRequests)
+		}
+		if card.Chosen != "" && !slices.Contains(card.Candidates, card.Chosen) {
+			return s.fail("canvas.imagegen.chosen")
+		}
+		if card.Missed < 0 || card.Missed > maxShotRequests*maxGenImages {
+			return s.fail("canvas.imagegen.missed", "max", maxShotRequests*maxGenImages)
+		}
+	case cardVideoGen:
+		if card.Seconds != 0 && (card.Seconds < minShotSeconds || card.Seconds > maxShotSeconds) {
+			return s.fail("canvas.videogen.seconds", "min", minShotSeconds, "max", maxShotSeconds)
+		}
+		if !listed(card.Clips, maxClips) || !listed(card.ClipRequests, maxClipRequests) {
+			return s.fail("canvas.videogen.lists", "clips", maxClips, "requests", maxClipRequests)
+		}
+		if card.ChosenClip != "" && !slices.Contains(card.Clips, card.ChosenClip) {
+			return s.fail("canvas.videogen.chosen")
+		}
+	case cardAudioGen:
+		if card.Voice != "" && card.Voice != cardVoiceStella && card.Voice != cardVoiceTide {
+			return s.fail("canvas.audiogen.voice")
+		}
+		if !listed(card.Audios, maxGenAudios) || !listed(card.AudioRequests, maxGenAudioRequests) {
+			return s.fail("canvas.audiogen.lists", "audios", maxGenAudios, "requests", maxGenAudioRequests)
+		}
+		if card.ChosenAudio != "" && !slices.Contains(card.Audios, card.ChosenAudio) {
+			return s.fail("canvas.audiogen.chosen")
+		}
 	}
 	return nil
 }
@@ -513,6 +743,9 @@ func (s *Service) ListCanvases() ([]CanvasSummary, error) {
 			if card.Kind == cardImage {
 				sum.CoverAssetID = card.AssetID
 				break
+			}
+			if sum.CoverAssetID == "" {
+				sum.CoverAssetID = card.picture() // an 出图卡片's, until an image card is found
 			}
 		}
 		out = append(out, sum)

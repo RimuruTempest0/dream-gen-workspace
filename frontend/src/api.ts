@@ -260,12 +260,55 @@ export type CanvasGroupCard = CanvasCardBase & {
   kind: "group";
   title?: string;
 };
+// The cards that generate (0.9.18): 出图卡片, 视频卡片 and 音频卡片. A field left
+// out is its default; the lists and request ids work like a shot's.
+export type CanvasImageGenCard = CanvasCardBase & {
+  kind: "imagegen";
+  // At most 2000 characters.
+  prompt?: string;
+  // Pictures one request asks for, 1..4; missing means 1.
+  count?: number;
+  // Missing means the canvas's ratio.
+  ratio?: string;
+  // Asset ids, newest last (at most 24); chosen "" or missing means the newest.
+  candidates?: string[];
+  chosen?: string;
+  // Image request ids not yet merged (at most 8).
+  requests?: string[];
+  missed?: number;
+};
+export type CanvasVideoGenCard = CanvasCardBase & {
+  kind: "videogen";
+  // At most 2000 characters.
+  prompt?: string;
+  // 3..15; missing means 5.
+  seconds?: number;
+  ratio?: string;
+  // Video task ids (at most 6); chosenClip "" or missing means the newest.
+  clips?: string[];
+  chosenClip?: string;
+  clipRequests?: string[];
+};
+export type CanvasAudioGenCard = CanvasCardBase & {
+  kind: "audiogen";
+  // The text to read, at most 3000 characters.
+  prompt?: string;
+  // Missing means the service's own voice.
+  voice?: "stella" | "tide";
+  // Audio ids, oldest first (at most 12); chosenAudio "" or missing means the newest.
+  audios?: string[];
+  chosenAudio?: string;
+  audioRequests?: string[];
+};
 export type CanvasCard =
   | CanvasImageCard
   | CanvasScriptCard
   | CanvasShotCard
   | CanvasFilmCard
-  | CanvasGroupCard;
+  | CanvasGroupCard
+  | CanvasImageGenCard
+  | CanvasVideoGenCard
+  | CanvasAudioGenCard;
 // The result of cutting a script into shots (internal/core/canvas_script.go).
 export type SplitShot = {
   narration: string;
@@ -469,6 +512,9 @@ export type CanvasLink = {
   id: string;
   from: string;
   to: string;
+  // "reference" (image to shot), "character" (image to script) or "input" (a
+  // picture or a text into a card that generates). The order of the links is the
+  // order of a card's references.
   role: string;
 };
 export type Canvas = {
