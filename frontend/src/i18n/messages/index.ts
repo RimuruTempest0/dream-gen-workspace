@@ -30,6 +30,7 @@ import externalConfirm from "./externalConfirm.json";
 import genImage from "./genImage.json";
 import genVideo from "./genVideo.json";
 import genAudio from "./genAudio.json";
+import assistSession from "./assistSession.json";
 
 // prettier-ignore
 export const areas = [
@@ -59,6 +60,7 @@ export const areas = [
   genImage,
   genVideo,
   genAudio,
+  assistSession,
 ] as const;
 
 type Area = (typeof areas)[number];
