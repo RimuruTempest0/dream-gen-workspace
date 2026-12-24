@@ -30,12 +30,36 @@ export function Appearance() {
   return window['go']['main']['App']['Appearance']();
 }
 
+export function AssistSettings() {
+  return window['go']['main']['App']['AssistSettings']();
+}
+
+export function AssistSpeak(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AssistSpeak'](arg1, arg2, arg3);
+}
+
+export function AssistStep(arg1) {
+  return window['go']['main']['App']['AssistStep'](arg1);
+}
+
+export function AssistToolNames() {
+  return window['go']['main']['App']['AssistToolNames']();
+}
+
+export function AssistTranscribe(arg1, arg2) {
+  return window['go']['main']['App']['AssistTranscribe'](arg1, arg2);
+}
+
 export function Backup() {
   return window['go']['main']['App']['Backup']();
 }
 
 export function CancelAgentAnalysis(arg1) {
   return window['go']['main']['App']['CancelAgentAnalysis'](arg1);
+}
+
+export function CancelAssist(arg1) {
+  return window['go']['main']['App']['CancelAssist'](arg1);
 }
 
 export function CancelCanvasImage(arg1, arg2) {
@@ -600,6 +624,10 @@ export function SetAgentDraft(arg1) {
 
 export function SetAppearance(arg1) {
   return window['go']['main']['App']['SetAppearance'](arg1);
+}
+
+export function SetAssistSettings(arg1) {
+  return window['go']['main']['App']['SetAssistSettings'](arg1);
 }
 
 export function SetCanvasPending(arg1, arg2) {

@@ -52,7 +52,11 @@
     "monitor.llm.kind.check": "核对样板",
     "monitor.llm.kind.clip": "片段提示词",
     "monitor.llm.kind.split": "拆镜头",
-    "monitor.llm.kind.draft": "写旁白"
+    "monitor.llm.kind.draft": "写旁白",
+    "monitor.llm.kind.assist": "协作助手",
+    "monitor.llm.kind.tts": "朗读",
+    "monitor.llm.kind.asr": "语音识别",
+    "monitor.llm.outcome.notRetried": "没有成功"
   },
   "en": {
     "monitor.csv.failReason": " ({reason})",
@@ -107,7 +111,11 @@
     "monitor.llm.kind.check": "Sample check",
     "monitor.llm.kind.clip": "Clip prompt",
     "monitor.llm.kind.split": "Shot split",
-    "monitor.llm.kind.draft": "Narration draft"
+    "monitor.llm.kind.draft": "Narration draft",
+    "monitor.llm.kind.assist": "Canvas assistant",
+    "monitor.llm.kind.tts": "Read aloud",
+    "monitor.llm.kind.asr": "Speech recognition",
+    "monitor.llm.outcome.notRetried": "Did not succeed"
   },
   "vi": {
     "monitor.csv.failReason": " ({reason})",
@@ -162,7 +170,11 @@
     "monitor.llm.kind.check": "Kiểm tra ảnh mẫu",
     "monitor.llm.kind.clip": "Prompt của clip",
     "monitor.llm.kind.split": "Tách cảnh quay",
-    "monitor.llm.kind.draft": "Viết lời dẫn"
+    "monitor.llm.kind.draft": "Viết lời dẫn",
+    "monitor.llm.kind.assist": "Trợ lý trên canvas",
+    "monitor.llm.kind.tts": "Đọc thành tiếng",
+    "monitor.llm.kind.asr": "Nhận dạng giọng nói",
+    "monitor.llm.outcome.notRetried": "Không thành công"
   },
   "ja": {
     "monitor.csv.failReason": "（{reason}）",
@@ -217,7 +229,11 @@
     "monitor.llm.kind.check": "見本の確認",
     "monitor.llm.kind.clip": "クリップのプロンプト",
     "monitor.llm.kind.split": "ショット分割",
-    "monitor.llm.kind.draft": "ナレーション作成"
+    "monitor.llm.kind.draft": "ナレーション作成",
+    "monitor.llm.kind.assist": "キャンバスのアシスタント",
+    "monitor.llm.kind.tts": "読み上げ",
+    "monitor.llm.kind.asr": "音声認識",
+    "monitor.llm.outcome.notRetried": "失敗しました"
   },
   "ko": {
     "monitor.csv.failReason": " ({reason})",
@@ -272,6 +288,10 @@
     "monitor.llm.kind.check": "샘플 확인",
     "monitor.llm.kind.clip": "클립 프롬프트",
     "monitor.llm.kind.split": "샷 나누기",
-    "monitor.llm.kind.draft": "내레이션 작성"
+    "monitor.llm.kind.draft": "내레이션 작성",
+    "monitor.llm.kind.assist": "캔버스 도우미",
+    "monitor.llm.kind.tts": "소리 내어 읽기",
+    "monitor.llm.kind.asr": "음성 인식",
+    "monitor.llm.outcome.notRetried": "성공하지 못함"
   }
 }

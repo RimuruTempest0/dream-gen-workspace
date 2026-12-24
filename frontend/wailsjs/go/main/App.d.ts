@@ -16,9 +16,21 @@ export function AnswerMCPRequest(arg1:string,arg2:string,arg3:boolean):Promise<v
 
 export function Appearance():Promise<string>;
 
+export function AssistSettings():Promise<core.AssistSettings>;
+
+export function AssistSpeak(arg1:string,arg2:string,arg3:string):Promise<core.AssistSound>;
+
+export function AssistStep(arg1:core.AssistStepInput):Promise<core.AssistReply>;
+
+export function AssistToolNames():Promise<Array<string>>;
+
+export function AssistTranscribe(arg1:string,arg2:string):Promise<string>;
+
 export function Backup():Promise<boolean>;
 
 export function CancelAgentAnalysis(arg1:string):Promise<void>;
+
+export function CancelAssist(arg1:string):Promise<void>;
 
 export function CancelCanvasImage(arg1:string,arg2:string):Promise<void>;
 
@@ -301,6 +313,8 @@ export function ScriptFingerprint(arg1:string):Promise<string>;
 export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
 export function SetAppearance(arg1:string):Promise<void>;
+
+export function SetAssistSettings(arg1:core.AssistPrefs):Promise<core.AssistSettings>;
 
 export function SetCanvasPending(arg1:boolean,arg2:number):Promise<void>;
 
