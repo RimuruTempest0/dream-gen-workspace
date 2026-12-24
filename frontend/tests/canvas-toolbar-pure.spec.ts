@@ -47,6 +47,7 @@ test("toolbarItems lists the groups in their fixed order", () => {
     "group",
     "|",
     "settings",
+    "assist",
   ]);
 });
 
@@ -69,7 +70,7 @@ test("toolbarItems adds a separator and the delete button only for deletable sel
     shape(toolbarItems({ ...IDLE, selectedCount: 2, deletableCount: 0 })),
   ).not.toContain("delete");
   const items = toolbarItems({ ...IDLE, selectedCount: 2, deletableCount: 1 });
-  expect(shape(items).slice(-3)).toEqual(["settings", "|", "delete"]);
+  expect(shape(items).slice(-3)).toEqual(["assist", "|", "delete"]);
   const del = button(items, "delete");
   expect(del.danger).toBe(true);
   expect(del.enabled).toBe(true);

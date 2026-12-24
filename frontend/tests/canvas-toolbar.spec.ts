@@ -179,6 +179,7 @@ test("the buttons come in three groups, and delete shows only with a selection",
     "新建分组",
     "|",
     "生成设置",
+    "AI 协作",
   ]);
   await cards().first().click();
   expect(await layout()).toEqual([
@@ -198,6 +199,7 @@ test("the buttons come in three groups, and delete shows only with a selection",
     "新建分组",
     "|",
     "生成设置",
+    "AI 协作",
     "|",
     "删除所选（1）",
   ]);
@@ -625,7 +627,7 @@ test("a narrow window keeps the bar centred as long as it can, then scrolls it s
       el.scrollLeft = el.scrollWidth;
     });
     const last = (await toolbar()
-      .getByRole("button", { name: "生成设置" })
+      .getByRole("button", { name: "AI 协作" })
       .boundingBox())!;
     expect(last.x + last.width).toBeLessThanOrEqual(narrow.x + narrow.width);
     expect(await zoomBox()).toEqual(zoom);

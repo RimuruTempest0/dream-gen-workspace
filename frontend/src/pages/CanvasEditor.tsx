@@ -122,6 +122,14 @@ import { useCanvasPointer } from "../canvas/useCanvasPointer";
 import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
+import { AssistPanel } from "../assist/AssistPanel";
+import { freeStage } from "../assist/panelLogic";
+import {
+  useAssist,
+  useAssistOverlay,
+  useAssistPointer,
+  useShowCards,
+} from "../assist/useAssist";
 import type { SelectionBarActionId } from "../canvas/selectionBar";
 import {
   amend,
@@ -1212,6 +1220,14 @@ function Editor({
     });
   }, []);
   const zoomWidth = useElementWidth(zoomRef);
+
+  // ---- 协作助手 (0.9.18; frontend/src/assist) ----
+  // The panel beside the canvas (over it in a narrow window) and the drawn
+  // pointer on the stage. `free` is the part of the stage it leaves uncovered.
+  const assist = useAssist();
+  const assistOver = useAssistOverlay();
+  const assistPointer = useAssistPointer(assist.session);
+  const { size: free, covered } = freeStage(size, assist.open, assistOver);
 
   // ---- 文字稿 and 镜头: editing ----
   // Every keystroke goes into the document (so a close in the middle of typing
@@ -3014,6 +3030,15 @@ function Editor({
       ),
     [glideTo],
   );
+  // The panel's 看看: those cards into view and ringed, the selection as it was.
+  const showCards = useShowCards({
+    pointer: assistPointer.pointer,
+    stage,
+    view,
+    hist,
+    area: free,
+    glideTo,
+  });
 
   // ---- 新手指引 ----
   // "用示例文字试试": the sample text goes into the followed 文字稿 as one undo
@@ -3772,6 +3797,8 @@ function Editor({
         return createGroup();
       case "settings":
         return void openSettings();
+      case "assist":
+        return assist.toggle();
       case "delete":
         return removeSelected();
     }
@@ -3866,268 +3893,287 @@ function Editor({
           </span>
         </div>
       )}
-      <div className="canvas-body">
-        <div
-          ref={stage}
-          className={stageClass}
-          style={stageStyle}
-          tabIndex={0}
-          role="region"
-          aria-label={t("canvas.area")}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={(e) => endGesture(e, false)}
-          onPointerCancel={(e) => endGesture(e, true)}
-          onPointerOver={(e) => {
-            if (e.pointerType !== "mouse") return;
-            const id =
-              (e.target as HTMLElement).closest<HTMLElement>("[data-card]")
-                ?.dataset.card ?? "";
-            setHoverId(id);
-          }}
-          onPointerLeave={() => setHoverId("")}
-          onMouseDown={(e) => {
-            // A press in an open field (text, shot count, volume) is the
-            // field's: it keeps the focus, the caret, the drag and its menu.
-            if (e.button !== 1 && typing(e.target)) return;
-            if (e.button === 1) e.preventDefault();
-            // A click does not put the keyboard on a card (Space would then
-            // select it instead of panning); the canvas keeps the focus.
-            else if ((e.target as HTMLElement).closest("[data-card]")) {
-              e.preventDefault();
-              stage.current?.focus({ preventScroll: true });
-            }
-          }}
-          onFocus={(e) => {
-            const card = (e.target as HTMLElement).closest<HTMLElement>(
-              "[data-card]",
-            );
-            if (card?.dataset.card) setFocusId(card.dataset.card);
-          }}
-          onAuxClick={(e) => e.preventDefault()}
-          onDragStart={(e) => e.preventDefault()}
-          {...drop.handlers}
-        >
-          <div ref={layer} className="canvas-layer" style={layerStyle}>
-            {visibleGroups}
-            <CanvasLinks
-              links={doc.links}
-              cardAt={cardAt}
-              zoom={shown.k}
-              onCut={cutLink}
-              selected={selected}
-            />
-            {visibleCards}
-            {/* The places kept for pictures that are being made: not cards (they
+      <div
+        className={
+          "canvas-work" +
+          (assist.open && assistOver ? " is-assist-over" : "") +
+          (covered ? " is-assist-aside" : "")
+        }
+      >
+        <div className="canvas-body">
+          <div
+            ref={stage}
+            className={stageClass}
+            style={stageStyle}
+            tabIndex={0}
+            role="region"
+            aria-label={t("canvas.area")}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={(e) => endGesture(e, false)}
+            onPointerCancel={(e) => endGesture(e, true)}
+            onPointerOver={(e) => {
+              if (e.pointerType !== "mouse") return;
+              const id =
+                (e.target as HTMLElement).closest<HTMLElement>("[data-card]")
+                  ?.dataset.card ?? "";
+              setHoverId(id);
+            }}
+            onPointerLeave={() => setHoverId("")}
+            onMouseDown={(e) => {
+              // A press in an open field (text, shot count, volume) is the
+              // field's: it keeps the focus, the caret, the drag and its menu.
+              if (e.button !== 1 && typing(e.target)) return;
+              if (e.button === 1) e.preventDefault();
+              // A click does not put the keyboard on a card (Space would then
+              // select it instead of panning); the canvas keeps the focus.
+              else if ((e.target as HTMLElement).closest("[data-card]")) {
+                e.preventDefault();
+                stage.current?.focus({ preventScroll: true });
+              }
+            }}
+            onFocus={(e) => {
+              const card = (e.target as HTMLElement).closest<HTMLElement>(
+                "[data-card]",
+              );
+              if (card?.dataset.card) setFocusId(card.dataset.card);
+            }}
+            onAuxClick={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+            {...drop.handlers}
+          >
+            <div ref={layer} className="canvas-layer" style={layerStyle}>
+              {visibleGroups}
+              <CanvasLinks
+                links={doc.links}
+                cardAt={cardAt}
+                zoom={shown.k}
+                onCut={cutLink}
+                selected={selected}
+              />
+              {visibleCards}
+              {/* The places kept for pictures that are being made: not cards (they
                 cannot be selected or linked); a press goes through to the canvas. */}
-            {generations.flatMap((g) => {
-              const problem = sending.current.has(g.id)
-                ? null
-                : generationProblem(
-                    imageStates.get(g.id),
-                    unsentGens.includes(g.id),
-                  );
-              return openSlots(g).map((s, i) => (
-                <GenerationSlot
-                  key={`${g.id}:${(g.placed?.length ?? 0) + i}`}
-                  g={g}
-                  slot={s}
-                  first={i === 0}
-                  problem={problem}
-                  onRetry={(x) => void retryGeneration(x)}
-                  onIgnore={(x) => void ignoreGeneration(x)}
-                />
-              ));
-            })}
-            {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
-            {connect.element}
-          </div>
-          <div className="canvas-box" ref={boxEl} hidden />
-          <CanvasDropHint over={drop.over} adding={drop.adding} />
-          <CanvasOffscreen
-            cards={cards}
-            pending={generations.flatMap(openSlots)}
-            view={shown}
-            size={size}
-            moving={viewportMoving}
-            suppressed={tour !== null || conflict}
-            stage={stage}
-            onBack={glideTo}
-          />
-          {!cards.length && (
-            <div
-              className="canvas-blank"
-              role="group"
-              aria-labelledby="canvas-blank-title"
-            >
-              <h2 id="canvas-blank-title">{t("canvas.blank.title")}</h2>
-              <div className="canvas-entries">
-                <button
-                  type="button"
-                  className="canvas-entry is-main"
-                  data-onboarding="entry-script"
-                  aria-labelledby="canvas-entry-script-title"
-                  aria-describedby="canvas-entry-script-desc"
-                  onClick={() => addScript(true)}
-                >
-                  <FileAddOutlined aria-hidden="true" />
-                  <strong id="canvas-entry-script-title">
-                    {t("canvas.entry.script.title")}
-                  </strong>
-                  <span id="canvas-entry-script-desc">
-                    {t("canvas.entry.script.desc")}
-                  </span>
-                </button>
-                <div className="canvas-entry-side">
+              {generations.flatMap((g) => {
+                const problem = sending.current.has(g.id)
+                  ? null
+                  : generationProblem(
+                      imageStates.get(g.id),
+                      unsentGens.includes(g.id),
+                    );
+                return openSlots(g).map((s, i) => (
+                  <GenerationSlot
+                    key={`${g.id}:${(g.placed?.length ?? 0) + i}`}
+                    g={g}
+                    slot={s}
+                    first={i === 0}
+                    problem={problem}
+                    onRetry={(x) => void retryGeneration(x)}
+                    onIgnore={(x) => void ignoreGeneration(x)}
+                  />
+                ));
+              })}
+              {linkHint && <LinkDropHint hint={linkHint} cardAt={cardAt} />}
+              {connect.element}
+            </div>
+            <div className="canvas-box" ref={boxEl} hidden />
+            <CanvasDropHint over={drop.over} adding={drop.adding} />
+            <CanvasOffscreen
+              cards={cards}
+              pending={generations.flatMap(openSlots)}
+              view={shown}
+              size={size}
+              moving={viewportMoving}
+              suppressed={tour !== null || conflict}
+              stage={stage}
+              onBack={glideTo}
+            />
+            {!cards.length && (
+              <div
+                className="canvas-blank"
+                role="group"
+                aria-labelledby="canvas-blank-title"
+              >
+                <h2 id="canvas-blank-title">{t("canvas.blank.title")}</h2>
+                <div className="canvas-entries">
                   <button
                     type="button"
-                    className="canvas-entry"
-                    data-onboarding="entry-images"
-                    aria-labelledby="canvas-entry-images-title"
-                    aria-describedby="canvas-entry-images-desc"
-                    onClick={() => addCard({ kind: "pick" })}
+                    className="canvas-entry is-main"
+                    data-onboarding="entry-script"
+                    aria-labelledby="canvas-entry-script-title"
+                    aria-describedby="canvas-entry-script-desc"
+                    onClick={() => addScript(true)}
                   >
-                    <PictureOutlined aria-hidden="true" />
-                    <strong id="canvas-entry-images-title">
-                      {t("canvas.entry.images.title")}
+                    <FileAddOutlined aria-hidden="true" />
+                    <strong id="canvas-entry-script-title">
+                      {t("canvas.entry.script.title")}
                     </strong>
-                    <span id="canvas-entry-images-desc">
-                      {t("canvas.entry.images.desc")}
+                    <span id="canvas-entry-script-desc">
+                      {t("canvas.entry.script.desc")}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="canvas-entry-import"
-                    data-onboarding="entry-import"
-                    disabled={actions.busy}
-                    onClick={importLocal}
-                  >
-                    <UploadOutlined aria-hidden="true" />
-                    {t("canvas.entry.import")}
-                  </button>
+                  <div className="canvas-entry-side">
+                    <button
+                      type="button"
+                      className="canvas-entry"
+                      data-onboarding="entry-images"
+                      aria-labelledby="canvas-entry-images-title"
+                      aria-describedby="canvas-entry-images-desc"
+                      onClick={() => addCard({ kind: "pick" })}
+                    >
+                      <PictureOutlined aria-hidden="true" />
+                      <strong id="canvas-entry-images-title">
+                        {t("canvas.entry.images.title")}
+                      </strong>
+                      <span id="canvas-entry-images-desc">
+                        {t("canvas.entry.images.desc")}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="canvas-entry-import"
+                      data-onboarding="entry-import"
+                      disabled={actions.busy}
+                      onClick={importLocal}
+                    >
+                      <UploadOutlined aria-hidden="true" />
+                      {t("canvas.entry.import")}
+                    </button>
+                  </div>
+                </div>
+                <div
+                  className="canvas-entry-make"
+                  role="group"
+                  aria-label={t("canvas.make.entry")}
+                >
+                  {GEN_KINDS.map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      className="canvas-entry-gen"
+                      data-entry-gen={kind}
+                      onClick={() => addCard({ kind })}
+                    >
+                      <GenGlyph kind={kind} />
+                      {t(`canvas.make.${kind}`)}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div
-                className="canvas-entry-make"
-                role="group"
-                aria-label={t("canvas.make.entry")}
-              >
-                {GEN_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    className="canvas-entry-gen"
-                    data-entry-gen={kind}
-                    onClick={() => addCard({ kind })}
-                  >
-                    <GenGlyph kind={kind} />
-                    {t(`canvas.make.${kind}`)}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
+          </div>
+          {composerCard && (
+            <GenComposer
+              key={composerCard.id}
+              card={composerCard}
+              no={genNo.get(composerCard.id) ?? 1}
+              doc={doc}
+              canvasID={initial.id}
+              canvasRatio={line.ratio}
+              saved={saver.state === "saved"}
+              lines={JSON.stringify(line)}
+              view={shown}
+              stage={free}
+              hidden={
+                gesturing !== "" ||
+                viewportMoving ||
+                editing !== null ||
+                menu.open
+              }
+              states={genCards.states}
+              focusWanted={composerFocus === composerCard.id}
+              onFocused={() => setComposerFocus("")}
+              onPrompt={(value) => editChange(composerCard.id, "prompt", value)}
+              onPromptStart={endPrompt}
+              onPromptEnd={endPrompt}
+              onOptions={(patch) =>
+                void genCards.setOptions(composerCard.id, patch)
+              }
+              onUnlink={unlinkSlot}
+              onAddRef={() => setInputTarget(composerCard.id)}
+              onSend={() => genCards.press(composerCard.id)}
+              onLeave={() => focusCard(composerCard.id)}
+              say={(words) => sayAgain(words)}
+            />
           )}
-        </div>
-        {composerCard && (
-          <GenComposer
-            key={composerCard.id}
-            card={composerCard}
-            no={genNo.get(composerCard.id) ?? 1}
-            doc={doc}
-            canvasID={initial.id}
-            canvasRatio={line.ratio}
-            saved={saver.state === "saved"}
-            lines={JSON.stringify(line)}
+          <SelectionBar
+            selectedCards={selectedCards}
+            links={doc.links}
             view={shown}
-            stage={size}
+            stageSize={free}
             hidden={
               gesturing !== "" ||
               viewportMoving ||
               editing !== null ||
+              settings !== null ||
+              genDialog !== null ||
+              picker ||
+              !!openSlot ||
+              conflict ||
+              asking ||
               menu.open
             }
-            states={genCards.states}
-            focusWanted={composerFocus === composerCard.id}
-            onFocused={() => setComposerFocus("")}
-            onPrompt={(value) => editChange(composerCard.id, "prompt", value)}
-            onPromptStart={endPrompt}
-            onPromptEnd={endPrompt}
-            onOptions={(patch) =>
-              void genCards.setOptions(composerCard.id, patch)
-            }
-            onUnlink={unlinkSlot}
-            onAddRef={() => setInputTarget(composerCard.id)}
-            onSend={() => genCards.press(composerCard.id)}
-            onLeave={() => focusCard(composerCard.id)}
-            say={(words) => sayAgain(words)}
+            onAction={handleSelectionBarAction}
+          />
+          {menu.element}
+          <CanvasToolbar
+            pointerMode={pointerMode}
+            canUndo={!!steps.undo}
+            canRedo={!!steps.redo}
+            selectedCount={selected.size}
+            deletableCount={selected.size}
+            busy={actions.busy}
+            arrangeBlocked={arrangeBlocked}
+            assistOpen={assist.open}
+            stageWidth={free.w}
+            zoomWidth={zoomWidth}
+            onAction={handleToolbarAction}
+          />
+          <Minimap
+            cards={cards}
+            view={shown}
+            stageSize={size}
+            collapsed={minimapCollapsed}
+            onPanTo={moveView}
+            onPanEnd={armSettle}
+          />
+          <ZoomControls
+            wrapRef={zoomRef}
+            percent={percent}
+            help={help}
+            minimapCollapsed={minimapCollapsed}
+            onToggleMinimap={toggleMinimap}
+            onOut={zoomOut}
+            onIn={zoomIn}
+            onFit={zoomFit}
+            onReset={zoomReset}
+          />
+          <CanvasTipLayer
+            tip={tips.tip}
+            view={shown}
+            size={size}
+            onDone={tips.dismiss}
+          />
+          <CanvasTourLayer
+            tour={tour}
+            llm={models.llm}
+            splitting={!!tour && splits.get(tour.scriptId)?.state === "running"}
+            onSkip={tourWalk.skip}
+            onFinish={tourWalk.finish}
+            onSample={tourSample}
+            announce={setAnnouncement}
+          />
+          <div className="assist-host" ref={assistPointer.host} />
+        </div>
+        {assist.open && (
+          <AssistPanel
+            assist={assist}
+            session={assist.session}
+            pointer={assistPointer.pointer}
+            overlay={assistOver}
+            onShow={showCards}
           />
         )}
-        <SelectionBar
-          selectedCards={selectedCards}
-          links={doc.links}
-          view={shown}
-          stageSize={size}
-          hidden={
-            gesturing !== "" ||
-            viewportMoving ||
-            editing !== null ||
-            settings !== null ||
-            genDialog !== null ||
-            picker ||
-            !!openSlot ||
-            conflict ||
-            asking ||
-            menu.open
-          }
-          onAction={handleSelectionBarAction}
-        />
-        {menu.element}
-        <CanvasToolbar
-          pointerMode={pointerMode}
-          canUndo={!!steps.undo}
-          canRedo={!!steps.redo}
-          selectedCount={selected.size}
-          deletableCount={selected.size}
-          busy={actions.busy}
-          arrangeBlocked={arrangeBlocked}
-          stageWidth={size.w}
-          zoomWidth={zoomWidth}
-          onAction={handleToolbarAction}
-        />
-        <Minimap
-          cards={cards}
-          view={shown}
-          stageSize={size}
-          collapsed={minimapCollapsed}
-          onPanTo={moveView}
-          onPanEnd={armSettle}
-        />
-        <ZoomControls
-          wrapRef={zoomRef}
-          percent={percent}
-          help={help}
-          minimapCollapsed={minimapCollapsed}
-          onToggleMinimap={toggleMinimap}
-          onOut={zoomOut}
-          onIn={zoomIn}
-          onFit={zoomFit}
-          onReset={zoomReset}
-        />
-        <CanvasTipLayer
-          tip={tips.tip}
-          view={shown}
-          size={size}
-          onDone={tips.dismiss}
-        />
-        <CanvasTourLayer
-          tour={tour}
-          llm={models.llm}
-          splitting={!!tour && splits.get(tour.scriptId)?.state === "running"}
-          onSkip={tourWalk.skip}
-          onFinish={tourWalk.finish}
-          onSample={tourSample}
-          announce={setAnnouncement}
-        />
       </div>
       {viewer.element}
       <SelectionAnnouncement
