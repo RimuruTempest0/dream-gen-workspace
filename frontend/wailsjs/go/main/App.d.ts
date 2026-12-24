@@ -148,6 +148,8 @@ export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonit
 
 export function GenerateCanvasImage(arg1:string,arg2:string):Promise<void>;
 
+export function GenerateCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function GenerateClips(arg1:string,arg2:Array<core.ClipRequest>,arg3:string):Promise<Array<core.ClipSubmitted>>;
 
 export function GenerateShotImages(arg1:string,arg2:Array<core.ShotImageRequest>):Promise<Array<core.ShotImageSubmitted>>;
@@ -246,6 +248,8 @@ export function OpenDataDirectory():Promise<void>;
 
 export function PlanCanvasImage(arg1:string,arg2:core.CanvasImageInput):Promise<core.CanvasImagePlan>;
 
+export function PlanCardImage(arg1:string,arg2:string):Promise<core.CardImagePlan>;
+
 export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
 
 export function PlanFilm(arg1:string,arg2:string):Promise<core.FilmPlan>;
@@ -262,9 +266,13 @@ export function RecordOnboardingDone():Promise<core.OnboardingState>;
 
 export function RecordOnboardingStart():Promise<core.OnboardingState>;
 
+export function RecoverCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function RefineAgentImage(arg1:core.RefineInput):Promise<string>;
 
 export function RegenerateMCPToken():Promise<core.MCPSettings>;
+
+export function ReleaseCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RemoveMCPFolder(arg1:string):Promise<core.MCPSettings>;
 
