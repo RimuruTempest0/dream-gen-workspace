@@ -33,6 +33,7 @@ import {
   type ToolbarState,
 } from "./toolbar";
 import { useElementWidth } from "./useElementWidth";
+import { GEN_ICONS } from "./GenGlyph";
 import { useTabbed } from "./useTabbed";
 
 export type CanvasToolbarProps = {
@@ -94,7 +95,14 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
     data: () => ({ "data-onboarding": "add-script" }),
   }),
   pick: plain(ImageIcon, "canvas.add"),
-  generate: plain(Sparkles, "canvas.generateImage"),
+  imagegen: plain(GEN_ICONS.imagegen, "canvas.make.imagegen"),
+  videogen: plain(GEN_ICONS.videogen, "canvas.make.videogen"),
+  audiogen: plain(GEN_ICONS.audiogen, "canvas.make.audiogen"),
+  // Beside 图片生成 (a card) the tooltip says how this one differs: a window that
+  // draws several pictures at once.
+  generate: plain(Sparkles, "canvas.generateImage", {
+    tip: () => t("canvas.make.manyTip"),
+  }),
   group: plain(Group, "canvas.addGroup"),
   settings: plain(Settings2, "canvas.imageSettings"),
   delete: {

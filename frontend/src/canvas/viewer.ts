@@ -1,20 +1,23 @@
 // Which pictures of a card can be looked at large and saved (0.9.16): an image
-// card's own picture, or a shot's 候选图. A picture still being made, failed or
-// 结果未知 is not among the candidates, so there is nothing of it to view.
-import type { CanvasCard, CanvasShotCard } from "../api";
+// card's own picture, a shot's 候选图 or an 出图卡片's pictures. A picture still
+// being made, failed or 结果未知 is not among them, so there is nothing of it to view.
+import type { CanvasCard, CanvasImageGenCard, CanvasShotCard } from "../api";
+import { genChosen } from "./gen";
 import { needsPick } from "./nextStep";
 import { chosenOf } from "./script";
 
 /** The pictures 看大图 walks through, in the order the card shows them. */
 export function picturesOf(card: CanvasCard): string[] {
   if (card.kind === "image") return [card.assetID];
-  if (card.kind === "shot") return card.candidates ?? [];
+  if (card.kind === "shot" || card.kind === "imagegen")
+    return card.candidates ?? [];
   return [];
 }
 
 /** The picture 看大图 opens at from the selection bar ("" when there is none). */
 export function firstViewOf(card: CanvasCard): string {
   if (card.kind === "shot") return chosenOf(card);
+  if (card.kind === "imagegen") return genChosen(card);
   return picturesOf(card)[0] ?? "";
 }
 
@@ -45,6 +48,10 @@ export function saveNameOf(
 }
 
 /** Whether the card marks this picture as the chosen one. */
-export function shownChosen(card: CanvasShotCard, assetID: string) {
+export function shownChosen(
+  card: CanvasShotCard | CanvasImageGenCard,
+  assetID: string,
+) {
+  if (card.kind === "imagegen") return genChosen(card) === assetID;
   return !needsPick(card) && chosenOf(card) === assetID;
 }

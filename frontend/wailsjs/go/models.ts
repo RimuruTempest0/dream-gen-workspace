@@ -807,6 +807,13 @@ export namespace core {
 	    musicVolume?: number;
 	    films?: string[];
 	    chosenFilm?: string;
+	    prompt?: string;
+	    count?: number;
+	    ratio?: string;
+	    voice?: string;
+	    audios?: string[];
+	    chosenAudio?: string;
+	    audioRequests?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new CanvasCard(source);
@@ -849,6 +856,13 @@ export namespace core {
 	        this.musicVolume = source["musicVolume"];
 	        this.films = source["films"];
 	        this.chosenFilm = source["chosenFilm"];
+	        this.prompt = source["prompt"];
+	        this.count = source["count"];
+	        this.ratio = source["ratio"];
+	        this.voice = source["voice"];
+	        this.audios = source["audios"];
+	        this.chosenAudio = source["chosenAudio"];
+	        this.audioRequests = source["audioRequests"];
 	    }
 	}
 	export class CanvasViewport {

@@ -10,6 +10,8 @@ import type {
   FilmState,
   ShotImageState,
 } from "../api";
+import { genStatus, isGenCard, pictureOf, promptOf } from "./gen";
+import type { GenKind, GenRequestState } from "./genDriver";
 import {
   clampZoom,
   fitView,
@@ -58,7 +60,7 @@ export function isOverview(zoom: number, was: boolean): boolean {
  * request went out and nobody knows whether it was made or billed): never worded
  * as a failure, which would send the customer to retry without checking.
  */
-export type FaceState = "working" | "unknown" | "failed" | "done";
+export type FaceState = "working" | "paused" | "unknown" | "failed" | "done";
 
 /**
  * The work of 一键做成视频 on a 文字稿 card, as the card that runs it says it (the
@@ -117,7 +119,16 @@ export type Face =
       total: number;
       state: FaceState | null;
     }
-  | { kind: "group"; title: string };
+  | { kind: "group"; title: string }
+  | {
+      kind: "gen";
+      gen: GenKind;
+      /** The picture an 出图卡片 shows, "" when there is none. */
+      picture: string;
+      /** The first words of the prompt. */
+      head: string;
+      state: FaceState | null;
+    };
 
 /** What a card knows besides itself (the pieces the editor already gives the full card). */
 export type FaceContext = {
@@ -134,6 +145,8 @@ export type FaceContext = {
     /** The text of the script was changed after the split. */
     stale: boolean;
   };
+  /** A card that generates: the states of its own requests. */
+  gen?: { states: ReadonlyMap<string, GenRequestState> };
   /** A 成片 card. */
   film?: {
     states: Map<string, FilmState>;
@@ -148,6 +161,16 @@ export const hasFace = (card: CanvasCard) => card.kind !== "image";
 
 /** What the face of a card says; null for a card without one (or without what it needs). */
 export function overviewOf(card: CanvasCard, ctx: FaceContext): Face | null {
+  if (isGenCard(card))
+    return ctx.gen
+      ? {
+          kind: "gen",
+          gen: card.kind,
+          picture: pictureOf(card),
+          head: [...promptOf(card).trim()].slice(0, FACE_HEAD_CHARS).join(""),
+          state: genStatus(card, ctx.gen.states),
+        }
+      : null;
   switch (card.kind) {
     case "script":
       return ctx.next

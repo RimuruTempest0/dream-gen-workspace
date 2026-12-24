@@ -15,6 +15,7 @@ import {
 import {
   App as AntApp,
   Button,
+  type ButtonProps,
   Input,
   Alert,
   Empty,
@@ -265,14 +266,20 @@ export function useActions() {
     okDisabled?: boolean,
     afterClose?: () => void,
   ) {
-    if (dialogOpen.current) return;
+    // False: another question of this caller is still open, so this one is not asked.
+    if (dialogOpen.current) return false;
     dialogOpen.current = true;
     modal.confirm({
       title,
       content,
       okText: okText || t(danger ? "ui.confirm.danger" : "ui.confirm.ok"),
       cancelText: cancelText || t("ui.confirm.cancel"),
-      okButtonProps: { danger, disabled: okDisabled },
+      // Only the person presses it: the 协作助手 is refused by this mark.
+      okButtonProps: {
+        danger,
+        disabled: okDisabled,
+        "data-assist-person": "true",
+      } as ButtonProps,
       autoFocusButton: "cancel",
       afterClose: () => {
         dialogOpen.current = false;
@@ -295,6 +302,7 @@ export function useActions() {
         }
       },
     });
+    return true;
   }
   return { run, busy, confirm };
 }

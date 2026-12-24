@@ -4,6 +4,18 @@
 // point. Either way it is moved to the nearest free spot, never on top of a card.
 import type { Asset, CanvasCard } from "../api";
 import {
+  GEN_KINDS,
+  GEN_SIZE,
+  MAX_GEN_CARDS,
+  addInputs,
+  isGenKind,
+  newGenCard,
+  type CanvasGenCard,
+} from "./gen";
+import type { GenKind } from "./genDriver";
+import {
+  GAP,
+  boundsOf,
   cardSize,
   centerOf,
   newCardLongSide,
@@ -29,14 +41,26 @@ import {
 /** A point in canvas units. */
 export type CanvasPoint = { x: number; y: number };
 
-/** Why this many more cards (`scripts` of them 文字稿) do not fit; null when they do. */
+/**
+ * Why this many more cards (`scripts` of them 文字稿, `gens` of the kinds that
+ * generate) do not fit; null when they do.
+ */
 export function addRefusal(
   cards: CanvasCard[],
   adding: number,
   scripts = 0,
-): "scripts-max" | "cards-max" | null {
+  gens: Partial<Record<GenKind, number>> = {},
+): "scripts-max" | "gen-max" | "cards-max" | null {
   if (scripts && cards.filter(isScript).length + scripts > MAX_SCRIPTS)
     return "scripts-max";
+  for (const kind of GEN_KINDS) {
+    const more = gens[kind] ?? 0;
+    if (
+      more &&
+      cards.filter((c) => c.kind === kind).length + more > MAX_GEN_CARDS
+    )
+      return "gen-max";
+  }
   return cards.length + adding > MAX_CARDS ? "cards-max" : null;
 }
 
@@ -52,7 +76,10 @@ export function putCards(
   linkFrom: string | undefined,
   newID: () => string,
 ): { doc: Doc; ids: string[] } | null {
-  if (addRefusal(doc.cards, added.length, added.filter(isScript).length))
+  const gens: Partial<Record<GenKind, number>> = {};
+  for (const c of added)
+    if (isGenKind(c.kind)) gens[c.kind] = (gens[c.kind] ?? 0) + 1;
+  if (addRefusal(doc.cards, added.length, added.filter(isScript).length, gens))
     return null;
   let next: Doc = { ...doc, cards: [...doc.cards, ...added] };
   const source = doc.cards.find((c) => c.id === linkFrom);
@@ -135,6 +162,41 @@ export function scriptSpotAt({
         { x: mid.x - wide / 2 + wide * 0.05 + foot.w / 2, y: mid.y },
         ratio,
       );
+}
+
+/**
+ * A new card that generates, with `sourceIDs` linked into it (those it can
+ * take), as one change. It goes round `at`; with none, to the right of the
+ * cards it is made from, else in the middle of the window. Null when it does
+ * not fit on the canvas.
+ */
+export function putGenCard(
+  doc: Doc,
+  kind: GenKind,
+  view: View,
+  area: Size,
+  newID: () => string,
+  sourceIDs: string[] = [],
+  at?: CanvasPoint,
+): { doc: Doc; card: CanvasGenCard } | null {
+  if (addRefusal(doc.cards, 1, 0, { [kind]: 1 })) return null;
+  const size = GEN_SIZE[kind];
+  const sources = doc.cards.filter((c) => sourceIDs.includes(c.id));
+  const from = boundsOf(sources);
+  const near =
+    at ??
+    (from
+      ? { x: from.x + from.w + GAP * 3 + size.w / 2, y: from.y + from.h / 2 }
+      : centerOf(view, area));
+  const [spot] = placeCards([size], near, doc.cards, size.w * 2);
+  const card = newGenCard(kind, newID(), spot);
+  const next = addInputs(
+    { ...doc, cards: [...doc.cards, card] },
+    card.id,
+    sourceIDs,
+    newID,
+  );
+  return { doc: next, card };
 }
 
 /** Where a new, empty group goes. */

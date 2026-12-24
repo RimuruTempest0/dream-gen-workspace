@@ -20,6 +20,9 @@ import { LinkHandle } from "./LinkHandle";
 import type { Cramped } from "./connect";
 import type { NextStep } from "./nextStep";
 import { FILM_SIZE, SCRIPT_SIZE, SHOT_SIZE } from "./script";
+import { GEN_SIZE, isGenCard, isGenKind } from "./gen";
+import { GenDoc } from "./GenCard";
+import type { GenRequestState } from "./genDriver";
 import { FilmDoc, type FilmStats } from "./FilmCard";
 import type { SlotInfo } from "./LinkSlot";
 import { ShotDoc, type CardOps, type Field } from "./TextCards";
@@ -80,6 +83,14 @@ export type FilmInfo = {
   poster: string;
 };
 
+/** And a card that generates. */
+export type GenInfo = {
+  /** Its number among the cards of its kind (from 1), for the accessible name. */
+  no: number;
+  /** Only the states of this card's own requests. */
+  states: Map<string, GenRequestState>;
+};
+
 export type CardViewProps = {
   card: CanvasCard;
   /** 1-based number in the canvas, for the accessible name. */
@@ -105,6 +116,7 @@ export type CardViewProps = {
   script?: ScriptInfo;
   shot?: ShotInfo;
   film?: FilmInfo;
+  gen?: GenInfo;
   /** The canvas is zoomed out too far to read a card: draw its simple face instead (0.9.15; overview.ts). */
   overview?: boolean;
   /** A 文字稿 card: its run of 一键做成视频 for the face to show, and what stops it (the card's own `auto` gives both when these are not set). */
@@ -114,11 +126,13 @@ export type CardViewProps = {
 
 /** The width a text card is laid out at; the page scales it to the card's. */
 export const designWidth = (kind: CanvasCard["kind"]) =>
-  kind === "script"
-    ? SCRIPT_SIZE.w
-    : kind === "film"
-      ? FILM_SIZE.w
-      : SHOT_SIZE.w;
+  isGenKind(kind)
+    ? GEN_SIZE[kind].w
+    : kind === "script"
+      ? SCRIPT_SIZE.w
+      : kind === "film"
+        ? FILM_SIZE.w
+        : SHOT_SIZE.w;
 
 export const CanvasCardView = memo(function CanvasCardView({
   card,
@@ -135,6 +149,7 @@ export const CanvasCardView = memo(function CanvasCardView({
   script,
   shot,
   film,
+  gen,
   overview,
   run,
   onStop,
@@ -166,10 +181,12 @@ export const CanvasCardView = memo(function CanvasCardView({
           total: film.stats.total,
           poster: film.poster,
         },
+        gen: gen && { states: gen.states },
       })
     : null;
-  const name =
-    card.kind === "script"
+  const name = isGenCard(card)
+    ? t(`canvas.make.label.${card.kind}`, { n: gen?.no ?? n })
+    : card.kind === "script"
       ? t("canvas.card.labelScript", { n: script?.no ?? n })
       : card.kind === "shot"
         ? t("canvas.card.labelShot", {
@@ -262,6 +279,14 @@ export const CanvasCardView = memo(function CanvasCardView({
           clipStates={shot.clipStates}
           framing={shot.framing}
           slot={shot.slot}
+        />
+      )}
+      {!face && isGenCard(card) && gen && (
+        <GenDoc
+          card={card}
+          active={tabbable || selected}
+          states={gen.states}
+          ops={ops}
         />
       )}
       {!face && card.kind === "film" && film && (

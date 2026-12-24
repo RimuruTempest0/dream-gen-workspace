@@ -3024,6 +3024,7 @@
 }
 /* 结果未知 is not a failure: it may have been billed, so it has its own look. */
 .canvas-face-state.is-unknown,
+.canvas-face-state.is-paused,
 .canvas-face-state.is-note {
   background: var(--warningBg);
   color: var(--warning);
@@ -3493,6 +3494,548 @@
     outline-color: Highlight;
   }
   .canvas-connect-tail span {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---- 出图卡片, 视频卡片, 音频卡片 (0.9.18; canvas/GenCard.tsx) ----
+   A title row like a 分组's, the result under it, edge to edge. */
+.doc.gen {
+  gap: 0;
+  padding: 0;
+}
+.gen-head {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gen-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+.gen-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gen-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.gen-status.is-failed {
+  color: var(--danger);
+}
+.gen-status.is-unknown,
+.gen-status.is-paused {
+  color: var(--warning);
+}
+.gen-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.gen-body > .canvas-image {
+  border-radius: 0;
+}
+.gen-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
+  color: var(--muted);
+  text-align: center;
+}
+.gen-empty > svg {
+  width: 44px;
+  height: 44px;
+  stroke-width: 1.25;
+  opacity: 0.6;
+}
+.gen-empty p {
+  margin: 0;
+}
+.is-audiogen .gen-empty {
+  gap: 6px;
+}
+.is-audiogen .gen-empty > svg {
+  width: 30px;
+  height: 30px;
+}
+/* Breathing only while something is really being made. */
+.gen-empty.is-working > svg {
+  animation: working-breath 1.4s ease-in-out infinite alternate;
+}
+.gen-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 14px;
+  text-align: center;
+}
+.gen-problem.is-over {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  border-top: 1px solid var(--border);
+  background: var(--overlay);
+  backdrop-filter: blur(6px);
+}
+.gen-reason {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.gen-charge {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.is-audiogen .gen-charge {
+  font-size: 11px;
+}
+.is-audiogen .gen-reason {
+  -webkit-line-clamp: 2;
+}
+.gen-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+.gen-switch {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 999px;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.gen-switch .ant-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+}
+.gen-switch .ant-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.35;
+}
+.canvas-gen-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.canvas-gen-play .anticon {
+  font-size: 40px;
+}
+.canvas-gen-play:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: -5px;
+}
+.canvas-gen-video {
+  position: absolute;
+  inset: 0;
+  background: var(--background);
+}
+.canvas-gen-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.canvas-gen-audio {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 12px;
+}
+.canvas-gen-audio audio {
+  width: 100%;
+  height: 40px;
+}
+.canvas-face.is-gen .canvas-face-kind > svg {
+  flex: none;
+}
+.canvas-links line.is-input {
+  stroke: var(--primary);
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
+  stroke-width: 2.5px;
+}
+.canvas-links line.canvas-link-hit.is-input {
+  stroke: transparent;
+}
+
+/* ---- the composer under the selected card (canvas/GenComposer.tsx) ----
+   In screen pixels, over the stage: readable at any zoom. */
+.canvas-composer {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  cursor: default;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+/* While the canvas moves it is out of sight, not gone: the keyboard stays. */
+.canvas-composer.is-out-of-sight {
+  pointer-events: none;
+  opacity: 0;
+}
+/* Its card is off the window and the keyboard is elsewhere: gone for it too. */
+.canvas-composer.is-away {
+  visibility: hidden;
+}
+.canvas-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 4px 0 0;
+  list-style: none;
+}
+.canvas-ref {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 18px;
+}
+.canvas-ref img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.canvas-ref.is-empty {
+  border-style: dashed;
+}
+button.canvas-ref.is-add {
+  border-style: dashed;
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+button.canvas-ref.is-add:hover {
+  border-color: var(--primary);
+}
+.canvas-ref-n {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+/* A 24 px target; the round that is seen is smaller. */
+.canvas-ref-x {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 9px;
+  cursor: pointer;
+}
+.canvas-ref-x > .anticon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--elevated);
+}
+.canvas-ref-x:hover > .anticon {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.canvas-composer-addref {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.canvas-composer-addref:hover {
+  border-color: var(--primary);
+}
+.canvas-ref-x:focus-visible,
+.canvas-composer-addref:focus-visible,
+button.canvas-ref.is-add:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.canvas-composer-prompt.ant-input {
+  resize: none;
+}
+.canvas-mention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  list-style: none;
+}
+.canvas-mention li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-mention li[aria-selected="true"] {
+  border-color: var(--primary);
+  background: var(--soft);
+}
+.canvas-mention img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.canvas-composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.canvas-composer-foot .ant-select {
+  min-width: 76px;
+}
+.canvas-composer-line {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-composer-cost {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: right;
+}
+.canvas-composer-cost.is-blocked {
+  color: var(--warning);
+}
+.canvas-composer-send.ant-btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+/* The third way in on an empty canvas. */
+.canvas-entry-make {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.canvas-entry-gen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-entry-gen:hover {
+  border-color: var(--primary);
+}
+.canvas-entry-gen:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+/* What the confirmation shows of what will be sent. */
+.canvas-gen-confirm p {
+  margin: 0 0 8px;
+}
+.canvas-gen-confirm ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.canvas-gen-confirm li {
+  position: relative;
+  width: 44px;
+  height: 44px;
+}
+.canvas-gen-confirm img {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.canvas-gen-confirm li span {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  min-width: 16px;
+  border-radius: 4px;
+  background: var(--overlay);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+/* The composer's ＋ window: texts are rows under the pictures. */
+.canvas-input-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.canvas-pick-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 32vh;
+  margin: 0;
+  padding: 3px;
+  overflow-y: auto;
+  list-style: none;
+}
+.canvas-pick-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.canvas-pick-text.is-picked {
+  border-color: var(--primary);
+}
+.canvas-pick-text:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.canvas-pick-text .canvas-pick-box {
+  position: static;
+  flex: none;
+}
+.canvas-pick-text.is-picked .canvas-pick-box {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--background);
+}
+.canvas-pick-head {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gen-empty.is-working > svg {
+    animation: none;
+  }
+  .canvas-composer {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-composer,
+  .canvas-ref,
+  .canvas-entry-gen,
+  .gen-switch {
     border: 1px solid CanvasText;
   }
 }

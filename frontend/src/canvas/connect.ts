@@ -1,16 +1,24 @@
 // The rules of linking by dragging from a card's handle (0.9.16), without a
 // window: which cards have a handle, whether two cards may be linked (and why
 // not), which card is under the pointer, and what can be made on blank canvas
-// already linked. The legality and the cap are linkBetween's and linkSlot's.
+// already linked. The legality and the cap are linkBetween's and linkSlot's, and
+// for the cards that generate (0.9.18) judgeInput's (gen.ts).
 import type { CanvasCard } from "../api";
 import type { CanvasPoint } from "./addCard";
+import { isGenCard, judgeInput, type InputRefusal } from "./gen";
 import type { Doc } from "./history";
 import type { AddKind } from "./menu";
 import { linkBetween, linkSlot, type LinkRole } from "./script";
 
-/** An image, a 文字稿 or a 镜头: a 成片 and a 分组 are linked to nothing. */
+/**
+ * A card that has something to give: an image, a 文字稿, a 镜头 or an 出图卡片.
+ * A 成片, a 分组, a 视频卡片 and an 音频卡片 give nothing.
+ */
 export const canLinkFrom = (card: CanvasCard) =>
-  card.kind === "image" || card.kind === "script" || card.kind === "shot";
+  card.kind === "image" ||
+  card.kind === "script" ||
+  card.kind === "shot" ||
+  card.kind === "imagegen";
 
 export type Refusal =
   /** The same card, or one that is gone. */
@@ -23,7 +31,9 @@ export type Refusal =
   /** The slot holds as many pictures as go along; `shared`: of the script's. */
   | { why: "full"; shared: number }
   /** The 镜头 is about to be replaced by a new split. */
-  | { why: "splitting" };
+  | { why: "splitting" }
+  /** A card that generates is one of the two (gen.ts). */
+  | InputRefusal;
 
 export type Verdict =
   | { ok: true; from: string; to: string; role: LinkRole }
@@ -34,8 +44,9 @@ const scriptOf = (c: CanvasCard) =>
   c.kind === "script" ? c.id : c.kind === "shot" ? c.scriptID : "";
 
 /**
- * May these two be linked, whichever of them was dragged: the image is always
- * the link's `from`.
+ * May these two be linked, `sourceID` being the card dragged? Between old cards
+ * the image is always the link's `from`, whichever was dragged; with a card that
+ * generates the dragged card is the one that gives.
  */
 export function judgeLink(
   doc: Doc,
@@ -47,6 +58,8 @@ export function judgeLink(
   const target = doc.cards.find((c) => c.id === targetID);
   if (!source || !target || source === target)
     return { ok: false, why: "gone" };
+  if (isGenCard(source) || isGenCard(target))
+    return judgeInput(doc, source.id, target.id);
   const spec = linkBetween(source, target);
   if (!spec)
     return { ok: false, why: source.kind === "image" ? "pair" : "needImage" };
@@ -86,15 +99,29 @@ export function closedSlot(
 
 /**
  * What the add menu may offer on blank canvas, to be made already linked with
- * this card. From an image: a 文字稿 (a 镜头 is not added by hand). From a
- * 文字稿 or 镜头: image cards. 生成图片 and 分组 take no link.
+ * this card (in the menu's order). From an image: a 文字稿 (a 镜头 is not added
+ * by hand) or a card that takes its picture. From a 文字稿: the cards that take
+ * its text, or image cards. From a 镜头: image cards. From an 出图卡片: the cards
+ * that take its picture. 生成图片 and 分组 take no link.
  */
 export function linkableKinds(card: CanvasCard): AddKind[] {
-  if (card.kind === "image") return ["script"];
-  return card.kind === "script" || card.kind === "shot"
-    ? ["pick", "import"]
-    : [];
+  switch (card.kind) {
+    case "image":
+      return ["script", "imagegen", "videogen"];
+    case "script":
+      return ["imagegen", "videogen", "audiogen", "pick", "import"];
+    case "shot":
+      return ["pick", "import"];
+    case "imagegen":
+      return ["imagegen", "videogen"];
+    default:
+      return [];
+  }
 }
+
+/** The kinds that need no place in the card's own slot (角色图 / 参考图). */
+export const freeOfSlot = (kind: AddKind) =>
+  kind !== "pick" && kind !== "import";
 
 /**
  * The card under the point `p` of a link being dragged: the topmost one that

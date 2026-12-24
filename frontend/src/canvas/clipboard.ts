@@ -1,11 +1,19 @@
 // Pure copy/paste & clipboard disambiguation helpers for the canvas (0.9.11).
 import type {
   CanvasCard,
+  CanvasImageGenCard,
   CanvasGroupCard,
   CanvasImageCard,
   CanvasLink,
   CanvasScriptCard,
 } from "../api";
+import {
+  GEN_KINDS,
+  MAX_GEN_CARDS,
+  emptySized,
+  isGenCard,
+  type CanvasGenCard,
+} from "./gen";
 import { isCenterInGroup } from "./group";
 import {
   MAX_CARDS,
@@ -19,7 +27,11 @@ import {
 export const CANVAS_CLIPBOARD_MARKER = "[imageworkbench-canvas-v1]";
 export const PASTE_STEP = 36;
 
-export type CopyableCard = CanvasImageCard | CanvasScriptCard | CanvasGroupCard;
+export type CopyableCard =
+  | CanvasImageCard
+  | CanvasScriptCard
+  | CanvasGroupCard
+  | CanvasGenCard;
 
 export type ClipboardCardEntry = {
   sourceId: string;
@@ -46,7 +58,7 @@ export type CopyResult =
 
 export type PasteCanvasResult =
   | { ok: true; doc: Doc; addedIds: string[]; nextPasteCount: number }
-  | { ok: false; reason: "cards-max" | "scripts-max" };
+  | { ok: false; reason: "cards-max" | "scripts-max" | "gen-max" };
 
 export type PasteTextResult =
   | { ok: true; doc: Doc; addedId: string }
@@ -57,11 +69,48 @@ export type PasteKind = "image" | "canvas" | "text" | "none";
 
 export function isCopyableCard(card: CanvasCard): card is CopyableCard {
   return (
-    card.kind === "image" || card.kind === "script" || card.kind === "group"
+    card.kind === "image" ||
+    card.kind === "script" ||
+    card.kind === "group" ||
+    isGenCard(card)
   );
 }
 
+/** A copy of a card that generates: the prompt and the options, no results and no requests. */
+function stripGenCard(card: CanvasGenCard): CanvasGenCard {
+  const base = {
+    id: card.id,
+    x: card.x,
+    y: card.y,
+    w: card.w,
+    h: card.h,
+    ...(card.prompt !== undefined ? { prompt: card.prompt } : {}),
+  };
+  if (card.kind === "audiogen")
+    return emptySized({
+      ...base,
+      kind: card.kind,
+      ...(card.voice !== undefined ? { voice: card.voice } : {}),
+    });
+  const ratio = card.ratio !== undefined ? { ratio: card.ratio } : {};
+  if (card.kind === "videogen")
+    return emptySized({
+      ...base,
+      ...ratio,
+      kind: card.kind,
+      ...(card.seconds !== undefined ? { seconds: card.seconds } : {}),
+    });
+  const image: CanvasImageGenCard = {
+    ...base,
+    ...ratio,
+    kind: card.kind,
+    ...(card.count !== undefined ? { count: card.count } : {}),
+  };
+  return emptySized(image);
+}
+
 function stripCopyableCard(card: CopyableCard): CopyableCard {
+  if (isGenCard(card)) return stripGenCard(card);
   if (card.kind === "image") {
     return {
       id: card.id,
@@ -190,6 +239,15 @@ export function pasteCanvasPayload(
     doc.cards.filter(isScript).length + incomingScripts > MAX_SCRIPTS
   ) {
     return { ok: false, reason: "scripts-max" };
+  }
+
+  for (const kind of GEN_KINDS) {
+    const incoming = payload.cards.filter((e) => e.card.kind === kind).length;
+    if (
+      incoming > 0 &&
+      doc.cards.filter((c) => c.kind === kind).length + incoming > MAX_GEN_CARDS
+    )
+      return { ok: false, reason: "gen-max" };
   }
 
   const step = (payload.pasteCount + 1) * PASTE_STEP;

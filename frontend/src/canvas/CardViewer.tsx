@@ -83,14 +83,18 @@ export function useCardViewer({
   useEffect(() => {
     if (gone) setTarget((v) => ({ ...v, open: false }));
   }, [gone]);
+  // A card with several pictures of its own: they are walked, and one is picked.
+  const many = card?.kind === "shot" || card?.kind === "imagegen";
   const label =
     card?.kind === "shot"
       ? t("canvas.shot.title", { n: card.order })
-      : t("ui.viewer.image");
+      : card?.kind === "imagegen"
+        ? t("canvas.make.name.imagegen")
+        : t("ui.viewer.image");
   const items = ids.map((assetID, i) => ({
     assetID,
     label,
-    ...(card?.kind === "shot" && {
+    ...(many && {
       alt: `${label} · ${t("canvas.shot.candidate", { n: i + 1 })}`,
       position:
         ids.length > 1
@@ -123,11 +127,13 @@ export function useCardViewer({
       getContainer={() => root.current ?? document.body}
       afterClose={giveBack}
       actions={(item) => {
-        const chosen = card?.kind === "shot" && shownChosen(card, item.assetID);
+        const chosen =
+          (card?.kind === "shot" || card?.kind === "imagegen") &&
+          shownChosen(card, item.assetID);
         const off = !!card && !chosen && splitting(card);
         return (
           <>
-            {card?.kind === "shot" && (
+            {(card?.kind === "shot" || card?.kind === "imagegen") && (
               <>
                 {off && (
                   <span id="canvas-viewer-why" className="canvas-viewer-why">

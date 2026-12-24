@@ -12,6 +12,9 @@ export type ToolbarButtonId =
   | "import"
   | "addScript"
   | "pick"
+  | "imagegen"
+  | "videogen"
+  | "audiogen"
   | "generate"
   | "group"
   | "settings"
@@ -75,6 +78,9 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     separator("add"),
     button("addScript"),
     button("pick"),
+    button("imagegen"),
+    button("videogen"),
+    button("audiogen"),
     button("generate"),
     button("group", true, { shortcut: "Ctrl+G" }),
     separator("settings"),

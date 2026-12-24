@@ -412,7 +412,11 @@ function DraftForm({
             <Button data-draft-back onClick={back}>
               {t("canvas.draft.back")}
             </Button>
-            <Button data-draft-again onClick={() => void ask()}>
+            <Button
+              data-draft-again
+              data-assist-person
+              onClick={() => void ask()}
+            >
               {t("canvas.draft.again")}
             </Button>
             <Button
@@ -543,6 +547,8 @@ function DraftForm({
                 ref={writeButton}
                 type="primary"
                 data-draft-write
+                // A paid request of the language model: the person's press only.
+                data-assist-person
                 onClick={() => void ask()}
               >
                 {t("canvas.draft.write")}

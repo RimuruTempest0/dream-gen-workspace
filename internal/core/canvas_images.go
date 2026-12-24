@@ -288,11 +288,12 @@ func (s *Service) GenerateShotImages(canvasID string, reqs []ShotImageRequest) (
 	return out, nil
 }
 
-// onAnotherShot says whether a request is recorded on a shot of the canvas other
-// than shotID: the images of that shot are not for another shot to cancel.
+// onAnotherShot says whether a request is recorded on a card of the canvas other
+// than the shot shotID (another shot, or an 出图卡片): the images of that card are
+// not for this shot to cancel.
 func onAnotherShot(c Canvas, shotID, requestID string) bool {
 	for _, card := range c.Cards {
-		if card.Kind == cardShot && card.ID != shotID && slices.Contains(card.Requests, requestID) {
+		if card.ID != shotID && slices.Contains(card.Requests, requestID) {
 			return true
 		}
 	}
@@ -339,10 +340,11 @@ type ShotImageState struct {
 }
 
 // maxStateRequests is the most requests a canvas can have on its shots (five
-// scripts, thirty shots each, eight requests on a shot), so a look-up of a whole
-// canvas always fits. stateChunk is how many are looked up in one query.
+// scripts, thirty shots each, eight requests on a shot) and on its cards of one
+// generating kind (sixty, eight requests each), so a look-up of a whole canvas
+// always fits. stateChunk is how many are looked up in one query.
 const (
-	maxStateRequests = maxScriptCards * maxShotsPerScript * maxShotRequests
+	maxStateRequests = (maxScriptCards*maxShotsPerScript + maxGenCards) * maxShotRequests
 	stateChunk       = 300
 )
 

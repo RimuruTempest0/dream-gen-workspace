@@ -2,13 +2,23 @@
 // window: what the add menu offers, which keys open a menu, where it is drawn
 // and what counts as a double press.
 import type { MessageKey } from "../i18n";
+import type { GenKind } from "./genDriver";
 import { DRAG_SLOP } from "./geometry";
 
 /** What the add menu can put on the canvas (a NewCard of useAddCards by its kind). */
-export type AddKind = "script" | "pick" | "import" | "generate" | "group";
+export type AddKind =
+  | "script"
+  | GenKind
+  | "pick"
+  | "import"
+  | "generate"
+  | "group";
 
 const ADD_ITEMS: ReadonlyArray<{ kind: AddKind; labelKey: MessageKey }> = [
   { kind: "script", labelKey: "canvas.addScript" },
+  { kind: "imagegen", labelKey: "canvas.make.imagegen" },
+  { kind: "videogen", labelKey: "canvas.make.videogen" },
+  { kind: "audiogen", labelKey: "canvas.make.audiogen" },
   { kind: "pick", labelKey: "canvas.add" },
   { kind: "import", labelKey: "canvas.import" },
   { kind: "generate", labelKey: "canvas.generateImage" },

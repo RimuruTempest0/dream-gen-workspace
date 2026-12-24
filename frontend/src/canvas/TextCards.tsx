@@ -52,7 +52,7 @@ import {
 import { needsPick, type NextStep } from "./nextStep";
 import type { FrameKind } from "./frame";
 
-export type Field = "text" | "look" | "visual" | "title";
+export type Field = "text" | "look" | "visual" | "title" | "prompt";
 
 /** What a card can ask the page to do. Stable for the life of the page. */
 export type CardOps = {
@@ -106,6 +106,14 @@ export type CardOps = {
   // 一键做成视频 (0.9.15): the question (also 继续), and 停下.
   autoStart: (scriptID: string) => void;
   autoStop: (scriptID: string) => void;
+  // 出图卡片 / 视频卡片 / 音频卡片 (0.9.18): the shown result, 重试 (a new paid
+  // request, asked first), 忽略, and the shape of what the card shows.
+  genChoose: (id: string, result: string) => void;
+  genRetry: (id: string, requestID: string) => void;
+  genRecover: (id: string, requestID: string) => void;
+  genDismissMissed: (id: string) => void;
+  genDismiss: (id: string, requestID: string) => void;
+  genFit: (id: string, result: string, aspect: number) => void;
 };
 
 /** What a 成片 card's settings can be changed to (one undo step each). */

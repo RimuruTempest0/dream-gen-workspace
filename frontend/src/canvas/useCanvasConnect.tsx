@@ -18,13 +18,14 @@ import {
   canLinkFrom,
   cardUnder,
   closedSlot,
+  freeOfSlot,
   judgeLink,
   linkableKinds,
   type Refusal,
 } from "./connect";
 import { visibleRect, type Size, type View } from "./geometry";
 import type { Doc, History } from "./history";
-import { linkByDrop, MAX_REFERENCES } from "./script";
+import { linkByDrop, MAX_REFERENCES, type LinkRole } from "./script";
 import type { AddMenuRequest } from "./useCanvasMenu";
 
 /** What the pointer hook asks of this one. */
@@ -55,6 +56,18 @@ type Drawn = {
   left?: boolean;
   up?: boolean;
 };
+
+/** What a link of each role says when made, and before it is let go. */
+const DONE = {
+  character: "canvas.connect.doneCharacter",
+  reference: "canvas.connect.doneReference",
+  input: "canvas.connect.doneInput",
+} as const satisfies Record<LinkRole, string>;
+const DROP = {
+  character: "canvas.connect.dropCharacter",
+  reference: "canvas.connect.dropReference",
+  input: "canvas.connect.dropInput",
+} as const satisfies Record<LinkRole, string>;
 
 /** Where a link starts: the handle, in the middle of the card's right edge. */
 const startOf = (c: CanvasCard) => ({ x: c.x + c.w, y: c.y + c.h / 2 });
@@ -101,14 +114,27 @@ export function useCanvasConnect({
   const cardOf = (id: string) =>
     hist.current.present.cards.find((c) => c.id === id);
 
-  const words = (r: Refusal) => {
+  /** `from`: the card dragged, for the words that depend on it. */
+  const words = (r: Refusal, from?: CanvasCard) => {
     switch (r.why) {
       case "gone":
         return "";
       case "pair":
         return t("canvas.connect.notTarget");
       case "needImage":
-        return t("canvas.connect.needImage");
+        return t(
+          from?.kind === "script"
+            ? "canvas.connect.scriptTargets"
+            : "canvas.connect.needImage",
+        );
+      case "cantTake":
+        return t("canvas.connect.cantTake");
+      case "cycle":
+        return t("canvas.connect.cycle");
+      case "pictures":
+        return t("canvas.connect.picturesFull", { max: r.max });
+      case "texts":
+        return t("canvas.connect.textsFull", { max: r.max });
       case "linked":
         return t("canvas.connect.linked");
       case "splitting":
@@ -122,27 +148,21 @@ export function useCanvasConnect({
           : t("canvas.slot.full", { max: MAX_REFERENCES });
     }
   };
-  const tell = (r: Refusal) => {
-    const message = words(r);
+  const tell = (r: Refusal, from?: CanvasCard) => {
+    const message = words(r, from);
     if (message) notification.info({ message, duration: 4 });
   };
 
   const refusal = (a: string, b: string) => {
     const v = judgeLink(hist.current.present, a, b, splitting);
-    return v.ok ? "" : words(v);
+    return v.ok ? "" : words(v, cardOf(a));
   };
   const link = (a: string, b: string) => {
     const d = hist.current.present;
     const v = judgeLink(d, a, b, splitting);
-    if (!v.ok) return tell(v);
+    if (!v.ok) return tell(v, cardOf(a));
     change(linkByDrop(d, cardOf(a)!, cardOf(b)!));
-    announce(
-      t(
-        v.role === "character"
-          ? "canvas.connect.doneCharacter"
-          : "canvas.connect.doneReference",
-      ),
-    );
+    announce(t(DONE[v.role]));
   };
 
   /** The add menu at a canvas point, its card to be linked with `id`. */
@@ -150,7 +170,9 @@ export function useCanvasConnect({
     const card = cardOf(id);
     if (!card || !canLinkFrom(card)) return draw(null);
     const closed = closedSlot(hist.current.present, card, splitting);
-    if (closed) {
+    // A full slot takes no more pictures; a card that generates can still be made.
+    const kinds = linkableKinds(card).filter((k) => !closed || freeOfSlot(k));
+    if (closed && !kinds.length) {
       draw(null);
       return tell(closed);
     }
@@ -159,7 +181,7 @@ export function useCanvasConnect({
     const opened = openAdd({
       at,
       linkFrom: id,
-      kinds: linkableKinds(card),
+      kinds,
       onClose: () => {
         if (shown.current?.menu) draw(null);
       },
@@ -270,22 +292,19 @@ export function useCanvasConnect({
   const say = (d: Drawn) => {
     if (d.blank) {
       const card = doc.cards.find((c) => c.id === d.source);
-      const closed = card && closedSlot(doc, card, splitting);
+      const closed =
+        card &&
+        !linkableKinds(card).some(freeOfSlot) &&
+        closedSlot(doc, card, splitting);
       return closed
         ? { words: words(closed), off: true }
         : { words: t("canvas.connect.dropNew"), off: false };
     }
     if (!d.over) return null;
+    const source = doc.cards.find((c) => c.id === d.source);
     const v = judgeLink(doc, d.source, d.over, splitting);
-    if (!v.ok) return { words: words(v), off: true };
-    return {
-      words: t(
-        v.role === "character"
-          ? "canvas.connect.dropCharacter"
-          : "canvas.connect.dropReference",
-      ),
-      off: false,
-    };
+    if (!v.ok) return { words: words(v, source), off: true };
+    return { words: t(DROP[v.role]), off: false };
   };
 
   // Drawn inside the canvas layer (canvas units).

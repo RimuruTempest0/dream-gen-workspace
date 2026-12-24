@@ -262,6 +262,8 @@ function GenerateForm({
         ) : (
           <Button
             type="primary"
+            // It starts a paid request: the person's press only.
+            data-assist-person
             disabled={!ready || !text}
             title={!text ? t("canvas.gen.promptRequired") : undefined}
             onClick={() =>

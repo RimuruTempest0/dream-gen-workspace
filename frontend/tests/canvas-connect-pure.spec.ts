@@ -118,8 +118,14 @@ test("a full or splitting card offers no new picture", () => {
 });
 
 test("on blank canvas only what can be linked, never 生成图片 or 分组", () => {
-  expect(linkableKinds(many[0])).toEqual(["script"]);
-  expect(linkableKinds(script)).toEqual(["pick", "import"]);
+  expect(linkableKinds(many[0])).toEqual(["script", "imagegen", "videogen"]);
+  expect(linkableKinds(script)).toEqual([
+    "imagegen",
+    "videogen",
+    "audiogen",
+    "pick",
+    "import",
+  ]);
   expect(linkableKinds(shot)).toEqual(["pick", "import"]);
   expect(linkableKinds(film)).toEqual([]);
 });

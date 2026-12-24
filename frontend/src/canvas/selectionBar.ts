@@ -2,6 +2,7 @@
 import type { CanvasCard, CanvasLink } from "../api";
 import type { MessageKey } from "../i18n";
 import { isCopyableCard } from "./clipboard";
+import { genResults, inputLinkBetween } from "./gen";
 import { boundsOf, type Rect, type Size, type View } from "./geometry";
 import { linkBetween } from "./script";
 import { firstViewOf, savableOf } from "./viewer";
@@ -9,6 +10,7 @@ import { firstViewOf, savableOf } from "./viewer";
 export type SelectionBarActionId =
   | "view"
   | "save"
+  | "place"
   | "generate"
   | "link"
   | "rename"
@@ -20,6 +22,7 @@ export type SelectionBarActionId =
 export type SelectionBarIcon =
   | "view"
   | "save"
+  | "place"
   | "generate"
   | "link"
   | "unlink"
@@ -83,6 +86,13 @@ const SAVE_ACTION: SelectionBarAction = {
   words: true,
 };
 
+/** 放到画布上 (0.9.18): an image card of an 出图卡片's picture, beside it. */
+const PLACE_ACTION: SelectionBarAction = {
+  id: "place",
+  labelKey: "canvas.make.place",
+  icon: "place",
+};
+
 /** 看大图 and 保存到电脑 for one card (0.9.16; see viewer.ts). */
 function pictureActions(card: CanvasCard): SelectionBarAction[] {
   if (!firstViewOf(card))
@@ -133,15 +143,37 @@ export function deriveSelectionBarActions(
         return [...pictureActions(card), DELETE_ACTION];
       case "film":
         return [DELETE_ACTION];
+      case "imagegen":
+        return [
+          ...(genResults(card).length
+            ? [VIEW_ACTION, SAVE_ACTION, PLACE_ACTION]
+            : []),
+          COPY_ACTION,
+          DELETE_ACTION,
+        ];
+      case "videogen":
+      case "audiogen":
+        return [
+          ...(genResults(card).length ? [SAVE_ACTION] : []),
+          COPY_ACTION,
+          DELETE_ACTION,
+        ];
     }
   }
 
   if (count === 2) {
     const spec = linkBetween(selectedCards[0], selectedCards[1]);
     if (spec) {
-      const linked = links.some(
-        (l) => l.from === spec.from && l.to === spec.to && l.role === spec.role,
-      );
+      // (Two 出图卡片 may be linked either way round.)
+      const linked =
+        spec.role === "input"
+          ? !!inputLinkBetween(links, spec.from, spec.to)
+          : links.some(
+              (l) =>
+                l.from === spec.from &&
+                l.to === spec.to &&
+                l.role === spec.role,
+            );
       return [
         {
           id: "link",
@@ -149,7 +181,9 @@ export function deriveSelectionBarActions(
             ? "canvas.link.remove"
             : spec.role === "character"
               ? "canvas.link.character"
-              : "canvas.link.reference",
+              : spec.role === "reference"
+                ? "canvas.link.reference"
+                : "canvas.link.input",
           icon: linked ? "unlink" : "link",
           active: linked,
         },
