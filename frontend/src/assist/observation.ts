@@ -269,9 +269,12 @@ function personWords(acts: readonly PersonAct[], refs: Refs): string[] {
     if (act === "linked" || act === "unlinked")
       words = `${act} ${named(cardID)} ${act === "linked" ? "to" : "from"} ${named(otherID)}`;
     else if (act === "confirmed" || act === "declined")
+      // Every confirmation of the canvas is one that starts something paid.
       words = cardID
         ? `${act} the confirmation of ${named(cardID)}`
-        : `${act} a confirmation`;
+        : act === "confirmed"
+          ? "confirmed a generation"
+          : "declined a confirmation";
     else if (act === "arranged") words = "tidied the canvas";
     else if (act === "undid") words = "undid a change";
     else if (act === "redid") words = "redid a change";

@@ -1,0 +1,52 @@
+// What the 协作助手 may do with the canvas's own buttons (0.9.18, spec §5.2; read
+// by assist/controls.ts). Person: only the person may press it (it deletes,
+// writes a file or the clipboard). Skip: not shown to the assistant at all (it
+// has a tool of its own, or the button would change the person's selection,
+// focus or pointer mode). Add: pressed through the page, so that the selection
+// stays as it is. Pure.
+import type { AddKind } from "./menu";
+import type { SelectionBarActionId } from "./selectionBar";
+import type { ToolbarButtonId } from "./toolbar";
+
+export type AssistMark =
+  | { "data-assist-person": true }
+  | { "data-assist-skip": true }
+  | { "data-assist-add": "pick" };
+
+const person: AssistMark = { "data-assist-person": true };
+const skip: AssistMark = { "data-assist-skip": true };
+
+export const TOOLBAR_MARKS: Partial<Record<ToolbarButtonId, AssistMark>> = {
+  mode: skip,
+  import: person,
+  addScript: skip,
+  pick: { "data-assist-add": "pick" },
+  imagegen: skip,
+  videogen: skip,
+  audiogen: skip,
+  group: skip,
+  // The panel's own switch: it would close the conversation.
+  assist: skip,
+  delete: person,
+};
+
+/** The selection bar, and the right-click menu of a card. */
+export const ACTION_MARKS: Partial<Record<SelectionBarActionId, AssistMark>> = {
+  delete: person,
+  ungroup: person,
+  save: person,
+  copy: person,
+  group: skip,
+  rename: skip,
+};
+
+/** The add menu: what it adds is selected, which the assistant leaves alone. */
+export const ADD_MARKS: Partial<Record<AddKind, AssistMark>> = {
+  script: skip,
+  imagegen: skip,
+  videogen: skip,
+  audiogen: skip,
+  pick: skip,
+  import: person,
+  group: skip,
+};
