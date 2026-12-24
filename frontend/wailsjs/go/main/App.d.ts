@@ -68,6 +68,8 @@ export function CheckGateways():Promise<Array<core.GatewayHealth>>;
 
 export function CheckStaleGateways():Promise<Array<core.GatewayHealth>>;
 
+export function ChooseClipPath(arg1:string):Promise<string>;
+
 export function ChooseCustomerFile():Promise<string>;
 
 export function ChooseDataDirectory():Promise<string>;
@@ -128,6 +130,8 @@ export function ExportAssetsToPath(arg1:Array<string>,arg2:string):Promise<numbe
 
 export function ExportBatchToPath(arg1:string,arg2:string):Promise<number>;
 
+export function ExportClipToPath(arg1:string,arg2:string):Promise<void>;
+
 export function ExportDiagnosticsToPath(arg1:string):Promise<void>;
 
 export function ExportFeedbackPackageToPath(arg1:string,arg2:string):Promise<void>;
@@ -147,6 +151,8 @@ export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
 
 export function GenerateCanvasImage(arg1:string,arg2:string):Promise<void>;
+
+export function GenerateCardClip(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function GenerateCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
 
@@ -247,6 +253,8 @@ export function OnboardingState():Promise<core.OnboardingState>;
 export function OpenDataDirectory():Promise<void>;
 
 export function PlanCanvasImage(arg1:string,arg2:core.CanvasImageInput):Promise<core.CanvasImagePlan>;
+
+export function PlanCardClip(arg1:string,arg2:string):Promise<core.CardClipPlan>;
 
 export function PlanCardImage(arg1:string,arg2:string):Promise<core.CardImagePlan>;
 

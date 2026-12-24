@@ -1,9 +1,11 @@
-// 视频卡片 (0.9.18): what only this kind knows. The calls are not connected yet:
-// planning says so, and nothing is sent.
+// 视频卡片 (0.9.18): what only this kind knows. The plan, the paid request and the
+// states are the program's (internal/core/canvas_gencard_video.go); the request
+// is a clip task like a shot's, so the queue, the resends of unknown results and
+// the free download are the same. A finished video is played and saved here.
 import { useCallback, useEffect, useState } from "react";
 import { Select } from "antd";
-import { call, type CanvasVideoLine } from "../api";
-import { useLineNames } from "../ui";
+import { call, type CanvasVideoLine, type ClipState } from "../api";
+import { hostedLineName, useLineNames } from "../ui";
 import { useI18n, t } from "../i18n";
 import { GEN_MAX_SECONDS, GEN_MIN_SECONDS, genSlots, secondsOf } from "./gen";
 import {
@@ -11,9 +13,74 @@ import {
   type GenDriver,
   type GenModule,
   type GenOptionsProps,
+  type GenPlan,
 } from "./genDriver";
 import { RatioSelect } from "./GenOptions";
+import { cardState } from "./genVideoState";
+import { safeExportFilename, yuan } from "./script";
 import { Player } from "./TextCards";
+
+/** What PlanCardClip says (core.CardClipPlan). */
+type CardClipPlan = {
+  line: CanvasVideoLine;
+  seconds: number;
+  ratio: string;
+  refs: string[];
+  texts: number;
+  estimateYuan: number;
+  priced: boolean;
+  resends: number;
+  trial: boolean;
+  trialLeft: number;
+  blocked: string;
+  token: string;
+};
+
+/** The words of the prompt a saved file's name starts with. */
+const NAME_HEAD = 24;
+
+async function plan(canvasID: string, cardID: string): Promise<GenPlan> {
+  const p = await call<CardClipPlan>("PlanCardClip", canvasID, cardID);
+  if (p.blocked)
+    return {
+      ok: false,
+      blocked: p.blocked,
+      summary: [],
+      cost: "",
+      token: "",
+    };
+  const { line } = p;
+  const summary = [
+    t("genVideo.what", { seconds: p.seconds, ratio: p.ratio }),
+    t("genVideo.line", {
+      name: line.hosted
+        ? hostedLineName({ name: line.connectionName, managed: "video-1" })
+        : line.connectionName,
+      model: line.model,
+      resolution: line.resolution,
+    }),
+  ];
+  if (p.refs.length) summary.push(t("genVideo.refs", { count: p.refs.length }));
+  if (p.texts) summary.push(t("genVideo.texts", { count: p.texts }));
+  summary.push(
+    p.priced
+      ? t("canvas.clips.confirmEstimate", { yuan: yuan(p.estimateYuan) })
+      : t("genVideo.noPrice"),
+  );
+  if (p.trial)
+    summary.push(t("canvas.clips.trialQuota", { clips: 1, left: p.trialLeft }));
+  // A result that cannot be learned is asked for again by itself: said before.
+  summary.push(t("canvas.clips.confirmResend", { n: p.resends }));
+  return {
+    ok: true,
+    blocked: "",
+    summary,
+    cost: p.priced
+      ? t("genVideo.cost", { yuan: yuan(p.estimateYuan) })
+      : t("genVideo.costUnknown"),
+    token: p.token,
+  };
+}
 
 /** The card's video: nothing is loaded until it is asked to play. */
 function Body({ result, active }: { result: string; active: boolean }) {
@@ -98,21 +165,34 @@ function Options({ card, canvasID, canvasRatio, saved, set }: GenOptionsProps) {
 
 const driver: GenDriver = {
   ...genSlots("videogen"),
-  plan: () =>
-    Promise.resolve({
-      ok: false,
-      blocked: t("canvas.make.notYet"),
-      summary: [],
-      cost: "",
-      token: "",
-    }),
-  start: () => Promise.reject(new Error(t("canvas.make.notYet"))),
-  states: () => Promise.resolve([]),
+  plan: (canvasID, card) => plan(canvasID, card.id),
+  start: (canvasID, card, requestID, planned) =>
+    call("GenerateCardClip", canvasID, card.id, requestID, planned.token),
+  states: async (ids) =>
+    (await call<ClipState[]>("CanvasClipStates", ids)).map((s) =>
+      cardState(s, t),
+    ),
+  // Free: the video was made, only saving it failed.
+  recover: (_canvasID, _card, requestID) =>
+    call("RetryClipDownload", requestID),
   Body,
 };
 
 export const videoGen: GenModule = {
   driver,
   Options,
-  save: () => Promise.reject(new Error(t("canvas.make.notYet"))),
+  save: async (result, card) => {
+    const words = card.kind === "videogen" ? (card.prompt ?? "") : "";
+    const path = await call<string>(
+      "ChooseClipPath",
+      safeExportFilename(
+        [...words.trim()].slice(0, NAME_HEAD).join(""),
+        "mp4",
+        t("genVideo.fileName"),
+      ),
+    );
+    if (!path) return false;
+    await call("ExportClipToPath", result, path);
+    return true;
+  },
 };
