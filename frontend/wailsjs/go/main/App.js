@@ -134,6 +134,10 @@ export function CheckStaleGateways() {
   return window['go']['main']['App']['CheckStaleGateways']();
 }
 
+export function ChooseClipPath(arg1) {
+  return window['go']['main']['App']['ChooseClipPath'](arg1);
+}
+
 export function ChooseCustomerFile() {
   return window['go']['main']['App']['ChooseCustomerFile']();
 }
@@ -254,6 +258,10 @@ export function ExportBatchToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportBatchToPath'](arg1, arg2);
 }
 
+export function ExportClipToPath(arg1, arg2) {
+  return window['go']['main']['App']['ExportClipToPath'](arg1, arg2);
+}
+
 export function ExportDiagnosticsToPath(arg1) {
   return window['go']['main']['App']['ExportDiagnosticsToPath'](arg1);
 }
@@ -292,6 +300,10 @@ export function GatewayMonitor(arg1) {
 
 export function GenerateCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['GenerateCanvasImage'](arg1, arg2);
+}
+
+export function GenerateCardClip(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['GenerateCardClip'](arg1, arg2, arg3, arg4);
 }
 
 export function GenerateClips(arg1, arg2, arg3) {
@@ -488,6 +500,10 @@ export function OpenDataDirectory() {
 
 export function PlanCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['PlanCanvasImage'](arg1, arg2);
+}
+
+export function PlanCardClip(arg1, arg2) {
+  return window['go']['main']['App']['PlanCardClip'](arg1, arg2);
 }
 
 export function PlanClips(arg1, arg2) {

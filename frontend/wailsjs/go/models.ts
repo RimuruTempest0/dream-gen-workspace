@@ -1538,6 +1538,58 @@ export namespace core {
 	    }
 	}
 	
+	export class CardClipPlan {
+	    line: CanvasVideoLine;
+	    seconds: number;
+	    ratio: string;
+	    refs: string[];
+	    texts: number;
+	    estimateYuan: number;
+	    priced: boolean;
+	    resends: number;
+	    trial: boolean;
+	    trialLeft: number;
+	    blocked: string;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardClipPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasVideoLine);
+	        this.seconds = source["seconds"];
+	        this.ratio = source["ratio"];
+	        this.refs = source["refs"];
+	        this.texts = source["texts"];
+	        this.estimateYuan = source["estimateYuan"];
+	        this.priced = source["priced"];
+	        this.resends = source["resends"];
+	        this.trial = source["trial"];
+	        this.trialLeft = source["trialLeft"];
+	        this.blocked = source["blocked"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class ClipPlanItem {
 	    cardID: string;
 	    order: number;
