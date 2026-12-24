@@ -501,6 +501,52 @@ test("a result that cannot be learned: sent again as said, then 结果未知, ma
   await go("SetQAVideoTimes", 300, 300, 1500);
 });
 
+test("no answer, then the resend is refused: still 结果未知, never 没做成", async () => {
+  await reset([video({ x: 0 })]);
+  await go("SetQAVideoTimes", 300, 300, 2500);
+  postMode = "drop";
+  const before = posts.length;
+  await pick();
+  await sendAndConfirm();
+  await expect.poll(() => posts.length).toBe(before + 1);
+  // The resend waits a moment: it is this one that the service refuses.
+  postMode = "refuse";
+  await expect(card().locator("[data-gen-status=unknown]")).toContainText(
+    "结果未知",
+    { timeout: 20000 },
+  );
+  await expect(card()).toContainText("qa refused prompt");
+  // The reason is cut after a few lines: the money words must be in them.
+  const words = "先前那次可能已经计费";
+  const reason = card().locator(".gen-reason");
+  await expect(reason).toContainText(words);
+  expect(
+    await reason.evaluate((el, words) => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const at = node.textContent!.indexOf(words);
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + words.length);
+        return (
+          range.getBoundingClientRect().bottom <=
+          el.getBoundingClientRect().bottom + 1
+        );
+      }
+      return false;
+    }, words),
+  ).toBe(true);
+  await expect(card().locator("[data-gen-status=failed]")).toHaveCount(0);
+  await shot("light-zh-resend-refused");
+  expect(posts.length).toBe(before + 2);
+  await card().getByRole("button", { name: "忽略" }).click();
+  await saved();
+  expect((await stored()).clipRequests).toBeUndefined();
+  postMode = "ok";
+  await go("SetQAVideoTimes", 300, 300, 1500);
+});
+
 test("a video that could not be downloaded is fetched again without a new request", async () => {
   await reset([video({ x: 0 })]);
   contentStatus = 404;

@@ -425,3 +425,119 @@ func TestCardClipNoLongerOnItsCardIsNotSent(t *testing.T) {
 		t.Fatal("something was sent")
 	}
 }
+
+// A first try whose result could not be learned is still told when the resend that
+// followed did not go through, whether it was refused or never left: the card must
+// not call the request failed (genVideoState.ts reads LastUnknown).
+func TestCardClipUnknownThenResendNotSentKeepsTheUnknownReason(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		name := "resend refused"
+		if closed {
+			name = "program closed before the resend"
+		}
+		t.Run(name, func(t *testing.T) {
+			fastVideo(t)
+			if closed {
+				videoResendWait = time.Hour
+			}
+			root := filepath.Join(t.TempDir(), "data")
+			s, e := NewService(root)
+			if e != nil {
+				t.Fatal(e)
+			}
+			fake, server := newVideoFake(t)
+			fake.mode = func(n int) string {
+				if n == 0 {
+					return "drop"
+				}
+				return "refuse"
+			}
+			c := genClipCanvas(t, s, saveVideoService(t, s, server.URL+"/v1"))
+			plan, e := s.PlanCardClip(c.ID, "v")
+			if e != nil {
+				t.Fatal(e)
+			}
+			s.Start(nil)
+			if e = s.GenerateCardClip(c.ID, "v", "gen-req-1", plan.Token); e != nil {
+				t.Fatal(e)
+			}
+			if closed {
+				waitFor(t, "the resend to be queued", func() bool {
+					st := clipState(t, s, "gen-req-1")
+					return st.Resends == 1 && st.LastUnknown != ""
+				})
+				s.Close()
+				if s, e = NewService(root); e != nil {
+					t.Fatal(e)
+				}
+				s.Start(nil)
+			}
+			t.Cleanup(s.Close)
+			st := waitClip(t, s, "gen-req-1", "failed")
+			if st.Watching || st.Resends != 1 || st.LastUnknown == "" || st.Error == "" {
+				t.Fatalf("state: %+v", st)
+			}
+			posts := 2
+			if closed {
+				posts = 1
+			}
+			if n := fake.postCount(); n != posts {
+				t.Fatal("posts:", n)
+			}
+		})
+	}
+}
+
+// A first try that was given up on and that the service later calls failed is not
+// unknown any more.
+func TestCardClipLostAttemptThatFailedIsNotStillUnknown(t *testing.T) {
+	fastVideo(t)
+	videoGiveUp = 60 * time.Millisecond
+	s := testService(t)
+	fake, server := newVideoFake(t)
+	fake.processing = true
+	fake.mode = func(n int) string {
+		if n == 0 {
+			return ""
+		}
+		return "refuse"
+	}
+	c := genClipCanvas(t, s, saveVideoService(t, s, server.URL+"/v1"))
+	plan, e := s.PlanCardClip(c.ID, "v")
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.Start(nil)
+	if e = s.GenerateCardClip(c.ID, "v", "gen-req-1", plan.Token); e != nil {
+		t.Fatal(e)
+	}
+	waitFor(t, "the resend to be refused while the first is asked about", func() bool {
+		st := clipState(t, s, "gen-req-1")
+		return fake.postCount() == 2 && st.Watching && st.State == "unknown" && st.LastUnknown != ""
+	})
+	fake.mu.Lock()
+	fake.failTask["video_0"] = true
+	fake.mu.Unlock()
+	waitFor(t, "the first to end", func() bool { return !clipState(t, s, "gen-req-1").Watching })
+	if st := clipState(t, s, "gen-req-1"); st.State != "failed" || st.LastUnknown != "" {
+		t.Fatalf("state: %+v", st)
+	}
+}
+
+// A long reason in a script of several bytes a character is cut by characters.
+func TestClipStateCutsALongReasonByCharacters(t *testing.T) {
+	s := testService(t)
+	for id, length := range map[string]int{"short": 250, "long": 700} {
+		task := VideoTask{ID: id, RequestID: id, Status: "failed", Error: strings.Repeat("错", length), CreatedAt: Now(), UpdatedAt: Now()}
+		if e := s.store.Put("video_task", id, task); e != nil {
+			t.Fatal(e)
+		}
+		want := task.Error
+		if length > 600 {
+			want = strings.Repeat("错", 600) + "…"
+		}
+		if st := clipState(t, s, id); st.Error != want {
+			t.Fatalf("%s: %d characters", id, len([]rune(st.Error)))
+		}
+	}
+}

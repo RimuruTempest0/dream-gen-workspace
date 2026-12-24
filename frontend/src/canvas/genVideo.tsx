@@ -14,9 +14,9 @@ import {
   type GenModule,
   type GenOptionsProps,
   type GenPlan,
-  type GenRequestState,
 } from "./genDriver";
 import { RatioSelect } from "./GenOptions";
+import { cardState } from "./genVideoState";
 import { safeExportFilename, yuan } from "./script";
 import { Player } from "./TextCards";
 
@@ -79,52 +79,6 @@ async function plan(canvasID: string, cardID: string): Promise<GenPlan> {
       ? t("genVideo.cost", { yuan: yuan(p.estimateYuan) })
       : t("genVideo.costUnknown"),
     token: p.token,
-  };
-}
-
-/** The words on a card whose video is being made. */
-function stageWords(s: ClipState): string {
-  // Given up on, and still asked about.
-  if (s.state === "unknown") return t("genVideo.stage.lost");
-  if (s.resends > 0) return t("genVideo.stage.resent", { n: s.resends });
-  if (s.problem) return t("genVideo.stage.problem");
-  switch (s.stage) {
-    case "queued":
-      return t("genVideo.stage.queued");
-    case "sending":
-      return t("genVideo.stage.sending");
-    case "downloading":
-      return t("genVideo.stage.downloading");
-    default:
-      return t("genVideo.stage.making");
-  }
-}
-
-/**
- * A clip request as the card shows it. While the program still works on it or
- * asks about it (`watching`) it is waiting, whatever its last attempt said: the
- * video may still come, so the card is not sent again or deleted.
- */
-function cardState(s: ClipState): GenRequestState {
-  const results = s.clipIDs ?? (s.clipID ? [s.clipID] : []);
-  const base = { requestID: s.requestID, startedAt: s.startedAt, results };
-  if (s.watching || s.state === "waiting")
-    return { ...base, state: "waiting", stage: stageWords(s) };
-  if (s.state === "failed" && s.stage === "downloadFailed")
-    return {
-      ...base,
-      state: "failed",
-      error: s.error,
-      recover: {
-        label: t("genVideo.recover.label"),
-        note: t("genVideo.recover.note"),
-      },
-    };
-  return {
-    ...base,
-    state: s.state,
-    error: s.error,
-    mayBeCharged: s.state === "unknown" ? true : undefined,
   };
 }
 
@@ -215,7 +169,9 @@ const driver: GenDriver = {
   start: (canvasID, card, requestID, planned) =>
     call("GenerateCardClip", canvasID, card.id, requestID, planned.token),
   states: async (ids) =>
-    (await call<ClipState[]>("CanvasClipStates", ids)).map(cardState),
+    (await call<ClipState[]>("CanvasClipStates", ids)).map((s) =>
+      cardState(s, t),
+    ),
   // Free: the video was made, only saving it failed.
   recover: (_canvasID, _card, requestID) =>
     call("RetryClipDownload", requestID),
