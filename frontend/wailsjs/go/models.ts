@@ -3355,7 +3355,6 @@ export namespace core {
 	    error?: string;
 	    paused?: string;
 	    unknown?: number;
-	    unknownError?: string;
 	    undownloaded?: number;
 	
 	    static createFrom(source: any = {}) {
@@ -3372,7 +3371,6 @@ export namespace core {
 	        this.error = source["error"];
 	        this.paused = source["paused"];
 	        this.unknown = source["unknown"];
-	        this.unknownError = source["unknownError"];
 	        this.undownloaded = source["undownloaded"];
 	    }
 	}

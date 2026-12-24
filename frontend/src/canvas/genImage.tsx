@@ -25,7 +25,6 @@ type CardImagePlan = Omit<CanvasImagePlan, "references"> & {
 /** A CanvasImageStates answer, with what an 出图卡片 tells apart. */
 type CardImageState = ShotImageState & {
   unknown?: number;
-  unknownError?: string;
   undownloaded?: number;
 };
 
@@ -98,11 +97,13 @@ function stateOf(s: CardImageState): GenRequestState {
     return s.paused
       ? { ...base, state: "paused", error: s.paused }
       : { ...base, state: "waiting" };
+  // Short words of the card's own: the task's long ones are in 生成记录, and on
+  // the card they would push the note about the charge out of sight.
   if (s.unknown)
     return {
       ...base,
       state: "unknown",
-      error: s.unknownError || s.error,
+      error: t("genImage.unknownWhy", { count: s.unknown }),
       mayBeCharged: true,
     };
   if (s.undownloaded)

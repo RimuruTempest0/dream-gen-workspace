@@ -424,11 +424,11 @@ func TestCardImageStatesTellUnknownAndUndownloadedApart(t *testing.T) {
 	}
 	link := []Output{{URL: "http://127.0.0.1:9/x.png"}}
 	set(0, "failed", "refused", nil)
-	set(1, "unknown", strings.Repeat("不", 700), nil)
+	set(1, "unknown", "no answer", nil)
 	set(2, "download_failed", "no download", link)
 	set(3, "download_failed", "nothing to download", nil)
 	st := imageStateOf(t, s, "r1")
-	if st.State != "failed" || st.Failed != 4 || st.Unknown != 1 || st.Undownloaded != 1 || len([]rune(st.UnknownError)) != 601 {
+	if st.State != "failed" || st.Failed != 4 || st.Unknown != 1 || st.Undownloaded != 1 {
 		t.Fatal(st)
 	}
 

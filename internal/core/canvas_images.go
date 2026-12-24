@@ -338,12 +338,11 @@ type ShotImageState struct {
 	// "waiting", for a pause ends by itself or is ended by the customer.
 	Paused string `json:"paused,omitempty"`
 	// Two sorts of the Failed ones that are not simply failed (an 出图卡片 says so,
-	// 0.9.18). Unknown were sent and no result came, so they may have been charged
-	// (UnknownError is the first one's words). Undownloaded were made and could
-	// not be saved: they can be downloaded again at no cost.
-	Unknown      int    `json:"unknown,omitempty"`
-	UnknownError string `json:"unknownError,omitempty"`
-	Undownloaded int    `json:"undownloaded,omitempty"`
+	// 0.9.18): Unknown were sent and no result came, so they may have been charged;
+	// Undownloaded were made and could not be saved, so they can be downloaded
+	// again at no cost.
+	Unknown      int `json:"unknown,omitempty"`
+	Undownloaded int `json:"undownloaded,omitempty"`
 }
 
 // maxStateRequests is the most requests a canvas can have on its shots (five
@@ -455,9 +454,7 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 				}
 				switch {
 				case t.Status == "unknown":
-					if st.Unknown++; st.Unknown == 1 {
-						st.UnknownError = shortStateError(t.Error)
-					}
+					st.Unknown++
 				case t.Status == "download_failed" && len(t.Results) > 0:
 					st.Undownloaded++
 				}
@@ -475,17 +472,11 @@ func (s *Service) CanvasImageStates(requestIDs []string) ([]ShotImageState, erro
 			st.State = "unsent"
 		default:
 			st.State = "failed"
-			st.Error = shortStateError(st.Error)
+			if utf8.RuneCountInString(st.Error) > 600 {
+				st.Error = string([]rune(st.Error)[:600]) + "…"
+			}
 		}
 		out = append(out, st)
 	}
 	return out, nil
-}
-
-// shortStateError keeps a state's words short enough for a card.
-func shortStateError(text string) string {
-	if utf8.RuneCountInString(text) > 600 {
-		return string([]rune(text)[:600]) + "…"
-	}
-	return text
 }

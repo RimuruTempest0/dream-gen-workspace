@@ -9,7 +9,8 @@
     "genImage.texts": "连进来的文字稿 {count} 段，接在提示词后面一起发送",
     "genImage.refs": "参考图 {count} 张，按下面的编号一起发送",
     "genImage.recover": "重新下载",
-    "genImage.recoverNote": "图片已经做好，只是没下载下来。重新下载不再计费。"
+    "genImage.recoverNote": "图片已经做好，只是没下载下来。重新下载不再计费。",
+    "genImage.unknownWhy": "有 {count} 张的请求发出后没有收到结果，详情见“生成记录”。"
   },
   "en": {
     "genImage.what": "Images: {count}, size {size}",
@@ -21,7 +22,8 @@
     "genImage.texts": "Linked scripts: {count}, sent after the prompt",
     "genImage.refs": "Reference images: {count}, sent in the order numbered below",
     "genImage.recover": "Download again",
-    "genImage.recoverNote": "The images were made and only the download failed. Downloading again costs nothing."
+    "genImage.recoverNote": "The images were made and only the download failed. Downloading again costs nothing.",
+    "genImage.unknownWhy": "No result came back for {count} of the images sent. See “History” for details."
   },
   "vi": {
     "genImage.what": "Số ảnh: {count}, kích thước {size}",
@@ -33,7 +35,8 @@
     "genImage.texts": "Số kịch bản được nối: {count}, gửi ngay sau câu lệnh",
     "genImage.refs": "Số ảnh tham chiếu: {count}, gửi theo số thứ tự bên dưới",
     "genImage.recover": "Tải lại",
-    "genImage.recoverNote": "Ảnh đã được tạo, chỉ là chưa tải về được. Tải lại không tính phí."
+    "genImage.recoverNote": "Ảnh đã được tạo, chỉ là chưa tải về được. Tải lại không tính phí.",
+    "genImage.unknownWhy": "Có {count} ảnh đã gửi đi mà không nhận được kết quả. Xem chi tiết trong “Lịch sử tạo ảnh”."
   },
   "ja": {
     "genImage.what": "画像 {count} 枚を生成、サイズ {size}",
@@ -45,7 +48,8 @@
     "genImage.texts": "つないだ原稿 {count} 件を、プロンプトの後に続けて送ります",
     "genImage.refs": "参考画像 {count} 枚を、下の番号順で一緒に送ります",
     "genImage.recover": "もう一度ダウンロード",
-    "genImage.recoverNote": "画像はできていて、ダウンロードだけ失敗しました。もう一度ダウンロードしても料金はかかりません。"
+    "genImage.recoverNote": "画像はできていて、ダウンロードだけ失敗しました。もう一度ダウンロードしても料金はかかりません。",
+    "genImage.unknownWhy": "{count} 枚のリクエストは送信後に結果が返ってきませんでした。詳しくは「生成履歴」をご覧ください。"
   },
   "ko": {
     "genImage.what": "이미지 {count}장 생성, 크기 {size}",
@@ -57,6 +61,7 @@
     "genImage.texts": "연결한 대본 {count}개를 프롬프트 뒤에 붙여 보냅니다",
     "genImage.refs": "참고 이미지 {count}장을 아래 번호 순서대로 함께 보냅니다",
     "genImage.recover": "다시 내려받기",
-    "genImage.recoverNote": "이미지는 만들어졌고 내려받기만 실패했습니다. 다시 내려받아도 요금이 들지 않습니다."
+    "genImage.recoverNote": "이미지는 만들어졌고 내려받기만 실패했습니다. 다시 내려받아도 요금이 들지 않습니다.",
+    "genImage.unknownWhy": "{count}장은 요청을 보낸 뒤 결과를 받지 못했습니다. 자세한 내용은 “생성 기록”에서 확인하세요."
   }
 }
