@@ -564,11 +564,17 @@ export function useGenCards({
     if (!card || !result) return;
     if (card.kind === "imagegen") return void downloads.downloadAsset(result);
     const module = genModule(card.kind);
+    // A save resolves to the words that say it saved, to true for the usual
+    // words, or to false when the person closed the save window.
     if (module.save)
       void actions.run(
         () => module.save!(result, card),
-        // False: the person closed the save window.
-        (kept) => (kept ? t("ui.download.saved") : undefined),
+        (said) =>
+          typeof said === "string"
+            ? said
+            : said
+              ? t("ui.download.saved")
+              : undefined,
       );
   };
 
