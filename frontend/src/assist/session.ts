@@ -302,6 +302,19 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     pending?.settle({ kind: "aborted" });
   }
 
+  /** A turn that broke between a tool call and its result must not leave the
+   * history one the Go side refuses for ever. */
+  function answerOpenCalls() {
+    const newest = history[history.length - 1];
+    if (newest?.role !== "assistant") return;
+    const uses = toolUses(newest.blocks);
+    if (uses.length)
+      history.push({
+        role: "tool",
+        results: uses.map((use) => ({ id: use.id, content: NOT_RUN.end })),
+      });
+  }
+
   /** text: the person's new message; null goes on with the history as it is. */
   function start(text: string | null) {
     const turn: Run = {
@@ -320,6 +333,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     const born = generation;
     last = loop(turn, before, text, born).catch((error) => {
       if (born !== generation) return;
+      answerOpenCalls();
       if (run === turn) run = null;
       note(errorWords(error), "error");
     });
@@ -648,6 +662,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       // Anything else than yes or no to an approval is a new message.
       if (chosen !== undefined) {
         show();
+        speech.clear();
         pending.settle({ kind: "answered", text: chosen });
         return;
       }
@@ -816,6 +831,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     answer(questionID, text) {
       if (pending?.id !== questionID) return;
       voice?.unlock();
+      speech.clear();
       const value = text.trim();
       if (pending.purpose === "approve") {
         // "yes" for a panel that draws its own two buttons.

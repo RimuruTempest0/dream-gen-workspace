@@ -1051,3 +1051,31 @@ test("a microphone that cannot open or goes away is one note", async () => {
   expect(h.notes()).toEqual(["no microphone", "unplugged"]);
   expect(h.problems).toEqual([]);
 });
+
+test("a turn that breaks among its tools leaves the history usable", async () => {
+  const h = harness();
+  await h.send("go");
+  h.setSignature({
+    toString: () => {
+      throw new Error("broken canvas");
+    },
+  } as unknown as string);
+  await h.step().reply(uses("", ["arrange"], ["arrange"]));
+  expect(h.notes()).toEqual(["broken canvas"]);
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  h.setSignature("s1");
+  await h.send("again");
+  expect(roles(h.step().input.turns)).toBe("user assistant tool user");
+  expect(h.problems).toEqual([]);
+});
+
+test("answering a question stops the reading of it", async () => {
+  const h = harness();
+  h.settings.speak = true;
+  await h.send("go");
+  await h.step().reply(uses("", ["ask_user", { question: "Which one?" }]));
+  expect(h.spoken.map((s) => s.text)).toEqual(["Which one?"]);
+  const silenced = h.voice.silenced;
+  h.session.answer(h.of("question")[0].id, "the first");
+  expect(h.voice.silenced).toBeGreaterThan(silenced);
+});

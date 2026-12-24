@@ -216,7 +216,9 @@ export interface AssistSession {
   /** A new message from the person. While a turn runs it ends that turn's
    * current step and continues with the message. */
   send(text: string, source?: AssistSendSource): void;
-  /** Answers an open question card. */
+  /** Answers an open question card. A question (purpose "ask"): any text, and
+   * "" skips it. An approval (purpose "approve"): the card's first option (or
+   * "yes") allows it, anything else declines. */
   answer(questionID: string, text: string): void;
   /** Ends the running turn; what was done stays. */
   stop(): void;
