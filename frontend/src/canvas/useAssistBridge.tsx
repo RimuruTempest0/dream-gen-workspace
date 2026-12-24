@@ -345,7 +345,10 @@ function makePage(deps: () => AssistBridgeDeps) {
     };
     // (What an input method composes arrives as input events.)
     const input = (e: Event) => {
-      if (!e.isTrusted) return;
+      // (A click on a checkbox or radio, also the assistant's own, makes the
+      // browser send a trusted one; the person's press was seen already.)
+      const box = e.target instanceof HTMLInputElement ? e.target.type : "";
+      if (!e.isTrusted || box === "checkbox" || box === "radio") return;
       used(e.target);
       inField(e.target);
       if (!inUI(e.target)) touch();

@@ -374,7 +374,12 @@ async function open(
   await callsSettled(page);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
-  await page.evaluate(() => sessionStorage.removeItem("canvas-assist-open"));
+  await page.evaluate(() => {
+    sessionStorage.removeItem("canvas-assist-open");
+    // (Kept by the web view from run to run: a test that stopped half way must
+    // not leave the minimap folded for the next one.)
+    localStorage.removeItem("canvas-minimap-collapsed");
+  });
   const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", {
     ...base,
@@ -503,7 +508,12 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await screen.send("Emulation.clearDeviceMetricsOverride").catch(() => {});
-  await page.evaluate(() => sessionStorage.clear()).catch(() => {});
+  await page
+    .evaluate(() => {
+      sessionStorage.clear();
+      localStorage.removeItem("canvas-minimap-collapsed");
+    })
+    .catch(() => {});
   await page.goto("http://wails.localhost/").catch(() => {});
   await go("DeleteCanvas", canvasID).catch(() => {});
   await go("SetInterfaceLanguage", "zh-CN").catch(() => {});
