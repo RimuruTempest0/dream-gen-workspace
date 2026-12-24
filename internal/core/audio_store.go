@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"imageworkbench/internal/i18n"
@@ -57,19 +58,47 @@ func audioFileOK(a CardAudio) bool {
 	return a.Status == audioDone && validMediaID(a.ID) && a.File == audioFile(a.ID)
 }
 
-// audiosByRequest finds the records of these request ids.
+// settleAudiosLocked writes the records that could not be written when their
+// reading ended.
+func (s *Service) settleAudiosLocked() {
+	for id, a := range s.readings.unsaved {
+		if s.store.Put(audioKind, id, a) == nil {
+			delete(s.readings.unsaved, id)
+		}
+	}
+}
+
+// audioRecordLocked is the record of this id as it stands, written or not.
+func (s *Service) audioRecordLocked(id string) (CardAudio, error) {
+	s.settleAudiosLocked()
+	if a, ok := s.readings.unsaved[id]; ok {
+		return a, nil
+	}
+	var a CardAudio
+	e := s.store.Get(audioKind, id, &a)
+	return a, e
+}
+
+// audiosByRequest finds the records of these request ids, written or not. Call
+// it with s.mu held.
 func (s *Service) audiosByRequest(ids []string) (map[string]CardAudio, error) {
+	s.settleAudiosLocked()
 	out := map[string]CardAudio{}
 	// In pieces: a statement takes a limited number of values.
-	for len(ids) > 0 {
-		part := ids[:min(len(ids), 500)]
-		ids = ids[len(part):]
+	for rest := ids; len(rest) > 0; {
+		part := rest[:min(len(rest), 500)]
+		rest = rest[len(part):]
 		args := make([]any, len(part))
 		for i, id := range part {
 			args[i] = id
 		}
 		if e := s.scanAudios(out, args); e != nil {
 			return nil, e
+		}
+	}
+	for _, a := range s.readings.unsaved {
+		if slices.Contains(ids, a.RequestID) {
+			out[a.RequestID] = a
 		}
 	}
 	return out, nil
@@ -97,20 +126,50 @@ func (s *Service) scanAudios(out map[string]CardAudio, ids []any) error {
 	return rows.Err()
 }
 
+// recordingOnDisk is the running record a finished with its file, when the file
+// is there. It is put in place whole (atomicWrite), so the reading was done and
+// only the record was not written.
+func recordingOnDisk(root string, a CardAudio) (CardAudio, bool) {
+	if !validMediaID(a.ID) {
+		return a, false
+	}
+	path, e := owned(root, audioFile(a.ID))
+	if e != nil {
+		return a, false
+	}
+	sound, e := os.ReadFile(path)
+	if e != nil {
+		return a, false
+	}
+	seconds, e := wavSeconds(sound)
+	if e != nil {
+		return a, false
+	}
+	a.Status, a.File, a.Bytes, a.Seconds = audioDone, audioFile(a.ID), int64(len(sound)), seconds
+	return a, true
+}
+
 // recoverAudios runs when the program starts: a reading that was being asked for
-// when the program ended may have been charged and has no result, and
-// half-written files are deleted.
+// when the program ended is done when its recording is on the disk, and else may
+// have been charged and has no result. Half-written files are deleted.
 func (s *Service) recoverAudios() error {
 	all, e := List[CardAudio](s.store, audioKind)
 	if e != nil {
 		return e
 	}
 	for _, a := range all {
-		if a.Status == audioRunning {
-			a.Status, a.Error, a.FinishedAt = audioUnknown, s.msg("genAudio.err.interrupted"), Now()
-			if e = s.store.Put(audioKind, a.ID, a); e != nil {
-				return e
-			}
+		if a.Status != audioRunning {
+			continue
+		}
+		done, ok := recordingOnDisk(s.store.Root, a)
+		if ok {
+			a = done
+		} else {
+			a.Status, a.Error = audioUnknown, s.msg("genAudio.err.interrupted")
+		}
+		a.FinishedAt = Now()
+		if e = s.store.Put(audioKind, a.ID, a); e != nil {
+			return e
 		}
 	}
 	if entries, err := os.ReadDir(filepath.Join(s.store.Root, audioDir)); err == nil {
@@ -216,8 +275,7 @@ func (s *Service) serveAudioMedia(w http.ResponseWriter, r *http.Request, id str
 func (s *Service) serveAudio(w http.ResponseWriter, r *http.Request, id string) (retry bool) {
 	m := &s.media
 	s.mu.Lock()
-	var a CardAudio
-	e := s.store.Get(audioKind, id, &a)
+	a, e := s.audioRecordLocked(id)
 	root := s.store.Root
 	epoch := m.epoch.Load()
 	s.mu.Unlock()
@@ -273,8 +331,7 @@ func (s *Service) ExportAudioToPath(id, dest string) error {
 		dest += ".wav"
 	}
 	s.mu.Lock()
-	var a CardAudio
-	e := s.store.Get(audioKind, id, &a)
+	a, e := s.audioRecordLocked(id)
 	root := s.store.Root
 	s.mu.Unlock()
 	if e != nil || a.ID != id || !audioFileOK(a) {

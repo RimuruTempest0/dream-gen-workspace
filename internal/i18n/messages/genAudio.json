@@ -17,6 +17,7 @@
     "genAudio.block.emptyRef": "引用的卡片还没有内容",
     "genAudio.block.long": "文字太长：最多按 {max} 个字符计费（汉字算 2 个），现在是 {billed} 个",
     "genAudio.log.save": "朗读的声音没能写入数据目录：{error}",
+    "genAudio.log.record": "朗读的结果暂时没能记进数据目录，稍后再写：{error}",
     "genAudio.wait.update": "正在朗读文字，完成后才能重启更新",
     "genAudio.export.title": "保存音频",
     "genAudio.export.filter": "WAV 音频"
@@ -39,6 +40,7 @@
     "genAudio.block.emptyRef": "A linked card has nothing in it yet",
     "genAudio.block.long": "The text is too long: at most {max} billed characters (a Chinese character counts twice); it is {billed} now",
     "genAudio.log.save": "The recording could not be written to the data folder: {error}",
+    "genAudio.log.record": "How the reading ended could not be recorded in the data folder yet; it will be written later: {error}",
     "genAudio.wait.update": "Text is being read aloud; the update restarts the software after it is done",
     "genAudio.export.title": "Save audio",
     "genAudio.export.filter": "WAV audio"
@@ -61,6 +63,7 @@
     "genAudio.block.emptyRef": "Thẻ được nối chưa có nội dung",
     "genAudio.block.long": "Văn bản quá dài: tối đa {max} ký tự tính phí (một chữ Hán tính 2), hiện là {billed}",
     "genAudio.log.save": "Không ghi được bản ghi âm vào thư mục dữ liệu: {error}",
+    "genAudio.log.record": "Chưa ghi được kết quả đọc vào thư mục dữ liệu; sẽ ghi sau: {error}",
     "genAudio.wait.update": "Đang đọc văn bản; bản cập nhật sẽ khởi động lại phần mềm sau khi xong",
     "genAudio.export.title": "Lưu âm thanh",
     "genAudio.export.filter": "Âm thanh WAV"
@@ -83,6 +86,7 @@
     "genAudio.block.emptyRef": "つないだカードにまだ内容がありません",
     "genAudio.block.long": "文章が長すぎます：課金対象は {max} 文字まで（漢字は 2 文字分）、現在は {billed} 文字です",
     "genAudio.log.save": "読み上げの音声をデータフォルダーに書き込めませんでした：{error}",
+    "genAudio.log.record": "読み上げの結果をまだデータフォルダーに記録できませんでした。あとで書き込みます：{error}",
     "genAudio.wait.update": "文章を読み上げています。終わってから再起動して更新します",
     "genAudio.export.title": "音声を保存",
     "genAudio.export.filter": "WAV 音声"
@@ -105,6 +109,7 @@
     "genAudio.block.emptyRef": "연결한 카드에 아직 내용이 없습니다",
     "genAudio.block.long": "글이 너무 깁니다. 과금 글자는 최대 {max}자(한자는 2자)이며 지금은 {billed}자입니다",
     "genAudio.log.save": "녹음을 데이터 폴더에 쓰지 못했습니다: {error}",
+    "genAudio.log.record": "읽기 결과를 아직 데이터 폴더에 기록하지 못했습니다. 나중에 씁니다: {error}",
     "genAudio.wait.update": "글을 읽는 중이며, 끝난 뒤에 소프트웨어를 다시 시작해 업데이트합니다",
     "genAudio.export.title": "오디오 저장",
     "genAudio.export.filter": "WAV 오디오"

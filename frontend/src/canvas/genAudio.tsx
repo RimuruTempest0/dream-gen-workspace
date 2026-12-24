@@ -9,7 +9,12 @@ import type { AssistSettings } from "../assist/contract";
 import { useI18n, t } from "../i18n";
 import { hostedLineName, useLineNames } from "../ui";
 import { GEN_VOICES, genSlots } from "./gen";
-import type { GenDriver, GenModule, GenOptionsProps } from "./genDriver";
+import {
+  useAssistChanges,
+  type GenDriver,
+  type GenModule,
+  type GenOptionsProps,
+} from "./genDriver";
 
 type CardAudioPlan = {
   line: { id: string; name: string; model: string; managed: string };
@@ -173,6 +178,7 @@ function Line({ saved }: { saved: boolean }) {
   const { t } = useI18n();
   const named = useLineNames();
   const [name, setName] = useState("");
+  const assist = useAssistChanges();
   useEffect(() => {
     if (!saved) return;
     let alive = true;
@@ -184,7 +190,7 @@ function Line({ saved }: { saved: boolean }) {
     return () => {
       alive = false;
     };
-  }, [saved]);
+  }, [saved, assist]);
   if (!name) return null;
   const words = t("genAudio.line", { name: named(name) });
   return (

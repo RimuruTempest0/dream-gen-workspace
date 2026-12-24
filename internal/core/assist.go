@@ -148,7 +148,10 @@ type assistState struct {
 	// "yes"/"no" per line once known (speech.go).
 	noThinking map[string]bool
 	speech     map[string]string
-	sink       func(AssistDelta)
+	// noReading marks lines whose last reading found no such endpoint. speech
+	// says "no" for a missing recognition too, which must not stop an 音频卡片.
+	noReading map[string]bool
+	sink      func(AssistDelta)
 }
 
 var (

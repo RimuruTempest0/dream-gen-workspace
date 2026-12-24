@@ -488,6 +488,12 @@ func (s *Service) speechDone(kind string, c Connection, started time.Time, e err
 			value = "no"
 		}
 		s.assist.speech[speechKey(c)] = value
+		if kind == speechTTS {
+			if s.assist.noReading == nil {
+				s.assist.noReading = map[string]bool{}
+			}
+			s.assist.noReading[speechKey(c)] = e != nil
+		}
 	}
 }
 

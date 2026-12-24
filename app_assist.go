@@ -1,6 +1,10 @@
 package main
 
-import "imageworkbench/internal/core"
+import (
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"imageworkbench/internal/core"
+)
 
 // The 协作助手 on the canvas and speech (0.9.18; internal/core/assist.go,
 // speech.go). The text of a reply also arrives as assist:delta events while it
@@ -8,8 +12,14 @@ import "imageworkbench/internal/core"
 
 func (a *App) AssistSettings() core.AssistSettings { return a.service.AssistSettings() }
 
+// SetAssistSettings also tells the page: the line chosen here reads the
+// 音频卡片 too, so an open composer asks again.
 func (a *App) SetAssistSettings(prefs core.AssistPrefs) (core.AssistSettings, error) {
-	return a.service.SetAssistSettings(prefs)
+	settings, e := a.service.SetAssistSettings(prefs)
+	if e == nil && a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "assist:settings")
+	}
+	return settings, e
 }
 
 // AssistStep is one request to the language model; CancelAssist stops it, and a

@@ -23,6 +23,7 @@ func (s *Service) CreateBackup(destination string) error {
 		return e
 	}
 	defer os.RemoveAll(temp)
+	s.settleAudiosLocked()
 	if e = s.store.Snapshot(filepath.Join(temp, "app.db")); e != nil {
 		return e
 	}

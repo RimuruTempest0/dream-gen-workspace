@@ -25,10 +25,13 @@ import (
 // sound in one request.
 var audioJobLimit = 10 * time.Minute
 
-// audioJobs are the readings being asked for now; running is guarded by
+// audioJobs are the readings being asked for now; the maps are guarded by
 // Service.mu.
 type audioJobs struct {
 	running map[string]bool // by record id
+	// unsaved are ended readings whose record could not be written, by record id:
+	// what is told, played and saved until it can be (settleAudiosLocked).
+	unsaved map[string]CardAudio
 	wg      sync.WaitGroup
 }
 
@@ -102,7 +105,7 @@ func (s *Service) planAudioLocked(c Canvas, card CanvasCard) (CardAudioPlan, ass
 		plan.Blocked = s.msg("genAudio.block.emptyRef")
 	case plan.Billed > speechMaxBilled:
 		plan.Blocked = s.msg("genAudio.block.long", "max", speechMaxBilled, "billed", plan.Billed)
-	case s.assist.speech[speechKey(conn)] == "no":
+	case s.assist.noReading[speechKey(conn)]:
 		plan.Blocked = s.msg("genAudio.err.noSpeech")
 	default:
 		h := fnv.New64a()
@@ -204,7 +207,14 @@ func (s *Service) readCardAloud(ctx context.Context, cancel context.CancelFunc, 
 	if problem != nil {
 		_ = st.appendLog("error", "app", a.RequestID, s.msg("genAudio.log.save", "error", s.errText(problem)))
 	}
-	_ = st.Put(audioKind, a.ID, a)
+	// The request may be paid for: how it ended is not let go of.
+	if err := st.Put(audioKind, a.ID, a); err != nil {
+		if s.readings.unsaved == nil {
+			s.readings.unsaved = map[string]CardAudio{}
+		}
+		s.readings.unsaved[a.ID] = a
+		_ = st.appendLog("error", "app", a.RequestID, s.msg("genAudio.log.record", "error", s.errText(err)))
+	}
 	delete(s.readings.running, a.ID)
 	s.mu.Unlock()
 	if s.emit != nil {
@@ -294,4 +304,7 @@ func (s *Service) waitAudio() {
 	s.mu.Lock()
 	s.mu.Unlock() //nolint:staticcheck // the empty section is the barrier
 	s.readings.wg.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settleAudiosLocked()
 }

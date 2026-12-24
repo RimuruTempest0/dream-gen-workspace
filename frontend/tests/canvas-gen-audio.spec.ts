@@ -416,6 +416,35 @@ test("a service without reading aloud: the card says so and what to do", async (
   await expect(confirm()).toHaveCount(0);
   expect(requests).toHaveLength(before + 1);
   mode = "ok";
+
+  // Another language model is picked in the assistant's settings, as the card
+  // says to, with the card still selected: the composer reads with that one now.
+  const other = await go<{ id: string }>("SaveConnection", {
+    kind: "llm",
+    name: "朗读测试 B",
+    baseURL: `${base}/llm/v1`,
+    model: "mock-llm",
+    key: "test-speech-key",
+    mode: "claude",
+    authMode: "api-key",
+  });
+  const choose = (id: string) =>
+    go("SetAssistSettings", {
+      lineID: id,
+      voice: "",
+      speak: true,
+      consent: false,
+    });
+  await pick("n");
+  await choose(other.id);
+  await expect(composer()).toContainText("朗读服务：朗读测试 B");
+  await expect(cost()).toHaveText("按字数计费，约 4 字");
+  await expect(send()).not.toHaveAttribute("aria-disabled", "true");
+  await choose(lineID);
+  await expect(cost()).toContainText("这个语言模型服务没有朗读功能");
+  await expect(send()).toHaveAttribute("aria-disabled", "true");
+  await go("DeleteConnection", other.id);
+  expect(requests).toHaveLength(before + 1);
 });
 
 test("five languages, light and dark: the player fits and passes the check", async () => {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -234,16 +236,16 @@ func TestCardAudioPlanSaysWhyItCannotBeSent(t *testing.T) {
 	}
 	s.lic = licenseState{}
 
-	// A line that answered 404 once is known to have no speech.
+	// A line that answered a reading with 404 once is known to have none.
 	s.mu.Lock()
 	var c Connection
 	_ = s.store.Get("connection", connection.ID, &c)
-	s.assist.speech = map[string]string{speechKey(normalizeConnection(c)): "no"}
 	s.mu.Unlock()
+	s.speechDone(speechTTS, normalizeConnection(c), time.Now(), &speechError{Stage: speechRefused, Status: 404})
 	if p = planAudio(t, s, canvasID, "a"); p.Blocked != s.msg("genAudio.err.noSpeech") || p.Line.ID != connection.ID {
 		t.Fatal(p.Blocked)
 	}
-	s.assist.speech = nil
+	s.assist.noReading = nil
 
 	if e := s.DeleteConnection(connection.ID); e != nil {
 		t.Fatal(e)
@@ -297,6 +299,207 @@ func TestCardAudioGenerateRefusesWithoutSending(t *testing.T) {
 	refused("b", "req-1", planAudio(t, s, canvasID, "b").Token, s.msg("genAudio.err.notRecorded"))
 	if fake.hits() != 1 {
 		t.Fatal(fake.hits())
+	}
+}
+
+func TestCardAudioIsBlockedByAMissingReadingOnly(t *testing.T) {
+	tts, asr := 200, 404
+	fake := newAssistFake(t, func(_ int, w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/tools/tts" && tts == 200:
+			sayWAV(w, 2400)
+		case r.URL.Path == "/v1/tools/asr" && asr == 200:
+			io.WriteString(w, `{"text":"好"}`)
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	s, canvasID := audioService(t, fake.URL, "req-1")
+	heard := base64.StdEncoding.EncodeToString(testWAV(16000, 1, 1600))
+	check := func(step string, blocked bool) {
+		t.Helper()
+		want := ""
+		if blocked {
+			want = s.msg("genAudio.err.noSpeech")
+		}
+		if p := planAudio(t, s, canvasID, "a"); p.Blocked != want {
+			t.Fatalf("%s: blocked %q, want %q", step, p.Blocked, want)
+		}
+	}
+	// The service writes nothing down, and reads all the same.
+	if _, e := s.AssistTranscribe("r1", heard); e == nil {
+		t.Fatal("heard")
+	}
+	if got := s.AssistSettings().Speech; got != "no" {
+		t.Fatal(got)
+	}
+	check("no recognition", false)
+	// A reading the assistant asked for found none: a card's would not either,
+	// also after something was written down.
+	tts, asr = 404, 200
+	if _, e := s.AssistSpeak("r2", "好", ""); e == nil {
+		t.Fatal("read")
+	}
+	check("no reading", true)
+	if _, e := s.AssistTranscribe("r3", heard); e != nil {
+		t.Fatal(e)
+	}
+	check("recognition works", true)
+	tts = 200
+	if _, e := s.AssistSpeak("r4", "好", ""); e != nil {
+		t.Fatal(e)
+	}
+	check("reading works again", false)
+}
+
+// ---- a record that cannot be written ------------------------------------------------------------
+
+// refuseAudioRecords makes the database refuse to write the audio records, as a
+// full disk would, until the returned function is called.
+func refuseAudioRecords(t *testing.T, s *Service) func() {
+	t.Helper()
+	exec := func(q string) {
+		t.Helper()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if _, e := s.store.db.Exec(q); e != nil {
+			t.Fatal(e)
+		}
+	}
+	exec(`CREATE TRIGGER refuse_audio BEFORE INSERT ON objects WHEN NEW.kind='audio' BEGIN SELECT RAISE(ABORT,'refused'); END`)
+	return func() { exec(`DROP TRIGGER refuse_audio`) }
+}
+
+// readUnrecorded sends "req-1" of the card "a" and lets it end while its record
+// cannot be written.
+func readUnrecorded(t *testing.T, s *Service, canvasID string, arrived, release chan struct{}) (string, func()) {
+	t.Helper()
+	token := planAudio(t, s, canvasID, "a").Token
+	if e := s.GenerateCardAudio(canvasID, "a", "req-1", token); e != nil {
+		t.Fatal(e)
+	}
+	<-arrived
+	allow := refuseAudioRecords(t, s)
+	close(release)
+	s.readings.wg.Wait()
+	if records := audioRecords(t, s); len(records) != 1 || records[0].Status != audioRunning {
+		t.Fatal("the record was written:", records)
+	}
+	return token, allow
+}
+
+func TestCardAudioIsNotLostWhenItsRecordCannotBeWritten(t *testing.T) {
+	fake, arrived, release := held(t)
+	s, canvasID := audioService(t, fake.URL, "req-1")
+	before, _ := s.Dashboard()
+	token, allow := readUnrecorded(t, s, canvasID, arrived, release)
+
+	state := audioState(t, s, "req-1")
+	if state.State != "done" || state.AudioID == "" || state.Seconds != 0.1 {
+		t.Fatalf("%+v", state)
+	}
+	if after, _ := s.Dashboard(); after.Active != before.Active {
+		t.Fatal(after.Active)
+	}
+	if w := getAudio(s, "GET", "/media/audio/"+state.AudioID, ""); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), testWAV(24000, 1, 2400)) {
+		t.Fatal(w.Code)
+	}
+	if e := s.ExportAudioToPath(state.AudioID, filepath.Join(t.TempDir(), "a.wav")); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.GenerateCardAudio(canvasID, "a", "req-1", token); e != nil || fake.hits() != 1 {
+		t.Fatal(e, fake.hits())
+	}
+	logs, _ := s.ListLogs("", "", "", 0, 100)
+	logged, _ := json.Marshal(logs)
+	if !strings.Contains(string(logged), "refused") {
+		t.Fatal("nothing was logged")
+	}
+
+	// A backup made once the database works has the recording.
+	allow()
+	backup := filepath.Join(t.TempDir(), "b.zip")
+	if e := s.CreateBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	other := testService(t)
+	if e := other.RestoreBackup(backup); e != nil {
+		t.Fatal(e)
+	}
+	if w := getAudio(other, "GET", "/media/audio/"+state.AudioID, ""); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	if records := audioRecords(t, s); len(records) != 1 || records[0].Status != audioDone || records[0].ID != state.AudioID {
+		t.Fatal(records)
+	}
+}
+
+func TestCardAudioRecordIsWrittenWhenTheProgramCloses(t *testing.T) {
+	fake, arrived, release := held(t)
+	root := filepath.Join(t.TempDir(), "data")
+	s, e := NewService(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	saveAssistLLM(t, s, "line", fake.URL+"/anthropic")
+	canvas, e := s.CreateCanvas("画布")
+	if e != nil {
+		t.Fatal(e)
+	}
+	putCards(t, s, canvas.ID, nil, audioCardOf("a", "你好", "req-1"))
+	_, allow := readUnrecorded(t, s, canvas.ID, arrived, release)
+	allow()
+	s.Dispose()
+	st, e := Open(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer st.Close()
+	records, e := List[CardAudio](st, audioKind)
+	if e != nil || len(records) != 1 || records[0].Status != audioDone {
+		t.Fatal(records, e)
+	}
+}
+
+// The program was killed (or the record never written) after the recording was
+// put in place.
+func TestCardAudioFindsItsRecordingAfterTheRestart(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "data")
+	s, e := NewService(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	canvas, e := s.CreateCanvas("画布")
+	if e != nil {
+		t.Fatal(e)
+	}
+	sound := testWAV(24000, 1, 12000)
+	for id, file := range map[string][]byte{"whole": sound, "half": sound[:len(sound)/2]} {
+		if e = os.WriteFile(filepath.Join(root, "audio", id+".wav"), file, 0600); e != nil {
+			t.Fatal(e)
+		}
+		s.mu.Lock()
+		e = s.store.Put(audioKind, id, CardAudio{ID: id, CanvasID: canvas.ID, CardID: "a", RequestID: "req-" + id, Status: audioRunning, CreatedAt: Now()})
+		s.mu.Unlock()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	s.Dispose()
+	s, e = NewService(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(s.Dispose)
+	if state := audioState(t, s, "req-whole"); state.State != "done" || state.AudioID != "whole" || state.Seconds != 0.5 {
+		t.Fatalf("%+v", state)
+	}
+	if w := getAudio(s, "GET", "/media/audio/whole", ""); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), sound) {
+		t.Fatal(w.Code)
+	}
+	// A file that is not a whole recording is none.
+	if state := audioState(t, s, "req-half"); state.State != "unknown" || state.Error != s.msg("genAudio.err.interrupted") {
+		t.Fatalf("%+v", state)
 	}
 }
 
