@@ -1,0 +1,933 @@
+/* 协作助手 (0.9.18): the panel beside the canvas, its drawn pointer, ring, note
+   and stage frame (frontend/src/assist). Colours and motion from tokens only. */
+
+/* ---- beside the canvas ---- */
+.canvas-work {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.canvas-work > .canvas-body {
+  min-width: 0;
+}
+/* A narrow window: the panel lies over the right edge, and what the canvas
+   keeps on the stage steps aside. */
+.canvas-work.is-assist-aside .canvas-zoom,
+.canvas-work.is-assist-aside .canvas-minimap {
+  right: 356px;
+}
+.canvas-work.is-assist-aside .canvas-offscreen,
+.canvas-work.is-assist-aside .canvas-drop,
+.canvas-work.is-assist-aside:not(.is-assist-tight) .canvas-blank {
+  right: 340px;
+}
+/* Too little is left for the zoom controls beside the toolbar: they and the
+   minimap go to the top, and the toolbar has the whole bottom. */
+.canvas-work.is-assist-tight .canvas-zoom {
+  top: 12px;
+  right: 348px;
+  bottom: auto;
+  max-width: calc(100% - 352px);
+}
+.canvas-work.is-assist-tight .canvas-zoom .ant-btn {
+  min-width: 30px;
+  padding-inline: 4px;
+}
+.canvas-work.is-assist-tight .canvas-minimap {
+  top: 60px;
+  right: 348px;
+  bottom: auto;
+}
+.canvas-work.is-assist-tight .assist-toast {
+  top: 60px;
+}
+/* The pointer's ground: the stage, never the panel over it. */
+.assist-host {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+}
+.canvas-work.is-assist-over .assist-host {
+  right: 340px;
+}
+/* The bar holds one button more (AI 协作). Its buttons stand a hair closer so
+   that it stays centred in the windows it was centred in before: with a card
+   selected at 1440 it would otherwise jump left of the zoom controls. */
+.canvas-work .canvas-toolbar-track {
+  gap: 3px;
+  padding: 0 6px;
+}
+/* Docked in a window as wide as the program opens (1440), the stage is a little
+   too narrow for the whole toolbar beside the zoom controls: its buttons stand
+   closer (still 28 x 32) instead of scrolling the last ones out of sight. */
+@media (max-width: 1499.98px) {
+  .canvas-work.is-assist-docked .canvas-toolbar-track {
+    gap: 1px;
+    padding: 0 4px;
+  }
+  .canvas-work.is-assist-docked .canvas-toolbar-btn {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+  .canvas-work.is-assist-docked .canvas-toolbar-sep {
+    margin: 0 3px;
+  }
+}
+/* The toolbar's toggle while the panel is open: a filled button and a mark
+   under the icon, not the colour alone. */
+.canvas-toolbar-btn.canvas-assist-btn.is-pressed {
+  position: relative;
+  background: var(--toolbarActiveBg);
+}
+.canvas-toolbar-btn.canvas-assist-btn.is-pressed::after {
+  position: absolute;
+  bottom: 3px;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentcolor;
+  content: "";
+}
+
+/* ---- the panel ---- */
+.assist-panel {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 380px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+.assist-panel.is-over {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 340px;
+  box-shadow: var(--toolbarShadow);
+}
+/* Where the keyboard lands when the button it was on has gone. */
+.assist-panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.assist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.assist-head h2 {
+  margin: 0;
+  font: 400 17px/1.4 var(--serif);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.assist-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.assist-phase::before {
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  content: "";
+}
+.assist-phase[data-phase="thinking"],
+.assist-phase[data-phase="acting"],
+.assist-phase[data-phase="listening"],
+.assist-phase[data-phase="asking"] {
+  color: var(--text);
+}
+.assist-phase[data-phase="thinking"]::before,
+.assist-phase[data-phase="acting"]::before,
+.assist-phase[data-phase="listening"]::before {
+  background: currentcolor;
+  animation: assist-breathe 1.6s ease-in-out infinite;
+}
+.assist-phase[data-phase="asking"]::before {
+  background: currentcolor;
+}
+.assist-phase[data-phase="paused"] {
+  color: var(--warning);
+}
+.assist-phase[data-phase="paused"]::before {
+  border-radius: 1px;
+  background: currentcolor;
+}
+.assist-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.assist-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+.assist-icon:hover,
+.assist-icon[aria-pressed="true"],
+.assist-icon[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--text);
+}
+.assist-icon:disabled,
+.assist-icon[aria-disabled="true"] {
+  background: transparent;
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.assist-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.assist-pause:hover {
+  border-color: var(--primary);
+}
+.assist-panel button:focus-visible,
+.assist-panel a:focus-visible,
+.assist-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.assist-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---- the list and what comes before it ---- */
+.assist-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.assist-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.assist-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.assist-item {
+  min-width: 0;
+}
+.assist-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.assist-user {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-end;
+  align-items: flex-end;
+  gap: 3px;
+  max-width: 88%;
+}
+.assist-bubble {
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--soft);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.assist-spoken {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.assist-words p {
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.assist-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  background: var(--primary);
+  vertical-align: -2px;
+  animation: assist-blink 1s steps(2, start) infinite;
+}
+.assist-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.assist-action + .assist-action {
+  margin-top: -6px;
+}
+.assist-action > svg {
+  flex: none;
+}
+.assist-action.is-running > svg {
+  color: var(--text);
+  animation: assist-spin 1s linear infinite;
+}
+.assist-action.is-running {
+  color: var(--text);
+}
+.assist-action.is-done > svg {
+  color: var(--success);
+}
+.assist-action.is-failed > svg,
+.assist-action.is-failed .assist-action-state {
+  color: var(--danger);
+}
+.assist-action.is-refused > svg,
+.assist-action.is-refused .assist-action-state {
+  color: var(--warning);
+}
+.assist-action-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.assist-action-state:not(.sr-only) {
+  margin-left: 2px;
+}
+.assist-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.assist-chip:hover {
+  border-color: var(--primary);
+}
+.assist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background);
+}
+.assist-card.is-open {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+.assist-card-head {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assist-card-q {
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.assist-card-said {
+  color: var(--muted);
+  font-size: 13px;
+}
+.assist-card-row,
+.assist-card-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assist-card .ant-btn {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding-block: 4px;
+  text-align: left;
+  white-space: normal;
+}
+.assist-card-own {
+  display: flex;
+  gap: 8px;
+}
+.assist-card-own .ant-input {
+  flex: 1;
+  min-width: 0;
+}
+.assist-skip {
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.assist-skip:hover {
+  color: var(--text);
+}
+.assist-note {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.assist-note > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.assist-note.is-error {
+  color: var(--danger);
+}
+.assist-latest {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 999px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+/* ---- before the conversation ---- */
+.assist-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+.assist-intro h3 {
+  margin: 0;
+  font: 400 20px/1.45 var(--serif);
+  letter-spacing: 0.02em;
+}
+.assist-unavailable {
+  align-items: center;
+  padding: 48px 8px;
+  text-align: center;
+}
+.assist-unavailable > svg {
+  color: var(--muted);
+}
+.assist-unavailable p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.assist-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}
+.assist-link:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+.assist-disclosure dl {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+.assist-disclosure dt {
+  font-size: 13px;
+  font-weight: 600;
+}
+.assist-disclosure dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.assist-welcome {
+  gap: 10px;
+  padding-top: 20px;
+}
+.assist-hello {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.assist-welcome .assist-welcome-title {
+  margin-bottom: 8px;
+  font-size: 24px;
+  line-height: 1.35;
+}
+.assist-ideas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assist-idea {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+.assist-idea:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+  background: var(--soft);
+}
+.assist-idea > svg {
+  grid-row: 1 / span 2;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.assist-idea strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.assist-idea span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+/* On the soft ground of a pointed-at card the muted words would be faint. */
+.assist-idea:hover span,
+.assist-idea:hover > svg {
+  color: var(--text);
+}
+.assist-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ---- the box to type in ---- */
+.assist-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 12px;
+}
+.assist-line-note {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.assist-line-note.is-error {
+  color: var(--danger);
+}
+.assist-box {
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--background);
+  transition: border-color var(--motion-instant) var(--ease-out);
+}
+/* The box's border is the focus mark of the borderless field in it. */
+.assist-box:has(.assist-input:focus) {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.assist-input.ant-input {
+  padding: 4px 8px;
+  resize: none;
+  line-height: 1.6;
+}
+.assist-count {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+.assist-box-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 4px;
+}
+.assist-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 170px;
+  margin-right: auto;
+}
+.assist-line .ant-select-selection-item {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assist-tip {
+  display: inline-flex;
+  flex: none;
+}
+.assist-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-width: 30px;
+  padding: 0 6px;
+}
+.assist-levels {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+.assist-levels i {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--text);
+  transition: height var(--motion-instant) linear;
+}
+.assist-stop {
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.assist-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--background);
+  cursor: pointer;
+}
+.assist-send[aria-disabled="true"] {
+  background: var(--soft);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* ---- the settings window ---- */
+.assist-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 232px;
+}
+.assist-settings label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assist-settings .ant-select {
+  width: 100%;
+  margin-bottom: 4px;
+}
+.assist-settings-speak {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+/* ---- the drawn pointer, the ring, the note and the stage frame ----
+   Only drawings: nothing here can be pressed. */
+.assist-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.assist-layer * {
+  pointer-events: none;
+}
+.assist-frame {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 14%, transparent);
+  opacity: 0;
+  transition: opacity var(--motion-layout) var(--ease-out);
+}
+.assist-frame.is-on {
+  opacity: 1;
+  animation: assist-breathe 2.4s ease-in-out infinite;
+}
+.assist-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--primary);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 6px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+/* The words at the pointer and on the ring: up to three lines, so that a note
+   of 40 characters is read whole. */
+.assist-ring-label,
+.assist-intent {
+  position: absolute;
+  display: -webkit-box;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 3px 10px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.assist-ring-label[hidden],
+.assist-intent[hidden] {
+  display: none;
+}
+.assist-ring-label {
+  bottom: calc(100% + 8px);
+  left: 0;
+}
+.assist-ring.is-below .assist-ring-label {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+.assist-pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 24px;
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+.assist-pointer.is-paused {
+  opacity: 0.56;
+}
+.assist-pointer.is-leaving {
+  opacity: 0;
+}
+/* The tip of the arrow is the pointer's own place. */
+.assist-pointer-body {
+  position: relative;
+  top: -2px;
+  left: -2px;
+  width: 22px;
+  height: 24px;
+  transform-origin: 2px 2px;
+}
+.assist-pointer-body svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 35%));
+}
+.assist-pointer-body path {
+  fill: var(--primary);
+  stroke: var(--background);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+.assist-pointer-badge {
+  position: absolute;
+  top: 19px;
+  left: 17px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--primary);
+  box-shadow: 0 0 0 1px var(--background);
+  color: var(--background);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+}
+.assist-pointer.is-busy .assist-pointer-badge {
+  animation: assist-breathe 1.6s ease-in-out infinite;
+}
+.assist-intent {
+  top: 17px;
+  left: 44px;
+  font-style: normal;
+}
+.assist-pointer.is-left .assist-intent {
+  right: 30px;
+  left: auto;
+}
+.assist-pointer.is-up .assist-intent {
+  top: auto;
+  bottom: 26px;
+}
+/* Neither side holds them: under (or over) the pointer, where it is told to. */
+.assist-pointer.is-slid .assist-intent {
+  right: auto;
+}
+.assist-pointer.is-slid:not(.is-up) .assist-intent {
+  top: 42px;
+}
+.assist-ripple {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--background);
+  opacity: 0;
+}
+.assist-toast {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  padding: 7px 16px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 999px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+.assist-toast.is-on {
+  opacity: 1;
+}
+
+@keyframes assist-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+@keyframes assist-blink {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes assist-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-frame.is-on,
+  .assist-phase::before,
+  .assist-pointer-badge,
+  .assist-caret,
+  .assist-action.is-running > svg {
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .assist-panel,
+  .assist-card,
+  .assist-idea,
+  .assist-box,
+  .assist-bubble,
+  .assist-chip {
+    border: 1px solid CanvasText;
+  }
+  .assist-send {
+    border: 1px solid ButtonText;
+  }
+  .assist-ring,
+  .assist-frame {
+    border-color: Highlight;
+  }
+  .assist-pointer-body path {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+}
