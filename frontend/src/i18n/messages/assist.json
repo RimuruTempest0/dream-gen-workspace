@@ -31,7 +31,7 @@
     "assist.disclosure.start": "开始使用",
     "assist.welcome.hello": "你好，我是协作助手",
     "assist.welcome.title": "从一个想法开始",
-    "assist.welcome.hint": "点一张填进输入框，改好再发；也可以直接打字，或开麦克风说。",
+    "assist.welcome.hint": "点一张填进输入框，改好再发；也可以直接打字或说话。",
     "assist.suggest.video.title": "搭一条做视频的画布",
     "assist.suggest.video.desc": "从文字稿到成片，一步步摆好",
     "assist.suggest.video.prompt": "帮我搭一条做视频的画布。动手前先和我确认：主题是什么、大约多长、想要什么画风。",

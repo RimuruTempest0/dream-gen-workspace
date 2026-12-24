@@ -27,6 +27,29 @@
 .canvas-work.is-assist-over .assist-host {
   right: 340px;
 }
+/* The bar holds one button more (AI 协作). Its buttons stand a hair closer so
+   that it stays centred in the windows it was centred in before: with a card
+   selected at 1440 it would otherwise jump left of the zoom controls. */
+.canvas-work .canvas-toolbar-track {
+  gap: 3px;
+  padding: 0 6px;
+}
+/* Docked in a window as wide as the program opens (1440), the stage is a little
+   too narrow for the whole toolbar beside the zoom controls: its buttons stand
+   closer (still 28 x 32) instead of scrolling the last ones out of sight. */
+@media (max-width: 1499.98px) {
+  .canvas-work.is-assist-docked .canvas-toolbar-track {
+    gap: 1px;
+    padding: 0 4px;
+  }
+  .canvas-work.is-assist-docked .canvas-toolbar-btn {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+  .canvas-work.is-assist-docked .canvas-toolbar-sep {
+    margin: 0 3px;
+  }
+}
 /* The toolbar's toggle while the panel is open: a filled button and a mark
    under the icon, not the colour alone. */
 .canvas-toolbar-btn.canvas-assist-btn.is-pressed {

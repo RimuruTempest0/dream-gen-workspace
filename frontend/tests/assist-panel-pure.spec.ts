@@ -138,15 +138,23 @@ test("the words turn away from the right and bottom edges", () => {
 
 test("the canvas's controls step aside of an overlaid panel only when there is room", () => {
   const wide = { w: 1000, h: 600 };
-  expect(freeStage(wide, false, true)).toEqual({ size: wide, covered: 0 });
+  const whole = { size: wide, covered: 0, seen: wide };
+  expect(freeStage(wide, false, true)).toEqual(whole);
   // Docked: the stage itself is already narrower.
-  expect(freeStage(wide, true, false)).toEqual({ size: wide, covered: 0 });
+  expect(freeStage(wide, true, false)).toEqual(whole);
+  const beside = { w: 1000 - PANEL_OVER, h: 600 };
   expect(freeStage(wide, true, true)).toEqual({
-    size: { w: 1000 - PANEL_OVER, h: 600 },
+    size: beside,
     covered: PANEL_OVER,
+    seen: beside,
   });
+  // No room to step aside: the controls stay, and what is in sight is less.
   const narrow = { w: 600, h: 500 };
-  expect(freeStage(narrow, true, true)).toEqual({ size: narrow, covered: 0 });
+  expect(freeStage(narrow, true, true)).toEqual({
+    size: narrow,
+    covered: 0,
+    seen: { w: 600 - PANEL_OVER, h: 500 },
+  });
 });
 
 test("看看 keeps the view when the cards are in sight and moves it when not", () => {

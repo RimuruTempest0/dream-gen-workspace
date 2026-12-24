@@ -21,19 +21,19 @@ export const OVERLAY_QUERY = "(max-width: 1099.98px)";
  * of the stage stays free; with less, it simply lies over them. */
 export const OVERLAY_ROOM = 480;
 
-/** The stage that is free for the canvas's controls, and how wide the panel
- * lies over it (0: it does not, or there is no room to step aside). */
+/** What the panel leaves of the stage. `size`: where the canvas's own controls
+ * are laid out, `covered` how wide they step aside (0: the panel is not over
+ * them, or there is no room to). `seen`: the part that is really in sight. */
 export function freeStage(
   stage: Size,
   open: boolean,
   overlay: boolean,
-): { size: Size; covered: number } {
-  if (!open || !overlay || stage.w - PANEL_OVER < OVERLAY_ROOM)
-    return { size: stage, covered: 0 };
-  return {
-    size: { w: stage.w - PANEL_OVER, h: stage.h },
-    covered: PANEL_OVER,
-  };
+): { size: Size; covered: number; seen: Size } {
+  if (!open || !overlay) return { size: stage, covered: 0, seen: stage };
+  const seen = { w: Math.max(0, stage.w - PANEL_OVER), h: stage.h };
+  return seen.w < OVERLAY_ROOM
+    ? { size: stage, covered: 0, seen }
+    : { size: seen, covered: PANEL_OVER, seen };
 }
 
 /** Enter sends; Shift + Enter is a new line; while an input method is composing

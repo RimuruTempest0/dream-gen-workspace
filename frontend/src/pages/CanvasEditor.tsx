@@ -1227,7 +1227,11 @@ function Editor({
   const assist = useAssist();
   const assistOver = useAssistOverlay();
   const assistPointer = useAssistPointer(assist.session);
-  const { size: free, covered } = freeStage(size, assist.open, assistOver);
+  const {
+    size: free,
+    covered,
+    seen,
+  } = freeStage(size, assist.open, assistOver);
 
   // ---- 文字稿 and 镜头: editing ----
   // Every keystroke goes into the document (so a close in the middle of typing
@@ -3036,7 +3040,7 @@ function Editor({
     stage,
     view,
     hist,
-    area: free,
+    area: seen,
     glideTo,
   });
 
@@ -3897,6 +3901,7 @@ function Editor({
         className={
           "canvas-work" +
           (assist.open && assistOver ? " is-assist-over" : "") +
+          (assist.open && !assistOver ? " is-assist-docked" : "") +
           (covered ? " is-assist-aside" : "")
         }
       >
