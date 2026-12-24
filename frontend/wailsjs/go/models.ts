@@ -693,6 +693,244 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class AssistCall {
+	    id: string;
+	    name: string;
+	    input: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistCall(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.input = source["input"];
+	    }
+	}
+	export class AssistLine {
+	    id: string;
+	    name: string;
+	    model: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	    }
+	}
+	export class AssistPrefs {
+	    lineID: string;
+	    voice: string;
+	    speak: boolean;
+	    consent: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistPrefs(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.lineID = source["lineID"];
+	        this.voice = source["voice"];
+	        this.speak = source["speak"];
+	        this.consent = source["consent"];
+	    }
+	}
+	export class AssistReply {
+	    blocks: any[];
+	    text: string;
+	    calls: AssistCall[];
+	    stopReason: string;
+	    inputTokens: number;
+	    outputTokens: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.blocks = source["blocks"];
+	        this.text = source["text"];
+	        this.calls = this.convertValues(source["calls"], AssistCall);
+	        this.stopReason = source["stopReason"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssistSettings {
+	    available: boolean;
+	    blocked: string;
+	    lines: AssistLine[];
+	    lineID: string;
+	    speech: string;
+	    voice: string;
+	    speak: boolean;
+	    consent: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.blocked = source["blocked"];
+	        this.lines = this.convertValues(source["lines"], AssistLine);
+	        this.lineID = source["lineID"];
+	        this.speech = source["speech"];
+	        this.voice = source["voice"];
+	        this.speak = source["speak"];
+	        this.consent = source["consent"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssistSound {
+	    wav: string;
+	    seconds: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistSound(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.wav = source["wav"];
+	        this.seconds = source["seconds"];
+	    }
+	}
+	export class AssistToolResult {
+	    id: string;
+	    content: string;
+	    image?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistToolResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.content = source["content"];
+	        this.image = source["image"];
+	    }
+	}
+	export class AssistTurn {
+	    role: string;
+	    text?: string;
+	    blocks?: any[];
+	    results?: AssistToolResult[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistTurn(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.role = source["role"];
+	        this.text = source["text"];
+	        this.blocks = source["blocks"];
+	        this.results = this.convertValues(source["results"], AssistToolResult);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssistStepInput {
+	    requestID: string;
+	    canvasID: string;
+	    turns: AssistTurn[];
+	    observation: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistStepInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.canvasID = source["canvasID"];
+	        this.turns = this.convertValues(source["turns"], AssistTurn);
+	        this.observation = source["observation"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
 	export class CanvasSlot {
 	    x: number;
 	    y: number;

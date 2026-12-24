@@ -90,7 +90,17 @@ type GatewayMonitor = {
 type LLMCall = {
   id: string;
   at: string;
-  kind: "analysis" | "test" | "rewrite" | "check" | "split" | "clip" | "draft";
+  kind:
+    | "analysis"
+    | "test"
+    | "rewrite"
+    | "check"
+    | "split"
+    | "clip"
+    | "draft"
+    | "assist"
+    | "tts"
+    | "asr";
   runID?: string;
   connectionName: string;
   model: string;
@@ -877,6 +887,9 @@ export function LLMMonitorPage() {
           { value: "split", label: t("monitor.llm.kind.split") },
           { value: "clip", label: t("monitor.llm.kind.clip") },
           { value: "draft", label: t("monitor.llm.kind.draft") },
+          { value: "assist", label: t("monitor.llm.kind.assist") },
+          { value: "tts", label: t("monitor.llm.kind.tts") },
+          { value: "asr", label: t("monitor.llm.kind.asr") },
         ]}
         onExport={() => exporter.run(q)}
         exporting={exporter.busy}
@@ -1202,8 +1215,14 @@ export function LLMMonitorPage() {
                                   ? t("monitor.llm.kind.clip")
                                   : c.kind === "draft"
                                     ? t("monitor.llm.kind.draft")
-                                    : m.runNames[c.runID || ""] ||
-                                      t("monitor.llm.kind.analysisShort"),
+                                    : c.kind === "assist"
+                                      ? t("monitor.llm.kind.assist")
+                                      : c.kind === "tts"
+                                        ? t("monitor.llm.kind.tts")
+                                        : c.kind === "asr"
+                                          ? t("monitor.llm.kind.asr")
+                                          : m.runNames[c.runID || ""] ||
+                                            t("monitor.llm.kind.analysisShort"),
                     },
                     {
                       title: t("monitor.col.stage"),

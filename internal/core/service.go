@@ -95,6 +95,9 @@ type Service struct {
 	mcpWaiting []*mcpHeld
 	// film is the film being made and its progress (film.go).
 	film filmQueue
+	// assist is the 协作助手 and speech: requests in flight and what is
+	// remembered about the lines (assist.go).
+	assist assistState
 }
 
 const (
@@ -136,6 +139,7 @@ func (s *Service) Dispose() {
 	s.waitAgent()
 	s.waitFilms()
 	s.waitDrafts()
+	s.waitAssist()
 	s.store.Close()
 }
 func (s *Service) StopForExit() { s.mu.Lock(); s.paused = true; s.mu.Unlock(); s.cancel() }
@@ -280,6 +284,7 @@ func (s *Service) Close() {
 	s.waitVideo()
 	s.waitFilms()
 	s.waitDrafts()
+	s.waitAssist()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

@@ -17,7 +17,7 @@ import (
 type LLMCall struct {
 	ID             string `json:"id"`
 	At             string `json:"at"`
-	Kind           string `json:"kind"` // analysis, test, rewrite (a refused prompt, or a refinement's requirements), check, split, clip (the prompt of a clip), draft (a narration written for a 文字稿)
+	Kind           string `json:"kind"` // analysis, test, rewrite (a refused prompt, or a refinement's requirements), check, split, clip (the prompt of a clip), draft (a narration written for a 文字稿), assist (a step of the 协作助手), tts and asr (speech: no tokens)
 	RunID          string `json:"runID,omitempty"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
@@ -249,6 +249,19 @@ func dropReason(lang, e string) string {
 	return i18n.T(lang, key)
 }
 
+// assistKindName is the name of the 协作助手's kinds of request, "" for others.
+func (s *Service) assistKindName(kind string) string {
+	switch kind {
+	case "assist":
+		return s.msg("monitor.llm.kind.assist")
+	case "tts":
+		return s.msg("monitor.llm.kind.tts")
+	case "asr":
+		return s.msg("monitor.llm.kind.asr")
+	}
+	return ""
+}
+
 func runName(r AgentRun) string {
 	if r.Product.Title != "" {
 		return shortText(r.Product.Title, 24)
@@ -447,6 +460,12 @@ func (s *Service) LLMMonitor(q MonitorQuery) (LLMMonitorResult, error) {
 		d := LLMDrop{At: c.At, RunID: c.RunID, Stage: c.Stage, WaitedMS: c.TotalMS, Reason: dropReason(s.Language(), c.Error), Detail: c.Error}
 		if c.Kind == "test" {
 			d.RunName, d.Outcome = s.msg("monitor.llm.kind.test"), s.msg("monitor.llm.testFailed")
+		} else if name := s.assistKindName(c.Kind); name != "" {
+			// Only a step that got no answer is sent again, and at once.
+			d.RunName, d.Outcome = name, s.msg("monitor.llm.outcome.notRetried")
+			if i > 0 && calls[i-1].Kind == c.Kind && calls[i-1].Retry && calls[i-1].Status == "completed" {
+				d.Recovered, d.Outcome = true, s.msg("monitor.llm.outcome.recovered")
+			}
 		} else {
 			d.RunName = r.RunNames[c.RunID]
 			for _, later := range calls[:i] {
@@ -526,6 +545,8 @@ func (s *Service) ExportLLMCalls(q MonitorQuery, path string) (int, error) {
 			kind = s.msg("monitor.llm.kind.clip")
 		case "draft":
 			kind = s.msg("monitor.llm.kind.draft")
+		case "assist", "tts", "asr":
+			kind = s.assistKindName(c.Kind)
 		}
 		status := ""
 		if c.HTTPStatus != 0 {

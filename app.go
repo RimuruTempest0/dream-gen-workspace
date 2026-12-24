@@ -34,6 +34,7 @@ func (a *App) msg(key string, args ...any) string {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.service.SetAssistSink(func(d core.AssistDelta) { runtime.EventsEmit(ctx, "assist:delta", d) })
 	a.service.Start(func() { runtime.EventsEmit(ctx, "tasks:changed"); runtime.EventsEmit(ctx, "agent:changed") })
 	a.mcp.Sync()
 }

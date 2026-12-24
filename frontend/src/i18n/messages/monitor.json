@@ -146,7 +146,10 @@
     "monitor.llm.noRequestID": "未返回",
     "monitor.llm.kind.clip": "片段提示词",
     "monitor.llm.kind.split": "拆镜头",
-    "monitor.llm.kind.draft": "写旁白"
+    "monitor.llm.kind.draft": "写旁白",
+    "monitor.llm.kind.assist": "协作助手",
+    "monitor.llm.kind.tts": "朗读",
+    "monitor.llm.kind.asr": "语音识别"
   },
   "en": {
     "monitor.state.healthy": "Healthy",
@@ -295,7 +298,10 @@
     "monitor.llm.noRequestID": "Not returned",
     "monitor.llm.kind.clip": "Clip prompt",
     "monitor.llm.kind.split": "Shot split",
-    "monitor.llm.kind.draft": "Narration draft"
+    "monitor.llm.kind.draft": "Narration draft",
+    "monitor.llm.kind.assist": "Canvas assistant",
+    "monitor.llm.kind.tts": "Read aloud",
+    "monitor.llm.kind.asr": "Speech recognition"
   },
   "vi": {
     "monitor.state.healthy": "Bình thường",
@@ -444,7 +450,10 @@
     "monitor.llm.noRequestID": "Không trả về",
     "monitor.llm.kind.clip": "Prompt của clip",
     "monitor.llm.kind.split": "Tách cảnh quay",
-    "monitor.llm.kind.draft": "Viết lời dẫn"
+    "monitor.llm.kind.draft": "Viết lời dẫn",
+    "monitor.llm.kind.assist": "Trợ lý trên canvas",
+    "monitor.llm.kind.tts": "Đọc thành tiếng",
+    "monitor.llm.kind.asr": "Nhận dạng giọng nói"
   },
   "ja": {
     "monitor.state.healthy": "正常",
@@ -593,7 +602,10 @@
     "monitor.llm.noRequestID": "返されていません",
     "monitor.llm.kind.clip": "クリップのプロンプト",
     "monitor.llm.kind.split": "ショット分割",
-    "monitor.llm.kind.draft": "ナレーション作成"
+    "monitor.llm.kind.draft": "ナレーション作成",
+    "monitor.llm.kind.assist": "キャンバスのアシスタント",
+    "monitor.llm.kind.tts": "読み上げ",
+    "monitor.llm.kind.asr": "音声認識"
   },
   "ko": {
     "monitor.state.healthy": "정상",
@@ -742,6 +754,9 @@
     "monitor.llm.noRequestID": "반환되지 않음",
     "monitor.llm.kind.clip": "클립 프롬프트",
     "monitor.llm.kind.split": "샷 나누기",
-    "monitor.llm.kind.draft": "내레이션 작성"
+    "monitor.llm.kind.draft": "내레이션 작성",
+    "monitor.llm.kind.assist": "캔버스 도우미",
+    "monitor.llm.kind.tts": "소리 내어 읽기",
+    "monitor.llm.kind.asr": "음성 인식"
   }
 }
