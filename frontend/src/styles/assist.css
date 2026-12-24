@@ -89,8 +89,10 @@
   width: 340px;
   box-shadow: var(--toolbarShadow);
 }
-.assist-panel:focus {
-  outline: none;
+/* Where the keyboard lands when the button it was on has gone. */
+.assist-panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 .assist-head {
   display: flex;
