@@ -564,7 +564,12 @@ export function useGenCards({
     if (!card || !result) return;
     if (card.kind === "imagegen") return void downloads.downloadAsset(result);
     const module = genModule(card.kind);
-    if (module.save) void actions.run(() => module.save!(result, card));
+    if (module.save)
+      void actions.run(
+        () => module.save!(result, card),
+        // False: the person closed the save window.
+        (kept) => (kept ? t("ui.download.saved") : undefined),
+      );
   };
 
   /** How many of these cards still wait for a paid request. */
