@@ -165,11 +165,23 @@ export function dialogInfo(root: HTMLElement): PageDialog | null {
   };
 }
 
+/** A counter of the seconds that have gone by: it moves by itself. */
+const CLOCKS = "[data-draft-elapsed]";
+
+/** The words of an element, its running clocks apart. */
+function still(el: Element): string {
+  let text = "";
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode())
+    if (!node.parentElement?.closest(CLOCKS)) text += node.textContent;
+  return clean(text);
+}
+
 /** What a window shows, for telling whether it changed: its words and its
  * pictures. */
 const shown = (wrap: HTMLElement) =>
   [
-    words(wrap),
+    still(wrap),
     ...[...wrap.querySelectorAll("img")].map((img) => img.getAttribute("src")),
   ].join(" ");
 
