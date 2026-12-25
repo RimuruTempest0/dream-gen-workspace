@@ -66,6 +66,13 @@ export function useNewCard(id: string, born: CardArrivals | undefined) {
 const FirstDraw = createContext<{ readonly current: boolean } | null>(null);
 
 /**
+ * False for what a card keeps in the page but does not show (the pictures while
+ * 片段 is in front). A CSS animation starts again when its element is displayed
+ * again, so what comes in there is simply there when it is looked at.
+ */
+export const PartShown = createContext(true);
+
+/**
  * A part of a card (its contents, an open step, a view): what it has on its
  * first commit is simply there, an Entering that mounts later is new.
  */
@@ -88,8 +95,11 @@ type Enterable = {
  */
 export function Entering({ children }: { children: ReactElement<Enterable> }) {
   const first = useContext(FirstDraw);
+  const shown = useContext(PartShown);
   const [entering, setEntering] = useState(() => !!first && !first.current);
-  if (!entering) return children;
+  // Not displayed: its fade would not run, or not end, and would play later.
+  if (entering && !shown) setEntering(false);
+  if (!entering || !shown) return children;
   return cloneElement(children, {
     className: `${children.props.className ?? ""} is-entering`,
     // Not the end of something inside it (a button's own ripple).

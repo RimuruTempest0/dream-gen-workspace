@@ -6,11 +6,14 @@
 // A picture that was just made comes up from the dark once (the app's one
 // arrival), and one just put on the canvas shows where it landed. Both are told
 // to this file before the commit that draws them and forgotten after it: a card
-// mounted later (a pan, a zoom, an undo) plays nothing.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// mounted later (a pan, a zoom, an undo) plays nothing. Nor does a picture that
+// is in the page but not displayed as it comes in (PartShown): its animation
+// would start when it is looked at.
+import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { Button } from "antd";
 import { mediaURL } from "../ui";
 import { useI18n } from "../i18n";
+import { PartShown } from "./Entering";
 import type { Tier } from "./geometry";
 
 // Addresses already shown in this session: a card that comes back into view
@@ -67,7 +70,13 @@ export function CanvasImage({
   const [current, setCurrent] = useState<string | null>(() =>
     shown.has(want) ? want : null,
   );
-  const waited = useRef(current === null);
+  // It had to be fetched: it fades in, once.
+  const [waited, setWaited] = useState(current === null);
+  const displayed = useContext(PartShown);
+  if (!displayed && current && (waited || marks.arrive)) {
+    setWaited(false);
+    setMarks((m) => ({ ...m, arrive: false }));
+  }
   useEffect(() => {
     if (current === want) return;
     if (shown.has(want)) {
@@ -132,18 +141,12 @@ export function CanvasImage({
                 e.currentTarget.naturalHeight,
               ))
           }
-          className={
-            arrive ? "is-arrived" : waited.current ? "is-waited" : undefined
-          }
-          onAnimationEnd={
-            arrive
-              ? () => {
-                  // Once: without the class, nothing plays it again.
-                  waited.current = false;
-                  setMarks((m) => ({ ...m, arrive: false }));
-                }
-              : undefined
-          }
+          className={arrive ? "is-arrived" : waited ? "is-waited" : undefined}
+          onAnimationEnd={() => {
+            // Once: without the class, nothing plays it again.
+            setWaited(false);
+            if (arrive) setMarks((m) => ({ ...m, arrive: false }));
+          }}
         />
       )}
       {!current && own.failed && (
