@@ -15,7 +15,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { openAdjust, openStep } from "./script-card";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -244,6 +244,8 @@ async function shot(name: string) {
   if (!shots) return;
   fs.mkdirSync(shots, { recursive: true });
   await page.waitForTimeout(600);
+  // (A glide may still be under way.)
+  await motionSettled(page);
   await page.screenshot({ path: path.join(shots, `task-${name}.png`) });
 }
 const resize = (width: number, height: number) =>
@@ -291,6 +293,17 @@ const no = () =>
   confirm().locator(".ant-modal-confirm-btns .ant-btn:not(.ant-btn-primary)");
 const pointer = () => page.locator(".assist-host .assist-pointer");
 const ring = () => page.locator(".assist-host .assist-ring");
+const toggle = () => page.locator("[data-assist-toggle]");
+const endButton = () => page.locator(".canvas-assist-end");
+/** 结束协作 in the canvas's header. */
+async function endCollaboration() {
+  await endButton().click();
+  await expect(panel()).toHaveCount(0);
+  await expect(endButton()).toHaveCount(0);
+  await expect(toggle()).toBeFocused();
+  await expect(toggle()).toHaveText("开启协作");
+  await expect(page.locator(".assist-frame")).not.toHaveClass(/is-live/);
+}
 
 async function say(text: string) {
   await box().fill(text);
@@ -717,7 +730,10 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
       controls.filter((c) => c.name.includes(name)),
       name,
     ).toEqual([]);
-  expect(controls.some((c) => c.name.includes("AI 协作"))).toBe(false);
+  // Nothing of the collaboration's own switch is the assistant's to press.
+  expect(controls.some((c) => /AI 协作|开启协作|结束协作/.test(c.name))).toBe(
+    false,
+  );
   expect(controls.some((c) => c.name === "发送")).toBe(false);
   expect(resultsOf(requests[1])).toEqual([
     "refused: only the person can press this",
@@ -898,6 +914,63 @@ test("停止 while the cost is worked out: no confirmation opens afterwards, ask
   await page.getByRole("button", { name: /^生成 1 张/ }).click();
   await expect(confirm()).toBeVisible();
   await no().click();
+});
+
+test("结束协作 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  const press: Step = (seen) => ({
+    calls: [["press", { control: named(seen, /^生成 1 张/) }]],
+  });
+  await card("g").click({ position: { x: 14, y: 10 } });
+  for (const [step, plans] of [
+    [generate, 1],
+    [press, 2],
+  ] as const) {
+    await qa("planDelay", 2500);
+    script = [step];
+    await say("生成吧");
+    await expect.poll(() => qa<number>("planning")).toBe(plans);
+    // From the header: not the person's own work on the canvas, or their
+    // "press" would let the confirmation through.
+    await endCollaboration();
+    await page.waitForTimeout(3500);
+    await expect(confirm()).toHaveCount(0);
+    await toggle().click();
+    await finished();
+  }
+  expect(await started()).toEqual([]);
+  await qa("planDelay", 0);
+});
+
+test("结束协作 with a held turn and an open microphone leaves one note", async () => {
+  await open();
+  // What is said is never written down here: the turn stays held.
+  await page.evaluate(() => {
+    const app = window.go!.main!.App as unknown as Record<string, unknown>;
+    app.AssistTranscribe = () => new Promise(() => {});
+  });
+  requests.length = 0;
+  const first = held(() => ({ text: "慢慢说。" }));
+  script = [first.step];
+  await say("看看画布");
+  await first.arrived;
+  const mic = panel().getByRole("button", { name: "麦克风", exact: true });
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(
+    (b64) => (window as unknown as Record<string, any>).__assistQA.utter(b64),
+    wav(16000, 0.5).toString("base64"),
+  );
+  await expect(phase()).toHaveText("正在听");
+  await expect(panel().locator(".assist-note")).toHaveCount(0);
+  await endCollaboration();
+  await toggle().click();
+  await expect(panel().locator(".assist-note")).toHaveCount(1);
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  await expect(phase()).toHaveText("等待指令");
+  // The conversation is still there.
+  await expect(log()).toContainText("看看画布");
+  first.release();
 });
 
 test("once confirmed it stays confirmed, also when Escape closes the window while it is sent", async () => {
@@ -1495,17 +1568,16 @@ test("a question asked while the panel is closed is said on its button", async (
   script = [first.step, () => ({ text: "那就留着。" })];
   await say("删掉它");
   await first.arrived;
-  await panel().getByRole("button", { name: "关闭 AI 协作" }).click();
-  const toggle = page.locator("[data-assist-toggle]");
-  await expect(toggle).toHaveAccessibleName("AI 协作");
+  await panel().getByRole("button", { name: "收起面板" }).click();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中");
   first.release();
-  await expect(toggle).toHaveAccessibleName("AI 协作 · 等你回答");
-  await expect(toggle).toHaveText("AI 协作 · 等你回答");
+  await expect(toggle()).toHaveAccessibleName("AI 协作中 · 等你回答");
+  await expect(toggle()).toHaveText("AI 协作中 · 等你回答");
   await expect(page.locator("[data-assist-waiting]")).toHaveText(
-    "AI 协作 · 等你回答",
+    "AI 协作中 · 等你回答",
   );
-  await toggle.click();
-  await expect(toggle).toHaveAccessibleName("AI 协作");
+  await toggle().click();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中");
   await panel().getByRole("button", { name: "不允许", exact: true }).click();
   await said("那就留着");
   await finished();
@@ -1521,7 +1593,7 @@ test("closing the panel stops the reading aloud", async () => {
   script = [() => ({ text: long.join("") })];
   await say("念一段长的");
   await expect.poll(() => spoken.length).toBeGreaterThanOrEqual(3);
-  await panel().getByRole("button", { name: "关闭 AI 协作" }).click();
+  await panel().getByRole("button", { name: "收起面板" }).click();
   // (What was on its way when it closed may still arrive.)
   await page.waitForTimeout(500);
   const sent = spoken.length;

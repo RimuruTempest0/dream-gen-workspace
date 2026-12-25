@@ -17,7 +17,13 @@ import {
 } from "react";
 import { App as AntApp, Button, ConfigProvider, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ArrowDown, Pause, Play, SquarePen, X } from "lucide-react";
+import {
+  ArrowDown,
+  PanelRightClose,
+  Pause,
+  Play,
+  SquarePen,
+} from "lucide-react";
 import { errorText } from "../api";
 import { useI18n } from "../i18n";
 import { useLineNames } from "../ui";
@@ -315,6 +321,8 @@ export function AssistPanel({
               onVoice={(voice) => void persist({ voice })}
               onSpeak={setSpeak}
             />
+            {/* Hides the panel only: collaboration stays on (结束协作 is in
+                the canvas's header). */}
             <Tooltip title={t("assist.close")}>
               <button
                 type="button"
@@ -328,7 +336,7 @@ export function AssistPanel({
                     ?.focus({ preventScroll: true });
                 }}
               >
-                <X size={16} aria-hidden="true" />
+                <PanelRightClose size={16} aria-hidden="true" />
               </button>
             </Tooltip>
           </div>

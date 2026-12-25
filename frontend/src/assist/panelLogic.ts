@@ -111,10 +111,11 @@ export function clampPoint(p: Point, size: Size): Point {
 }
 
 /** How long a glide over this distance takes (ms): longer for farther, within
- * limits, so a short step is quick and a long one can be followed. */
+ * limits, calm enough to be followed. Every act waits for the arrival, so the
+ * far end is kept under a second. Its curve is motion.glide (tokens.ts). */
 export function glideMs(distance: number): number {
   if (distance < 2) return 0;
-  return Math.round(Math.min(540, Math.max(220, 170 + distance * 0.38)));
+  return Math.round(Math.min(900, Math.max(360, 300 + distance * 0.5)));
 }
 
 /** The largest the pointer's words get (assist.css): three lines. */

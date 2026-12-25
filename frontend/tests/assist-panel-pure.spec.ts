@@ -120,9 +120,14 @@ test("the pointer stays on the stage and waits at the nearest edge", () => {
 test("a longer glide takes longer, within limits, and a step of nothing none", () => {
   expect(glideMs(0)).toBe(0);
   expect(glideMs(1)).toBe(0);
-  expect(glideMs(40)).toBe(220);
-  expect(glideMs(500)).toBe(360);
-  expect(glideMs(5000)).toBe(540);
+  // 300 + half the distance, between 360 and 900.
+  expect(glideMs(2)).toBe(360);
+  expect(glideMs(40)).toBe(360);
+  expect(glideMs(200)).toBe(400);
+  expect(glideMs(500)).toBe(550);
+  expect(glideMs(800)).toBe(700);
+  expect(glideMs(1200)).toBe(900);
+  expect(glideMs(5000)).toBe(900);
   expect(glideMs(300)).toBeLessThan(glideMs(600));
 });
 

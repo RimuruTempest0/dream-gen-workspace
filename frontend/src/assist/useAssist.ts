@@ -1,6 +1,7 @@
-// What the canvas page holds for the 协作助手 (0.9.18): whether its panel is open
-// (remembered while the program runs), its settings, the conversation it shows,
-// the drawn pointer on the stage, and showing the cards an action row is about.
+// What the canvas page holds for the 协作助手 (0.9.18): whether collaboration is
+// on and its panel shown (remembered while the program runs), its settings, the
+// conversation it shows, the drawn pointer on the stage, and showing the cards an
+// action row is about.
 import {
   useCallback,
   useEffect,
@@ -27,6 +28,9 @@ export type AssistPrefs = Pick<
 
 export const ASSIST_SETTINGS_KEY = ["assist-settings"];
 const OPEN_KEY = "canvas-assist-open";
+/** The one remembered value: collaboration off, on with the panel hidden, on
+ * with the panel shown. */
+type Shown = "" | "hidden" | "1";
 /** How long the ring of 看看 stays. */
 const SHOWN_MS = 2400;
 
@@ -38,37 +42,55 @@ const qa = (): QA | undefined =>
     ? (window as unknown as { __assistPanelQA?: QA }).__assistPanelQA
     : undefined;
 
-function remembered() {
+function remembered(): Shown {
   try {
-    return sessionStorage.getItem(OPEN_KEY) === "1";
+    const kept = sessionStorage.getItem(OPEN_KEY);
+    return kept === "1" || kept === "hidden" ? kept : "";
   } catch {
-    return false;
+    return "";
   }
 }
 
 export function useAssist() {
   const qc = useQueryClient();
-  const [open, setOpenState] = useState(remembered);
+  const [shown, setShown] = useState(remembered);
   // The person opened the panel just now: it takes the keyboard. (Not when the
   // canvas is opened with the panel as it was left.)
   const wantFocus = useRef(false);
   // What is typed and not sent stays while the panel is closed.
   const draft = useRef("");
-  const openRef = useRef(open);
-  openRef.current = open;
-  const setOpen = useCallback((next: boolean) => {
-    wantFocus.current = next;
-    try {
-      sessionStorage.setItem(OPEN_KEY, next ? "1" : "");
-    } catch {}
-    setOpenState(next);
-  }, []);
-  const toggle = useCallback(() => setOpen(!openRef.current), [setOpen]);
 
   const query = useQuery<AssistSettings>({
     queryKey: ASSIST_SETTINGS_KEY,
     queryFn: () => call<AssistSettings>("AssistSettings"),
   });
+  const open = shown === "1";
+  /** Collaboration is on and can send: the frame shows, the header says so.
+   * Not before the person has agreed, or while it cannot be used. */
+  const live = shown !== "" && !!query.data?.available && query.data.consent;
+  const now = useRef({ open, live });
+  now.current = { open, live };
+  const keep = useCallback((next: Shown) => {
+    try {
+      sessionStorage.setItem(OPEN_KEY, next);
+    } catch {}
+    setShown(next);
+  }, []);
+  /** Shows the panel (turning collaboration on) or hides it. Hidden while
+   * nothing can be sent yet, the mode ends with it. */
+  const setOpen = useCallback(
+    (next: boolean) => {
+      wantFocus.current = next;
+      keep(next ? "1" : now.current.live ? "hidden" : "");
+    },
+    [keep],
+  );
+  const toggle = useCallback(() => setOpen(!now.current.open), [setOpen]);
+  /** Collaboration off (结束协作; the page stops the turn and the rest first). */
+  const end = useCallback(() => {
+    wantFocus.current = false;
+    keep("");
+  }, [keep]);
   /** Saves some of the four choices; the panel shows them at once. */
   const save = useCallback(
     async (patch: Partial<AssistPrefs>) => {
@@ -98,8 +120,10 @@ export function useAssist() {
 
   return {
     open,
+    live,
     setOpen,
     toggle,
+    end,
     wantFocus,
     draft,
     settings: query.data,
@@ -127,8 +151,13 @@ export function useAssistOverlay() {
 
 /** The drawn pointer in the element given to `host`, its phase following the
  * conversation's (so the frame and the pointer are right with the panel closed
- * too). */
-export function useAssistPointer(session: AssistSession | null) {
+ * too). `live` lights the frame; `dragging`: the person is moving the view or
+ * cards, which takes the ring away. */
+export function useAssistPointer(
+  session: AssistSession | null,
+  live: boolean,
+  dragging: boolean,
+) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [pointer, setPointer] = useState<AssistPointer | null>(null);
   useEffect(() => {
@@ -154,21 +183,46 @@ export function useAssistPointer(session: AssistSession | null) {
     read();
     return session.subscribe(read);
   }, [session, pointer]);
+  useEffect(() => pointer?.setLive(live), [pointer, live]);
+  // The ring marks a place on the stage and does not travel with it: the
+  // person's own pan, zoom or drag takes it away. (看看 moves the view itself,
+  // so this goes by what the person does, not by the view moving.)
+  useEffect(() => {
+    if (dragging) pointer?.ring(null);
+  }, [pointer, dragging]);
+  useEffect(() => {
+    const ground = host?.parentElement;
+    if (!ground || !pointer) return;
+    const away = (e: Event) => {
+      if (!e.isTrusted) return;
+      const on = e.target as Element;
+      if (e.type === "wheel" || on.closest(".canvas-zoom, .canvas-minimap"))
+        pointer.ring(null);
+    };
+    const how = { capture: true, passive: true };
+    ground.addEventListener("wheel", away, how);
+    ground.addEventListener("pointerdown", away, how);
+    return () => {
+      ground.removeEventListener("wheel", away, how);
+      ground.removeEventListener("pointerdown", away, how);
+    };
+  }, [host, pointer]);
   return { host: setHost, pointer };
 }
 
-/** A question or a permission of the conversation waits for the person: the
- * closed panel's button says so (the panel is not opened for them). */
-export function useAssistAsking(session: AssistSession | null) {
+/** Why the conversation stands still, for the header's button while the panel
+ * is hidden (it is not opened for them): a question or a permission waits for
+ * the person, or the turn is paused. */
+export function useAssistHeld(session: AssistSession | null) {
   const subscribe = useCallback(
     (changed: () => void) =>
       session ? session.subscribe(changed) : () => undefined,
     [session],
   );
-  return useSyncExternalStore(
-    subscribe,
-    () => session?.getState().phase === "asking",
-  );
+  return useSyncExternalStore(subscribe, () => {
+    const phase = session?.getState().phase;
+    return phase === "asking" || phase === "paused" ? phase : "";
+  });
 }
 
 /** The 看看 chip: the cards of an action brought into view and ringed, without

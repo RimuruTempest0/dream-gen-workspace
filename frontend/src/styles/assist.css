@@ -101,6 +101,10 @@
 .canvas-assist-mode [data-assist-toggle][aria-expanded="true"] {
   background: var(--soft);
 }
+/* Collaboration is on: the outline takes up the frame's colour. */
+.canvas-assist-mode [data-assist-toggle].is-live {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+}
 @media (hover: hover) {
   .canvas-assist-mode [data-assist-toggle]:hover {
     border-color: color-mix(in srgb, var(--muted) 60%, var(--border));
@@ -113,24 +117,68 @@
 .canvas-assist-mode [data-assist-toggle][aria-expanded]:active {
   background: color-mix(in srgb, var(--soft), var(--text) 14%);
 }
+.canvas-bar.is-narrow .canvas-assist-mode {
+  gap: 4px;
+}
 .canvas-bar.is-narrow .canvas-assist-mode [data-assist-toggle] {
   padding: 0 10px 0 8px;
 }
 .canvas-assist-icon {
-  position: relative;
-  display: inline-flex;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
 }
-/* A question waits in the panel that is not shown: a dot on the icon (the words
-   say the rest). */
-.canvas-assist-dot {
-  position: absolute;
-  top: -3px;
-  right: -3px;
+/* Collaboration is on: a still dot (only the stage's frame breathes). With the
+   panel hidden it also marks a question that waits (a halo) and a paused turn;
+   the words say the same. */
+.canvas-assist-live {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 2px var(--surface);
+}
+.canvas-assist-live[data-held="asking"] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.canvas-assist-live[data-held="paused"] {
+  border-radius: 1px;
+  background: var(--warning);
+}
+/* 结束协作, beside it: quieter than the switch. */
+.canvas-assist-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: fade-in var(--motion-base) var(--ease-out);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-assist-end:hover {
+    background: var(--soft);
+    color: var(--text);
+  }
+}
+.canvas-assist-end:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 14%);
+  color: var(--text);
+}
+.canvas-bar.is-narrow .canvas-assist-end {
+  width: 32px;
+  padding: 0;
 }
 
 /* ---- the panel ---- */
@@ -204,10 +252,7 @@
 }
 .assist-phase[data-phase="thinking"]::before,
 .assist-phase[data-phase="acting"]::before,
-.assist-phase[data-phase="listening"]::before {
-  background: currentcolor;
-  animation: assist-breathe 1.6s ease-in-out infinite;
-}
+.assist-phase[data-phase="listening"]::before,
 .assist-phase[data-phase="asking"]::before {
   background: currentcolor;
 }
@@ -650,7 +695,6 @@
 /* The box's border is the focus mark of the borderless field in it. */
 .assist-box:has(.assist-input:focus) {
   border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary);
 }
 .assist-input.ant-input {
   padding: 4px 8px;
@@ -764,18 +808,41 @@
 .assist-layer * {
   pointer-events: none;
 }
+/* The collaboration frame: on while the mode is live, inside the stage and
+   round, so that it is not taken for the stage's square focus ring. The
+   element's brightness says the state (calm while it waits for the person, full
+   while it works, dim while paused); its child is what breathes
+   (AssistPointer.ts). */
 .assist-frame {
   position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 55%, transparent);
-  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 14%, transparent);
+  inset: 6px;
+  border-radius: var(--radius);
   opacity: 0;
   transition: opacity var(--motion-layout) var(--ease-out);
 }
-.assist-frame.is-on {
+.assist-frame > i {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--primary);
+  border-radius: inherit;
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+/* An ink glow on paper looks like dirt. */
+[data-mode="light"] .assist-frame > i {
+  box-shadow: none;
+}
+.assist-frame.is-live {
+  opacity: 0.65;
+}
+.assist-frame.is-live.is-on {
   opacity: 1;
-  animation: assist-breathe 2.4s ease-in-out infinite;
+}
+.assist-layer[data-phase="paused"] .assist-frame.is-live {
+  opacity: 0.3;
+}
+.assist-frame:not(.is-live) {
+  transition-duration: var(--motion-base);
 }
 .assist-ring {
   position: absolute;
@@ -869,9 +936,6 @@
   letter-spacing: 0.04em;
   line-height: 16px;
 }
-.assist-pointer.is-busy .assist-pointer-badge {
-  animation: assist-breathe 1.6s ease-in-out infinite;
-}
 .assist-intent {
   top: 17px;
   left: 44px;
@@ -928,11 +992,6 @@
   opacity: 1;
 }
 
-@keyframes assist-breathe {
-  50% {
-    opacity: 0.45;
-  }
-}
 @keyframes assist-blink {
   to {
     visibility: hidden;
@@ -944,9 +1003,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .assist-frame.is-on,
-  .assist-phase::before,
-  .assist-pointer-badge,
   .assist-caret,
   .assist-action.is-running > svg {
     animation: none !important;
@@ -965,8 +1021,12 @@
     border: 1px solid ButtonText;
   }
   .assist-ring,
-  .assist-frame {
+  .assist-frame > i {
     border-color: Highlight;
+  }
+  .canvas-assist-live {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
   .assist-pointer-body path {
     fill: CanvasText;
