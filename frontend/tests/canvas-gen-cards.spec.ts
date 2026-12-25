@@ -607,28 +607,10 @@ test("the composer's references: numbered, @, taken off, and added from the wind
   await expect(cross).toHaveCSS("opacity", "0");
   await refs.locator('[data-ref="picture"]').nth(1).hover();
   await expect(cross).toHaveCSS("opacity", "1");
-  // With reduced motion the press gives no movement, and the ring that says
-  // where still takes its time: it is colour alone.
-  try {
-    for (const [reducedMotion, scale] of [
-      ["no-preference", "0.9"],
-      ["reduce", "none"],
-    ] as const) {
-      await page.emulateMedia({ reducedMotion });
-      await cross.hover();
-      await page.mouse.down();
-      await expect(cross.locator(".anticon")).toHaveCSS("scale", scale);
-      // (Let go elsewhere: nothing is taken off.)
-      await page.mouse.move(2, 2);
-      await page.mouse.up();
-      await expect(refs.locator(".canvas-ref.is-new")).toHaveCSS(
-        "animation-duration",
-        "0.9s",
-      );
-    }
-  } finally {
-    await page.emulateMedia({ reducedMotion: null });
-  }
+  await expect(refs.locator(".canvas-ref.is-new")).toHaveCSS(
+    "animation-duration",
+    "0.9s",
+  );
 
   await prompt().click();
   await page.keyboard.type("猫跑向 @");
@@ -760,6 +742,45 @@ test("a press that moves nothing keeps the composer; a drag puts it out of sight
   await expect(composer()).toHaveClass(/is-out-of-sight/);
   await page.mouse.up();
   await expect(composer()).not.toHaveClass(/is-out-of-sight/);
+});
+
+test("with reduced motion a press does not move an icon, and the ring that says where keeps its time", async () => {
+  try {
+    for (const [reducedMotion, scale, arrive] of [
+      ["no-preference", "0.9", 640],
+      ["reduce", "none", 120],
+    ] as const) {
+      // (Set before the canvas is opened: the app draws itself anew the first
+      // time motion is switched off.)
+      await page.emulateMedia({ reducedMotion });
+      await reset({
+        cards: [image("i1", 0, 0, 0), gen("a", "imagegen", 320, 0)],
+        links: [{ from: "i1", to: "a", role: "input" }],
+      });
+      await pick("a");
+      const cross = composer().getByRole("button", { name: "去掉参考 1" });
+      await composer().locator('[data-ref="picture"]').hover();
+      await cross.hover();
+      await page.mouse.down();
+      await expect(cross.locator(".anticon")).toHaveCSS("scale", scale);
+      // (Let go elsewhere: nothing is taken off.)
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      // It is colour alone: not one of the times that are shortened.
+      expect(
+        await page.evaluate(() => {
+          const s = getComputedStyle(document.documentElement);
+          // (The built stylesheet writes 120ms as .12s.)
+          return ["--motion-mark", "--motion-arrive"].map((name) => {
+            const v = s.getPropertyValue(name).trim();
+            return Math.round(parseFloat(v) * (v.endsWith("ms") ? 1 : 1000));
+          });
+        }),
+      ).toEqual([900, arrive]);
+    }
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
 });
 
 test("a press that selects a card shows nothing beside it until it is let go", async () => {
@@ -907,10 +928,14 @@ test("the composer comes and goes, never two, and stands beside a tall card", as
     );
   await pick("a");
   await expect.poll(() => animations("canvas-composer-in")).toHaveLength(1);
-  // To another card: one takes the other's place, nothing lingers.
+  // To another card: the first fades as the second is pressed, and the second
+  // has its own once it is let go.
   await pick("b");
   await expect(composer()).toHaveAttribute("data-composer", "b");
-  expect(await seen("__left")).toBe(0);
+  await expect(composer()).toHaveCount(1);
+  await page.evaluate(
+    () => ((window as unknown as Record<string, any>).__left = 0),
+  );
   // To none: it fades where it was, out of reach, and then is gone.
   const empty = await spot(30, 500);
   await page.mouse.click(empty.x, empty.y);

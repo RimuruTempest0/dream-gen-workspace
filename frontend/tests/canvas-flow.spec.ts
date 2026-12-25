@@ -468,7 +468,10 @@ test("what went wrong lies over the stage and moves nothing", async () => {
       .locator(".canvas-toolbar")
       .getByRole("button", { name: "图片生成" })
       .click();
-    await expect(page.locator(".canvas-composer")).toBeVisible();
+    const composer = page.locator(".canvas-composer");
+    // (The view glides to the new card first; the composer waits for it.)
+    await expect(composer).toHaveCSS("opacity", "1");
+    await page.mouse.move(2, 2);
     await motionSettled(page);
     const up = await at(".canvas-banner");
     for (const other of [
