@@ -824,13 +824,15 @@
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  border: 2px solid var(--primary);
+  border: 2px solid color-mix(in srgb, var(--primary) 88%, transparent);
   border-radius: inherit;
   box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 18%, transparent);
 }
-/* An ink glow on paper looks like dirt. */
+/* An ink glow on paper looks like dirt, and the line alone reads as one more
+   border: a flat, faint band beside it makes it a frame. */
 [data-mode="light"] .assist-frame > i {
-  box-shadow: none;
+  box-shadow: inset 0 0 0 4px
+    color-mix(in srgb, var(--primary) 10%, transparent);
 }
 .assist-frame.is-live {
   opacity: 0.65;
