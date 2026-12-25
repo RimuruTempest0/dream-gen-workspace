@@ -4,6 +4,13 @@
    should stay the same on screen is divided by --k (the zoom). */
 
 /* ---- list ---- */
+/* Shown once, when the list is as it will stay (CanvasList). */
+.canvas-list:not(.is-in) {
+  visibility: hidden;
+}
+.canvas-list.is-in {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
 .canvas-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -15,11 +22,25 @@
 .canvas-tile {
   position: relative;
   min-width: 0;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+/* Deleted, the question about it closed. */
+.canvas-tile.is-leaving {
+  opacity: 0;
+  pointer-events: none;
 }
 .canvas-tile-link {
   display: block;
   color: var(--text);
   text-decoration: none;
+  /* The list comes back to a tile with room to spare above or under it. */
+  scroll-margin-block: 24px;
+}
+/* The component library's `a:focus { outline: 0 }` outranks the app's ring. */
+.canvas-tile-link:focus-visible {
+  border-radius: 6px;
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
 }
 .canvas-cover {
   position: relative;
@@ -29,9 +50,22 @@
   overflow: hidden;
   border-radius: 6px;
   background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--border);
   color: var(--muted);
   font-size: 32px;
+  transition: color var(--motion-instant) var(--ease-out);
+}
+/* The tile's edge and its answer, over the picture. */
+.canvas-cover::after {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
 }
 .canvas-cover .image-frame {
   position: absolute;
@@ -45,6 +79,25 @@
 }
 .canvas-tile-link:hover .canvas-cover img {
   transform: scale(1.03);
+}
+@media (hover: hover) {
+  .canvas-tile-link:hover .canvas-cover {
+    color: var(--text);
+  }
+  .canvas-tile-link:hover .canvas-cover::after {
+    border-color: var(--muted);
+  }
+}
+/* Pressed: the wait for the editor begins here. */
+.canvas-tile-link:active .canvas-cover::after {
+  border-width: 2px;
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-tile-link:hover .canvas-cover img {
+    transform: none;
+  }
 }
 .canvas-tile-name {
   display: block;
@@ -70,8 +123,13 @@
   transition: opacity var(--motion-instant) var(--ease-out);
 }
 .canvas-tile:hover .canvas-tile-actions,
-.canvas-tile:focus-within .canvas-tile-actions {
+.canvas-tile:has(:focus-visible) .canvas-tile-actions {
   opacity: 1;
+}
+/* Red only under the pointer or the keyboard: not on every tile passed over. */
+.canvas-tile-actions
+  .ant-btn.ant-btn-dangerous:not(:hover):not(:focus-visible) {
+  color: var(--text);
 }
 .canvas-tile-actions .ant-btn {
   border-color: transparent;
@@ -79,6 +137,7 @@
   backdrop-filter: blur(6px);
 }
 .canvas-empty {
+  animation: fade-in var(--motion-base) var(--ease-out);
   display: grid;
   justify-items: center;
   gap: 14px;
@@ -108,6 +167,10 @@
 .canvas-state {
   padding: 80px 32px;
   text-align: center;
+}
+/* The header is there at once; what comes under it fades in. */
+.canvas-editor:not(.is-loading) > .canvas-work {
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .canvas-editor {
   display: flex;
@@ -152,6 +215,8 @@
 .canvas-bar.is-narrow .canvas-add-caret {
   margin-inline-start: 4px;
 }
+/* The title gives way first: the status takes what it says, up to what leaves
+   the back button and a few characters of the title. */
 .canvas-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -171,9 +236,11 @@
 }
 .canvas-status {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  max-width: calc(100% - 32px - 16px - 72px);
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
@@ -184,9 +251,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.canvas-status > .anticon,
+.canvas-status-icon,
 .canvas-status .ant-btn {
   flex: none;
+}
+.canvas-status-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 14px;
+}
+.canvas-status-text {
+  animation: fade-in var(--motion-instant) var(--ease-out);
 }
 .canvas-status.is-failed {
   color: var(--danger);
@@ -471,6 +546,7 @@
   padding: 0 24px 64px;
   text-align: center;
   pointer-events: none;
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .canvas-blank h2 {
   font: 400 22px/1.4 var(--serif);
@@ -507,13 +583,13 @@
   text-align: center;
   cursor: pointer;
   pointer-events: auto;
-  transition:
-    border-color var(--motion-base) var(--ease-out),
-    box-shadow var(--motion-base) var(--ease-out);
 }
 .canvas-entry .anticon {
-  color: var(--primary);
+  color: var(--muted);
   font-size: 26px;
+}
+.canvas-entry.is-main .anticon {
+  color: var(--primary);
 }
 .canvas-entry strong {
   font: 500 16px/1.5 var(--serif);
@@ -524,11 +600,7 @@
   line-height: 1.6;
 }
 .canvas-entry.is-main {
-  border: 2px solid var(--primary);
-}
-.canvas-entry:hover {
   border-color: var(--primary);
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 .canvas-entry-import {
   display: inline-flex;
@@ -544,23 +616,45 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.canvas-entry-import:hover:not(:disabled) {
-  color: var(--text);
-  text-decoration: underline;
-}
 .canvas-entry-import:disabled {
   cursor: progress;
   opacity: 0.6;
+}
+/* Every way in answers alike: the soft ground under the pointer, a step
+   further while pressed. */
+.canvas-entry,
+.canvas-entry-import,
+.canvas-entry-gen {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-entry:hover {
+    border-color: var(--primary);
+    background: var(--soft);
+  }
+  .canvas-entry-import:hover:not(:disabled) {
+    background: var(--soft);
+    color: var(--text);
+    text-decoration: underline;
+  }
+}
+/* (Muted words would be under 4.5:1 on the pressed ground.) */
+.canvas-entry:active,
+.canvas-entry-import:active:not(:disabled) {
+  background: color-mix(in srgb, var(--soft), var(--text) 8%);
+  color: var(--text);
+}
+.canvas-entry:active span:not(.anticon) {
+  color: var(--text);
 }
 .canvas-entry:focus-visible,
 .canvas-entry-import:focus-visible {
   outline: 3px solid var(--primary);
   outline-offset: 3px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .canvas-entry {
-    transition: none;
-  }
 }
 @media (forced-colors: active) {
   .canvas-entry {
@@ -1268,15 +1362,56 @@
   align-items: center;
   line-height: 0;
 }
+/* What went wrong lies over the stage's top left: the stage keeps its height
+   and the cards stay where they are. The pointer goes through to the canvas. */
+.canvas-banners {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 3;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: min(560px, calc(100% - 32px));
+  pointer-events: none;
+}
+.canvas-work.is-assist-aside .canvas-banners {
+  max-width: min(560px, calc(100% - 372px));
+}
+/* The zoom controls and the minimap are at the top there (assist.css): the
+   banners go above the toolbar. */
+.canvas-work.is-assist-tight .canvas-banners {
+  top: auto;
+  bottom: 84px;
+}
 .canvas-banner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--border);
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: color-mix(in srgb, var(--danger) 10%, var(--surface));
   color: var(--danger);
   font-size: 13px;
+  overflow-wrap: anywhere;
+  animation: canvas-banner-in var(--motion-base) var(--ease-out);
+}
+.canvas-banner > .anticon {
+  flex: none;
+  margin-top: 0.3em;
+}
+@keyframes canvas-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-banner {
+    animation-name: fade-in;
+  }
 }
 .canvas-leave-reason {
   color: var(--muted);
@@ -4507,15 +4642,25 @@ button.canvas-ref.is-add:focus-visible {
   padding: 4px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
+  /* The stage's own ground: no dots behind the words. */
+  background: var(--background);
+  color: var(--muted);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
   pointer-events: auto;
 }
-.canvas-entry-gen:hover {
-  border-color: var(--primary);
+@media (hover: hover) {
+  .canvas-entry-gen:hover {
+    border-color: var(--primary);
+    background: var(--soft);
+    color: var(--text);
+  }
+}
+/* (After the hover, which it outranks only by coming later.) */
+.canvas-entry-gen:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 8%);
+  color: var(--text);
 }
 .canvas-entry-gen:focus-visible {
   outline: 3px solid var(--primary);

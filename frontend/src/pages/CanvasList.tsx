@@ -1,6 +1,6 @@
 // The canvas list (0.9.0): one card per canvas with its first image as the
 // cover. Making, renaming and deleting happen here; the editor is /canvas/:id.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button, Form, Input, Modal } from "antd";
 import {
@@ -10,29 +10,94 @@ import {
   PlusOutlined,
 } from "@ant-design/icons";
 import { call, type Canvas, type CanvasSummary } from "../api";
-import {
-  AssetImage,
-  DataState,
-  Header,
-  time,
-  useActions,
-  useData,
-} from "../ui";
+import { useQuery } from "@tanstack/react-query";
+import { AssetImage, DataState, Header, time, useActions } from "../ui";
 import { t } from "../i18n";
+import { motion } from "../tokens";
 
 type NameDialog =
   | { mode: "create" }
   | { mode: "rename"; canvas: CanvasSummary };
 
+/** A list read slower than this: show the list as it was last known. */
+const LIST_WAIT_MS = 250;
+/** The canvas the editor was last on: the list comes back to its tile. */
+let lastCanvas = "";
+export function noteCanvasOpened(id: string) {
+  lastCanvas = id;
+}
+
 export function CanvasList() {
-  const q = useData<CanvasSummary[]>(["canvases"], "ListCanvases");
+  // Kept for the whole run, not the default five minutes: the editor does not
+  // observe it, and after a long stay the way back would start from nothing
+  // (a spinner, then the list).
+  const q = useQuery<CanvasSummary[]>({
+    queryKey: ["canvases"],
+    queryFn: () => call<CanvasSummary[]>("ListCanvases"),
+    gcTime: Infinity,
+  });
   const actions = useActions();
   const nav = useNavigate();
   const [dialog, setDialog] = useState<NameDialog | null>(null);
   const [form] = Form.useForm<{ name: string }>();
   const items = q.data ?? [];
 
+  // ---- coming back ----
+  // What is in the cache is from before the last save: shown at once it would
+  // move under the pointer when the new order comes. So it is shown once.
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setLate(true), LIST_WAIT_MS);
+    return () => window.clearTimeout(id);
+  }, []);
+  const shown = q.isFetchedAfterMount || late;
+  // The canvas just left has the focus and is in view.
+  const listEl = useRef<HTMLDivElement>(null);
+  const returning = shown && !!q.data;
+  useEffect(() => {
+    if (!returning || !lastCanvas) return;
+    // A frame later: the page's own scroll to the top has run by then.
+    const frame = requestAnimationFrame(() => {
+      const tile = listEl.current?.querySelector<HTMLElement>(
+        `[data-canvas-tile="${CSS.escape(lastCanvas)}"]`,
+      );
+      lastCanvas = "";
+      tile?.focus({ preventScroll: true });
+      tile?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [returning]);
+
+  // ---- a deleted canvas ----
+  // It keeps its place until the question has closed, then fades out: the list
+  // is read again before that, behind the question.
+  const [gone, setGone] = useState<{
+    canvas: CanvasSummary;
+    at: number;
+    leaving: boolean;
+  } | null>(null);
+  const rows =
+    gone && !items.some((c) => c.id === gone.canvas.id)
+      ? [...items.slice(0, gone.at), gone.canvas, ...items.slice(gone.at)]
+      : items;
+  useEffect(() => {
+    if (!gone?.leaving) return;
+    const id = window.setTimeout(
+      () => setGone(null),
+      parseFloat(motion.instant),
+    );
+    return () => window.clearTimeout(id);
+  }, [gone?.leaving]);
+
+  // ---- the name window ----
+  // What it says stays while it closes (the dialog is null by then).
+  const mode = useRef<NameDialog["mode"]>("create");
+  if (dialog) mode.current = dialog.mode;
+  // The canvas just made: opened once the window has closed.
+  const made = useRef<Canvas | null>(null);
+
   function openDialog(next: NameDialog) {
+    made.current = null;
     form.setFieldsValue({
       name: next.mode === "rename" ? next.canvas.name : t("canvas.nameDefault"),
     });
@@ -47,23 +112,35 @@ export function CanvasList() {
     } catch {
       return; // the form shows what is missing
     }
+    if (d.mode === "create") {
+      await actions.run(async () => {
+        made.current = await call<Canvas>("CreateCanvas", name.trim());
+        // Closed now, not after the reads that follow an action: those go on
+        // behind it, and the page changes as the window closes.
+        setDialog(null);
+      });
+      return;
+    }
     const done = await actions.run(async () => {
-      if (d.mode === "create")
-        return (await call<Canvas>("CreateCanvas", name.trim())).id;
       await call("RenameCanvas", d.canvas.id, name.trim());
-      return "";
+      return true;
     });
-    if (done === undefined) return;
-    setDialog(null);
-    if (done) nav(`/canvas/${done}`);
+    if (done) setDialog(null);
   }
   function remove(c: CanvasSummary) {
+    const at = items.findIndex((x) => x.id === c.id);
     actions.confirm(
       t("canvas.deleteTitle", { name: c.name }),
       t("canvas.deleteBody"),
-      () => call("DeleteCanvas", c.id),
+      async () => {
+        await call("DeleteCanvas", c.id);
+        setGone({ canvas: c, at, leaving: false });
+      },
       true,
       t("canvas.deleteOk"),
+      undefined,
+      undefined,
+      () => setGone((g) => g && { ...g, leaving: true }),
     );
   }
 
@@ -83,85 +160,106 @@ export function CanvasList() {
         }
       />
       <DataState query={q}>
-        {items.length === 0 ? (
-          <div className="canvas-empty">
-            <h2>{t("canvas.empty.title")}</h2>
-            <p>{t("canvas.empty.body")}</p>
-            <Button
-              type="primary"
-              icon={<PlusOutlined aria-hidden="true" />}
-              onClick={() => openDialog({ mode: "create" })}
-            >
-              {t("canvas.new")}
-            </Button>
-          </div>
-        ) : (
-          <ul className="canvas-grid">
-            {items.map((c) => (
-              <li className="canvas-tile" key={c.id}>
-                <Link to={`/canvas/${c.id}`} className="canvas-tile-link">
-                  <div className="canvas-cover">
-                    {c.coverAssetID ? (
-                      <AssetImage id={c.coverAssetID} />
-                    ) : (
-                      <BlockOutlined aria-hidden="true" />
-                    )}
+        <div
+          ref={listEl}
+          className={shown ? "canvas-list is-in" : "canvas-list"}
+        >
+          {rows.length === 0 ? (
+            <div className="canvas-empty">
+              <h2>{t("canvas.empty.title")}</h2>
+              <p>{t("canvas.empty.body")}</p>
+              <Button
+                type="primary"
+                icon={<PlusOutlined aria-hidden="true" />}
+                onClick={() => openDialog({ mode: "create" })}
+              >
+                {t("canvas.new")}
+              </Button>
+            </div>
+          ) : (
+            <ul className="canvas-grid">
+              {rows.map((c) => (
+                <li
+                  className={
+                    gone?.leaving && gone.canvas.id === c.id
+                      ? "canvas-tile is-leaving"
+                      : "canvas-tile"
+                  }
+                  key={c.id}
+                >
+                  <Link
+                    to={`/canvas/${c.id}`}
+                    className="canvas-tile-link"
+                    data-canvas-tile={c.id}
+                  >
+                    <div className="canvas-cover">
+                      {c.coverAssetID ? (
+                        <AssetImage id={c.coverAssetID} />
+                      ) : (
+                        <BlockOutlined aria-hidden="true" />
+                      )}
+                    </div>
+                    <strong className="canvas-tile-name" title={c.name}>
+                      {c.name}
+                    </strong>
+                    <small>
+                      {c.cardCount
+                        ? t(
+                            c.cardCount === 1
+                              ? "canvas.count.one"
+                              : "canvas.count",
+                            {
+                              count: c.cardCount,
+                            },
+                          )
+                        : t("canvas.cardsNone")}
+                      {" · "}
+                      {t("canvas.updated", { time: time(c.updatedAt) })}
+                    </small>
+                  </Link>
+                  <div className="canvas-tile-actions">
+                    <Button
+                      size="small"
+                      icon={<EditOutlined aria-hidden="true" />}
+                      aria-label={t("canvas.renameAria", { name: c.name })}
+                      title={t("canvas.rename")}
+                      onClick={() => openDialog({ mode: "rename", canvas: c })}
+                    />
+                    <Button
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined aria-hidden="true" />}
+                      aria-label={t("canvas.deleteAria", { name: c.name })}
+                      title={t("canvas.delete")}
+                      onClick={() => remove(c)}
+                    />
                   </div>
-                  <strong className="canvas-tile-name" title={c.name}>
-                    {c.name}
-                  </strong>
-                  <small>
-                    {c.cardCount
-                      ? t(
-                          c.cardCount === 1
-                            ? "canvas.count.one"
-                            : "canvas.count",
-                          {
-                            count: c.cardCount,
-                          },
-                        )
-                      : t("canvas.cardsNone")}
-                    {" · "}
-                    {t("canvas.updated", { time: time(c.updatedAt) })}
-                  </small>
-                </Link>
-                <div className="canvas-tile-actions">
-                  <Button
-                    size="small"
-                    icon={<EditOutlined aria-hidden="true" />}
-                    aria-label={t("canvas.renameAria", { name: c.name })}
-                    title={t("canvas.rename")}
-                    onClick={() => openDialog({ mode: "rename", canvas: c })}
-                  />
-                  <Button
-                    size="small"
-                    danger
-                    icon={<DeleteOutlined aria-hidden="true" />}
-                    aria-label={t("canvas.deleteAria", { name: c.name })}
-                    title={t("canvas.delete")}
-                    onClick={() => remove(c)}
-                  />
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </DataState>
       <Modal
         open={!!dialog}
         title={t(
-          dialog?.mode === "rename"
+          mode.current === "rename"
             ? "canvas.renameTitle"
             : "canvas.createTitle",
         )}
         okText={t(
-          dialog?.mode === "rename" ? "canvas.renameOk" : "canvas.createOk",
+          mode.current === "rename" ? "canvas.renameOk" : "canvas.createOk",
         )}
         cancelText={t("ui.confirm.cancel")}
-        confirmLoading={actions.busy}
+        confirmLoading={actions.busy && !!dialog}
         onOk={submit}
         onCancel={() => setDialog(null)}
-        afterClose={() => form.resetFields()}
+        afterClose={() => {
+          form.resetFields();
+          const next = made.current;
+          made.current = null;
+          if (next) nav(`/canvas/${next.id}`, { state: { name: next.name } });
+        }}
         destroyOnHidden
         forceRender
       >
@@ -182,7 +280,7 @@ export function CanvasList() {
                 message: t("canvas.nameRequired"),
               },
             ]}
-            extra={dialog?.mode === "create" ? t("canvas.nameHint") : undefined}
+            extra={mode.current === "create" ? t("canvas.nameHint") : undefined}
           >
             <Input
               maxLength={80}

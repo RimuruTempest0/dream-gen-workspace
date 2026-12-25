@@ -28,7 +28,14 @@ import {
   type ReactNode,
 } from "react";
 import { MessagesSquare, X } from "lucide-react";
-import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   App as AntApp,
   Alert,
@@ -61,6 +68,7 @@ import {
   type CanvasCard,
   type CanvasGeneration,
   type CanvasScriptCard,
+  type CanvasSummary,
   type CanvasImageLine,
   type CanvasModels,
   type CanvasSplit,
@@ -127,6 +135,7 @@ import { useCanvasPointer } from "../canvas/useCanvasPointer";
 import { hasOpenCanvasModal, typing } from "../canvas/keyScope";
 import { CanvasToolbar } from "../canvas/CanvasToolbar";
 import { useElementWidth } from "../canvas/useElementWidth";
+import { noteCanvasOpened } from "./CanvasList";
 import { AssistPanel } from "../assist/AssistPanel";
 import type { AssistPointer } from "../assist/AssistPointer";
 import { useAssistSession } from "../assist/useAssistSession";
@@ -331,6 +340,10 @@ const NARROW = 1000;
 const ALL_MODELS: CanvasModels = { llm: true, image: true, video: true };
 /** The screen reader hears a finished save this long after the last change. */
 const SAVED_QUIET_MS = 1500;
+/** A save shorter than this is not said on the page: the words stay as they were. */
+const SAVING_QUIET_MS = 400;
+/** Reading a canvas, or holding a way out, shows a spinner only after this. */
+const SPINNER_QUIET_MS = 200;
 /** And the number of selected cards this long after the selection settled. */
 const SELECTION_QUIET_MS = 300;
 
@@ -343,6 +356,7 @@ export function CanvasEditor() {
   const [error, setError] = useState("");
   // Loading another version (after a conflict) mounts the editor afresh.
   const [mount, setMount] = useState(0);
+  useEffect(() => noteCanvasOpened(id), [id]);
   useEffect(() => {
     let dead = false;
     setCanvas(null);
@@ -359,7 +373,7 @@ export function CanvasEditor() {
   }, [id]);
   if (error)
     return (
-      <div className="canvas-state">
+      <CanvasFrame id={id}>
         <Alert
           type="error"
           showIcon
@@ -371,16 +385,16 @@ export function CanvasEditor() {
             </Link>
           }
         />
-      </div>
+      </CanvasFrame>
     );
   if (!canvas)
     return (
-      <div className="canvas-state">
+      <CanvasFrame id={id}>
         {/* The tip is drawn only around something (antd 5). */}
-        <Spin tip={t("ui.data.loading")}>
+        <Spin tip={t("ui.data.loading")} delay={SPINNER_QUIET_MS}>
           <div className="canvas-loading" />
         </Spin>
-      </div>
+      </CanvasFrame>
     );
   return (
     <Editor
@@ -391,6 +405,65 @@ export function CanvasEditor() {
         setMount((n) => n + 1);
       }}
     />
+  );
+}
+
+/**
+ * The editor's header around what stands in for the editor while its canvas is
+ * read, or when it cannot be: the way back and the name are there at once.
+ */
+function CanvasFrame({ id, children }: { id: string; children: ReactNode }) {
+  const nav = useNavigate();
+  // From the list as it was read, or from whoever made the canvas just now.
+  const listed = useQueryClient()
+    .getQueryData<CanvasSummary[]>(["canvases"])
+    ?.find((c) => c.id === id)?.name;
+  const passed = (useLocation().state as { name?: string } | null)?.name;
+  const name = listed ?? passed;
+  const headerRef = useRef<HTMLElement>(null);
+  const width = useElementWidth(headerRef);
+  return (
+    <div className="canvas-editor is-loading">
+      <header
+        ref={headerRef}
+        className={
+          width > 0 && width <= NARROW ? "canvas-bar is-narrow" : "canvas-bar"
+        }
+      >
+        <div className="canvas-bar-left">
+          <BackButton onClick={() => nav("/canvas")} />
+          {name && (
+            <h1 className="canvas-title" title={name}>
+              {name}
+            </h1>
+          )}
+        </div>
+      </header>
+      <div className="canvas-state">{children}</div>
+    </div>
+  );
+}
+
+/** Back to the list. `waiting`: the way out is held while the canvas is saved. */
+function BackButton({
+  waiting = false,
+  onClick,
+}: {
+  waiting?: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Tooltip title={t("canvas.back")}>
+      <Button
+        type="text"
+        icon={<ArrowLeftOutlined aria-hidden="true" />}
+        loading={waiting && { delay: SPINNER_QUIET_MS }}
+        aria-label={t("canvas.back")}
+        data-assist-person
+        onClick={onClick}
+      />
+    </Tooltip>
   );
 }
 
@@ -425,22 +498,49 @@ const SaveStatus = memo(function SaveStatus({
   onRetry: () => void;
 }) {
   const { t } = useI18n();
-  const icon =
-    state === "saving" ? (
-      <LoadingOutlined aria-hidden="true" />
-    ) : state === "saved" ? (
-      <CheckOutlined aria-hidden="true" />
-    ) : state === "failed" || state === "conflict" ? (
-      <WarningOutlined aria-hidden="true" />
-    ) : null;
+  // Every pan is saved, and a local write is over in a blink: the words change
+  // to "saving" only when it lasts, or when 立即重试 asked for it. Leaving
+  // "saved" is never held back.
+  const [kept, setKept] = useState(state);
+  const [asked, setAsked] = useState(false);
+  const holding =
+    state === "saving" && !asked && (kept === "dirty" || kept === "failed");
+  if (!holding && kept !== state) setKept(state);
+  useEffect(() => {
+    if (state !== "saving") setAsked(false);
+  }, [state]);
+  useEffect(() => {
+    if (!holding) return;
+    const id = window.setTimeout(() => setKept("saving"), SAVING_QUIET_MS);
+    return () => window.clearTimeout(id);
+  }, [holding]);
+  const said = holding ? kept : state;
   // Not a live region: it changes on every pan. What the screen reader hears is
   // in SaveAnnouncement.
   return (
-    <span className={`canvas-status is-${state}`}>
-      {icon}
-      <span>{t(`canvas.status.${state}`)}</span>
-      {state === "failed" && (
-        <Button type="link" size="small" onClick={onRetry}>
+    <span className={`canvas-status is-${said}`}>
+      {/* Always there, so the words do not step aside for it. */}
+      <i className="canvas-status-icon">
+        {said === "saving" ? (
+          <LoadingOutlined aria-hidden="true" />
+        ) : said === "saved" ? (
+          <CheckOutlined aria-hidden="true" />
+        ) : said === "failed" || said === "conflict" ? (
+          <WarningOutlined aria-hidden="true" />
+        ) : null}
+      </i>
+      <span key={said} className="canvas-status-text">
+        {t(`canvas.status.${said}`)}
+      </span>
+      {said === "failed" && (
+        <Button
+          type="link"
+          size="small"
+          onClick={() => {
+            setAsked(true);
+            onRetry();
+          }}
+        >
           {t("canvas.status.retry")}
         </Button>
       )}
@@ -856,6 +956,16 @@ function Editor({
   }));
   const saverRef = useRef(saver);
   saverRef.current = saver;
+  // The reason of a failed save lies over the stage from the failure until the
+  // canvas is saved, found changed elsewhere, or 立即重试 is pressed. A retry by
+  // itself (after the next pan, or on its timer) does not take it away and
+  // bring it in again.
+  const saveFailing = useRef(false);
+  if (saver.state !== "saving") saveFailing.current = saver.state === "failed";
+  const retrySave = useCallback(() => {
+    saveFailing.current = false;
+    void saver.flush();
+  }, [saver.flush]);
   const setGenerations = useCallback(
     (next: CanvasGeneration[]) => {
       gensRef.current = next;
@@ -4024,19 +4134,14 @@ function Editor({
         className={narrow ? "canvas-bar is-narrow" : "canvas-bar"}
       >
         <div className="canvas-bar-left">
-          <Tooltip title={t("canvas.back")}>
-            <Button
-              type="text"
-              icon={<ArrowLeftOutlined aria-hidden="true" />}
-              aria-label={t("canvas.back")}
-              data-assist-person
-              onClick={() => nav("/canvas")}
-            />
-          </Tooltip>
+          <BackButton
+            waiting={blocker.state === "blocked" && !asking}
+            onClick={() => nav("/canvas")}
+          />
           <h1 className="canvas-title" title={saver.name}>
             {saver.name}
           </h1>
-          <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
+          <SaveStatus state={saver.state} onRetry={retrySave} />
         </div>
         {/* Collaboration's switch. data-assist-ui: a press here is not the
             person's own work on the canvas (ending must not count as their
@@ -4094,36 +4199,6 @@ function Editor({
           </button>
         </div>
       </header>
-      {pollError && (
-        <div className="canvas-banner" role="status">
-          <WarningOutlined aria-hidden="true" />
-          <span>{t("canvas.images.pollFailed", { reason: pollError })}</span>
-        </div>
-      )}
-      {clipPollError && (
-        <div className="canvas-banner" role="status">
-          <WarningOutlined aria-hidden="true" />
-          <span>{t("canvas.clips.pollFailed", { reason: clipPollError })}</span>
-        </div>
-      )}
-      {genCards.pollError && (
-        <div className="canvas-banner" role="status">
-          <WarningOutlined aria-hidden="true" />
-          <span>
-            {t("canvas.make.pollFailed", { reason: genCards.pollError })}
-          </span>
-        </div>
-      )}
-      {saver.state === "failed" && (
-        <div className="canvas-banner">
-          <WarningOutlined aria-hidden="true" />
-          <span>
-            {saver.error
-              ? t("canvas.status.reason", { reason: saver.error })
-              : t("canvas.status.failed")}
-          </span>
-        </div>
-      )}
       <div
         className={
           "canvas-work" +
@@ -4134,6 +4209,43 @@ function Editor({
         }
       >
         <div className="canvas-body">
+          {/* Over the stage, so one that comes or goes moves nothing. */}
+          <div className="canvas-banners">
+            {pollError && (
+              <div className="canvas-banner" role="status">
+                <WarningOutlined aria-hidden="true" />
+                <span>
+                  {t("canvas.images.pollFailed", { reason: pollError })}
+                </span>
+              </div>
+            )}
+            {clipPollError && (
+              <div className="canvas-banner" role="status">
+                <WarningOutlined aria-hidden="true" />
+                <span>
+                  {t("canvas.clips.pollFailed", { reason: clipPollError })}
+                </span>
+              </div>
+            )}
+            {genCards.pollError && (
+              <div className="canvas-banner" role="status">
+                <WarningOutlined aria-hidden="true" />
+                <span>
+                  {t("canvas.make.pollFailed", { reason: genCards.pollError })}
+                </span>
+              </div>
+            )}
+            {saveFailing.current && (
+              <div className="canvas-banner">
+                <WarningOutlined aria-hidden="true" />
+                <span>
+                  {saver.error
+                    ? t("canvas.status.reason", { reason: saver.error })
+                    : t("canvas.status.failed")}
+                </span>
+              </div>
+            )}
+          </div>
           <div
             ref={stage}
             className={stageClass}

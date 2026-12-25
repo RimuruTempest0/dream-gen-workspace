@@ -23,6 +23,11 @@ h1 {
   min-width: 0;
   transition: margin-left var(--motion-base) var(--ease-out);
 }
+/* In the canvas editor every step of that glide would be the stage's size anew:
+   it takes its new size once, and the rail glides over it. */
+.shell-main:has(> .page-bleed) {
+  transition: none;
+}
 .rail {
   position: fixed;
   inset: 0 auto 0 0;

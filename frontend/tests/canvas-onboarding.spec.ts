@@ -99,8 +99,9 @@ async function shot(name: string) {
   await page.screenshot({ path: path.join(shots, name) });
 }
 const axe = async () => {
-  // The bubble, its ring and its words fade in from step to step.
-  await motionSettled(page.locator(".canvas-tour-layer"));
+  // The bubble, its ring and its words fade in from step to step, and the
+  // stage under them fades in when the canvas opens.
+  await motionSettled(page);
   const r = await new AxeBuilder({ page })
     .include(".canvas-tour-layer")
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
