@@ -144,11 +144,14 @@ export function CanvasList() {
   }
   function remove(c: CanvasSummary) {
     const at = items.findIndex((x) => x.id === c.id);
+    // (The question also closes on 取消: then 删除 keeps the keyboard.)
+    let deleted = false;
     actions.confirm(
       t("canvas.deleteTitle", { name: c.name }),
       t("canvas.deleteBody"),
       async () => {
         await call("DeleteCanvas", c.id);
+        deleted = true;
         setGone({ canvas: c, at, leaving: false });
       },
       true,
@@ -156,6 +159,7 @@ export function CanvasList() {
       undefined,
       undefined,
       () => {
+        if (!deleted) return;
         handOn(c.id);
         setGone((g) => g && { ...g, leaving: true });
       },
