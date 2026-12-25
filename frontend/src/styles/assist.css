@@ -226,7 +226,9 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  /* Above the stage's drawings (.assist-host, 45): it goes off and uncovers
+     the frame, which is not drawn across it. */
+  z-index: 46;
   pointer-events: none;
   translate: 100%;
   transition-duration: var(--motion-base);
