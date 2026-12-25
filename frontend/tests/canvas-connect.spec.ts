@@ -794,6 +794,9 @@ test("no link drag during the 新手指引 or under the save conflict window", a
 
   // Changed elsewhere, and found out while a line is out.
   await reset();
+  // The walk started above is still on: its first step takes the keyboard a
+  // moment after the canvas opens, and would take it from the card pressed here.
+  await expect(page.locator('[data-onboarding="add-script"]')).toBeFocused();
   const other = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", other);
   await card("i2").click();
