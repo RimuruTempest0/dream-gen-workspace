@@ -29,14 +29,22 @@
    minimap go to the top, and the toolbar has the whole bottom. */
 .canvas-work.is-assist-tight .canvas-zoom {
   top: 12px;
-  /* 14 px from the panel: the collaboration frame runs 6 to 8 px from it. */
+  /* 14 px from the panel and from the stage's left edge: the collaboration
+     frame runs 6 to 8 px from each. */
   right: 354px;
   bottom: auto;
-  max-width: calc(100% - 358px);
+  max-width: calc(100% - 368px);
+  gap: 1px;
 }
 .canvas-work.is-assist-tight .canvas-zoom .ant-btn {
   min-width: 30px;
   padding-inline: 4px;
+}
+.canvas-work.is-assist-tight .canvas-zoom .ant-btn.ant-btn-icon-only {
+  width: 30px;
+}
+.canvas-work.is-assist-tight .canvas-zoom-sep {
+  margin-inline: 2px;
 }
 .canvas-work.is-assist-tight .canvas-minimap {
   top: 60px;

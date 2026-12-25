@@ -1258,13 +1258,26 @@ test("the frame says the state; hiding the panel keeps it, 结束协作 takes it
     const edge = (await frame().boundingBox())!;
     expect(Math.round(edge.x + edge.width)).toBe(Math.round(over.x - 6));
     await motionSettled(page);
-    // The zoom controls and the map stand clear of the line (2 px wide).
+    // The zoom controls and the map stand clear of the line (2 px wide), on
+    // both sides.
     for (const what of [".canvas-zoom", ".canvas-minimap"]) {
       const b = (await page.locator(what).boundingBox())!;
       expect(edge.x + edge.width - 2 - (b.x + b.width), what).toBeGreaterThan(
         4,
       );
+      expect(b.x - (edge.x + 2), what).toBeGreaterThan(4);
     }
+    // And none of the controls is cut for it.
+    expect(
+      await page
+        .locator(".canvas-zoom")
+        .evaluate(
+          (el) =>
+            [el, ...el.querySelectorAll("button")].filter(
+              (x) => x.scrollWidth > x.clientWidth,
+            ).length,
+        ),
+    ).toBe(0);
     await shot("dark-frame-800-over");
     await button(HIDE).click();
     await motionSettled(page);
