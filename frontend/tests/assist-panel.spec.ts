@@ -1193,6 +1193,91 @@ test("the switch stands at the header's right end, in one row in five languages"
   }
 });
 
+/** Every save is refused until it is allowed again. */
+const failSaves = (fail: boolean) =>
+  page.evaluate((fail) => {
+    const app = window.go!.main!.App as unknown as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+    const w = window as unknown as { __save?: (typeof app)[string] };
+    w.__save ??= app.SaveCanvas;
+    const real = w.__save;
+    app.SaveCanvas = fail
+      ? async () => {
+          throw new Error("磁盘已满");
+        }
+      : real;
+  }, fail);
+
+test("a failed save keeps 立即重试 whole beside the switch, in one row", async () => {
+  await consent();
+  const name = (await go<{ name: string }>("GetCanvas", canvasID)).name;
+  const status = page.locator(".canvas-status");
+  const retry = status.getByRole("button");
+  try {
+    const long = "一个名字很长很长的画布，用来看标题栏怎么让位".repeat(2);
+    await go("RenameCanvas", canvasID, long);
+    for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+      await go("SetInterfaceLanguage", lang);
+      // The narrow header, and the wide one at its narrowest.
+      for (const [width, height] of [
+        [800, 600],
+        [1224, 800],
+        [1240, 800],
+      ]) {
+        const what = `${lang} ${width} save failed`;
+        await resize(width, height);
+        await open({ panel: false });
+        await failSaves(true);
+        // Zooming is a change to save.
+        const stage = (await page.locator(".canvas-stage").boundingBox())!;
+        await page.mouse.move(stage.x + 40, stage.y + 40);
+        await page.mouse.wheel(0, 40);
+        await expect(retry, what).toBeVisible({ timeout: 8000 });
+        await set({ phase: "asking", busy: true });
+        await expect(toggle().locator(".canvas-assist-dot")).toBeVisible();
+        await headerHolds(what);
+        await expect
+          .poll(
+            () =>
+              page.locator(".canvas-bar").evaluate((bar) => {
+                const status = bar.querySelector(".canvas-status")!;
+                const box = status.getBoundingClientRect();
+                const button = status.querySelector("button")!;
+                const r = button.getBoundingClientRect();
+                const words = status.querySelector(
+                  ":scope > span:not(.anticon)",
+                )!;
+                return {
+                  inTheStatus:
+                    r.left >= box.left - 0.5 && r.right <= box.right + 0.5,
+                  whole: button.scrollWidth <= button.clientWidth + 1,
+                  // The words give way, but something of them is left.
+                  said: words.clientWidth >= 24,
+                };
+              }),
+            { message: what },
+          )
+          .toEqual({ inTheStatus: true, whole: true, said: true });
+        if (width === 800 && (lang === "en" || lang === "ko")) {
+          await page.mouse.move(400, 70);
+          await motionSettled(page);
+          await shot(`header-${lang}-800-failed`);
+        }
+        await failSaves(false);
+        await retry.click();
+        await expect(status).toHaveClass(/is-saved/);
+      }
+    }
+  } finally {
+    await failSaves(false);
+    await go("RenameCanvas", canvasID, name);
+    await go("SetInterfaceLanguage", "zh-CN");
+    await resize(1440, 860);
+  }
+});
+
 test("light and dark, with no accessibility violations", async () => {
   await consent();
   try {

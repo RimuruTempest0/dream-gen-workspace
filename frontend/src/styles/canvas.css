@@ -115,9 +115,10 @@
   height: 100vh;
   min-height: 420px;
 }
+/* One row in every language and state: the title and the status words give way
+   (with an ellipsis), the buttons never. */
 .canvas-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
@@ -137,6 +138,12 @@
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+.canvas-bar-left {
+  flex: 1 1 auto;
+}
+.canvas-bar-left > .ant-btn {
+  flex: none;
+}
 /* 添加图片 ▾: the arrow stays after the words, or after the icon when narrow. */
 .canvas-bar .canvas-add-caret {
   margin-inline-start: 6px;
@@ -146,6 +153,8 @@
   margin-inline-start: 4px;
 }
 .canvas-title {
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 34vw;
   overflow: hidden;
   font: 400 18px/1.4 var(--serif);
@@ -164,9 +173,20 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
+}
+/* The words (not the icon, not 立即重试) are what is cut when there is no room. */
+.canvas-status > span:not(.anticon) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-status > .anticon,
+.canvas-status .ant-btn {
+  flex: none;
 }
 .canvas-status.is-failed {
   color: var(--danger);
@@ -1072,12 +1092,8 @@
   font-size: 13px;
 }
 .canvas-bar.is-narrow {
-  flex-wrap: nowrap;
   gap: 8px;
   padding-inline: 10px;
-}
-.canvas-bar.is-narrow .canvas-bar-left {
-  flex: 1 1 auto;
 }
 .canvas-bar.is-narrow .canvas-bar-actions {
   flex: 0 0 auto;
@@ -1085,14 +1101,7 @@
   gap: 4px;
 }
 .canvas-bar.is-narrow .canvas-title {
-  flex: 0 1 auto;
-  min-width: 0;
   max-width: 22vw;
-}
-.canvas-bar.is-narrow .canvas-status {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ---- 文字稿 and 镜头 cards (0.9.1) ----
