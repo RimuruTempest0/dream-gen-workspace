@@ -14,7 +14,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { panTo } from "./pan-to";
+import { panClear, panTo } from "./pan-to";
 import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
@@ -457,6 +457,9 @@ test("a music file is taken in and its volume is set; it can be taken away again
 
 test("a film shows its progress and can be canceled; nothing is left of it", async () => {
   await go("SetQAFilmDelay", 20000);
+  // (The card was brought just into view at the right edge: its last row is
+  // under the minimap.)
+  await panClear(makeButton(), filmCard());
   await makeButton().click();
   const bar = filmCard().getByRole("progressbar", { name: "拼成片进度" });
   await expect(bar).toBeVisible();
@@ -505,6 +508,7 @@ test("a film shows its progress and can be canceled; nothing is left of it", asy
 
 test("a film is made, played, and a second one can be chosen between", async () => {
   await go("SetQAFilmDelay", 0);
+  await panClear(makeButton(), filmCard());
   await makeButton().click();
   const play = filmCard().locator(".doc-film-play");
   await expect(play).toBeVisible({ timeout: 60000 });
@@ -545,6 +549,7 @@ test("a film is made, played, and a second one can be chosen between", async () 
   await expect(filmCard()).toHaveCount(1);
   await video.evaluate((v: HTMLVideoElement) => v.pause());
   // A second film (the first stays): two chips, the newest is shown.
+  await panClear(makeButton("重拼"), filmCard());
   await makeButton("重拼").click();
   await expect(filmCard().locator(".doc-clip-chip")).toHaveCount(2, {
     timeout: 60000,
