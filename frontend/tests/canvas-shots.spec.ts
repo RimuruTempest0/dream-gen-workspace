@@ -91,7 +91,9 @@ async function openEditor() {
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
 async function shot(name: string) {
-  await page.screenshot({ path: path.join(docs, name) });
+  await page.screenshot({
+    path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
+  });
 }
 
 test.beforeAll(async () => {

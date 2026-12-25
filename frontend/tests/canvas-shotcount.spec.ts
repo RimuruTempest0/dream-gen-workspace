@@ -17,6 +17,7 @@ import {
 import { openAdjust, openStep } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
+import { motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -483,6 +484,8 @@ test("the model gives the number on the second try: the first reply is not kept,
 // A tooltip fading in or out under the pointer has colours between the two;
 // the accessibility check is run when none is showing.
 async function noTooltip() {
+  // And nothing on a card is still fading in.
+  await motionSettled(page);
   await page.mouse.move(2, 2);
   await expect(
     page.locator(".ant-tooltip:not(.ant-tooltip-hidden)"),

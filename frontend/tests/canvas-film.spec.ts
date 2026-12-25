@@ -81,7 +81,9 @@ async function openEditor() {
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
 async function shot(name: string) {
-  await page.screenshot({ path: path.join(docs, name) });
+  await page.screenshot({
+    path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
+  });
 }
 /** The canvas as it looks with the film card at the top left. */
 async function showFilmCard() {
@@ -464,6 +466,18 @@ test("a film shows its progress and can be canceled; nothing is left of it", asy
     })
     .toBeGreaterThan(0);
   await expect(filmCard()).toContainText("%");
+  // The bar is as long as the number says (scaled, not sized: 0.9.19).
+  await expect
+    .poll(() =>
+      bar.evaluate((el) => {
+        const fill = el.firstElementChild!.getBoundingClientRect().width;
+        return Math.abs(
+          (fill / el.getBoundingClientRect().width) * 100 -
+            Number(el.getAttribute("aria-valuenow")),
+        );
+      }),
+    )
+    .toBeLessThanOrEqual(1);
   // While it is made, it cannot be asked for again, and the card cannot be deleted.
   await expect(makeButton()).toBeDisabled();
   await filmCard().locator(".doc-head").click();
