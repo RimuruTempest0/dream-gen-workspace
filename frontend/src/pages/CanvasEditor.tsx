@@ -2215,6 +2215,9 @@ function Editor({
     opening.current = true;
     await saverRef.current.flush();
     retrySent.current = undefined;
+    // One window: a 重试 pressed while another still waited for the save takes
+    // it, and the other one's wait ends here.
+    retryClosed.current?.();
     const closed = new Promise<void>((done) => (retryClosed.current = done));
     setGenDialog({ selected: g.references ?? [], again: g });
     await closed;
@@ -3932,10 +3935,16 @@ function Editor({
     !asking
       ? selectedCards[0]
       : null;
+  // In the smallest layout the banners stand at the foot of the stage, and move
+  // to the top (the map stepping aside) for a composer that stands there. While
+  // a press that changes the selection is down they stay where they were, so
+  // they move once at most, at the release.
+  const [composerFoot, setComposerFoot] = useState(false);
+  const composingWas = useRef(false);
+  if (!selecting) composingWas.current = !!composerCard && composerFoot;
+  const composing = composingWas.current;
   // Where the banners end while they stand at the top of the stage, for what
-  // stands under them there (the assistant's note). They move up for a composer
-  // in the smallest layout.
-  const composing = !!composerCard;
+  // stands under them there (the assistant's note).
   const banners = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = banners.current;
@@ -4511,6 +4520,7 @@ function Editor({
                 onSend={() => genCards.press(composerCard.id)}
                 onLeave={() => focusCard(composerCard.id)}
                 say={(words) => sayAgain(words)}
+                onFoot={setComposerFoot}
               />
             ) : null}
           </ComposerPresence>

@@ -1384,8 +1384,9 @@
   top: auto;
   bottom: 84px;
 }
-/* A composer stands just there: under the zoom controls instead. The map is
-   there too and there is no room beside it: it steps aside for the reason. */
+/* A composer stands just there (.is-composing: it is at the foot of the stage):
+   under the zoom controls instead. The map is there too and there is no room
+   beside it: it steps aside for the reason. */
 .canvas-work.is-assist-tight.is-composing .canvas-banners {
   top: 60px;
   bottom: auto;

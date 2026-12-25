@@ -505,6 +505,117 @@ test("what went wrong lies over the stage and moves nothing", async () => {
   await expect(banner).toHaveCount(0);
 });
 
+test("at 800 wide the reason takes the end of the stage the composer leaves free, and holds under a press", async () => {
+  // Two generation cards side by side, small enough to be pressed at 800.
+  const id = (await go<{ id: string }>("CreateCanvas", "窄窗口")).id;
+  await go("SaveCanvas", {
+    ...(await go<Record<string, unknown>>("GetCanvas", id)),
+    viewport: { x: 10, y: 150, k: 0.34 },
+    cards: ["a", "b"].map((name, i) => ({
+      id: `${name}-${id.slice(0, 8)}`,
+      kind: "imagegen",
+      x: i * 360,
+      y: 0,
+      w: 320,
+      h: 300,
+      prompt: "海边的清晨",
+    })),
+  });
+  const screen = await browser.contexts()[0].newCDPSession(page);
+  try {
+    await screen.send("Emulation.setDeviceMetricsOverride", {
+      width: 800,
+      height: 600,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await open(id);
+    await page.locator("[data-assist-toggle]").click();
+    await expect(page.locator(".assist-panel")).toBeVisible();
+    await motionSettled(page);
+    await slow("SaveCanvas", 0, "磁盘已满，写不进去");
+    // (The panel lies over the right of the stage here: a pan on the left, by
+    // steps small enough to pan and not to zoom.)
+    const ground = (await stage().boundingBox())!;
+    await page.mouse.move(ground.x + 20, ground.y + 300);
+    await page.mouse.wheel(0, 30);
+    const banner = page.locator(".canvas-banner");
+    await expect(banner).toBeVisible({ timeout: 8000 });
+    const card = (name: string) =>
+      page.locator(`[data-card="${name}-${id.slice(0, 8)}"]`);
+    const composer = page.locator("[data-composer]");
+    const at = async (l: ReturnType<Page["locator"]>) =>
+      (await l.boundingBox())!;
+    const top = async () => (await at(stage())).y;
+
+    // The composer under its card: the reason is at the top.
+    await card("a").click({ position: { x: 20, y: 8 } });
+    await expect(composer).toHaveCSS("opacity", "1");
+    await page.mouse.move(2, 2);
+    await motionSettled(page);
+    expect((await at(banner)).y - (await top())).toBeLessThan(100);
+    // A press on the other card, held: the reason does not move for it, nor
+    // at the release, where the composer stands under the other card.
+    await record(
+      `Math.round(document.querySelector(".canvas-banner")?.getBoundingClientRect().top ?? -1)`,
+    );
+    const b = await at(card("b"));
+    await page.mouse.move(b.x + 20, b.y + 8);
+    await page.mouse.down();
+    await expect(card("b")).toHaveClass(/is-selected/);
+    await expect(composer).toHaveCount(0);
+    await expect(page.locator(".canvas-minimap")).toBeHidden();
+    await page.mouse.up();
+    await expect(composer).toHaveAttribute("data-composer", /^b-/);
+    await expect(composer).toHaveCSS("opacity", "1");
+    await motionSettled(page);
+    expect((await recorded()).map((s) => s.value)).toHaveLength(1);
+
+    // The card low on the stage, its composer above it: the reason is back at
+    // the foot, clear of it, and the map with it.
+    const was = await at(card("b"));
+    // (Above the cards: lower, the composer is over the stage.)
+    await page.mouse.move(ground.x + 20, ground.y + 100);
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -25);
+    await expect
+      .poll(async () => Math.round((await at(card("b"))).y - was.y))
+      .toBe(200);
+    await expect(composer).toHaveCSS("opacity", "1");
+    await page.mouse.move(2, 2);
+    await motionSettled(page);
+    const high = await at(composer);
+    expect(high.y + high.height).toBeLessThan((await at(card("b"))).y);
+    const low = await at(banner);
+    for (const other of [
+      ".canvas-composer",
+      ".canvas-zoom",
+      ".canvas-toolbar",
+      ".assist-panel",
+    ]) {
+      const o = await at(page.locator(other));
+      const apart =
+        low.x + low.width <= o.x ||
+        o.x + o.width <= low.x ||
+        low.y + low.height <= o.y ||
+        o.y + o.height <= low.y;
+      expect(apart, other).toBe(true);
+    }
+    await expect(page.locator(".canvas-minimap")).toBeVisible();
+    await shot("banner-800-composer-above");
+    await slow("SaveCanvas", 0);
+    await status().getByRole("button", { name: "立即重试" }).click();
+    await saved();
+    await page.locator("[data-assist-toggle]").click();
+    await expect(page.locator(".assist-panel")).toHaveCount(0);
+  } finally {
+    await slow("SaveCanvas", 0);
+    await screen.send("Emulation.clearDeviceMetricsOverride");
+    await screen.detach();
+    await list();
+    await go("DeleteCanvas", id);
+  }
+});
+
 test("while saves fail, the reason and the status hold still through every retry", async () => {
   await open();
   await slow("SaveCanvas", 0, "磁盘已满");
