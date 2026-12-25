@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -521,6 +522,20 @@ func TestAssistStepFailuresAreSaidPlainlyAndNotSentAgain(t *testing.T) {
 		"nothing": {func(_ int, w http.ResponseWriter, _ *http.Request) {
 			sseEvents(w, `{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`, `{"type":"message_stop"}`)
 		}, "没有给出任何内容", "error", 200},
+		// A connection that broke before the first event is cut, not a wrong address.
+		"cut at once": {func(_ int, w http.ResponseWriter, _ *http.Request) { sseEvents(w) }, "中途断了", "dropped", 200},
+		// Something that is not the Messages API answers 200: trying again never helps.
+		"a web page": {func(_ int, w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			io.WriteString(w, "<!DOCTYPE html><html><body>SECRET-ECHO</body></html>")
+		}, "不是语言模型的回答", "error", 200},
+		"another format": {func(_ int, w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"id":"x","object":"chat.completion","choices":[{"message":{"role":"assistant","content":"SECRET-ECHO"}}]}`)
+		}, "不是语言模型的回答", "error", 200},
+		"another stream": {func(_ int, w http.ResponseWriter, _ *http.Request) {
+			sseEvents(w, `{"id":"x","object":"chat.completion.chunk","choices":[{"delta":{"content":"SECRET-ECHO"}}]}`, `[DONE]`)
+		}, "不是语言模型的回答", "error", 200},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newAssistFake(t, c.answer)
@@ -1001,6 +1016,58 @@ func TestNetFailuresAreNamedWithoutTheAddress(t *testing.T) {
 		if strings.Contains(text, "example") || strings.Contains(text, "assist.net") || text == "" {
 			t.Error(name, text)
 		}
+	}
+}
+
+// What a service writes in its error may quote an address, in a hosted edition
+// the provider's: the person is told what it says without it.
+func TestAssistHidesAnAddressTheServiceQuotes(t *testing.T) {
+	const quoted = `Post \"https://upstream.provider.example.com/v1/messages\": bad`
+	var mode atomic.Int32
+	fake := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		if mode.Load() == 1 && r.URL.Path != "/v1/tools/tts" {
+			sseEvents(w, `{"type":"error","error":{"message":"`+quoted+`"}}`)
+			return
+		}
+		status := 400
+		if r.URL.Path == "/v1/tools/tts" {
+			status = 418
+		}
+		w.WriteHeader(status)
+		io.WriteString(w, `{"error":{"message":"`+quoted+`"}}`)
+	})
+	s, _, canvas := assistService(t, fake.URL)
+	check := func(where string, e error) {
+		t.Helper()
+		if e == nil || !strings.Contains(e.Error(), "bad") || strings.Contains(e.Error(), "upstream.provider") || strings.Contains(e.Error(), "https://") {
+			t.Error(where, e)
+		}
+	}
+	_, e := s.AssistStep(stepInput(canvas, "hi"))
+	check("refused", e)
+	mode.Store(1)
+	_, e = s.AssistStep(stepInput(canvas, "hi"))
+	check("error event", e)
+	_, e = s.AssistSpeak(NewID(), "你好", "")
+	check("reading", e)
+}
+
+// A page in place of sound: this service has no speech here, and nothing was
+// read, so nothing was charged.
+func TestAssistSpeechOnAWebPage(t *testing.T) {
+	fake := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<!DOCTYPE html><html><body>Relay</body></html>")
+	})
+	s, _, _ := assistService(t, fake.URL)
+	if _, e := s.AssistSpeak(NewID(), "你好", ""); e == nil || e.Error() != "这个语言模型服务没有朗读功能" {
+		t.Fatal(e)
+	}
+	if got := s.AssistSettings().Speech; got != "no" {
+		t.Fatal(got)
+	}
+	if _, e := s.AssistTranscribe(NewID(), base64.StdEncoding.EncodeToString(testWAV(16000, 1, 1600))); e == nil || e.Error() != "这个语言模型服务没有语音识别功能" {
+		t.Fatal(e)
 	}
 }
 

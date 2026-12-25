@@ -87,6 +87,7 @@ var (
 	errSpeechTooLong  = errors.New("speech: the recording is too long")
 	errSpeechTooLarge = errors.New("speech: the recording is too large")
 	errSpeechReply    = errors.New("speech: the reply is not usable")
+	errSpeechNotHere  = errors.New("speech: a web page answered")
 )
 
 // speechError is the error of speechSynthesize and speechRecognize (errors.As).
@@ -109,7 +110,7 @@ func (e *speechError) Error() string {
 	switch {
 	case e.cause == nil:
 		return "speech: " + stage
-	case errors.Is(e.cause, errSpeechInput) || errors.Is(e.cause, errSpeechAudio) || errors.Is(e.cause, errSpeechTooLong) || errors.Is(e.cause, errSpeechTooLarge) || errors.Is(e.cause, errSpeechReply):
+	case errors.Is(e.cause, errSpeechInput) || errors.Is(e.cause, errSpeechAudio) || errors.Is(e.cause, errSpeechTooLong) || errors.Is(e.cause, errSpeechTooLarge) || errors.Is(e.cause, errSpeechReply) || errors.Is(e.cause, errSpeechNotHere):
 		return "speech: " + stage + ": " + e.cause.Error()
 	}
 	// A network error's own words hold the service's address.
@@ -121,7 +122,7 @@ func (e *speechError) Unwrap() error { return e.cause }
 // speechMissing reports that the service has no speech at this address.
 func speechMissing(e error) bool {
 	var se *speechError
-	return errors.As(e, &se) && se.Stage == speechRefused && (se.Status == 404 || se.Status == 405)
+	return errors.As(e, &se) && se.Stage == speechRefused && (se.Status == 404 || se.Status == 405 || errors.Is(se.cause, errSpeechNotHere))
 }
 
 // speechOrigin is the scheme and host of a connection's address: the speech
@@ -257,6 +258,11 @@ func speechPost(ctx context.Context, client *http.Client, c Connection, key, pat
 	if resp.StatusCode != 200 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
 		return nil, &speechError{Stage: speechRefused, Status: resp.StatusCode, Detail: speechDetail(raw, key, i18n.FromContext(ctx))}
+	}
+	// A web page where the sound or the words belong: no speech at this address,
+	// so nothing was read and nothing is billed.
+	if strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+		return nil, &speechError{Stage: speechRefused, Status: resp.StatusCode, cause: errSpeechNotHere}
 	}
 	out, e := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if e != nil {
@@ -419,7 +425,7 @@ func (s *Service) speechFailText(kind string, e error) string {
 		return s.msg("speech.err.cut.asr")
 	}
 	switch {
-	case se.Status == 404 || se.Status == 405:
+	case speechMissing(e):
 		if kind == speechTTS {
 			return s.msg("speech.err.missing.tts")
 		}
@@ -436,7 +442,7 @@ func (s *Service) speechFailText(kind string, e error) string {
 	case se.Status == 408 || se.Status >= 500:
 		return s.msg("speech.err.later", "status", se.Status)
 	}
-	return s.msg("speech.err.refused", "status", se.Status, "error", se.Detail)
+	return s.msg("speech.err.refused", "status", se.Status, "error", s.providerWords(se.Detail))
 }
 
 // speechDone records one speech request for the model monitor and remembers
