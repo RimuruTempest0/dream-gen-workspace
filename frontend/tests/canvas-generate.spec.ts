@@ -313,7 +313,7 @@ test("the selected image cards go along and can be taken out; places are kept an
   // A waiting place is quiet: the card's own sign breathing, a thin edge.
   await expect(slots().first().locator("svg")).toHaveCSS(
     "animation-name",
-    "working-breath",
+    "canvas-waiting",
   );
   if (process.env.CANVAS_SHOTS)
     await page.screenshot({
@@ -457,6 +457,10 @@ test("a request that failed keeps its places and says why; 重试 draws again wi
   // confirmation of the cost; cancelling leaves the failed places as they are.
   await retryButton().click();
   await expect(dialog()).toBeVisible();
+  // Busy until the window is closed, the other button waiting with it.
+  const buttons = failedPlace().locator(".ant-btn");
+  await expect(buttons.nth(0)).toHaveClass(/ant-btn-loading/);
+  await expect(buttons.nth(1)).toHaveAttribute("aria-disabled", "true");
   await expect(dialog().getByLabel("画面描述")).toHaveValue("会失败的画面");
   await expect(dialog().getByLabel("张数")).toHaveValue("2");
   await expect(dialog().locator(".ant-select-selection-item")).toHaveText(
@@ -465,11 +469,17 @@ test("a request that failed keeps its places and says why; 重试 draws again wi
   await dialog().getByRole("button", { name: "取消" }).click();
   await expect(dialog()).toBeHidden();
   await expect(problem()).toHaveCount(2);
+  await expect(buttons.nth(0)).not.toHaveClass(/ant-btn-loading/);
+  await expect(buttons.nth(1)).not.toHaveAttribute("aria-disabled", "true");
   // Now the service works: asking again draws into the same places.
   fail = "";
   imageRequests.length = 0;
-  await retryButton().click();
+  await retryButton().focus();
+  await page.keyboard.press("Enter");
   await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  // The button the keyboard was on goes with the failed places: the canvas
+  // takes the keyboard.
+  await expect(page.locator(".canvas-stage")).toBeFocused();
   await expect(slots()).toHaveCount(0, { timeout: 30000 });
   await expect(imageCards()).toHaveCount(4);
   expect(imageRequests.map((r) => r.prompt)).toEqual([

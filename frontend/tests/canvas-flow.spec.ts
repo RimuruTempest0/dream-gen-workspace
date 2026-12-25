@@ -92,6 +92,7 @@ const recorded = () =>
 
 const stage = () => page.locator(".canvas-stage");
 const status = () => page.locator(".canvas-status");
+const said = () => page.locator(".canvas-status-text");
 const saved = () =>
   expect(status()).toHaveText("已保存", {
     timeout: 8000,
@@ -462,6 +463,33 @@ test("what went wrong lies over the stage and moves nothing", async () => {
       expect(apart, other).toBe(true);
     }
     await shot("banner-800-panel");
+    // A composer is out: it stands where the banner did, which goes to the top.
+    await page
+      .locator(".canvas-toolbar")
+      .getByRole("button", { name: "图片生成" })
+      .click();
+    await expect(page.locator(".canvas-composer")).toBeVisible();
+    await motionSettled(page);
+    const up = await at(".canvas-banner");
+    for (const other of [
+      ".canvas-composer",
+      ".canvas-zoom",
+      ".canvas-minimap",
+      ".canvas-toolbar",
+      ".assist-panel",
+    ]) {
+      if (!(await page.locator(other).isVisible())) continue;
+      const o = await at(other);
+      const apart =
+        up.x + up.width <= o.x ||
+        o.x + o.width <= up.x ||
+        up.y + up.height <= o.y ||
+        o.y + o.height <= up.y;
+      expect(apart, other).toBe(true);
+    }
+    // The map has stepped aside for the reason.
+    await expect(page.locator(".canvas-minimap")).toBeHidden();
+    await shot("banner-800-composer");
     await page.locator("[data-assist-toggle]").click();
     await expect(page.locator(".assist-panel")).toHaveCount(0);
   } finally {
@@ -517,7 +545,7 @@ test("while saves fail, the reason and the status hold still through every retry
   // One that takes long is said in the header; the reason stays.
   await slow("SaveCanvas", 1500, "磁盘已满");
   await pan();
-  await expect(status()).toHaveText("正在保存…");
+  await expect(said()).toHaveText("正在保存…");
   await expect(same).toBeVisible();
   await expect(status()).toContainText("保存失败");
   await expect(same).toBeVisible();
@@ -525,7 +553,7 @@ test("while saves fail, the reason and the status hold still through every retry
   await slow("SaveCanvas", 1500);
   await status().getByRole("button", { name: "立即重试" }).click();
   await expect(banner).toHaveCount(0, { timeout: 1000 });
-  await expect(status()).toHaveText("正在保存…");
+  await expect(said()).toHaveText("正在保存…");
   await saved();
   await slow("SaveCanvas", 0);
 });
@@ -535,7 +563,8 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   const words = () => page.locator(".canvas-status-text");
   const left = async () => (await words().boundingBox())!.x;
   const at = await left();
-  const texts = `document.querySelector(".canvas-status")?.textContent ?? ""`;
+  // (The words alone: 立即重试 stays beside them while its save runs.)
+  const texts = `document.querySelector(".canvas-status-text")?.textContent ?? ""`;
   await record(texts);
   await pan();
   await expect(status()).toContainText("有改动");
@@ -563,10 +592,33 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   await record(texts);
   const from = await page.evaluate(() => performance.now());
   await status().getByRole("button", { name: "立即重试" }).click();
-  await expect(status()).toHaveText("正在保存…");
+  await expect(said()).toHaveText("正在保存…");
   const answered = (await recorded()).find((s) => s.value === "正在保存…")!;
   expect(answered.at - from).toBeLessThan(350);
   await saved();
+  await slow("SaveCanvas", 0);
+});
+
+test("立即重试 keeps the keyboard while its save runs, then gives it to the canvas", async () => {
+  await open();
+  await slow("SaveCanvas", 0, "磁盘已满");
+  await pan();
+  const retry = status().getByRole("button", { name: "立即重试" });
+  await expect(retry).toBeVisible({ timeout: 8000 });
+  await slow("SaveCanvas", 1500);
+  await retry.evaluate((el) => el.setAttribute("data-first", ""));
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  // The same button, busy, under the same name.
+  await expect(retry).toHaveAttribute("aria-disabled", "true");
+  await expect(retry).toHaveAttribute("data-first", "");
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAccessibleName("立即重试");
+  await expect(said()).toHaveText("正在保存…");
+  await shot("status-retrying");
+  await saved();
+  await expect(retry).toHaveCount(0);
+  await expect(stage()).toBeFocused();
   await slow("SaveCanvas", 0);
 });
 
@@ -676,4 +728,50 @@ test("the list in both appearances", async () => {
   }
   await go("SetAppearance", "dark");
   await reload();
+});
+
+test("after a canvas is deleted the keyboard is on the next one, the one before, or 新建画布", async () => {
+  await list();
+  const links = page.locator(".canvas-tile-link");
+  const names = () => page.locator(".canvas-tile-name").allTextContents();
+  const remove = async (name: string) => {
+    await page
+      .getByRole("button", { name: `删除 ${name}`, exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    const ok = page
+      .getByRole("dialog")
+      .getByRole("button", { name: "删除画布" });
+    await expect(ok).toBeVisible();
+    await ok.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".canvas-tile.is-leaving")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: `删除 ${name}`, exact: true }),
+    ).toHaveCount(0);
+  };
+  // Three with names of their own, and no others.
+  for (const c of await go<{ id: string }[]>("ListCanvases"))
+    await go("DeleteCanvas", c.id);
+  for (const n of ["丙", "乙", "甲"]) await withCards(n);
+  await reload();
+  await list();
+  await expect(links).toHaveCount(3);
+  const [one, two, three] = await names();
+  // 取消 leaves the keyboard where it was.
+  const del = page.getByRole("button", { name: `删除 ${two}`, exact: true });
+  await del.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(del).toBeFocused();
+  await remove(two);
+  await expect(links.filter({ hasText: three })).toBeFocused();
+  await remove(three);
+  await expect(links.filter({ hasText: one })).toBeFocused();
+  await remove(one);
+  // (The header's: the empty list has one of its own.)
+  await expect(
+    page.getByRole("button", { name: "新建画布" }).first(),
+  ).toBeFocused();
 });

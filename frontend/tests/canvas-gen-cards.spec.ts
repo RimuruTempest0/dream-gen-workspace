@@ -577,7 +577,16 @@ test("the composer's references: numbered, @, taken off, and added from the wind
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("画布上的卡片");
   await expect(dialog.locator("[data-pick-list=canvas] button")).toHaveCount(2);
-  await expect(dialog.locator("[data-pick-list=texts] button")).toBeDisabled();
+  const linked = dialog.locator("[data-pick-list=texts] button");
+  await expect(linked).toBeDisabled();
+  // As on a picture: no box to tick, the words dimmed, why at full strength.
+  await expect(linked.locator(".canvas-pick-box")).toHaveCSS(
+    "visibility",
+    "hidden",
+  );
+  await expect(linked).toHaveCSS("opacity", "1");
+  await expect(linked.locator("strong")).toHaveCSS("opacity", "0.55");
+  await expect(linked.locator("small")).toHaveCSS("opacity", "1");
   await shot("light-add-reference");
   await dialog.locator("[data-pick-list=canvas] button").nth(1).click();
   // Ticked, with the keyboard on it: its ring and the focus are both seen.
@@ -598,6 +607,28 @@ test("the composer's references: numbered, @, taken off, and added from the wind
   await expect(cross).toHaveCSS("opacity", "0");
   await refs.locator('[data-ref="picture"]').nth(1).hover();
   await expect(cross).toHaveCSS("opacity", "1");
+  // With reduced motion the press gives no movement, and the ring that says
+  // where still takes its time: it is colour alone.
+  try {
+    for (const [reducedMotion, scale] of [
+      ["no-preference", "0.9"],
+      ["reduce", "none"],
+    ] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await cross.hover();
+      await page.mouse.down();
+      await expect(cross.locator(".anticon")).toHaveCSS("scale", scale);
+      // (Let go elsewhere: nothing is taken off.)
+      await page.mouse.move(2, 2);
+      await page.mouse.up();
+      await expect(refs.locator(".canvas-ref.is-new")).toHaveCSS(
+        "animation-duration",
+        "0.9s",
+      );
+    }
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
 
   await prompt().click();
   await page.keyboard.type("猫跑向 @");
@@ -729,6 +760,67 @@ test("a press that moves nothing keeps the composer; a drag puts it out of sight
   await expect(composer()).toHaveClass(/is-out-of-sight/);
   await page.mouse.up();
   await expect(composer()).not.toHaveClass(/is-out-of-sight/);
+});
+
+test("a press that selects a card shows nothing beside it until it is let go", async () => {
+  await reset({
+    cards: [
+      gen("a", "imagegen", 0, 0, { prompt: "海边" }),
+      gen("b", "imagegen", 420, 0, { prompt: "山" }),
+    ],
+  });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // The strongest the composer or the bar is drawn, in any frame from now on.
+  const watch = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __seen: number; __frame: number };
+      cancelAnimationFrame(w.__frame);
+      w.__seen = 0;
+      const look = () => {
+        for (const el of document.querySelectorAll(
+          ".canvas-composer:not(.is-leaving), .canvas-selection-bar",
+        )) {
+          const s = getComputedStyle(el);
+          if (s.visibility !== "hidden")
+            w.__seen = Math.max(w.__seen, Number(s.opacity));
+        }
+        w.__frame = requestAnimationFrame(look);
+      };
+      look();
+    });
+  const seen = () =>
+    page.evaluate(() => (window as unknown as { __seen: number }).__seen);
+  const title = async (id: string) => {
+    const b = (await card(id).boundingBox())!;
+    return { x: b.x + 60, y: b.y + 12 };
+  };
+  try {
+    // Pressed and dragged at once.
+    let at = await title("a");
+    await watch();
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 30, at.y + 30, { steps: 3 });
+    await page.waitForTimeout(300);
+    expect(await seen()).toBe(0);
+    await page.mouse.up();
+    await expect(composer()).toBeVisible();
+    await expect(bar()).toBeVisible();
+    // Held a while before it moves, on the other card.
+    at = await title("b");
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await expect(composer()).toHaveCount(0);
+    await watch();
+    await page.waitForTimeout(400);
+    await page.mouse.move(at.x + 30, at.y + 30, { steps: 3 });
+    expect(await seen()).toBe(0);
+    await page.mouse.up();
+    await expect(composer()).toBeVisible();
+    await expect.poll(seen).toBeGreaterThan(0);
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
 });
 
 test("the price is that of the options shown; a dimmed send button says why", async () => {

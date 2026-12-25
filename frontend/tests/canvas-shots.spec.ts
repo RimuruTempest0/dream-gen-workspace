@@ -1079,6 +1079,48 @@ test("one image of two failing is said on the shot, and drawing again clears it"
   expect(card.missed).toBeUndefined();
 });
 
+test("candidates that arrive while the card shows 片段 are simply there on 画面", async () => {
+  const third = shotCards().nth(2);
+  const views = third.locator(".doc-views .doc-view");
+  imageDelay = 2500;
+  await third.getByRole("button", { name: "出图", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  // The waiting row has the sign every waiting place breathes, not a spinner
+  // (still here: this spec has reduced motion).
+  const waiting = third.locator(".doc-thumb.is-waiting");
+  await expect(waiting).toContainText("生成中");
+  await expect(waiting.locator("svg")).toHaveCSS("animation-name", "none");
+  await expect(waiting.locator(".anticon-loading")).toHaveCount(0);
+  await views.nth(1).click();
+  // They come in behind it, and their pictures are read.
+  await expect(third.locator(".doc-thumbs img")).toHaveCount(2, {
+    timeout: 20000,
+  });
+  imageDelay = 0;
+  await expect(third.locator(".doc-thumbs")).toBeHidden();
+  await page.evaluate(() => {
+    const w = window as unknown as { __late: number };
+    w.__late = 0;
+    document.addEventListener(
+      "animationstart",
+      (e) => {
+        if ((e.target as Element).closest(".doc-thumbs")) w.__late++;
+      },
+      true,
+    );
+  });
+  await views.nth(0).click();
+  await expect(third.locator(".doc-thumbs img").first()).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(
+    await page.evaluate(() => (window as unknown as { __late: number }).__late),
+  ).toBe(0);
+  await expect(
+    third.locator("img.is-arrived, img.is-waited, .doc-thumbs .is-entering"),
+  ).toHaveCount(0);
+  await saved();
+});
+
 test("a split waits for images being made, and while it runs its shots cannot be drawn or edited", async () => {
   // The first shot in view again: reaching the fourth moved the view.
   const now = await stored();
