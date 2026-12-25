@@ -310,6 +310,26 @@ test("the selected image cards go along and can be taken out; places are kept an
     expect(r.size).toBe("1024x1792");
     expect(r.refs).toBe(1);
   }
+  // A waiting place is quiet: the card's own sign breathing, a thin edge.
+  await expect(slots().first().locator("svg")).toHaveCSS(
+    "animation-name",
+    "working-breath",
+  );
+  if (process.env.CANVAS_SHOTS)
+    await page.screenshot({
+      path: path.join(process.env.CANVAS_SHOTS, "gen-places-waiting.png"),
+    });
+  await page.evaluate(() => {
+    const w = window as unknown as { __arrivals: number };
+    w.__arrivals = 0;
+    document.addEventListener(
+      "animationstart",
+      (e) => {
+        if (e.animationName === "image-arrive") w.__arrivals++;
+      },
+      true,
+    );
+  });
   // Now the service answers.
   release();
 });
@@ -322,6 +342,14 @@ test("each picture that arrives becomes an image card in its place, and a work",
   expect(now.generations ?? []).toHaveLength(0);
   const made = now.cards.filter((c) => !["i1", "i2"].includes(c.id));
   expect(made).toHaveLength(3);
+  // Each came up from the dark, once.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { __arrivals: number }).__arrivals,
+      ),
+    )
+    .toBe(3);
   // They stand where the places were kept (the same ones, in the order they arrived).
   const asked = (await stored()).cards;
   expect(asked.length).toBe(5);

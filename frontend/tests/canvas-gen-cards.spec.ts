@@ -13,6 +13,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -177,6 +178,41 @@ async function pick(id: string) {
   await expect(card(id)).toHaveClass(/is-selected/);
 }
 
+/** From now on, the name and element of every animation that starts is noted. */
+const listen = () =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__anims = [];
+    w.__glides = 0;
+    if (w.__genListening) return;
+    w.__genListening = true;
+    document.addEventListener(
+      "animationstart",
+      (e) =>
+        w.__anims.push(
+          `${e.animationName} ${(e.target as Element).getAttribute("class")}`,
+        ),
+      true,
+    );
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, ...args) {
+      if (this.classList.contains("canvas-composer")) w.__glides++;
+      return animate.apply(this, args);
+    };
+  });
+const animations = (name: string) =>
+  page.evaluate(
+    (name) =>
+      ((window as unknown as Record<string, any>).__anims as string[]).filter(
+        (a) => a.startsWith(`${name} `),
+      ),
+    name,
+  );
+const glides = () =>
+  page.evaluate(
+    () => (window as unknown as Record<string, any>).__glides as number,
+  );
+
 /**
  * Stands in for the three drivers' calls: the plan is fixed, each request sent
  * is noted with the canvas as the program held it then, and the answers are
@@ -297,6 +333,8 @@ test.beforeAll(async () => {
       [400, 300],
       [400, 300],
       [360, 360],
+      // 9:16, what a new canvas asks for.
+      [270, 480],
     ];
     for (let i = 0; i < sizes.length; i++) {
       const [w, h] = sizes[i];
@@ -541,9 +579,24 @@ test("the composer's references: numbered, @, taken off, and added from the wind
   await expect(dialog.locator("[data-pick-list=texts] button")).toBeDisabled();
   await shot("light-add-reference");
   await dialog.locator("[data-pick-list=canvas] button").nth(1).click();
+  // Ticked, with the keyboard on it: its ring and the focus are both seen.
+  const tile = dialog.locator("[data-pick-list=canvas] button").nth(1);
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(tile).toBeFocused();
+  await expect(tile).toHaveCSS("outline-style", "solid");
+  await expect(tile).not.toHaveCSS("box-shadow", "none");
+  await shot("light-add-picked");
   await dialog.locator("[data-pick-confirm]").click();
   await expect(refs.locator('[data-ref="picture"]')).toHaveCount(2);
   expect(await links()).toEqual(["i1>a:input", "s>a:input", "i2>a:input"]);
+  // The one just added is marked; the × stays out of sight until pointed at.
+  await expect(refs.locator(".canvas-ref.is-new")).toHaveCount(1);
+  const cross = composer().getByRole("button", { name: "去掉参考 2" });
+  await page.mouse.move(2, 2);
+  await expect(cross).toHaveCSS("opacity", "0");
+  await refs.locator('[data-ref="picture"]').nth(1).hover();
+  await expect(cross).toHaveCSS("opacity", "1");
 
   await prompt().click();
   await page.keyboard.type("猫跑向 @");
@@ -675,6 +728,234 @@ test("a press that moves nothing keeps the composer; a drag puts it out of sight
   await expect(composer()).toHaveClass(/is-out-of-sight/);
   await page.mouse.up();
   await expect(composer()).not.toHaveClass(/is-out-of-sight/);
+});
+
+test("the price is that of the options shown; a dimmed send button says why", async () => {
+  await reset({ cards: [gen("a", "imagegen", 200, 0, { prompt: "海边" })] });
+  await fakeDrivers();
+  await pick("a");
+  await expect(cost()).toHaveText("约 ¥0.32");
+  const hold = (on: boolean) =>
+    page.evaluate((on) => {
+      const w = (window as unknown as Record<string, any>).__qa;
+      w.hold = on;
+      if (!on) for (const go of w.holds.splice(0)) go();
+    }, on);
+  await hold(true);
+  // A picture's price does not depend on the words: it stays while they change.
+  await prompt().click();
+  await page.keyboard.type("的白猫");
+  await saved();
+  await expect.poll(async () => (await qa<unknown[]>("holds")).length).toBe(1);
+  await expect(cost()).toHaveText("约 ¥0.32");
+  // It depends on the number asked for: the price of one is not shown for two.
+  await composer().locator(".canvas-composer-count").click();
+  await page.getByTitle("2 张").click();
+  await expect(cost()).toHaveText("", { timeout: 1000 });
+  await hold(false);
+  await saved();
+  await expect(cost()).toHaveText("约 ¥0.32");
+  // The options have no box of their own; the keyboard's one gets its border.
+  const select = composer().locator(".canvas-composer-ratio");
+  const edge = select.locator(".ant-select-selector");
+  await expect(edge).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await select.hover();
+  await expect(edge).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await select.locator("input").focus();
+  await expect(edge).not.toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+  await page.mouse.move(2, 2);
+
+  // Nothing to send: the press says why, where the price was, on its own line.
+  await reset({ cards: [gen("a", "imagegen", 200, 0)] });
+  await pick("a");
+  await expect(send()).toHaveAttribute("aria-disabled", "true");
+  await expect(cost()).toHaveText("");
+  await send().click({ force: true });
+  await expect(cost()).toHaveText("先写下提示词，或连一张有内容的文字稿");
+  await expect(cost()).toHaveClass(/is-blocked/);
+  await expect(prompt()).toBeFocused();
+  const line = (await cost().boundingBox())!;
+  const button = (await send().boundingBox())!;
+  expect(line.y).toBeGreaterThanOrEqual(button.y + button.height - 1);
+  await motionSettled(composer());
+  await shot("light-composer-why");
+  // Gone with the reason.
+  await page.keyboard.type("猫");
+  await expect(cost()).not.toContainText("先写下提示词");
+});
+
+test("the composer comes and goes, never two, and stands beside a tall card", async () => {
+  await reset({
+    cards: [
+      gen("a", "imagegen", 0, 0, { prompt: "海边" }),
+      gen("b", "imagegen", 360, 0, { prompt: "山里" }),
+    ],
+  });
+  await listen();
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__most = 0;
+    w.__left = 0;
+    new MutationObserver(() => {
+      const all = document.querySelectorAll(".canvas-composer");
+      w.__most = Math.max(w.__most, all.length);
+      if (document.querySelector(".canvas-composer.is-leaving[inert]"))
+        w.__left++;
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    });
+  });
+  const seen = (key: string) =>
+    page.evaluate(
+      (key) => (window as unknown as Record<string, any>)[key] as number,
+      key,
+    );
+  await pick("a");
+  await expect.poll(() => animations("canvas-composer-in")).toHaveLength(1);
+  // To another card: one takes the other's place, nothing lingers.
+  await pick("b");
+  await expect(composer()).toHaveAttribute("data-composer", "b");
+  expect(await seen("__left")).toBe(0);
+  // To none: it fades where it was, out of reach, and then is gone.
+  const empty = await spot(30, 500);
+  await page.mouse.click(empty.x, empty.y);
+  await expect(composer()).toHaveCount(0);
+  expect(await seen("__left")).toBeGreaterThan(0);
+  expect(await seen("__most")).toBe(1);
+
+  // A finished 9:16 picture: nothing fits under or over it, so it stands
+  // beside it.
+  const room = (await stage().boundingBox())!;
+  await reset({
+    cards: [gen("a", "imagegen", 0, 0, { h: 605, candidates: [assets[5].id] })],
+    x: 80,
+  });
+  await pick("a");
+  await motionSettled(composer());
+  const c = (await card("a").boundingBox())!;
+  const box = (await composer().boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(c.x + c.width + 20);
+  expect(box.x + box.width).toBeLessThanOrEqual(room.x + room.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(room.y + room.height);
+  await shot("light-beside");
+});
+
+test("a picture made here arrives once, and the composer glides out of its way", async () => {
+  await reset({ cards: [gen("a", "imagegen", 80, 0, { prompt: "海边" })] });
+  await fakeDrivers();
+  await listen();
+  await pick("a");
+  await send().click();
+  await expect.poll(() => animations("canvas-window-in")).not.toHaveLength(0);
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(() => animations("canvas-window-out")).not.toHaveLength(0);
+  await expect.poll(async () => (await started()).length).toBe(1);
+  await expect(card("a").locator(".gen-empty.is-working")).toHaveClass(
+    /is-fresh/,
+  );
+  await expect(confirm()).toHaveCount(0);
+  const below = (await composer().boundingBox())!;
+  expect(await glides()).toBe(0);
+  await answer((await started())[0].requestID, {
+    state: "done",
+    results: [assets[5].id],
+  });
+  await expect.poll(() => animations("image-arrive")).toHaveLength(1);
+  // The card grew to the picture's shape; the composer went beside it.
+  await expect.poll(glides).toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await composer().boundingBox())!.x)
+    .toBeGreaterThan(below.x + 100);
+  await expect(card("a").locator("img")).not.toHaveClass(/is-arrived/);
+  await motionSettled(composer());
+  await shot("light-arrived");
+  // Drawn again (away and back, zoomed to the face and back): no replay.
+  await listen();
+  const empty = await spot(30, 500);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.wheel(4000, 0);
+  await expect(card("a")).toHaveCount(0);
+  await page.mouse.wheel(-4000, 0);
+  await expect(card("a").locator("img")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await animations("image-arrive")).toHaveLength(0);
+  expect(await glides()).toBe(0);
+  await expect(card("a").locator(".is-fresh")).toHaveCount(0);
+
+  // Put on the canvas: a ring shows where, once.
+  await pick("a");
+  await bar().getByRole("button", { name: "放到画布上" }).click();
+  await expect.poll(() => animations("mark-new")).toHaveLength(1);
+  await expect(page.locator(".canvas-image.is-landed")).toHaveCount(0);
+
+  // With reduced motion a new picture only fades in.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    await reset({ cards: [gen("a", "imagegen", 80, 0, { prompt: "海边" })] });
+    await fakeDrivers();
+    await pick("a");
+    await send().click();
+    await confirm().locator(".ant-btn-primary").click();
+    await expect.poll(async () => (await started()).length).toBe(1);
+    await listen();
+    await answer((await started())[0].requestID, {
+      state: "done",
+      results: [assets[2].id],
+    });
+    await expect.poll(() => animations("fade-in")).not.toHaveLength(0);
+    await expect(card("a").locator("img")).toHaveCount(1);
+    await page.waitForTimeout(300);
+    expect(await animations("image-arrive")).toHaveLength(0);
+    expect(await glides()).toBe(0);
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
+});
+
+test("what was made while away is simply there; 忽略 shows that it is busy", async () => {
+  await reset({
+    cards: [gen("a", "imagegen", 80, 0, { prompt: "海边", requests: ["r-x"] })],
+  });
+  await fakeDrivers();
+  await page.goto("http://wails.localhost/#/canvas");
+  await expect(stage()).toHaveCount(0);
+  await answer("r-x", { state: "done", results: [assets[0].id] });
+  await listen();
+  await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
+  await expect(card("a").locator("img")).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await animations("image-arrive")).toHaveLength(0);
+
+  await reset({
+    cards: [gen("a", "imagegen", 80, 0, { prompt: "海边", requests: ["r-p"] })],
+  });
+  await fakeDrivers();
+  await answer("r-p", { state: "paused", error: "程序关闭时暂停了" });
+  await expect(card("a").locator(".gen-problem")).toBeVisible();
+  // 忽略 waits for the program: its button says so, the other one waits too.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__genQA.imagegen.release = () =>
+      new Promise<void>((done) => (w.__qa.letGo = done));
+  });
+  const dismiss = card("a").getByRole("button", { name: "忽略" });
+  const retry = card("a").getByRole("button", { name: "重试" });
+  await pick("a");
+  await dismiss.focus();
+  await page.keyboard.press("Enter");
+  await expect(dismiss).toHaveClass(/ant-btn-loading/);
+  await expect(retry).toHaveAttribute("aria-disabled", "true");
+  await motionSettled(card("a"));
+  await shot("light-busy");
+  await page.evaluate(() =>
+    (window as unknown as Record<string, any>).__qa.letGo(),
+  );
+  await expect(card("a").locator(".gen-problem")).toHaveCount(0);
+  // The button went with the problem: the keyboard is on the card.
+  await expect(card("a")).toBeFocused();
+  await expect(card("a").locator(".gen-empty")).toHaveClass(/is-fresh/);
 });
 
 test("send: asked first, the request id saved before the call, results on the card", async () => {
