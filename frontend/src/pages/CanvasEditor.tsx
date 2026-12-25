@@ -899,6 +899,16 @@ function Editor({
   }));
   const saverRef = useRef(saver);
   saverRef.current = saver;
+  // The reason of a failed save lies over the stage from the failure until the
+  // canvas is saved, found changed elsewhere, or 立即重试 is pressed. A retry by
+  // itself (after the next pan, or on its timer) does not take it away and
+  // bring it in again.
+  const saveFailing = useRef(false);
+  if (saver.state !== "saving") saveFailing.current = saver.state === "failed";
+  const retrySave = useCallback(() => {
+    saveFailing.current = false;
+    void saver.flush();
+  }, [saver.flush]);
   const setGenerations = useCallback(
     (next: CanvasGeneration[]) => {
       gensRef.current = next;
@@ -4030,7 +4040,7 @@ function Editor({
           <h1 className="canvas-title" title={saver.name}>
             {saver.name}
           </h1>
-          <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
+          <SaveStatus state={saver.state} onRetry={retrySave} />
         </div>
         {/* The assistant's switch. data-assist-ui: a press here is not the
             person's own work on the canvas, and the assistant does not see
@@ -4086,7 +4096,7 @@ function Editor({
                 </span>
               </div>
             )}
-            {saver.state === "failed" && (
+            {saveFailing.current && (
               <div className="canvas-banner">
                 <WarningOutlined aria-hidden="true" />
                 <span>

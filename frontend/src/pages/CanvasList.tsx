@@ -10,14 +10,8 @@ import {
   PlusOutlined,
 } from "@ant-design/icons";
 import { call, type Canvas, type CanvasSummary } from "../api";
-import {
-  AssetImage,
-  DataState,
-  Header,
-  time,
-  useActions,
-  useData,
-} from "../ui";
+import { useQuery } from "@tanstack/react-query";
+import { AssetImage, DataState, Header, time, useActions } from "../ui";
 import { t } from "../i18n";
 import { motion } from "../tokens";
 
@@ -34,7 +28,14 @@ export function noteCanvasOpened(id: string) {
 }
 
 export function CanvasList() {
-  const q = useData<CanvasSummary[]>(["canvases"], "ListCanvases");
+  // Kept for the whole run, not the default five minutes: the editor does not
+  // observe it, and after a long stay the way back would start from nothing
+  // (a spinner, then the list).
+  const q = useQuery<CanvasSummary[]>({
+    queryKey: ["canvases"],
+    queryFn: () => call<CanvasSummary[]>("ListCanvases"),
+    gcTime: Infinity,
+  });
   const actions = useActions();
   const nav = useNavigate();
   const [dialog, setDialog] = useState<NameDialog | null>(null);

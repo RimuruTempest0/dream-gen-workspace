@@ -40,7 +40,7 @@ async function slow(method: string, ms: number, fail = "") {
   await page.evaluate(
     ({ method, ms, fail }) => {
       const app = window.go!.main!.App as unknown as App;
-      const w = window as unknown as { __real?: App };
+      const w = window as unknown as { __real?: App; __refused?: number };
       w.__real ??= {};
       w.__real[method] ??= app[method];
       const real = w.__real[method];
@@ -48,7 +48,10 @@ async function slow(method: string, ms: number, fail = "") {
         ms || fail
           ? async (...a: unknown[]) => {
               await new Promise((r) => setTimeout(r, ms));
-              if (fail) throw new Error(fail);
+              if (fail) {
+                w.__refused = (w.__refused ?? 0) + 1;
+                throw new Error(fail);
+              }
               return real(...a);
             }
           : real;
@@ -268,6 +271,45 @@ test("a list read that does not come shows the list as it was known", async () =
   await callsSettled(page);
 });
 
+test("a long stay in a canvas does not make the list start from nothing", async () => {
+  await list();
+  await expect(tileOf("春季上新")).toBeVisible();
+  // What nobody observes is dropped from the query cache after five minutes;
+  // here those minutes pass at once.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __timeout: typeof window.setTimeout;
+      __passed: number;
+    };
+    const real = window.setTimeout.bind(window);
+    w.__timeout = real;
+    w.__passed = 0;
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...a: unknown[]) => {
+      if (ms !== 5 * 60 * 1000) return real(fn, ms, ...a);
+      w.__passed++;
+      return real(fn, 0, ...a);
+    }) as typeof window.setTimeout;
+  });
+  await tileOf("春季上新").click();
+  await expect(stage()).toBeVisible();
+  await saved();
+  await callsSettled(page);
+  await record(`document.querySelector(".state-panel") ? "spinner" : ""`);
+  await back().click();
+  await expect(tileOf("春季上新")).toBeFocused();
+  const passed = await page.evaluate(() => {
+    const w = window as unknown as {
+      __timeout: typeof window.setTimeout;
+      __passed: number;
+    };
+    window.setTimeout = w.__timeout;
+    return w.__passed;
+  });
+  // (The stand-in was in the way of the cache: the editor's own reads went.)
+  expect(passed).toBeGreaterThan(0);
+  expect((await recorded()).map((s) => s.value)).not.toContain("spinner");
+});
+
 test("a tile answers the pointer and the press, and does not zoom with reduced motion", async () => {
   await list();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -430,6 +472,62 @@ test("what went wrong lies over the stage and moves nothing", async () => {
   await status().getByRole("button", { name: "立即重试" }).click();
   await saved();
   await expect(banner).toHaveCount(0);
+});
+
+test("while saves fail, the reason and the status hold still through every retry", async () => {
+  await open();
+  await slow("SaveCanvas", 0, "磁盘已满");
+  await pan();
+  const banner = page.locator(".canvas-banner");
+  await expect(banner).toContainText("磁盘已满", { timeout: 8000 });
+  await motionSettled(page);
+  // The element is marked, and what starts to fade from now on is kept.
+  await page.evaluate(() => {
+    const w = window as unknown as { __faded: string[] };
+    w.__faded = [];
+    document.querySelector(".canvas-banner")!.setAttribute("data-first", "");
+    document.addEventListener("animationstart", (e) => {
+      const el = e.target as Element;
+      if (el.matches(".canvas-banner, .canvas-status-text"))
+        w.__faded.push(el.className);
+    });
+  });
+  const refused = () =>
+    page.evaluate(
+      () => (window as unknown as { __refused?: number }).__refused ?? 0,
+    );
+  const faded = () =>
+    page.evaluate(
+      () => (window as unknown as { __faded: string[] }).__faded.length,
+    );
+  await record(`document.querySelector(".canvas-status")?.textContent ?? ""`);
+  // A retry on its own timer (4 s), then one after each of two pans.
+  let tries = await refused();
+  await expect.poll(refused, { timeout: 8000 }).toBe(tries + 1);
+  for (let i = 0; i < 2; i++) {
+    tries = await refused();
+    await pan();
+    await expect.poll(refused, { timeout: 8000 }).toBe(tries + 1);
+  }
+  await motionSettled(page);
+  const same = page.locator(".canvas-banner[data-first]");
+  await expect(same).toBeVisible();
+  expect(await faded()).toBe(0);
+  expect((await recorded()).map((s) => s.value)).toHaveLength(1);
+  // One that takes long is said in the header; the reason stays.
+  await slow("SaveCanvas", 1500, "磁盘已满");
+  await pan();
+  await expect(status()).toHaveText("正在保存…");
+  await expect(same).toBeVisible();
+  await expect(status()).toContainText("保存失败");
+  await expect(same).toBeVisible();
+  // 立即重试 takes it away while the save it asked for runs.
+  await slow("SaveCanvas", 1500);
+  await status().getByRole("button", { name: "立即重试" }).click();
+  await expect(banner).toHaveCount(0, { timeout: 1000 });
+  await expect(status()).toHaveText("正在保存…");
+  await saved();
+  await slow("SaveCanvas", 0);
 });
 
 test("the save status says 正在保存 only when a save lasts, and its words do not step aside", async () => {
