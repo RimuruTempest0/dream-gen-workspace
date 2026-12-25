@@ -101,8 +101,12 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
 
 export type ToolbarLayoutInput = {
   stageWidth: number;
-  /** The width all the buttons need on one row (borders included). */
+  /** The width all the buttons but delete need on one row (borders included). */
   contentWidth: number;
+  /** What the delete button and its separator add while something is selected. */
+  extra?: number;
+  /** The delete button is in the bar now. */
+  deleting?: boolean;
   /** The zoom controls in the bottom right corner. */
   zoomWidth: number;
   margin?: number;
@@ -116,39 +120,53 @@ export type ToolbarLayout = {
   scrolls: boolean;
 };
 
+/** The nearest the bar with delete may come to the zoom controls rather than leave the middle. */
+const SNUG = 8;
+
 /**
- * Places the bar: centered on the stage when that leaves the zoom controls
- * clear; else centered in the free space to their left; and when even that is
- * too narrow, as wide as the free space, scrolling sideways. Null until the
- * stage and the bar have been measured.
+ * Places the bar. Its left edge never depends on the selection: the room delete
+ * needs is kept for it, and the button joins at the right end. Centered on the
+ * stage when that leaves the zoom controls clear (moved left by no more than
+ * delete needs); else centered in the free space to their left; and when even
+ * that is too narrow, as wide as the free space, scrolling sideways. Null until
+ * the stage and the bar have been measured.
  */
 export function toolbarLayout({
   stageWidth,
   contentWidth,
+  extra = 0,
+  deleting = false,
   zoomWidth,
   margin = 16,
   gap = 12,
 }: ToolbarLayoutInput): ToolbarLayout | null {
   if (stageWidth <= 0 || contentWidth <= 0) return null;
+  const width = contentWidth + (deleting ? extra : 0);
+  // With delete, selected or not.
+  const full = contentWidth + extra;
   const freeLeft = margin;
   const freeRight = stageWidth - margin - zoomWidth - gap;
   const freeWidth = Math.max(0, Math.floor(freeRight - freeLeft));
   const widest = Math.floor(2 * (freeRight - stageWidth / 2));
   if (contentWidth <= widest) {
+    const left = Math.min(
+      Math.round((stageWidth - contentWidth) / 2),
+      Math.floor(freeRight + gap - Math.min(gap, SNUG) - full),
+    );
+    if (left >= freeLeft) return { left, width, scrolls: false };
+  }
+  if (full <= freeWidth) {
     return {
-      left: Math.round((stageWidth - contentWidth) / 2),
-      width: contentWidth,
+      left: Math.round(freeLeft + (freeWidth - full) / 2),
+      width,
       scrolls: false,
     };
   }
-  if (contentWidth <= freeWidth) {
-    return {
-      left: Math.round(freeLeft + (freeWidth - contentWidth) / 2),
-      width: contentWidth,
-      scrolls: false,
-    };
-  }
-  return { left: freeLeft, width: freeWidth, scrolls: true };
+  return {
+    left: freeLeft,
+    width: Math.min(width, freeWidth),
+    scrolls: width > freeWidth,
+  };
 }
 
 export type BlankPointerInput = {
