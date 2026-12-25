@@ -60,10 +60,21 @@ const seed = (count: number) =>
 
 const card = (id: string) => page.locator(`[data-card="${id}"]`);
 const step = (key: string) => card("s1").locator(`[data-step="${key}"]`);
-/** A place on the stage with nothing on it. */
+/** A place on the stage with no card, line or panel under it. */
 async function empty() {
-  const r = (await page.locator(".canvas-stage").boundingBox())!;
-  return { x: r.x + r.width - 30, y: r.y + r.height / 2 };
+  const at = await page.evaluate(() => {
+    const r = document.querySelector(".canvas-stage")!.getBoundingClientRect();
+    for (let fy = 0.92; fy > 0.1; fy -= 0.06)
+      for (let fx = 0.7; fx > 0.1; fx -= 0.06) {
+        const x = r.left + r.width * fx;
+        const y = r.top + r.height * fy;
+        if (document.elementFromPoint(x, y)?.matches(".canvas-stage"))
+          return { x, y };
+      }
+    return null;
+  });
+  if (!at) throw new Error("no empty place on the canvas");
+  return at;
 }
 const away = async () => {
   const p = await empty();
@@ -341,7 +352,10 @@ test("a new card fades in once; brought back by undo it is simply there", async 
 test("the cards pass the accessibility check in both appearances", async () => {
   for (const mode of ["dark", "light"]) {
     await go("SetAppearance", mode);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
     await open();
+    await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
     await away();
     await shot(`cards-rest-${mode}.png`);
     const rest = await new AxeBuilder({ page })
