@@ -59,7 +59,7 @@ export const LinkSlot = memo(function LinkSlot({
               role="img"
               aria-label={t("canvas.slot.image", { n: i + 1 })}
             >
-              <CanvasImage assetID={img.assetID} tier="thumb" />
+              <CanvasImage assetID={img.assetID} tier="thumb" quiet />
             </span>
             <button
               type="button"

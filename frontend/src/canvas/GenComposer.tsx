@@ -3,11 +3,13 @@
 // canvas; typing is one undo step), the options of the kind, what it would cost,
 // and the send button. Sending only asks: the money is spent by the confirmation.
 import {
+  cloneElement,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
 } from "react";
 import { Button, Input, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
@@ -20,6 +22,7 @@ import {
 } from "@ant-design/icons";
 import { canvasErrorText } from "../api";
 import { useI18n } from "../i18n";
+import { motion } from "../tokens";
 import { mediaURL } from "../ui";
 import {
   COMPOSER_MARGIN,
@@ -53,6 +56,33 @@ const PLAN_QUIET_MS = 200;
 /** The words of a linked 文字稿 shown in its tooltip. */
 const TEXT_HEAD = 60;
 
+/**
+ * A composer whose card is no longer the one selected, or is gone, stays for a
+ * moment while it fades. Only when nothing takes its place: another card's
+ * composer drops it at once, so there are never two in the page.
+ */
+export function ComposerPresence({
+  children,
+}: {
+  children: ReactElement<{ leaving?: boolean }> | null;
+}) {
+  const last = useRef(children);
+  const [, redraw] = useState(0);
+  if (children) last.current = children;
+  const leaving = !children && !!last.current;
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => {
+      last.current = null;
+      redraw((n) => n + 1);
+    }, parseFloat(motion.instant));
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+  if (children) return children;
+  // (The same key: the same composer, with what it showed last.)
+  return last.current && cloneElement(last.current, { leaving: true });
+}
+
 export function GenComposer({
   card,
   no,
@@ -76,6 +106,7 @@ export function GenComposer({
   onSend,
   onLeave,
   say,
+  leaving = false,
 }: {
   card: CanvasGenCard;
   /** The card's number among its kind, as in its accessible name. */
@@ -105,6 +136,8 @@ export function GenComposer({
   /** Escape: back to the card. */
   onLeave: () => void;
   say: (words: string) => void;
+  /** Fading out: it takes no press and no keyboard (see ComposerPresence). */
+  leaving?: boolean;
 }) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
@@ -130,9 +163,20 @@ export function GenComposer({
     onFocused();
   }, [focusWanted]);
   // Gone (another card, no card): the text being typed is one finished step.
+  // Said as it starts to leave, not later, when typing may have begun elsewhere.
   const end = useRef(onPromptEnd);
   end.current = onPromptEnd;
-  useEffect(() => () => end.current(), []);
+  const ended = useRef(false);
+  useLayoutEffect(() => {
+    if (leaving) end.current();
+    ended.current = leaving;
+  }, [leaving]);
+  useEffect(
+    () => () => {
+      if (!ended.current) end.current();
+    },
+    [],
+  );
 
   // The text in the box; the card's when that changed by itself (undo).
   const value = card.prompt ?? "";
@@ -146,6 +190,11 @@ export function GenComposer({
 
   const { pictures, texts } = genInputs(doc, card.id);
   const linked = pictures.length + texts.length > 0;
+  // The references that were there when it opened: a later one shows that it is.
+  const atOpen = useRef<Set<string> | null>(null);
+  atOpen.current ??= new Set([...pictures, ...texts].map((x) => x.linkID));
+  const fresh = (x: GenInput) =>
+    atOpen.current!.has(x.linkID) ? "" : " is-new";
 
   // ---- "@": a linked picture is named in the prompt ----
   const [mention, setMention] = useState<{ at: number; row: number } | null>(
@@ -174,7 +223,14 @@ export function GenComposer({
         ? t("canvas.make.why.emptyRef")
         : "";
   const key = sendKey(doc, card, lines);
-  const [plan, setPlan] = useState<GenPlan | null>(null);
+  // What the price depends on: a picture's and a video's not on the words.
+  const priceKey =
+    card.kind === "audiogen"
+      ? key
+      : sendKey(doc, { ...card, prompt: "" }, lines);
+  const [plan, setPlan] = useState<
+    (GenPlan & { priceKey: string; assist: number }) | null
+  >(null);
   const [sending, setSending] = useState(false);
   const assist = useAssistChanges();
   useEffect(() => {
@@ -182,10 +238,12 @@ export function GenComposer({
     let alive = true;
     const timer = window.setTimeout(() => {
       driver.plan(canvasID, card).then(
-        (p) => alive && setPlan(p),
+        (p) => alive && setPlan({ ...p, priceKey, assist }),
         (e) =>
           alive &&
           setPlan({
+            priceKey,
+            assist,
             ok: false,
             blocked: t("canvas.make.planFailed", {
               reason: canvasErrorText(e),
@@ -202,12 +260,31 @@ export function GenComposer({
     };
   }, [key, saved, here, assist]);
   const reason = here || (plan && !plan.ok ? plan.blocked : "");
-  const costLine = here ? "" : plan ? (plan.ok ? plan.cost : plan.blocked) : "";
+  // A price is shown only while it is the price of the options beside it. Why
+  // nothing can be sent stays until the next answer: the row keeps its height.
+  const answer =
+    here || !plan
+      ? ""
+      : !plan.ok
+        ? plan.blocked
+        : plan.priceKey === priceKey && plan.assist === assist
+          ? plan.cost
+          : "";
+  // Why, said on the screen too after a press on the dimmed button.
+  const [told, setTold] = useState("");
+  if (told && told !== here) setTold("");
+  const shownReason = here && told === here ? here : "";
+  const costLine = shownReason || answer;
   const sendLabel = t(`canvas.make.send.${card.kind}`, {
     count: countOf(card),
   });
   const send = () => {
-    if (reason) return say(reason);
+    if (reason) {
+      setTold(here);
+      if (here === t("canvas.make.why.empty"))
+        textarea()?.focus({ preventScroll: true });
+      return say(reason);
+    }
     if (sending) return;
     setSending(true);
     void onSend().finally(() => setSending(false));
@@ -227,6 +304,30 @@ export function GenComposer({
     !inside &&
     !focusWanted &&
     !intersects(rect, { x: 0, y: 0, w: stage.w, h: stage.h });
+  // Only the card's height changed (its picture arrived, its shape is known):
+  // the composer glides to its new place. Every other move is at once.
+  const was = useRef<{ h: number; rest: string; x: number; y: number }>(null);
+  useLayoutEffect(() => {
+    const rest = [card.x, card.y, card.w, view.x, view.y, view.k]
+      .concat(stage.w, stage.h, hidden || away ? 1 : 0)
+      .join();
+    const prev = was.current;
+    was.current = { h: card.h, rest, x: spot.x, y: spot.y };
+    if (!prev || prev.h === card.h || prev.rest !== rest || hidden || away)
+      return;
+    const dx = prev.x - spot.x;
+    const dy = prev.y - spot.y;
+    // (The stylesheet's reduced motion does not reach an el.animate.)
+    if (
+      (!dx && !dy) ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    box.current?.animate(
+      [{ translate: `${dx}px ${dy}px` }, { translate: "0px 0px" }],
+      { duration: parseFloat(motion.layout), easing: motion.ease },
+    );
+  });
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     // Its keys are its own: Delete and the arrows are not the cards'. Undo and
@@ -276,21 +377,24 @@ export function GenComposer({
       className={
         "canvas-composer" +
         (hidden || away ? " is-out-of-sight" : "") +
-        (away ? " is-away" : "")
+        (away ? " is-away" : "") +
+        (leaving ? " is-leaving" : "")
       }
+      inert={leaving}
+      aria-hidden={leaving || undefined}
       onFocus={() => setInside(true)}
       onBlur={(e) => {
         // (A window that lost the focus keeps its element.)
         const next = e.relatedTarget ?? document.activeElement;
         setInside(e.currentTarget.contains(next));
       }}
-      data-composer={card.id}
+      data-composer={leaving ? undefined : card.id}
       data-nodrag
       role="group"
       aria-label={t("canvas.make.composer", {
         name: t(`canvas.make.label.${card.kind}`, { n: no }),
       })}
-      style={{ left: spot.x, top: spot.y, width }}
+      style={{ left: spot.x, top: spot.y, width: spot.w ?? width }}
       onKeyDown={onKeyDown}
       onKeyUp={(e) => e.stopPropagation()}
       onPaste={(e) => e.stopPropagation()}
@@ -300,7 +404,7 @@ export function GenComposer({
           {pictures.map((p) => (
             <li
               key={p.linkID}
-              className="canvas-ref"
+              className={"canvas-ref" + fresh(p)}
               data-ref="picture"
               title={
                 p.assetID
@@ -333,7 +437,9 @@ export function GenComposer({
             <li
               key={x.linkID}
               className={
-                "canvas-ref is-text" + (x.text.trim() ? "" : " is-empty")
+                "canvas-ref is-text" +
+                (x.text.trim() ? "" : " is-empty") +
+                fresh(x)
               }
               data-ref="text"
               title={textHead(x) || t("canvas.make.refEmpty")}
@@ -436,7 +542,7 @@ export function GenComposer({
         <span
           className={
             "canvas-composer-cost" +
-            (costLine && plan && !plan.ok ? " is-blocked" : "")
+            (shownReason || (answer && plan && !plan.ok) ? " is-blocked" : "")
           }
           data-gen-cost
         >
@@ -446,10 +552,15 @@ export function GenComposer({
               {" · "}
             </span>
           )}
-          {costLine}
+          {costLine && (
+            <span key={costLine} className="canvas-composer-price">
+              {costLine}
+            </span>
+          )}
         </span>
-        <Tooltip title={reason || sendLabel}>
-          <span>
+        {/* (Not twice: once the reason is on its own line, no tooltip.) */}
+        <Tooltip title={shownReason ? "" : reason || sendLabel}>
+          <span className="canvas-composer-go">
             <Button
               type="primary"
               shape="circle"

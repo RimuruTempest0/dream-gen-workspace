@@ -6,10 +6,11 @@
 // the same words), 忽略 takes the places away. Not a card: it cannot be selected
 // or linked, and a press anywhere but on the two buttons goes through to the canvas.
 import { Button } from "antd";
-import { LoadingOutlined, WarningOutlined } from "@ant-design/icons";
+import { WarningOutlined } from "@ant-design/icons";
 import type { CanvasGeneration, CanvasSlot } from "../api";
 import { t } from "../i18n";
 import type { GenerationProblem } from "./generate";
+import { GenGlyph } from "./GenGlyph";
 
 /** The sentence that says why a request did not come. */
 export function problemText(p: GenerationProblem) {
@@ -58,7 +59,8 @@ export function GenerationSlot({
   if (!problem)
     return (
       <div className="canvas-slot" style={style}>
-        <LoadingOutlined aria-hidden="true" />
+        {/* The waiting card's own sign, breathing: both wait the same way. */}
+        <GenGlyph kind="imagegen" />
         <span>{t("canvas.gen.slot")}</span>
       </div>
     );

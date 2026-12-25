@@ -330,6 +330,32 @@
 .canvas-image img.is-waited {
   animation: fade-in var(--motion-base) var(--ease-out);
 }
+/* The app's one arrival (workbench.css): a picture just made comes up from the
+   dark, once. */
+.canvas-image img.is-arrived {
+  animation: image-arrive var(--motion-arrive) var(--ease-out);
+}
+/* A picture just put on the canvas: a ring says where, and fades. */
+.canvas-image.is-landed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  outline: calc(2px / var(--k)) solid transparent;
+  outline-offset: calc(-2px / var(--k));
+  pointer-events: none;
+  animation: mark-new var(--motion-arrive) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-image img.is-arrived {
+    animation-name: fade-in;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-image.is-landed::after {
+    content: none;
+  }
+}
 .canvas-image-error {
   position: absolute;
   inset: 0;
@@ -941,7 +967,8 @@
   gap: 10px;
   max-height: 56vh;
   overflow-y: auto;
-  padding: 3px;
+  /* Room for the ring of a ticked picture and the focus round it. */
+  padding: 8px;
 }
 .canvas-pick {
   position: relative;
@@ -952,6 +979,7 @@
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
+  transition: box-shadow var(--motion-instant) var(--ease-out);
 }
 .canvas-pick .image-frame {
   position: absolute;
@@ -959,9 +987,24 @@
   aspect-ratio: auto;
   border-radius: 0;
 }
+/* A ticked picture wears its ring as a shadow: the outline stays the
+   keyboard's, so its place is seen on a ticked one too. */
 .canvas-pick.is-picked {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  box-shadow:
+    0 0 0 1px var(--elevated),
+    0 0 0 3px var(--primary);
+}
+.canvas-pick:focus-visible,
+.canvas-pick.is-picked:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 4px;
+}
+/* What cannot be ticked is dimmed; why, under it, stays readable. */
+.canvas-pick:disabled > :is(.image-frame, .canvas-image) {
+  opacity: 0.45;
+}
+.canvas-pick:disabled .canvas-pick-box {
+  display: none;
 }
 .canvas-pick-box {
   position: absolute;
@@ -969,13 +1012,29 @@
   left: 8px;
   display: grid;
   place-items: center;
+  box-sizing: border-box;
   width: 22px;
   height: 22px;
-  border: 2px solid var(--text);
+  border: 1px solid var(--text);
   border-radius: 6px;
   background: var(--overlay);
   font-size: 13px;
   pointer-events: none;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-pick:hover:not(:disabled) .canvas-pick-box {
+    border-width: 2px;
+    background: var(--elevated);
+  }
+  .canvas-pick.is-picked:hover:not(:disabled) .canvas-pick-box {
+    background: var(--primary);
+  }
+}
+.canvas-pick:active:not(:disabled) .canvas-pick-box {
+  scale: 0.9;
 }
 .canvas-pick.is-picked .canvas-pick-box {
   border-color: var(--primary);
@@ -1028,8 +1087,9 @@
   .canvas-card:hover:not(.is-selected) {
     outline: 2px solid Highlight;
   }
+  /* (Forced colours drop shadows.) */
   .canvas-pick.is-picked {
-    outline-color: Highlight;
+    outline: 2px solid Highlight;
   }
 }
 
@@ -1841,21 +1901,25 @@
   justify-content: center;
   gap: 8px;
   box-sizing: border-box;
-  border: calc(2px / var(--k)) dashed var(--muted);
+  /* Waiting is quiet: a thin dashed edge. */
+  border: calc(1px / var(--k)) dashed var(--border);
   border-radius: 4px;
   background: color-mix(in srgb, var(--surface) 70%, transparent);
   color: var(--muted);
   font-size: max(14px, calc(13px / var(--k)));
   pointer-events: none;
   user-select: none;
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
-.canvas-slot .anticon {
+.canvas-slot > :is(.anticon, svg) {
+  flex: none;
   font-size: max(20px, calc(18px / var(--k)));
 }
 /* A request that did not come: the places say so; the first carries the reason and
    the two buttons, which are the only part of a place that takes a press. */
 .canvas-slot.is-problem {
   border-color: var(--danger);
+  border-width: calc(2px / var(--k));
   color: var(--danger);
   padding: calc(8px / var(--k));
   text-align: center;
@@ -1938,6 +2002,21 @@
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-gen-ref-x:hover {
+    background: var(--elevated);
+    color: var(--danger);
+  }
+}
+.canvas-gen-ref-x:active {
+  background: var(--soft);
+}
+.canvas-gen-ref-x:active .anticon {
+  scale: 0.9;
 }
 .canvas-gen-ref-x:focus-visible {
   outline: 2px solid var(--primary);
@@ -2761,6 +2840,10 @@
   line-height: 20px;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
 }
 .doc-look-open > span {
   min-width: 0;
@@ -2772,9 +2855,16 @@
   color: var(--muted);
   font-size: 11px;
 }
-.doc-look-open:hover,
 .doc-look-open[aria-expanded="true"] {
   background: var(--soft);
+}
+@media (hover: hover) {
+  .doc-look-open:hover {
+    background: var(--soft);
+  }
+}
+.doc-look-open:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 .doc-look-open:not([data-look-open="none"]) {
   border-color: var(--primary);
@@ -2804,6 +2894,8 @@
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
+  /* (Only a fade: its place is measured as it opens.) */
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .doc-look-row {
   display: grid;
@@ -2823,14 +2915,22 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
   cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
 }
-.doc-look-chip:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+@media (hover: hover) {
+  .doc-look-chip:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
 }
 .doc-look-chip[aria-pressed="true"] {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--text) 14%, transparent);
   font-weight: 600;
+}
+.doc-look-chip:active {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
 }
 .doc-look-note {
   margin: 0;
@@ -3590,9 +3690,15 @@
   width: 30px;
   height: 30px;
 }
-/* Breathing only while something is really being made. */
-.gen-empty.is-working > svg {
+/* Breathing only while something is really being made: on the card, and in a
+   place kept for a picture drawn from words. */
+.gen-empty.is-working > svg,
+.canvas-slot:not(.is-problem) > svg {
   animation: working-breath 1.4s ease-in-out infinite alternate;
+}
+/* A state that changed while the card was on screen. */
+:is(.gen-empty, .gen-problem, .gen-status).is-fresh {
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .gen-problem {
   display: flex;
@@ -3636,6 +3742,11 @@
   gap: 8px;
   margin-top: 2px;
 }
+/* The other one is being answered. */
+.gen-actions .ant-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.55;
+}
 .gen-switch {
   position: absolute;
   top: 6px;
@@ -3673,6 +3784,18 @@
   color: var(--text);
   font: inherit;
   cursor: pointer;
+  transition: background-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-gen-play:hover {
+    background: color-mix(in srgb, var(--text) 6%, var(--soft));
+  }
+}
+.canvas-gen-play:active {
+  background: color-mix(in srgb, var(--text) 14%, var(--soft));
+}
+.canvas-gen-play:active .anticon {
+  scale: 0.9;
 }
 .canvas-gen-play .anticon {
   font-size: 40px;
@@ -3730,12 +3853,21 @@
   box-shadow: var(--toolbarShadow);
   color: var(--text);
   cursor: default;
-  transition: opacity var(--motion-instant) var(--ease-out);
+  /* It comes in gently and leaves quicker than it came. */
+  animation: canvas-composer-in var(--motion-base) var(--ease-out);
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+@keyframes canvas-composer-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 /* While the canvas moves it is out of sight, not gone: the keyboard stays. */
-.canvas-composer.is-out-of-sight {
+.canvas-composer:is(.is-out-of-sight, .is-leaving) {
   pointer-events: none;
   opacity: 0;
+  transition-duration: var(--motion-instant);
 }
 /* Its card is off the window and the keyboard is elsewhere: gone for it too. */
 .canvas-composer.is-away {
@@ -3763,6 +3895,15 @@
   color: var(--muted);
   font-size: 18px;
 }
+/* One that was just added: the app's mark for a new reference. (Not in forced
+   colours: a transparent outline is drawn there.) */
+@media not (forced-colors: active) {
+  .canvas-ref.is-new {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    animation: mark-new var(--motion-arrive) var(--ease-out);
+  }
+}
 .canvas-ref img {
   position: absolute;
   inset: 0;
@@ -3780,8 +3921,10 @@ button.canvas-ref.is-add {
   font-size: 16px;
   cursor: pointer;
 }
-button.canvas-ref.is-add:hover {
-  border-color: var(--primary);
+@media (hover: hover) {
+  button.canvas-ref.is-add:hover {
+    border-color: var(--primary);
+  }
 }
 .canvas-ref-n {
   position: absolute;
@@ -3811,6 +3954,14 @@ button.canvas-ref.is-add:hover {
   color: var(--text);
   font-size: 9px;
   cursor: pointer;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+/* Quiet until its chip is pointed at or has the keyboard; always there for
+   Tab, for touch and by its name. */
+@media (hover: hover) {
+  .canvas-ref:not(:hover, :focus-within) > .canvas-ref-x {
+    opacity: 0;
+  }
 }
 .canvas-ref-x > .anticon {
   display: grid;
@@ -3820,10 +3971,20 @@ button.canvas-ref.is-add:hover {
   border: 1px solid var(--border);
   border-radius: 50%;
   background: var(--elevated);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
 }
-.canvas-ref-x:hover > .anticon {
-  border-color: var(--danger);
-  color: var(--danger);
+@media (hover: hover) {
+  .canvas-ref-x:hover > .anticon {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+.canvas-ref-x:active > .anticon {
+  background: var(--soft);
+  scale: 0.9;
 }
 .canvas-composer-addref {
   display: inline-grid;
@@ -3832,14 +3993,27 @@ button.canvas-ref.is-add:hover {
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 1px dashed var(--border);
+  border: 1px dashed transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--text);
   cursor: pointer;
 }
-.canvas-composer-addref:hover {
-  border-color: var(--primary);
+@media (hover: hover) {
+  .canvas-composer-addref:hover {
+    border-color: var(--primary);
+  }
+}
+:is(.canvas-composer-addref, button.canvas-ref.is-add) {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+:is(.canvas-composer-addref, button.canvas-ref.is-add):active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+:is(.canvas-composer-addref, button.canvas-ref.is-add):active .anticon {
+  scale: 0.9;
 }
 .canvas-ref-x:focus-visible,
 .canvas-composer-addref:focus-visible,
@@ -3870,10 +4044,21 @@ button.canvas-ref.is-add:focus-visible {
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-mention li:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
 }
 .canvas-mention li[aria-selected="true"] {
   border-color: var(--primary);
   background: var(--soft);
+}
+.canvas-mention li:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 .canvas-mention img {
   width: 28px;
@@ -3891,6 +4076,30 @@ button.canvas-ref.is-add:focus-visible {
 .canvas-composer-foot .ant-select {
   min-width: 76px;
 }
+/* The options sit in the panel, not in boxes of their own: the value and the
+   chevron say what they are, the ground comes with the pointer and the border
+   with the keyboard. */
+.canvas-composer-foot .ant-select:not(.ant-select-open) .ant-select-selector {
+  border-color: transparent;
+  background: transparent;
+}
+/* (The extra class outweighs antd's own hover border.) */
+.canvas-composer
+  .canvas-composer-foot
+  .ant-select:not(.ant-select-open, .ant-select-focused):hover
+  .ant-select-selector {
+  border-color: transparent;
+  /* (--soft is the panel's own colour in 暗.) */
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.canvas-composer-foot
+  .ant-select-focused:not(.ant-select-open)
+  .ant-select-selector {
+  border-color: var(--primary);
+}
+.canvas-composer-go {
+  margin-left: auto;
+}
 .canvas-composer-line {
   max-width: 150px;
   overflow: hidden;
@@ -3907,8 +4116,15 @@ button.canvas-ref.is-add:focus-visible {
   line-height: 1.4;
   text-align: right;
 }
+/* Why nothing can be sent is a sentence: a line of its own under the row. */
 .canvas-composer-cost.is-blocked {
+  order: 1;
+  flex-basis: 100%;
   color: var(--warning);
+  text-align: left;
+}
+.canvas-composer-price {
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .canvas-composer-send.ant-btn[aria-disabled="true"] {
   cursor: not-allowed;
@@ -4007,6 +4223,17 @@ button.canvas-ref.is-add:focus-visible {
   font: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-pick-text:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
+  }
+}
+.canvas-pick-text:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
 }
 .canvas-pick-text.is-picked {
   border-color: var(--primary);
@@ -4033,11 +4260,12 @@ button.canvas-ref.is-add:focus-visible {
   white-space: nowrap;
 }
 @media (prefers-reduced-motion: reduce) {
-  .gen-empty.is-working > svg {
+  .gen-empty.is-working > svg,
+  .canvas-slot:not(.is-problem) > svg {
     animation: none;
   }
   .canvas-composer {
-    transition: none;
+    animation-name: fade-in;
   }
 }
 @media (forced-colors: active) {
@@ -4047,4 +4275,46 @@ button.canvas-ref.is-add:focus-visible {
   .gen-switch {
     border: 1px solid CanvasText;
   }
+  .canvas-composer-foot .ant-select:not(.ant-select-open) .ant-select-selector,
+  .canvas-composer-addref {
+    border-color: CanvasText;
+  }
+}
+
+/* ---- the windows over the canvas ----
+   One manner for all of them: a short fade with a slight growth out of what was
+   pressed, and quicker going. (antd's own comes from a fifth of the size.) The
+   end frames are written out: antd gives the entering window opacity 0. With
+   reduced motion antd adds none of these classes. */
+body:has(.canvas-editor) .ant-modal.ant-zoom-appear.ant-zoom-appear-active,
+body:has(.canvas-editor) .ant-modal.ant-zoom-enter.ant-zoom-enter-active {
+  animation: canvas-window-in var(--motion-base) var(--ease-out) both;
+}
+body:has(.canvas-editor) .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
+  animation: canvas-window-out var(--motion-instant) var(--ease-out) both;
+}
+@keyframes canvas-window-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes canvas-window-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+/* The large viewer keeps one size from picture to picture: its buttons stay
+   under the pointer. */
+.canvas-editor .image-viewer-modal .image-viewer {
+  height: min(72vh, calc(100vh - 250px));
 }
