@@ -15,7 +15,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -475,6 +475,8 @@ test("the entries read in every language and both appearances, and pass the acce
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(entryScript()).toBeVisible();
+    // The stage fades in: contrast is read once it has.
+    await motionSettled(page);
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
@@ -1404,6 +1406,8 @@ test("every text is in the language chosen, in the list and in the editor", asyn
 test("keyboard focus is visible and the pages pass the accessibility check", async () => {
   await page.goto("http://wails.localhost/#/canvas");
   await expect(page.locator(".canvas-tile")).toHaveCount(1);
+  await expect(page.locator(".canvas-tile")).toBeVisible();
+  await motionSettled(page);
   let results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();

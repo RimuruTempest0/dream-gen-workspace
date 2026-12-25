@@ -17,7 +17,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -85,6 +85,7 @@ async function insideStage(selector: string) {
   expect(e.y + e.height).toBeLessThanOrEqual(s.y + s.height + 1);
 }
 const axe = async () => {
+  await motionSettled(page);
   const r = await new AxeBuilder({ page })
     .include(".canvas-tour-layer")
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])

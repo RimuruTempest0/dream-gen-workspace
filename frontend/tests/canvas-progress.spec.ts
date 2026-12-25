@@ -17,6 +17,7 @@ import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -117,6 +118,7 @@ async function clipBoth() {
 }
 /** Checks the page, or only what is under `include` (the folded rail has links with no name already, which is not this ticket's). */
 const axe = async (label: string, include?: string) => {
+  await motionSettled(page);
   const builder = new AxeBuilder({ page }).withTags([
     "wcag2a",
     "wcag2aa",
