@@ -86,6 +86,7 @@ export function installFakeSession() {
           phase: on ? "listening" : "ready",
         });
       },
+      setPanelOpen() {},
       setSpeak(on: boolean) {
         calls.push(["setSpeak", on]);
         set({ speak: on });

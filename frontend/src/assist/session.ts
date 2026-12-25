@@ -193,6 +193,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let utterances: Utterance[] = [];
   let speakChoice: boolean | undefined;
   let speechError = "";
+  // Closed, nothing in sight would stop the voice: it is not used.
+  let panelOpen = true;
   let toldPhase: AssistPhase = "ready";
 
   const listeners = new Set<() => void>();
@@ -200,7 +202,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   const speakOn = () => speakChoice ?? deps.settings().speak;
 
   const speech = createSpeechQueue({
-    enabled: () => !!voice && speakOn() && deps.settings().speech !== "no",
+    enabled: () =>
+      panelOpen && !!voice && speakOn() && deps.settings().speech !== "no",
     synthesize: (id, text) => backend.speak(id, text, deps.settings().voice),
     cancel: (id) => backend.cancel(id),
     play: (sound, signal) => voice!.play(sound, signal),
@@ -957,6 +960,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         speech.begin();
       } else speech.clear();
       emit();
+    },
+    setPanelOpen(open) {
+      panelOpen = open;
+      if (!open) speech.clear();
     },
     dispose() {
       if (disposed) return;

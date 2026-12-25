@@ -233,6 +233,9 @@ export interface AssistSession {
   reset(): void;
   setMic(on: boolean): Promise<void>;
   setSpeak(on: boolean): void;
+  /** Whether the panel is there. While it is closed nothing is read aloud (what
+   * waits is dropped); the choice to read aloud stays as it is. */
+  setPanelOpen(open: boolean): void;
   dispose(): void;
 }
 

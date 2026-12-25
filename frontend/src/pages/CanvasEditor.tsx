@@ -129,6 +129,7 @@ import { useAssistBridge } from "../canvas/useAssistBridge";
 import { freeStage } from "../assist/panelLogic";
 import {
   useAssist,
+  useAssistAsking,
   useAssistOverlay,
   useAssistPointer,
   useShowCards,
@@ -3819,6 +3820,11 @@ function Editor({
   });
   const assistPointer = useAssistPointer(assistSession);
   pointerRef.current = assistPointer.pointer;
+  const assistAsking = useAssistAsking(assistSession);
+  const assistWaiting =
+    assistAsking && !assist.open
+      ? `${t("assist.title")} · ${t("assist.phase.asking")}`
+      : "";
   // The panel's 看看: those cards into view and ringed, the selection as it was.
   const showCards = useShowCards({
     pointer: assistPointer.pointer,
@@ -4193,6 +4199,7 @@ function Editor({
             busy={actions.busy}
             arrangeBlocked={arrangeBlocked}
             assistOpen={assist.open}
+            assistWaiting={assistWaiting}
             stageWidth={free.w}
             zoomWidth={tight ? 0 : zoomWidth}
             onAction={handleToolbarAction}
@@ -4244,6 +4251,10 @@ function Editor({
         )}
       </div>
       {viewer.element}
+      {/* (Before the page's own announcer, which stays the last.) */}
+      <div className="sr-only" role="status" data-assist-waiting>
+        {assistWaiting}
+      </div>
       <SelectionAnnouncement
         count={selected.size}
         holding={gesturing === "box"}

@@ -90,6 +90,21 @@
   background: currentcolor;
   content: "";
 }
+/* The same button while the panel is closed and a question waits in it: a dot
+   at the corner (its name says the rest). */
+.canvas-toolbar-btn.canvas-assist-btn.is-waiting {
+  position: relative;
+}
+.canvas-toolbar-btn.canvas-assist-btn.is-waiting::after {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  content: "";
+}
 
 /* ---- the panel ---- */
 .assist-panel {

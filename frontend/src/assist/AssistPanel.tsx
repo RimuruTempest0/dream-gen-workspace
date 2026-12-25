@@ -103,14 +103,15 @@ export function AssistPanel({
       }),
     );
 
-  // A closed panel (or a canvas left) shows no sign of an open microphone, so it
-  // does not keep one.
-  useEffect(
-    () => () => {
+  // A closed panel (or a canvas left) shows no sign of an open microphone and
+  // has nothing to stop the voice with, so it keeps neither.
+  useEffect(() => {
+    session?.setPanelOpen(true);
+    return () => {
+      session?.setPanelOpen(false);
       if (session?.getState().mic) void session.setMic(false);
-    },
-    [session],
-  );
+    };
+  }, [session]);
 
   // Whether the line has speech is only known after a reading or a recognition.
   useEffect(() => refresh(), [state.busy, state.speechError, refresh]);
