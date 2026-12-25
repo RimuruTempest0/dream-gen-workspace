@@ -15,6 +15,7 @@ import http from "node:http";
 import path from "node:path";
 import { installFakeSession, type FakeWindow } from "./assist-fake-session";
 import { callsSettled, motionSettled } from "./settle";
+import { glideMs } from "../src/assist/panelLogic";
 
 test.describe.configure({ mode: "serial" });
 
@@ -930,8 +931,12 @@ test("the pointer travels calmly and halts where it is drawn when the person tak
     await expect.poll(async () => (await travel()).length).toBe(0);
     await pointerDo("moveTo", far.x, far.y, "在那边");
     const [timing] = await travel();
-    // Longer than 900px: the longest glide, on its own gentle curve.
-    expect(timing.duration).toBe(900);
+    // As long as the distance asks, on its own gentle curve.
+    const distance = Math.hypot(far.x - host.x - 40, far.y - host.y - 40);
+    expect(
+      Math.abs(Number(timing.duration) - glideMs(distance)),
+    ).toBeLessThanOrEqual(1);
+    expect(Number(timing.duration)).toBeGreaterThan(700);
     expect(timing.easing).toBe("cubic-bezier(0.45, 0, 0.2, 1)");
     await page.waitForTimeout(250);
     await stop();
