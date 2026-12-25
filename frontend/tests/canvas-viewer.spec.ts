@@ -216,9 +216,17 @@ test("a candidate is viewed without being chosen, and chosen in the window as on
   await expect(dialog()).toContainText("镜头 1（2 / 2）");
   await expect(dialog()).toContainText("原图 270 × 480 像素");
   await expect(thumb(1)).toHaveAttribute("aria-pressed", "false");
+  const next = dialog().getByRole("button", { name: "上一张" });
+  const at = (await next.boundingBox())!;
   await page.keyboard.press("ArrowLeft");
   await expect(dialog()).toContainText("镜头 1（1 / 2）");
   await expect(dialog()).toContainText("原图 180 × 320 像素");
+  // Another shape, the same window: the buttons stay under the pointer.
+  expect((await next.boundingBox())!.y).toBeCloseTo(at.y, 0);
+  if (process.env.CANVAS_SHOTS)
+    await page.screenshot({
+      path: path.join(process.env.CANVAS_SHOTS, "viewer-candidate-dark.png"),
+    });
   // 保存到电脑 in the window saves the picture that is shown.
   const file = path.join(output, "two.png");
   await page.evaluate((p) => {

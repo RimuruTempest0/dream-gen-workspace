@@ -44,11 +44,13 @@ export function useCardViewer({
   latest.current = cards;
   // The last target stays after closing, so the window keeps its picture while
   // it fades out.
-  const [target, setTarget] = useState({
-    cardID: "",
-    assetID: "",
-    open: false,
-  });
+  const [target, setTarget] = useState<{
+    cardID: string;
+    assetID: string;
+    open: boolean;
+    /** The middle of the picture it was opened from, to grow out of. */
+    at?: { x: number; y: number };
+  }>({ cardID: "", assetID: "", open: false });
   const opener = useRef<HTMLElement | null>(null);
 
   const open = useCallback(
@@ -57,9 +59,25 @@ export function useCardViewer({
       const first = card ? (assetID ?? firstViewOf(card)) : "";
       if (!first) return;
       opener.current = from ?? (document.activeElement as HTMLElement | null);
-      setTarget({ cardID, assetID: first, open: true });
+      // From the picture itself, however the window was asked for.
+      const host = root.current?.querySelector(
+        `[data-card="${CSS.escape(cardID)}"]`,
+      );
+      const picture =
+        from?.closest(".doc-thumb-cell")?.querySelector(".canvas-image") ??
+        // (A shot's card shows its reference pictures too.)
+        host?.querySelector(
+          `.doc-thumb img[src*="/${encodeURIComponent(first)}?"]`,
+        ) ??
+        host?.querySelector(".canvas-image");
+      const box = picture?.getBoundingClientRect();
+      const at = box && {
+        x: box.x + box.width / 2 + window.scrollX,
+        y: box.y + box.height / 2 + window.scrollY,
+      };
+      setTarget({ cardID, assetID: first, open: true, at });
     },
-    [],
+    [root],
   );
   const download = (card: CanvasCard, assetID: string) =>
     void downloads.downloadAsset(
@@ -126,6 +144,7 @@ export function useCardViewer({
       sizeText={(w, h) => t("canvas.viewer.size", { w, h })}
       getContainer={() => root.current ?? document.body}
       afterClose={giveBack}
+      from={target.at}
       actions={(item) => {
         const chosen =
           (card?.kind === "shot" || card?.kind === "imagegen") &&
