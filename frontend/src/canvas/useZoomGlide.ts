@@ -1,6 +1,8 @@
 // 画布缩放平滑 (0.9.8): the zoom glide of the canvas editor. The wheel, the
 // buttons, the keys and the percentage set a target view and one
-// requestAnimationFrame loop walks the view there in about 150 ms.
+// requestAnimationFrame loop walks the view there in about 150 ms. A far trip
+// of the view (all cards, the selection, one card, back to the cards, tidy, the
+// tour) takes VIEW_MS, so the eye can follow where it goes.
 //
 // A frame of the glide only moves the layer: its transform and the dots behind
 // it are written straight to the elements (no state, no render of the cards, the
@@ -14,6 +16,7 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
+import { motion } from "../tokens";
 import {
   ZOOM_MS,
   animateView,
@@ -23,6 +26,9 @@ import {
   zoomDuration,
   type View,
 } from "./geometry";
+
+/** How long a far trip of the view takes: a change of view, not feedback. */
+export const VIEW_MS = parseFloat(motion.layout);
 
 /** How often the page's view state is brought up to date in the middle of a glide. */
 export const GLIDE_COMMIT_MS = 100;
@@ -37,7 +43,7 @@ export function paintView(
   if (stage) Object.assign(stage.style, gridStyle(v));
 }
 
-type Glide = { from: View; to: View; start: number };
+type Glide = { from: View; to: View; start: number; ms: number };
 
 export function useZoomGlide({
   view,
@@ -46,6 +52,7 @@ export function useZoomGlide({
   putView,
   moved,
   commit,
+  aimed,
 }: {
   /** The live view: what the pointer maths read. */
   view: MutableRefObject<View>;
@@ -57,6 +64,8 @@ export function useZoomGlide({
   moved: () => void;
   /** Bring the page's view state up to date (cards in view, the percentage). */
   commit: () => void;
+  /** The zoom a glide is heading for, said when it starts; null when it ends. */
+  aimed: (k: number | null) => void;
 }) {
   const glide = useRef<Glide | null>(null);
   const frame = useRef(0);
@@ -70,7 +79,8 @@ export function useZoomGlide({
     glide.current = null;
     if (layer.current) layer.current.style.willChange = "";
     commit();
-  }, [layer, commit]);
+    aimed(null);
+  }, [layer, commit, aimed]);
   // Leaving the page ends the loop (nothing is left to catch up with).
   useEffect(
     () => () => {
@@ -94,13 +104,13 @@ export function useZoomGlide({
       const g = glide.current;
       if (!g) return;
       const elapsed = now - g.start;
-      const next = animateView(g.from, g.to, elapsed);
+      const next = animateView(g.from, g.to, elapsed, g.ms);
       if (!sameView(view.current, next)) {
         view.current = next;
         paintView(layer.current, stage.current, next);
         moved();
       }
-      if (elapsed >= ZOOM_MS) {
+      if (elapsed >= g.ms) {
         stopGlide();
         return;
       }
@@ -115,7 +125,7 @@ export function useZoomGlide({
 
   /** Glide to `target` from where the view is now (at once with reduced motion). */
   const glideTo = useCallback(
-    (target: View) => {
+    (target: View, ms: number = ZOOM_MS) => {
       const reduced = window.matchMedia(
         "(prefers-reduced-motion: reduce)",
       ).matches;
@@ -133,10 +143,12 @@ export function useZoomGlide({
         from: view.current,
         to: target,
         start: performance.now(),
+        ms,
       };
+      aimed(target.k);
       frame.current = requestAnimationFrame(tick);
     },
-    [view, layer, moveView, tick],
+    [view, layer, moveView, tick, aimed],
   );
 
   /** The view a zoom step starts from: the glide's target while one is under way. */

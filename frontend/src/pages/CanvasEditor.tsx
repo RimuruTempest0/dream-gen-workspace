@@ -88,6 +88,8 @@ import { isVideoTrialBlocked } from "../licenseHelpers";
 import { modelTabPath } from "../modelConnections";
 import { useI18n, type MessageKey } from "../i18n";
 import {
+  MAX_ZOOM,
+  MIN_ZOOM,
   ZOOM_STEP,
   cardSize,
   fitView,
@@ -117,6 +119,8 @@ import { useCanvasMenu } from "../canvas/useCanvasMenu";
 import { useCanvasConnect, type ConnectApi } from "../canvas/useCanvasConnect";
 import { handleCramped } from "../canvas/connect";
 import { useStageScroll } from "../canvas/useStageScroll";
+import { useQuietStageFocus } from "../canvas/useQuietStageFocus";
+import { CANVAS_TIP } from "../canvas/tooltip";
 import { useAnnouncer } from "../canvas/useAnnouncer";
 import { same } from "../canvas/sameSet";
 import { useCanvasPointer } from "../canvas/useCanvasPointer";
@@ -151,7 +155,7 @@ import {
   useCanvasSaver,
   type SaveState,
 } from "../canvas/useCanvasSaver";
-import { paintView, useZoomGlide } from "../canvas/useZoomGlide";
+import { VIEW_MS, paintView, useZoomGlide } from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
 import { CanvasOffscreen } from "../canvas/CanvasOffscreen";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
@@ -502,6 +506,8 @@ function SelectionAnnouncement({
 const ZoomControls = memo(function ZoomControls({
   wrapRef,
   percent,
+  atMin,
+  atMax,
   help,
   minimapCollapsed,
   onToggleMinimap,
@@ -512,6 +518,9 @@ const ZoomControls = memo(function ZoomControls({
 }: {
   wrapRef?: React.Ref<HTMLDivElement>;
   percent: number;
+  /** The zoom cannot go further out, or in. */
+  atMin: boolean;
+  atMax: boolean;
   help: ReactNode;
   minimapCollapsed: boolean;
   onToggleMinimap: () => void;
@@ -531,16 +540,21 @@ const ZoomControls = memo(function ZoomControls({
       role="group"
       aria-label={t("canvas.zoom.group")}
     >
-      <Tooltip title={t("canvas.zoom.out")}>
+      <Tooltip title={t("canvas.zoom.out")} {...CANVAS_TIP}>
         <Button
           type="text"
           icon={<MinusOutlined aria-hidden="true" />}
           aria-label={t("canvas.zoom.out")}
+          // aria-disabled, not disabled: the focus is not lost at the limit.
+          aria-disabled={atMin || undefined}
           data-assist-skip
           onClick={onOut}
         />
       </Tooltip>
-      <Tooltip title={t("canvas.zoom.resetAt", { percent: `${percent}%` })}>
+      <Tooltip
+        title={t("canvas.zoom.resetAt", { percent: `${percent}%` })}
+        {...CANVAS_TIP}
+      >
         <Button
           type="text"
           className="canvas-zoom-level"
@@ -551,17 +565,18 @@ const ZoomControls = memo(function ZoomControls({
           {percent}%
         </Button>
       </Tooltip>
-      <Tooltip title={t("canvas.zoom.in")}>
+      <Tooltip title={t("canvas.zoom.in")} {...CANVAS_TIP}>
         <Button
           type="text"
           icon={<PlusOutlined aria-hidden="true" />}
           aria-label={t("canvas.zoom.in")}
+          aria-disabled={atMax || undefined}
           data-assist-skip
           onClick={onIn}
         />
       </Tooltip>
       <span className="canvas-zoom-sep" aria-hidden="true" />
-      <Tooltip title={t("canvas.zoom.fit")}>
+      <Tooltip title={t("canvas.zoom.fit")} {...CANVAS_TIP}>
         <Button
           type="text"
           icon={<ExpandOutlined aria-hidden="true" />}
@@ -570,7 +585,7 @@ const ZoomControls = memo(function ZoomControls({
           onClick={onFit}
         />
       </Tooltip>
-      <Tooltip title={minimapLabel}>
+      <Tooltip title={minimapLabel} {...CANVAS_TIP}>
         <Button
           type="text"
           className={
@@ -900,6 +915,8 @@ function Editor({
   // A pinch, a slide, a drag and every other move go through moveView, which
   // stops the glide where it is. A glide frame only moves the layer; the view
   // state and the saved view follow, and the image sizes after the zoom rests.
+  // The zoom a glide is heading for: the percentage says it at once.
+  const [aim, setAim] = useState<number | null>(null);
   const { glideTo, moveView, stopGlide, glideBase, isGliding } = useZoomGlide({
     view,
     layer,
@@ -910,7 +927,9 @@ function Editor({
       saver.markDirty();
     }, [armSettle, saver.markDirty]),
     commit: useCallback(() => setShown(view.current), []),
+    aimed: setAim,
   });
+  useQuietStageFocus(stage);
 
   useLayoutEffect(() => {
     const el = stage.current;
@@ -3022,7 +3041,8 @@ function Editor({
   const zoomIn = useCallback(() => zoomTo(glideBase().k * ZOOM_STEP), [zoomTo]);
   const zoomReset = useCallback(() => zoomTo(1), [zoomTo]);
   const zoomFit = useCallback(
-    () => glideTo(fitView(hist.current.present.cards, live.current.size)),
+    () =>
+      glideTo(fitView(hist.current.present.cards, live.current.size), VIEW_MS),
     [glideTo],
   );
 
@@ -3031,7 +3051,7 @@ function Editor({
   const zoomToCard = useCallback(
     (id: string) => {
       const c = hist.current.present.cards.find((x) => x.id === id);
-      if (c) glideTo(overviewFocusView(c, live.current.size));
+      if (c) glideTo(overviewFocusView(c, live.current.size), VIEW_MS);
     },
     [glideTo],
   );
@@ -3047,6 +3067,7 @@ function Editor({
           ),
           live.current.size,
         ),
+        VIEW_MS,
       ),
     [glideTo],
   );
@@ -3069,13 +3090,15 @@ function Editor({
     if (tourStep < 2 || !tourScript) return;
     const card = hist.current.present.cards.find((c) => c.id === tourScript);
     if (!card) return;
-    moveView(
-      revealView(view.current, live.current.size, card, {
-        pad: 24,
-        below: TOUR_BUBBLE.h + 12,
-      }),
-    );
-  }, [tourStep, tourScript, moveView]);
+    // From where a glide under way is heading (the new card's), which is left
+    // to finish when nothing more has to move.
+    const from = glideBase();
+    const next = revealView(from, live.current.size, card, {
+      pad: 24,
+      below: TOUR_BUBBLE.h + 12,
+    });
+    if (next !== from) glideTo(next, VIEW_MS);
+  }, [tourStep, tourScript, glideTo, glideBase]);
 
   // ---- keyboard ----
   /** Move the keyboard to a card, bringing it into view first when it is not. */
@@ -3695,7 +3718,8 @@ function Editor({
     transform: viewTransform(viewNow),
     "--k": viewNow.k,
   } as CSSProperties;
-  const percent = Math.round(shown.k * 100);
+  const zoom = aim ?? shown.k;
+  const percent = Math.round(zoom * 100);
   // The one selected card that generates has its composer.
   const composerCard =
     selected.size === 1 &&
@@ -4080,7 +4104,7 @@ function Editor({
               moving={viewportMoving}
               suppressed={tour !== null || conflict}
               stage={stage}
-              onBack={glideTo}
+              onBack={(to) => glideTo(to, VIEW_MS)}
             />
             {!cards.length && (
               <div
@@ -4196,8 +4220,11 @@ function Editor({
             links={doc.links}
             view={shown}
             stageSize={free}
+            // A card dragged or resized, or a box drawn, only puts it out of
+            // sight; a pan takes it away, as a moving view does.
+            held={dragging && gesturing !== "pan" && gesturing !== "link"}
             hidden={
-              dragging ||
+              (dragging && (gesturing === "pan" || gesturing === "link")) ||
               viewportMoving ||
               editing !== null ||
               settings !== null ||
@@ -4234,6 +4261,8 @@ function Editor({
           <ZoomControls
             wrapRef={zoomRef}
             percent={percent}
+            atMin={zoom <= MIN_ZOOM}
+            atMax={zoom >= MAX_ZOOM}
             help={help}
             minimapCollapsed={minimapCollapsed}
             onToggleMinimap={toggleMinimap}

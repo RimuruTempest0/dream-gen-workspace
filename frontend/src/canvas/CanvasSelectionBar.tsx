@@ -17,6 +17,7 @@ import type { CanvasCard, CanvasLink } from "../api";
 import { t } from "../i18n";
 import type { Size, View } from "./geometry";
 import { ACTION_MARKS } from "./assistMarks";
+import { CANVAS_TIP } from "./tooltip";
 import {
   computeSelectionBarPosition,
   deriveSelectionBarActions,
@@ -57,18 +58,24 @@ export function SelectionBar({
   view,
   stageSize,
   hidden,
+  held,
   onAction,
 }: {
   selectedCards: ReadonlyArray<CanvasCard>;
   links: ReadonlyArray<CanvasLink>;
   view: View;
   stageSize: Size;
+  /** Not in the page: a window, a menu, an edit or a moving view has the floor. */
   hidden: boolean;
+  /** A card is being dragged or resized, or a box drawn: out of sight until let go. */
+  held: boolean;
   onAction: (id: SelectionBarActionId) => void;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
   const actions = hidden ? [] : deriveSelectionBarActions(selectedCards, links);
   const key = actions.map((a) => a.id).join(",");
+  // Another selection is another bar: it fades in where it stands.
+  const of = selectedCards.map((c) => c.id).join(",");
 
   const [barSize, setBarSize] = useState<Size>({
     w: Math.max(88, actions.length * 36 + 12),
@@ -90,7 +97,7 @@ export function SelectionBar({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [key]);
+  }, [key, of]);
 
   if (hidden || actions.length === 0) return null;
 
@@ -102,10 +109,14 @@ export function SelectionBar({
   );
   if (!pos) return null;
 
+  // The tooltips open away from the cards, not over their pictures.
+  const side = pos.placement === "below" ? "bottom" : "top";
+
   return (
     <div
+      key={of}
       ref={barRef}
-      className="canvas-selection-bar"
+      className={held ? "canvas-selection-bar is-held" : "canvas-selection-bar"}
       role="toolbar"
       aria-label={t("canvas.selectionBar.label")}
       data-placement={pos.placement}
@@ -144,7 +155,13 @@ export function SelectionBar({
         // that is off is wrapped, so it keeps the reason as its description.
         if (off)
           return (
-            <Tooltip key={action.id} title={off} trigger={["hover", "focus"]}>
+            <Tooltip
+              key={action.id}
+              title={off}
+              trigger={["hover", "focus"]}
+              placement={side}
+              {...CANVAS_TIP}
+            >
               <span>
                 {button}
                 <span id={offID} className="sr-only">
@@ -157,7 +174,12 @@ export function SelectionBar({
         return action.words ? (
           <span key={action.id}>{button}</span>
         ) : (
-          <Tooltip key={action.id} title={label}>
+          <Tooltip
+            key={action.id}
+            title={label}
+            placement={side}
+            {...CANVAS_TIP}
+          >
             {button}
           </Tooltip>
         );
