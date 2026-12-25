@@ -13,6 +13,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { COMPOSER_REST } from "../src/canvas/gen";
 import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
@@ -884,10 +885,27 @@ test("a picture made here arrives once, and the composer glides out of its way",
   expect(await glides()).toBe(0);
   await expect(card("a").locator(".is-fresh")).toHaveCount(0);
 
-  // Put on the canvas: a ring shows where, once.
+  // Put on the canvas: a ring shows where, once, and clear of the composer
+  // that stands beside this card.
   await pick("a");
+  await motionSettled(composer());
+  const stood = (await composer().boundingBox())!;
   await bar().getByRole("button", { name: "放到画布上" }).click();
   await expect.poll(() => animations("mark-new")).toHaveLength(1);
+  const made = page.locator('.canvas-card:not([data-card="a"])');
+  const placed = (await made.boundingBox())!;
+  expect(await composer().boundingBox()).toEqual(stood);
+  expect(
+    placed.x + placed.width <= stood.x ||
+      placed.x >= stood.x + stood.width ||
+      placed.y >= stood.y + stood.height ||
+      placed.y + placed.height <= stood.y,
+  ).toBe(true);
+  const window_ = (await stage().boundingBox())!;
+  expect(placed.y + placed.height).toBeLessThanOrEqual(
+    window_.y + window_.height,
+  );
+  await shot("light-placed");
   await expect(page.locator(".canvas-image.is-landed")).toHaveCount(0);
 
   // With reduced motion a new picture only fades in.
@@ -911,6 +929,109 @@ test("a picture made here arrives once, and the composer glides out of its way",
     expect(await glides()).toBe(0);
   } finally {
     await page.emulateMedia({ reducedMotion: null });
+  }
+});
+
+test("what is typed, linked and listed in the composer never moves it to another side", async () => {
+  // A new card in the middle of the window, its composer under it.
+  await reset({
+    cards: [image("i1", 0, 0, 0), gen("a", "imagegen", 404, 165)],
+  });
+  await pick("a");
+  await motionSettled(composer());
+  const under = (await composer().boundingBox())!;
+  const at = (await card("a").boundingBox())!;
+  expect(under.y).toBeGreaterThan(at.y + at.height);
+  // (The height its side is chosen by is the height it has.)
+  expect(Math.abs(under.height - COMPOSER_REST)).toBeLessThanOrEqual(4);
+  const stays = async () => {
+    const box = (await composer().boundingBox())!;
+    expect([box.x, box.width]).toEqual([under.x, under.width]);
+    return box;
+  };
+  await prompt().click();
+  for (let row = 1; row < 8; row++) await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await composer().boundingBox())!.height)
+    .toBeGreaterThan(under.height + 60);
+  await stays();
+  // The first reference.
+  await composer().getByRole("button", { name: "添加参考" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("[data-pick-list=canvas] button").first().click();
+  await dialog.locator("[data-pick-confirm]").click();
+  await expect(composer().locator('[data-ref="picture"]')).toHaveCount(1);
+  await expect(dialog).toHaveCount(0);
+  await stays();
+  // The list of "@".
+  await prompt().click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("@");
+  await expect(
+    composer().getByRole("listbox", { name: "引用参考图" }),
+  ).toBeVisible();
+  const grown = await stays();
+  const room = (await stage().boundingBox())!;
+  expect(grown.y + grown.height).toBeLessThanOrEqual(room.y + room.height);
+  await shot("light-grown");
+  await page.keyboard.press("Escape");
+});
+
+test("a second change of height takes the glide over from where the composer is", async () => {
+  // A square picture on a canvas that asks for 9:16: the card takes the height
+  // asked for, then the picture's own.
+  await reset({ cards: [gen("a", "imagegen", 80, 0, { prompt: "海边" })] });
+  await fakeDrivers();
+  await pick("a");
+  await send().click();
+  await confirm().locator(".ant-btn-primary").click();
+  await expect.poll(async () => (await started()).length).toBe(1);
+  await expect(confirm()).toHaveCount(0);
+  await motionSettled(composer());
+  const before = (await composer().boundingBox())!;
+  // Each glide is held where it starts: where it is drawn from is read.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const animate = Element.prototype.animate;
+    w.__from = [];
+    w.__unhold = () => (Element.prototype.animate = animate);
+    Element.prototype.animate = function (this: Element, ...args) {
+      const running = animate.apply(this, args);
+      if (this.classList.contains("canvas-composer")) {
+        running.pause();
+        const r = this.getBoundingClientRect();
+        w.__from.push([Math.round(r.x), Math.round(r.y)]);
+      }
+      return running;
+    };
+  });
+  try {
+    await answer((await started())[0].requestID, {
+      state: "done",
+      results: [assets[4].id],
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (window as unknown as Record<string, any>).__from.length,
+        ),
+      )
+      .toBe(2);
+    const from = await page.evaluate(
+      () => (window as unknown as Record<string, any>).__from as number[][],
+    );
+    // Both start where it was: the second does not jump to the side first.
+    for (const [x, y] of from) {
+      expect(Math.abs(x - before.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(y - before.y)).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await page.evaluate(() => {
+      (window as unknown as Record<string, any>).__unhold();
+      document.getAnimations().forEach((a) => {
+        if (a.playState === "paused") a.finish();
+      });
+    });
   }
 });
 

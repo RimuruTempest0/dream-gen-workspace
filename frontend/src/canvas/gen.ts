@@ -689,6 +689,9 @@ export const COMPOSER_BOTTOM = 88;
 export const COMPOSER_SIDE = 24;
 /** The narrowest it gets beside a card; less room, and it goes over the card. */
 export const COMPOSER_SIDE_MIN = 380;
+/** Its height at rest (three rows of the prompt), and what the references add. */
+export const COMPOSER_REST = 148;
+export const COMPOSER_REFS = 56;
 /** The room the selection bar takes above a card. */
 const BAR_H = 54;
 
@@ -704,12 +707,14 @@ export const screenRect = (card: Rect, view: View): Rect => ({
  * Where the composer goes (stage pixels): centred under its card; above the
  * selection bar when there is no room below; else beside the card, narrowed to
  * the room there is (`w`); else along the bottom, over the card. Always inside
- * the stage.
+ * the stage. Which of these is chosen by `rest`, the height it has at rest, not
+ * by the height it has grown to: typing in it never makes it change sides.
  */
 export function composerSpot(
   card: Rect,
   stage: Size,
   box: Size,
+  rest = box.h,
 ): { x: number; y: number; w?: number } {
   const x = Math.max(
     COMPOSER_MARGIN,
@@ -721,8 +726,10 @@ export function composerSpot(
   const floor = stage.h - COMPOSER_BOTTOM - box.h;
   const below = card.y + card.h + COMPOSER_GAP;
   const above = card.y - BAR_H - COMPOSER_GAP - box.h;
-  const fits = below <= floor && below >= COMPOSER_MARGIN;
-  const over = above >= COMPOSER_MARGIN && above <= floor;
+  const lowest = stage.h - COMPOSER_BOTTOM - rest;
+  const atRest = card.y - BAR_H - COMPOSER_GAP - rest;
+  const fits = below <= lowest && below >= COMPOSER_MARGIN;
+  const over = atRest >= COMPOSER_MARGIN && atRest <= lowest;
   if (!fits && !over) {
     // Over the card would cover what was just made: beside it, right first.
     const least = Math.min(box.w, COMPOSER_SIDE_MIN);
@@ -748,12 +755,12 @@ export function composerSpot(
       return w < box.w ? { ...spot, w } : spot;
     }
   }
-  const y = fits
-    ? below
-    : over
-      ? above
-      : Math.max(COMPOSER_MARGIN, Math.min(below, floor));
-  return { x: Math.round(x), y: Math.round(y) };
+  // Grown past the room it was chosen for: it stays there, held on the stage.
+  const y = !fits && over ? above : Math.min(below, floor);
+  return {
+    x: Math.round(x),
+    y: Math.round(Math.max(COMPOSER_MARGIN, y)),
+  };
 }
 
 /**

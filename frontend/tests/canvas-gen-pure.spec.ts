@@ -7,6 +7,7 @@ import { buildCopyPayload, pasteCanvasPayload } from "../src/canvas/clipboard";
 import { canLinkFrom, judgeLink, linkableKinds } from "../src/canvas/connect";
 import {
   COMPOSER_BOTTOM,
+  COMPOSER_REST,
   GEN_SIZE,
   addInputs,
   composerSpot,
@@ -488,6 +489,27 @@ test("the composer sits under its card, above it or along the bottom, inside the
   expect(composerSpot({ x: 980, y: 100, w: 300, h: 200 }, stage, box).x).toBe(
     1000 - 12 - 520,
   );
+});
+
+test("a composer that grows keeps the side chosen at its resting height", () => {
+  const at = (
+    card: { x: number; y: number; w: number; h: number },
+    h: number,
+  ) => composerSpot(card, { w: 1208, h: 825 }, { w: 520, h }, COMPOSER_REST);
+  // Under a new card: more rows, a reference, the @ list. Held on the stage,
+  // over the card's foot, and never beside it.
+  const fresh = { x: 444, y: 235, w: 320, h: 300 };
+  expect(at(fresh, 147)).toEqual({ x: 344, y: 547 });
+  expect(at(fresh, 201)).toEqual({ x: 344, y: 825 - COMPOSER_BOTTOM - 201 });
+  expect(at(fresh, 320)).toEqual({ x: 344, y: 825 - COMPOSER_BOTTOM - 320 });
+  // Above a low card: it grows upward and stops under the stage's edge.
+  const low = { x: 444, y: 300, w: 320, h: 420 };
+  expect(at(low, 148)).toEqual({ x: 344, y: 86 });
+  expect(at(low, 320)).toEqual({ x: 344, y: 12 });
+  // Beside a tall card: the same x however high it gets.
+  const tall = { x: 100, y: 100, w: 320, h: 605 };
+  expect(at(tall, 148)).toEqual({ x: 444, y: 100 });
+  expect(at(tall, 700)).toEqual({ x: 444, y: 37 });
 });
 
 test("a new card is brought into the window with room for its composer, never zoomed", () => {

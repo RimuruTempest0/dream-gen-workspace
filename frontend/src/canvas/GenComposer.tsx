@@ -26,6 +26,8 @@ import { motion } from "../tokens";
 import { mediaURL } from "../ui";
 import {
   COMPOSER_MARGIN,
+  COMPOSER_REFS,
+  COMPOSER_REST,
   COMPOSER_W,
   GEN_PROMPT_MAX,
   composerSpot,
@@ -296,7 +298,14 @@ export function GenComposer({
     0,
     Math.min(COMPOSER_W, stage.w - 2 * COMPOSER_MARGIN),
   );
-  const spot = composerSpot(rect, stage, { w: width, h: height });
+  // (Its side goes by the references it opened with, never by what was typed,
+  // listed or linked since.)
+  const spot = composerSpot(
+    rect,
+    stage,
+    { w: width, h: height },
+    COMPOSER_REST + (atOpen.current.size ? COMPOSER_REFS : 0),
+  );
   // With its card off the window it goes too, out of the Tab order, unless the
   // keyboard is in it: then it stays, along the edge, where it can be seen.
   const [inside, setInside] = useState(false);
@@ -307,23 +316,34 @@ export function GenComposer({
   // Only the card's height changed (its picture arrived, its shape is known):
   // the composer glides to its new place. Every other move is at once.
   const was = useRef<{ h: number; rest: string; x: number; y: number }>(null);
+  const glide = useRef<Animation>(null);
   useLayoutEffect(() => {
     const rest = [card.x, card.y, card.w, view.x, view.y, view.k]
       .concat(stage.w, stage.h, hidden || away ? 1 : 0)
       .join();
     const prev = was.current;
     was.current = { h: card.h, rest, x: spot.x, y: spot.y };
-    if (!prev || prev.h === card.h || prev.rest !== rest || hidden || away)
+    if (!prev) return;
+    if (prev.rest !== rest || hidden || away) {
+      glide.current?.cancel();
       return;
-    const dx = prev.x - spot.x;
-    const dy = prev.y - spot.y;
+    }
+    const el = box.current;
+    if (prev.h === card.h || !el) return;
+    // A glide under way is taken over from where the composer is drawn.
+    const [ox, oy] = glide.current
+      ? getComputedStyle(el).translate.split(" ").map(parseFloat)
+      : [];
+    glide.current?.cancel();
+    const dx = prev.x + (ox || 0) - spot.x;
+    const dy = prev.y + (oy || 0) - spot.y;
     // (The stylesheet's reduced motion does not reach an el.animate.)
     if (
       (!dx && !dy) ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     )
       return;
-    box.current?.animate(
+    glide.current = el.animate(
       [{ translate: `${dx}px ${dy}px` }, { translate: "0px 0px" }],
       { duration: parseFloat(motion.layout), easing: motion.ease },
     );
