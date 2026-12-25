@@ -225,8 +225,13 @@ export interface AssistPage {
    * or menu that the person has opened or used; waits while they type, and is
    * not done once the signal is aborted. */
   pressControl(id: string, signal?: AbortSignal): Awaitable<PressResult>;
-  /** Replaces the text of a listed text field. */
-  typeInto(id: string, text: string): Awaitable<ActResult>;
+  /** Replaces the text of a listed text field, the same way as a press: a
+   * field may take the text at once and ask the person about it. */
+  typeInto(
+    id: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Awaitable<PressResult>;
   /** To the open menu or dialog, else the focused control. Waits while the
    * person types; refused in a window or menu of theirs, and where the key
    * would press what only the person may or what is not listed. */
