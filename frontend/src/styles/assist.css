@@ -29,9 +29,10 @@
    minimap go to the top, and the toolbar has the whole bottom. */
 .canvas-work.is-assist-tight .canvas-zoom {
   top: 12px;
-  right: 348px;
+  /* 14 px from the panel: the collaboration frame runs 6 to 8 px from it. */
+  right: 354px;
   bottom: auto;
-  max-width: calc(100% - 352px);
+  max-width: calc(100% - 358px);
 }
 .canvas-work.is-assist-tight .canvas-zoom .ant-btn {
   min-width: 30px;
@@ -39,11 +40,8 @@
 }
 .canvas-work.is-assist-tight .canvas-minimap {
   top: 60px;
-  right: 348px;
+  right: 354px;
   bottom: auto;
-}
-.canvas-work.is-assist-tight .assist-toast {
-  top: 60px;
 }
 /* The pointer's ground: the stage, never the panel over it. */
 .assist-host {
@@ -126,8 +124,10 @@
   border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
 }
 @media (hover: hover) {
+  /* (Off and on alike, as the panel's 暂停 answers; after .is-live, whose
+     outline it must not weaken.) */
   .canvas-assist-mode [data-assist-toggle]:hover {
-    border-color: color-mix(in srgb, var(--muted) 60%, var(--border));
+    border-color: var(--primary);
     background: var(--soft);
   }
   .canvas-assist-mode [data-assist-toggle][aria-expanded="true"]:hover {
@@ -1157,7 +1157,9 @@
 }
 .assist-toast {
   position: absolute;
-  top: 14px;
+  /* Below the banners while some stand at the top (--banners-floor is where
+     they end: CanvasEditor). */
+  top: max(14px, calc(var(--banners-floor, 0px) + 8px));
   left: 50%;
   width: max-content;
   max-width: calc(100% - 32px);
@@ -1174,6 +1176,9 @@
   opacity: 0;
   transform: translateX(-50%);
   transition: opacity var(--motion-base) var(--ease-out);
+}
+.canvas-work.is-assist-tight .assist-toast {
+  top: max(60px, calc(var(--banners-floor, 0px) + 8px));
 }
 .assist-toast.is-on {
   opacity: 1;
