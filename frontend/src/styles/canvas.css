@@ -220,8 +220,21 @@
   user-select: none;
   -webkit-user-select: none;
 }
+/* The ring of the focused canvas: square, at its very edge and grey, so that it
+   is never taken for the collaboration's frame (rounded, ivory, inside). Not
+   drawn after a press (useQuietStageFocus); the transparent ring still shows in
+   forced colors. */
 .canvas-stage:focus-visible {
-  outline-offset: -4px;
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+.canvas-stage[data-by-pointer]:focus-visible {
+  outline-color: transparent;
+}
+@media (forced-colors: active) {
+  .canvas-stage:focus-visible {
+    outline-color: Highlight;
+  }
 }
 .canvas-stage.is-select-mode:not(.is-space):not(.is-panning),
 .canvas-stage.is-select-mode:not(.is-space):not(.is-panning) * {
@@ -505,38 +518,61 @@
     outline-color: Highlight;
   }
 }
+/* 40 high, its middle 48 above the stage's edge, as the toolbar's is. */
 .canvas-zoom {
   position: absolute;
-  bottom: 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--overlay);
-  backdrop-filter: blur(6px);
-}
-.canvas-zoom {
   right: 16px;
+  bottom: 28px;
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--toolbarPanel);
 }
 .canvas-zoom .ant-btn {
-  min-width: 34px;
+  min-width: 32px;
+  height: 32px;
   padding-inline: 8px;
 }
+.canvas-zoom .ant-btn.ant-btn-icon-only {
+  width: 32px;
+}
+/* At the limit: still reached and named, doing nothing. */
+.canvas-zoom .ant-btn.ant-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.canvas-zoom .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active) {
+  background: transparent;
+}
+/* The map's toggle says "on" with a mark, not with a filled block. */
 .canvas-minimap-toggle.is-active {
-  background: var(--soft);
   color: var(--text);
+}
+.canvas-minimap-toggle.is-active::after {
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
 }
 .canvas-minimap {
   position: absolute;
   right: 16px;
-  bottom: 64px;
+  bottom: 76px;
   z-index: 4;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: var(--overlay);
-  backdrop-filter: blur(6px);
+  /* The panel's colour on the stage's own ground, opaque: the map can lie over
+     a card, whose words would read through 96%. */
+  background:
+    linear-gradient(var(--toolbarPanel), var(--toolbarPanel)), var(--background);
+  animation: fade-in var(--motion-base) var(--ease-out);
   cursor: pointer;
   user-select: none;
   touch-action: none;
@@ -558,10 +594,16 @@
   fill: var(--muted);
   fill-opacity: 0.3;
 }
+/* Quiet until the pointer is on the map: with every card in view its frame
+   says nothing. */
 .canvas-minimap-viewport {
   fill: transparent;
-  stroke: var(--primary);
+  stroke: color-mix(in srgb, var(--primary) 55%, var(--background));
   stroke-width: 1.5;
+  transition: stroke var(--motion-base) var(--ease-out);
+}
+.canvas-minimap:hover .canvas-minimap-viewport {
+  stroke: var(--primary);
 }
 /* Bottom floating toolbar (0.9.12): a frosted pill of icon-only buttons in
    groups, 56 high, kept clear of the zoom controls (see toolbarLayout). */
@@ -651,6 +693,65 @@
 .canvas-toolbar-btn.is-danger {
   color: var(--danger);
 }
+/* A press is a step past the hover (in 明 the hover already has the pressed
+   mode's ground), and the icon gives way under it. */
+.canvas-toolbar-btn:active:not([aria-disabled="true"]) {
+  background: color-mix(
+    in srgb,
+    var(--toolbarActiveBg),
+    var(--toolbarItem) 10%
+  );
+}
+.canvas-toolbar-btn.canvas-mode-btn:active {
+  background: color-mix(
+    in srgb,
+    var(--toolbarActiveBg),
+    var(--toolbarItem) 28%
+  );
+}
+.canvas-toolbar-btn svg,
+.canvas-zoom .ant-btn svg,
+.canvas-selection-bar .ant-btn svg {
+  transition: scale var(--motion-instant) var(--ease-out);
+}
+/* (scale, not transform: the busy spinner turns by transform.) */
+:is(
+    .canvas-toolbar-btn,
+    .canvas-zoom .ant-btn,
+    .canvas-selection-bar .ant-btn
+  ):active:not([aria-disabled="true"])
+  svg {
+  scale: 0.9;
+}
+/* Ant Design's buttons and menu rows answer at the toolbar's speed. */
+.canvas-zoom .ant-btn,
+.canvas-selection-bar .ant-btn,
+.canvas-menu .ant-menu .ant-menu-item {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+/* At rest the icons step back by colour; the pointer or the keyboard on a bar
+   brings them forward. What says a state keeps its colour. */
+@media (forced-colors: none) {
+  .canvas-toolbar:not(:hover, :has(:focus-visible))
+    .canvas-toolbar-btn:not(
+      [aria-disabled="true"],
+      .is-pressed,
+      .is-danger,
+      .canvas-mode-btn
+    ),
+  .canvas-zoom:not(:hover, :has(:focus-visible)) .ant-btn {
+    color: var(--muted);
+  }
+}
+/* 删除 joins the end of the bar. */
+.canvas-toolbar .canvas-remove,
+.canvas-toolbar .canvas-toolbar-sep:has(+ .canvas-remove) {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
 .canvas-toolbar-btn[aria-disabled="true"] {
   background: transparent;
   opacity: 0.4;
@@ -695,12 +796,30 @@
   padding: 4px 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--overlay);
-  backdrop-filter: blur(8px);
+  background: var(--toolbarPanel);
   box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  /* It fades in a moment after it is due: a press that turns into a drag has
+     taken it away again before anything showed. */
   transition:
+    opacity var(--motion-base) var(--ease-out) var(--motion-instant),
     background-color var(--motion-instant) var(--ease-out),
     border-color var(--motion-instant) var(--ease-out);
+}
+@starting-style {
+  .canvas-selection-bar {
+    opacity: 0;
+  }
+}
+/* A card is being dragged: out of sight at once. */
+.canvas-selection-bar.is-held {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+.canvas-selection-bar
+  .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active) {
+  background: transparent;
 }
 .canvas-selection-bar .ant-btn {
   flex: 0 0 auto;
@@ -808,6 +927,14 @@
   .canvas-toolbar-btn.is-busy svg {
     animation: none;
   }
+  :is(
+      .canvas-toolbar-btn,
+      .canvas-zoom .ant-btn,
+      .canvas-selection-bar .ant-btn
+    ):active:not([aria-disabled="true"])
+    svg {
+    scale: none;
+  }
 }
 /* Opacity does not show in forced colors: a button that cannot be used now is
    drawn in the disabled text colour, and the pressed toggle is highlighted. */
@@ -843,18 +970,7 @@
   color: var(--text);
   font-size: 13px;
   line-height: 1.5;
-  animation: canvas-tip-in 0.18s ease-out;
-}
-@keyframes canvas-tip-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .canvas-tip {
-    animation: none;
-  }
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 /* The 新手指引 tour (0.9.6): a ring around what the step points at and a bubble
    with the sentence. The layer never takes the pointer; only the bubble does. */
@@ -898,6 +1014,14 @@
 }
 .canvas-tour-text {
   margin: 0;
+}
+/* From step to step the ring and the words fade in. Opacity only: the ring is
+   measured every frame and must not trail behind a pan. */
+.canvas-tour,
+.canvas-tour-ring,
+.canvas-tour-text,
+.canvas-tour-actions {
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .canvas-tour-actions {
   display: flex;
@@ -1015,8 +1139,12 @@
   .canvas-tip {
     border-color: CanvasText;
   }
-  .canvas-minimap-viewport {
+  .canvas-minimap-viewport,
+  .canvas-minimap:hover .canvas-minimap-viewport {
     stroke: Highlight;
+  }
+  .canvas-minimap-toggle.is-active::after {
+    background: Highlight;
   }
   .canvas-minimap-card.is-group {
     stroke: CanvasText;
@@ -3226,6 +3354,7 @@
   color: var(--text);
   text-align: center;
   pointer-events: auto;
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .canvas-offscreen-box p {
   margin: 0;
@@ -3269,6 +3398,8 @@
   border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  /* Opacity only: it is placed at the pointer. It goes at once. */
+  animation: fade-in var(--motion-instant) var(--ease-out);
 }
 .canvas-menu .ant-menu {
   padding: 4px 0;
@@ -3322,11 +3453,16 @@
   padding: 16px;
   border: 2px dashed var(--primary);
   border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 4%, transparent);
 }
 .canvas-drop-progress {
   display: flex;
   justify-content: center;
   padding: 16px;
+}
+.canvas-drop-frame,
+.canvas-drop-progress {
+  animation: fade-in var(--motion-base) var(--ease-out);
 }
 .canvas-drop-frame p,
 .canvas-drop-progress p {

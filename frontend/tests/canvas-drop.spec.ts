@@ -15,6 +15,7 @@ import {
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { MAX_CARDS } from "../src/canvas/script";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -572,6 +573,7 @@ test("five languages: the hint fits the smallest window and passes axe", async (
         expect(
           await hint().evaluate((el) => el.scrollWidth <= el.clientWidth),
         ).toBe(true);
+        await motionSettled(page.locator(".canvas-drop"));
         const axe = await new AxeBuilder({ page })
           .include(".canvas-drop")
           .analyze();

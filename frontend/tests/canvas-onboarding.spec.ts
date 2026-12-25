@@ -17,7 +17,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -66,25 +66,39 @@ async function openCanvas(id: string) {
 }
 const box = async (selector: string) =>
   (await page.locator(selector).first().boundingBox())!;
+// (The view may be gliding and the ring is measured every frame: the two boxes
+// are read until they agree.)
 /** The ring sits around the element: the element's box is inside the ring's. */
 async function ringAround(selector: string) {
-  const r = (await ring().boundingBox())!;
-  const e = await box(selector);
-  expect(r).toBeTruthy();
-  expect(e.x).toBeGreaterThanOrEqual(r.x - 1);
-  expect(e.y).toBeGreaterThanOrEqual(r.y - 1);
-  expect(e.x + e.width).toBeLessThanOrEqual(r.x + r.width + 1);
-  expect(e.y + e.height).toBeLessThanOrEqual(r.y + r.height + 1);
+  await expect(async () => {
+    const r = (await ring().boundingBox())!;
+    const e = await box(selector);
+    expect(r).toBeTruthy();
+    expect(e.x).toBeGreaterThanOrEqual(r.x - 1);
+    expect(e.y).toBeGreaterThanOrEqual(r.y - 1);
+    expect(e.x + e.width).toBeLessThanOrEqual(r.x + r.width + 1);
+    expect(e.y + e.height).toBeLessThanOrEqual(r.y + r.height + 1);
+  }).toPass({ timeout: 5000 });
 }
 async function insideStage(selector: string) {
-  const s = (await page.locator(".canvas-stage").boundingBox())!;
-  const e = await box(selector);
-  expect(e.x).toBeGreaterThanOrEqual(s.x - 1);
-  expect(e.y).toBeGreaterThanOrEqual(s.y - 1);
-  expect(e.x + e.width).toBeLessThanOrEqual(s.x + s.width + 1);
-  expect(e.y + e.height).toBeLessThanOrEqual(s.y + s.height + 1);
+  await expect(async () => {
+    const s = (await page.locator(".canvas-stage").boundingBox())!;
+    const e = await box(selector);
+    expect(e.x).toBeGreaterThanOrEqual(s.x - 1);
+    expect(e.y).toBeGreaterThanOrEqual(s.y - 1);
+    expect(e.x + e.width).toBeLessThanOrEqual(s.x + s.width + 1);
+    expect(e.y + e.height).toBeLessThanOrEqual(s.y + s.height + 1);
+  }).toPass({ timeout: 5000 });
+}
+const shots = process.env.CANVAS_SHOTS;
+async function shot(name: string) {
+  if (!shots) return;
+  fs.mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, name) });
 }
 const axe = async () => {
+  // The bubble, its ring and its words fade in from step to step.
+  await motionSettled(page.locator(".canvas-tour-layer"));
   const r = await new AxeBuilder({ page })
     .include(".canvas-tour-layer")
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -178,6 +192,9 @@ test("without a language model step 3 sends the customer to add one, and the wal
   await ringAround('[data-onboarding="entry-script"]');
   await expect(page.locator('[data-onboarding="entry-script"]')).toBeFocused();
   await expect.poll(async () => (await onboarding()).starts).toBe(1);
+  // It comes in by a fade, not at once.
+  await expect(ring()).toHaveCSS("animation-name", "fade-in");
+  await expect(tour()).toHaveCSS("animation-name", "fade-in");
   // Read out by screen readers.
   await expect(
     page.locator('.sr-only[role="status"]', {
@@ -226,6 +243,8 @@ test("the whole walk: write, split with the fake language model, read the progre
   await freshCanvas("四步走完");
   await step(1);
   await expect(page.locator('[data-onboarding="entry-script"]')).toBeFocused();
+  await motionSettled(page);
+  await shot("tour-step1.png");
   await page.keyboard.press("Enter"); // the focused entry
   await step(2);
   const field = scriptCard().locator("textarea");
@@ -265,6 +284,7 @@ test("the whole walk: write, split with the fake language model, read the progre
   await expect(page.locator(look + " [data-next-main]")).toBeVisible();
   await expect(page.locator(".canvas-tour-actions button")).toHaveCount(1);
   await axe();
+  await shot("tour-step4.png");
   // Nothing was drawn or made: no candidate, no request on any shot.
   const id = page.url().split("/canvas/")[1];
   const saved = await go<{ cards: Record<string, unknown>[] }>("GetCanvas", id);

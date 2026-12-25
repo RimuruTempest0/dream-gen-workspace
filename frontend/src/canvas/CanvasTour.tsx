@@ -474,8 +474,11 @@ export function CanvasTourLayer({
   );
   return (
     <div ref={layer} className="canvas-tour-layer">
+      {/* Keyed by the step, the ring and the words fade in anew; the bubble
+          stays, with the keyboard in it. */}
       {measured.ring && (
         <div
+          key={tour.step}
           className="canvas-tour-ring"
           aria-hidden="true"
           style={{
@@ -507,8 +510,10 @@ export function CanvasTourLayer({
             </Button>
           )}
         </div>
-        <p className="canvas-tour-text">{text}</p>
-        <div className="canvas-tour-actions">
+        <p key={`text${tour.step}`} className="canvas-tour-text">
+          {text}
+        </p>
+        <div key={`actions${tour.step}`} className="canvas-tour-actions">
           {STEPS[tour.step].actions(ctx)}
         </div>
       </section>

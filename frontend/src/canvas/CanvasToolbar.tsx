@@ -2,8 +2,15 @@
 // icon-only buttons in groups. It only draws what the page hands it and calls
 // back; the items and where the bar sits come from the pure helpers in
 // `toolbar.ts`, no canvas state lives here.
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 import { Tooltip } from "antd";
 import {
   Group,
@@ -32,10 +39,10 @@ import {
   type ToolbarItem,
   type ToolbarState,
 } from "./toolbar";
-import { useElementWidth } from "./useElementWidth";
 import { GEN_ICONS } from "./GenGlyph";
 import { useTabbed } from "./useTabbed";
 import { TOOLBAR_MARKS } from "./assistMarks";
+import { CANVAS_TIP } from "./tooltip";
 
 export type CanvasToolbarProps = {
   pointerMode: PointerMode;
@@ -120,6 +127,47 @@ function ariaKey(shortcut: string) {
   return shortcut.replace("Ctrl", "Control");
 }
 
+/**
+ * What toolbarLayout needs, measured from the track inside the bar (the bar
+ * itself may be held narrower and scroll): the width without delete, plus the
+ * 1px border on both sides of the bar, and what delete and its separator add.
+ * Neither changes with the selection, so the bar is in its place in the same
+ * frame as delete joins it.
+ */
+function useBarSizes(track: RefObject<HTMLElement | null>) {
+  const [sizes, setSizes] = useState({ rest: 0, extra: 0 });
+  const measure = useCallback(() => {
+    const el = track.current;
+    const sep = el?.querySelector<HTMLElement>(".canvas-toolbar-sep");
+    const button = el?.querySelector<HTMLElement>(".canvas-toolbar-btn");
+    if (!el || !sep || !button) return;
+    const margins = getComputedStyle(sep);
+    const extra = Math.ceil(
+      2 * parseFloat(getComputedStyle(el).columnGap) +
+        sep.offsetWidth +
+        parseFloat(margins.marginLeft) +
+        parseFloat(margins.marginRight) +
+        button.offsetWidth,
+    );
+    const rest =
+      Math.ceil(el.getBoundingClientRect().width) +
+      2 -
+      (el.querySelector(".canvas-remove") ? extra : 0);
+    setSizes((now) =>
+      now.rest === rest && now.extra === extra ? now : { rest, extra },
+    );
+  }, [track]);
+  useLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [track, measure]);
+  return sizes;
+}
+
 export function CanvasToolbar({
   pointerMode,
   canUndo,
@@ -154,11 +202,8 @@ export function CanvasToolbar({
     ],
   );
 
-  // The width all the buttons need on one row, measured from the track inside
-  // the bar (the bar itself may be held narrower and scroll), plus the 1px
-  // border on both sides of the bar.
   const trackRef = useRef<HTMLDivElement>(null);
-  const contentWidth = useElementWidth(trackRef, 2);
+  const { rest, extra } = useBarSizes(trackRef);
 
   // Which button's tooltip is open: under the pointer, or under the keyboard
   // after Tab (not whenever focus comes back to a button, where it would lie
@@ -179,7 +224,13 @@ export function CanvasToolbar({
     return () => document.removeEventListener("keydown", close, true);
   }, []);
 
-  const layout = toolbarLayout({ stageWidth, contentWidth, zoomWidth });
+  const layout = toolbarLayout({
+    stageWidth,
+    contentWidth: rest,
+    extra,
+    deleting: deletableCount > 0,
+    zoomWidth,
+  });
   const style: CSSProperties | undefined = layout
     ? { left: layout.left, width: layout.width, transform: "none" }
     : undefined;
@@ -232,8 +283,7 @@ export function CanvasToolbar({
             byFocus.current = false;
           setTipFor((now) => (open ? item.id : now === item.id ? null : now));
         }}
-        mouseEnterDelay={0.2}
-        mouseLeaveDelay={0}
+        {...CANVAS_TIP}
       >
         {/* aria-disabled, not disabled: a disabled button gets no pointer
             events, so its tooltip could not show. */}

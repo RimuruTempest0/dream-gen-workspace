@@ -15,6 +15,7 @@ import { t } from "../i18n";
 import { arrangeCards, tidyStep } from "./arrange";
 import { fitView, type Size, type View } from "./geometry";
 import { openSlots } from "./generate";
+import { VIEW_MS } from "./useZoomGlide";
 import type { Doc, History } from "./history";
 
 const KEY = "canvas-arrange";
@@ -61,7 +62,7 @@ export function useArrange({
   size: Size;
   change: (next: Doc) => void;
   undo: () => void;
-  glideTo: (view: View) => void;
+  glideTo: (view: View, ms?: number) => void;
 }) {
   const { notification } = AntApp.useApp();
   // The toast's button is pressed later: it needs the undo of that moment.
@@ -130,7 +131,7 @@ export function useArrange({
     );
     if (!cards) {
       // Already tidy, though maybe out of sight.
-      glideTo(fitView(doc.cards, size));
+      glideTo(fitView(doc.cards, size), VIEW_MS);
       // A second press leaves the toast and its 撤销 as they are.
       const tidy = last.current;
       if (
@@ -146,7 +147,7 @@ export function useArrange({
       return;
     }
     change({ ...doc, cards });
-    glideTo(fitView(cards, size));
+    glideTo(fitView(cards, size), VIEW_MS);
     const after = cards.filter((c, i) => c !== doc.cards[i]);
     const ids = new Set(after.map((c) => c.id));
     const before = doc.cards.filter((c) => ids.has(c.id));

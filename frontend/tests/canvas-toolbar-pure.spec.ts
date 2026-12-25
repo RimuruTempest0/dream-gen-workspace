@@ -153,6 +153,56 @@ test("toolbarLayout shrinks to the free width and scrolls when the content does 
   );
 });
 
+/** The same bar with nothing selected and with delete in it. */
+function both(stageWidth: number, contentWidth: number, zoomWidth = 247) {
+  const at = (deleting: boolean) =>
+    toolbarLayout({
+      stageWidth,
+      contentWidth,
+      extra: 49,
+      deleting,
+      zoomWidth,
+    })!;
+  return { rest: at(false), selected: at(true) };
+}
+
+test("toolbarLayout does not move the bar when delete joins it", () => {
+  // Wide, the program's own window, centred in the free space, and scrolling.
+  for (const stage of [1600, 1224, 1208, 1184, 1100, 900, 844, 620]) {
+    const { rest, selected } = both(stage, 544);
+    expect(selected.left, `left at ${stage}`).toBe(rest.left);
+    expect(rest.width, `width at ${stage}`).toBeLessThanOrEqual(selected.width);
+    expect(rest.left + rest.width).toBeLessThanOrEqual(stage - 16 - 247 - 8);
+    expect(selected.left + selected.width).toBeLessThanOrEqual(
+      stage - 16 - 247 - 8,
+    );
+  }
+});
+
+test("toolbarLayout stays centred at rest where delete fits, a little nearer the zoom controls", () => {
+  expect(both(1224, 544)).toEqual({
+    rest: { left: 340, width: 544, scrolls: false },
+    selected: { left: 340, width: 593, scrolls: false },
+  });
+  // Delete ends 8 from the zoom controls rather than push the bar off centre.
+  expect(both(1184, 544).selected).toEqual({
+    left: 320,
+    width: 593,
+    scrolls: false,
+  });
+  // Still narrower: the bar stands a little left of centre, selected or not.
+  const { rest } = both(1164, 544);
+  expect(rest.left).toBe(1164 - 16 - 247 - 8 - 593);
+});
+
+test("toolbarLayout scrolls only the bar with delete when only that does not fit", () => {
+  // Free space is 571 wide: 544 fits, 593 does not.
+  expect(both(862, 544)).toEqual({
+    rest: { left: 16, width: 544, scrolls: false },
+    selected: { left: 16, width: 571, scrolls: true },
+  });
+});
+
 test("toolbarLayout gives no layout before the stage and the bar are measured", () => {
   expect(
     toolbarLayout({ stageWidth: 0, contentWidth: 450, zoomWidth: 210 }),

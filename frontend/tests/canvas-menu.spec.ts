@@ -14,6 +14,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { openAdjust, openStep } from "./script-card";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -216,6 +217,9 @@ test("right-click on blank canvas: the add menu at the point, and the card goes 
   expect(Math.abs(box.y - p.y)).toBeLessThan(2);
   // What is added from here is new: nothing stays selected.
   await expect(page.locator(".canvas-card.is-selected")).toHaveCount(0);
+  // It fades in, where it stands.
+  await expect(menu()).toHaveCSS("animation-name", "fade-in");
+  await motionSettled(menu());
   await shot("canvas-menu-add.png");
   await item("添加文字稿").click();
   await expect(menu()).toHaveCount(0);
@@ -236,6 +240,7 @@ test("arrows, Home and End move; Esc closes and the focus goes back; Space and E
   await expect(items().nth(1)).toBeFocused();
   // The keyboard's place is drawn.
   await expect(items().nth(1)).not.toHaveCSS("outline-style", "none");
+  await motionSettled(menu());
   await shot("canvas-menu-keyboard.png");
   await page.keyboard.press("End");
   await expect(items().last()).toBeFocused();
@@ -327,6 +332,7 @@ test("right-click on a card: the selection bar's actions, for the card or the se
   ]);
   await expect(card("i1")).toHaveClass(/is-selected/);
   await expect(page.locator(".canvas-selection-bar")).toHaveCount(0);
+  await motionSettled(menu());
   await shot("canvas-menu-card.png");
   await item("删除").click();
   await expect(cards()).toHaveCount(1);
@@ -1017,6 +1023,7 @@ test("five languages, light and dark: the words fit and pass the accessibility c
             .map((el) => el.textContent),
         );
         expect(clipped, `${theme} ${lang}`).toEqual([]);
+        await motionSettled(menu());
         const found = await new AxeBuilder({ page })
           .include(".canvas-menu")
           .setLegacyMode(true)
