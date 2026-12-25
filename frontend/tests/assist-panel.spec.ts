@@ -969,7 +969,9 @@ test("the pointer travels calmly and halts where it is drawn when the person tak
   await expect(ring()).toBeHidden();
   await page.mouse.up();
 
-  // The ring goes by a fade, not at once.
+  // The ring goes by a fade, not at once. (A turn under way: after one, the
+  // pointer parks by itself and takes the ring with it.)
+  await set({ phase: "acting", busy: true });
   await pointerDo("ring", around);
   await motionSettled(page);
   expect(
