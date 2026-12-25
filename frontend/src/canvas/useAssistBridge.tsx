@@ -95,6 +95,7 @@ import {
 import { judgeLink } from "./connect";
 import type { ConnectApi } from "./useCanvasConnect";
 import type { useGenCards } from "./useGenCards";
+import { VIEW_MS } from "./useZoomGlide";
 
 /** The page's own things, as the last render left them. */
 export type AssistBridgeDeps = {
@@ -127,7 +128,7 @@ export type AssistBridgeDeps = {
   apply: (h: History) => void;
   change: (next: Doc) => void;
   select: (next: Set<string>) => void;
-  glideTo: (next: View) => void;
+  glideTo: (next: View, ms?: number) => void;
   glideBase: () => View;
   /** Why 整理画布 is off ("" when it is not). */
   arrangeBlocked: "" | "empty" | "editing" | "autopilot";
@@ -1162,7 +1163,7 @@ function makePage(deps: () => AssistBridgeDeps) {
         cards().filter((c) => ids.includes(c.id)),
         d.live.current.size,
       );
-      if (plan?.moved) d.glideTo(plan.view);
+      if (plan?.moved) d.glideTo(plan.view, VIEW_MS);
     },
     pressControl,
     typeInto,

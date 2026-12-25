@@ -46,6 +46,7 @@ import {
   linkBetween,
   newScriptCard,
 } from "./script";
+import { VIEW_MS } from "./useZoomGlide";
 
 export type NewCard =
   /** A 文字稿 card, opened for typing. `middle`: see scriptSpotAt. */
@@ -126,7 +127,7 @@ export function useAddCards({
   actions: ReturnType<typeof useActions>;
   change: (next: Doc) => void;
   select: (next: Set<string>) => void;
-  glideTo: (next: View) => void;
+  glideTo: (next: View, ms?: number) => void;
   startEdit: (id: string, field: "text") => void;
   setPicker: (open: boolean) => void;
   setGenDialog: (d: { selected: string[]; at?: CanvasPoint }) => void;
@@ -339,7 +340,7 @@ export function useAddCards({
         card.x + card.w > shown.x + shown.w ||
         card.y + card.h > shown.y + shown.h
       )
-        glideTo(focusView(v, [card], area));
+        glideTo(focusView(v, [card], area), VIEW_MS);
       startEdit(card.id, "text");
       return put.ids;
     },

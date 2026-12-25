@@ -16,6 +16,7 @@ import { call } from "../api";
 import { t } from "../i18n";
 import type { Size, View } from "../canvas/geometry";
 import type { History } from "../canvas/history";
+import { VIEW_MS } from "../canvas/useZoomGlide";
 import { createPointer, type AssistPointer } from "./AssistPointer";
 import type { AssistSession, AssistSettings } from "./contract";
 import { OVERLAY_QUERY, showPlan } from "./panelLogic";
@@ -241,7 +242,7 @@ export function useShowCards({
   hist: MutableRefObject<History>;
   /** The part of the stage the panel does not cover. */
   area: Size;
-  glideTo: (next: View) => void;
+  glideTo: (next: View, ms?: number, arrived?: () => void) => void;
 }) {
   return useCallback(
     (ids: string[]) => {
@@ -251,19 +252,26 @@ export function useShowCards({
       // Undone or deleted since: said, so that the chip does not seem broken.
       if (!cards.length) return pointer?.note(t("assist.show.gone"));
       const plan = showPlan(view.current, cards, area);
-      const at = stage.current?.getBoundingClientRect();
-      if (!plan || !at) return;
-      if (plan.moved) glideTo(plan.view);
-      pointer?.ring(
-        {
-          left: at.left + plan.rect.x,
-          top: at.top + plan.rect.y,
-          width: plan.rect.w,
-          height: plan.rect.h,
-        },
-        "",
-        SHOWN_MS,
-      );
+      if (!plan) return;
+      // The ring is drawn where the cards come to rest, so once they have: a
+      // trip the person stops on the way has none.
+      const ring = () => {
+        const at = stage.current?.getBoundingClientRect();
+        if (!at) return;
+        pointer?.ring(
+          {
+            left: at.left + plan.rect.x,
+            top: at.top + plan.rect.y,
+            width: plan.rect.w,
+            height: plan.rect.h,
+          },
+          "",
+          SHOWN_MS,
+        );
+      };
+      if (!plan.moved) return ring();
+      pointer?.ring(null);
+      glideTo(plan.view, VIEW_MS, ring);
     },
     [pointer, stage, view, hist, area.w, area.h, glideTo],
   );
