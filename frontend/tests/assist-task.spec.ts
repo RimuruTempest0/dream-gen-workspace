@@ -417,6 +417,8 @@ async function open(
   await expect(cards()).toHaveCount(list.length);
   await page.locator("[data-assist-toggle]").click();
   await expect(box()).toBeVisible();
+  // The panel slides in: what is measured next is where it comes to rest.
+  await motionSettled(panel());
 }
 
 const image = (id: string, i: number, x: number, y: number) => ({
