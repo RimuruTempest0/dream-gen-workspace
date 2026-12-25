@@ -46,7 +46,13 @@ export function paintView(
   if (stage) Object.assign(stage.style, gridStyle(v));
 }
 
-type Glide = { from: View; to: View; start: number; ms: number };
+type Glide = {
+  from: View;
+  to: View;
+  start: number;
+  ms: number;
+  arrived?: () => void;
+};
 
 /** The zoom a glide is heading for, for whoever shows it. */
 export type ZoomAim = {
@@ -155,6 +161,7 @@ export function useZoomGlide({
       }
       if (elapsed >= g.ms) {
         stopGlide();
+        g.arrived?.();
         return;
       }
       if (now - lastCommit.current >= GLIDE_COMMIT_MS) {
@@ -166,14 +173,17 @@ export function useZoomGlide({
     [view, layer, stage, moved, commit, stopGlide],
   );
 
-  /** Glide to `target` from where the view is now (at once with reduced motion). */
+  /** Glide to `target` from where the view is now (at once with reduced motion).
+   * `arrived` is called once the view is there, not if it is stopped or sent
+   * elsewhere on the way. */
   const glideTo = useCallback(
-    (target: View, ms: number = ZOOM_MS) => {
+    (target: View, ms: number = ZOOM_MS, arrived?: () => void) => {
       const reduced = window.matchMedia(
         "(prefers-reduced-motion: reduce)",
       ).matches;
       if (zoomDuration(reduced) === 0 || sameView(view.current, target)) {
         moveView(target);
+        arrived?.();
         return;
       }
       cancelAnimationFrame(frame.current);
@@ -187,6 +197,7 @@ export function useZoomGlide({
         to: target,
         start: performance.now(),
         ms,
+        arrived,
       };
       aim.say(target.k);
       frame.current = requestAnimationFrame(tick);

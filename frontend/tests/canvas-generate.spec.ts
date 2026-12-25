@@ -313,7 +313,7 @@ test("the selected image cards go along and can be taken out; places are kept an
   // A waiting place is quiet: the card's own sign breathing, a thin edge.
   await expect(slots().first().locator("svg")).toHaveCSS(
     "animation-name",
-    "working-breath",
+    "canvas-waiting",
   );
   if (process.env.CANVAS_SHOTS)
     await page.screenshot({
@@ -457,6 +457,10 @@ test("a request that failed keeps its places and says why; 重试 draws again wi
   // confirmation of the cost; cancelling leaves the failed places as they are.
   await retryButton().click();
   await expect(dialog()).toBeVisible();
+  // Busy until the window is closed, the other button waiting with it.
+  const buttons = failedPlace().locator(".ant-btn");
+  await expect(buttons.nth(0)).toHaveClass(/ant-btn-loading/);
+  await expect(buttons.nth(1)).toHaveAttribute("aria-disabled", "true");
   await expect(dialog().getByLabel("画面描述")).toHaveValue("会失败的画面");
   await expect(dialog().getByLabel("张数")).toHaveValue("2");
   await expect(dialog().locator(".ant-select-selection-item")).toHaveText(
@@ -465,11 +469,17 @@ test("a request that failed keeps its places and says why; 重试 draws again wi
   await dialog().getByRole("button", { name: "取消" }).click();
   await expect(dialog()).toBeHidden();
   await expect(problem()).toHaveCount(2);
+  await expect(buttons.nth(0)).not.toHaveClass(/ant-btn-loading/);
+  await expect(buttons.nth(1)).not.toHaveAttribute("aria-disabled", "true");
   // Now the service works: asking again draws into the same places.
   fail = "";
   imageRequests.length = 0;
-  await retryButton().click();
+  await retryButton().focus();
+  await page.keyboard.press("Enter");
   await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  // The button the keyboard was on goes with the failed places: the canvas
+  // takes the keyboard.
+  await expect(page.locator(".canvas-stage")).toBeFocused();
   await expect(slots()).toHaveCount(0, { timeout: 30000 });
   await expect(imageCards()).toHaveCount(4);
   expect(imageRequests.map((r) => r.prompt)).toEqual([
@@ -525,6 +535,64 @@ test("a request that came to only some of its pictures keeps the places of the o
   expect(made).toHaveLength(2);
   expect(made[1].x).toBe(kept[0].slots[1].x);
   expect(made[1].y).toBe(kept[0].slots[1].y);
+});
+
+/** SaveCanvas answers this much later (0: as it really does). */
+async function slowSave(ms: number) {
+  await page.evaluate((ms) => {
+    type Save = (...a: unknown[]) => Promise<unknown>;
+    const app = window.go!.main!.App as unknown as { SaveCanvas: Save };
+    const w = window as unknown as { __save?: Save };
+    const real = (w.__save ??= app.SaveCanvas);
+    app.SaveCanvas = ms
+      ? async (...a) => {
+          await new Promise((r) => setTimeout(r, ms));
+          return real(...a);
+        }
+      : real;
+  }, ms);
+}
+
+test("重试 on a second failed request while the first waits for a save leaves neither busy", async () => {
+  await failOnce("第一次要的");
+  await openGenerate();
+  await dialog().getByLabel("画面描述").fill("第二次要的");
+  await dialog().getByRole("button", { name: "生成 2 张" }).click();
+  await expect(problem()).toHaveCount(4, { timeout: 30000 });
+  await page.getByRole("button", { name: "显示全部卡片" }).click();
+  await saved();
+  const first = failedPlace().getByRole("button", {
+    name: "重试：第一次要的",
+  });
+  const second = failedPlace().getByRole("button", {
+    name: "重试：第二次要的",
+  });
+  try {
+    // A save that takes long, and something for it to do (a pan).
+    await slowSave(2000);
+    const stage = (await page.locator(".canvas-stage").boundingBox())!;
+    await page.mouse.move(stage.x + 20, stage.y + 20);
+    await page.mouse.wheel(0, 20);
+    await first.click();
+    await second.click();
+    await expect(dialog()).toHaveCount(0);
+    // One window, for the one pressed last; the other is free again.
+    await expect(dialog().getByLabel("画面描述")).toHaveValue("第二次要的");
+    await expect(first).not.toHaveClass(/ant-btn-loading/);
+    await expect(second).toHaveClass(/ant-btn-loading/);
+    await dialog().getByRole("button", { name: "取消" }).click();
+    await expect(dialog()).toBeHidden();
+    await expect(second).not.toHaveClass(/ant-btn-loading/);
+  } finally {
+    await slowSave(0);
+    fail = "";
+  }
+  // Both still answer.
+  for (const words of ["第一次要的", "第二次要的"])
+    await failedPlace()
+      .getByRole("button", { name: `忽略：${words}` })
+      .click();
+  await expect(slots()).toHaveCount(0);
 });
 
 test("ignoring a request that failed takes its places away", async () => {

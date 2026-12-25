@@ -108,6 +108,7 @@ export function GenComposer({
   onSend,
   onLeave,
   say,
+  onFoot,
   leaving = false,
 }: {
   card: CanvasGenCard;
@@ -138,6 +139,10 @@ export function GenComposer({
   /** Escape: back to the card. */
   onLeave: () => void;
   say: (words: string) => void;
+  /** Whether it stands toward the foot of the stage, said when that is seen:
+   * what else lies over the stage takes the other end. Not said while it is
+   * out of sight for a gesture, or leaving. */
+  onFoot: (foot: boolean) => void;
   /** Fading out: it takes no press and no keyboard (see ComposerPresence). */
   leaving?: boolean;
 }) {
@@ -313,6 +318,12 @@ export function GenComposer({
     !inside &&
     !focusWanted &&
     !intersects(rect, { x: 0, y: 0, w: stage.w, h: stage.h });
+  // At the foot: less room is left for a banner under it, 84 px up, than above
+  // it, 60 px down (canvas.css, .canvas-banners in the smallest layout).
+  const foot = !away && spot.y - 60 > stage.h - 84 - (spot.y + height);
+  useLayoutEffect(() => {
+    if (!hidden && !leaving) onFoot(foot);
+  }, [foot, hidden, leaving]);
   // Only the card's height changed (its picture arrived, its shape is known):
   // the composer glides to its new place. Every other move is at once.
   const was = useRef<{ h: number; rest: string; x: number; y: number }>(null);

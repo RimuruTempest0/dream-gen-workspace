@@ -110,6 +110,10 @@ export const motion = {
   layout: "360ms",
   // Only for a newly generated image coming up on the wall.
   arrive: "640ms",
+  // Only for the ring that says where something just landed, then fades: colour
+  // alone, nothing moves, so reduced motion does not shorten it (the cue would
+  // be a flash for the people it should still serve).
+  mark: "900ms",
   // Only for the moon in the top-left corner changing phase (明 / 暗).
   phase: "640ms",
   ease: "cubic-bezier(0.16, 1, 0.3, 1)",
@@ -129,6 +133,7 @@ export function installTokens(mode: Mode = "dark") {
   root.setProperty("--motion-base", motion.base);
   root.setProperty("--motion-layout", motion.layout);
   root.setProperty("--motion-arrive", motion.arrive);
+  root.setProperty("--motion-mark", motion.mark);
   root.setProperty("--motion-phase", motion.phase);
   root.setProperty("--ease-out", motion.ease);
   root.setProperty("--ease-glide", motion.glide);

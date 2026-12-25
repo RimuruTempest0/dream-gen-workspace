@@ -39,7 +39,8 @@ import type {
   ShotImageState,
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
-import { EnterScope, Entering } from "./Entering";
+import { GenGlyph } from "./GenGlyph";
+import { EnterScope, Entering, PartShown } from "./Entering";
 import { ClipPrompts } from "./ClipPrompts";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import type { Tier } from "./geometry";
@@ -847,120 +848,123 @@ export const ShotDoc = memo(function ShotDoc({
             </div>
           </EnterScope>
         )}
-        <div
-          hidden={view !== "images"}
-          className={
-            "doc-thumbs" +
-            (candidates.length > 2 ? " is-many" : "") +
-            (candidates.length === 0 ? " is-none" : "") +
-            (candidates.length > 1 && !pick ? " has-chosen" : "")
-          }
-          style={{ ["--ratio" as string]: ratioCss(ratio) }}
-          data-nodrag
-        >
-          {candidates.map((id, i) => (
-            <div className="doc-thumb-cell" key={id}>
-              <button
-                type="button"
-                className={`doc-thumb${id === chosen ? " is-chosen" : ""}`}
-                aria-pressed={id === chosen}
-                aria-label={
-                  t("canvas.shot.candidate", { n: i + 1 }) +
-                  (id === chosen ? `, ${t("canvas.shot.chosen")}` : "")
-                }
-                tabIndex={tab}
-                disabled={splitting}
-                onClick={() => ops.choose(card.id, id)}
-              >
-                <CanvasImage assetID={id} tier={image} />
-                {id === chosen && (
-                  <span className="doc-chosen" aria-hidden="true">
-                    <CheckOutlined />
-                    <span className="doc-chosen-text">
-                      {t("canvas.shot.chosen")}
-                    </span>
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                className="doc-view-large"
-                aria-label={t("canvas.viewer.viewNth", { n: i + 1 })}
-                // Three or more to a shot are small: an icon leaves most of the
-                // picture for choosing.
-                title={
-                  candidates.length > 2 ? t("canvas.viewer.view") : undefined
-                }
-                tabIndex={tab}
-                onClick={(e) => ops.view(card.id, id, e.currentTarget)}
-              >
-                {candidates.length > 2 ? (
-                  <ExpandOutlined aria-hidden="true" />
-                ) : (
-                  t("canvas.viewer.view")
-                )}
-              </button>
-            </div>
-          ))}
-          {waiting.map((r) => (
-            <Entering key={r.id}>
-              <div className="doc-thumb is-waiting">
-                <LoadingOutlined aria-hidden="true" />
-                <span>
-                  {fill(t("canvas.shot.generating"), {
-                    time: r.state?.startedAt ? (
-                      <Elapsed since={r.state.startedAt} />
-                    ) : (
-                      durationText(0)
-                    ),
-                  })}
-                </span>
-              </div>
-            </Entering>
-          ))}
-          {failed.map((r) => (
-            <Entering key={r.id}>
-              <div className="doc-thumb is-failed">
-                <WarningOutlined aria-hidden="true" />
-                <span className="doc-reason">
-                  {t("canvas.shot.failed", { reason: r.state?.error ?? "" })}
-                </span>
-                <Button
-                  size="small"
+        <PartShown.Provider value={view === "images"}>
+          <div
+            hidden={view !== "images"}
+            className={
+              "doc-thumbs" +
+              (candidates.length > 2 ? " is-many" : "") +
+              (candidates.length === 0 ? " is-none" : "") +
+              (candidates.length > 1 && !pick ? " has-chosen" : "")
+            }
+            style={{ ["--ratio" as string]: ratioCss(ratio) }}
+            data-nodrag
+          >
+            {candidates.map((id, i) => (
+              <div className="doc-thumb-cell" key={id}>
+                <button
+                  type="button"
+                  className={`doc-thumb${id === chosen ? " is-chosen" : ""}`}
+                  aria-pressed={id === chosen}
+                  aria-label={
+                    t("canvas.shot.candidate", { n: i + 1 }) +
+                    (id === chosen ? `, ${t("canvas.shot.chosen")}` : "")
+                  }
                   tabIndex={tab}
                   disabled={splitting}
-                  onClick={() => ops.draw(card.id, r.id)}
+                  onClick={() => ops.choose(card.id, id)}
                 >
-                  {t("canvas.shot.retry")}
-                </Button>
-              </div>
-            </Entering>
-          ))}
-          {missed > 0 && (
-            <Entering>
-              <div className="doc-thumb is-failed is-missed">
-                <WarningOutlined aria-hidden="true" />
-                <span className="doc-reason">
-                  {t("canvas.shot.missed", { count: missed })}
-                </span>
-                <Button
-                  size="small"
+                  <CanvasImage assetID={id} tier={image} />
+                  {id === chosen && (
+                    <span className="doc-chosen" aria-hidden="true">
+                      <CheckOutlined />
+                      <span className="doc-chosen-text">
+                        {t("canvas.shot.chosen")}
+                      </span>
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="doc-view-large"
+                  aria-label={t("canvas.viewer.viewNth", { n: i + 1 })}
+                  // Three or more to a shot are small: an icon leaves most of the
+                  // picture for choosing.
+                  title={
+                    candidates.length > 2 ? t("canvas.viewer.view") : undefined
+                  }
                   tabIndex={tab}
-                  disabled={splitting || waiting.length > 0}
-                  onClick={() => ops.draw(card.id)}
+                  onClick={(e) => ops.view(card.id, id, e.currentTarget)}
                 >
-                  {t("canvas.shot.retry")}
-                </Button>
+                  {candidates.length > 2 ? (
+                    <ExpandOutlined aria-hidden="true" />
+                  ) : (
+                    t("canvas.viewer.view")
+                  )}
+                </button>
               </div>
-            </Entering>
-          )}
-          {!drawn && (
-            <div className="doc-thumb is-empty">
-              <PictureOutlined aria-hidden="true" />
-              <span>{t("canvas.shot.noCandidates")}</span>
-            </div>
-          )}
-        </div>
+            ))}
+            {waiting.map((r) => (
+              <Entering key={r.id}>
+                <div className="doc-thumb is-waiting">
+                  {/* The sign every waiting place breathes. */}
+                  <GenGlyph kind="imagegen" />
+                  <span>
+                    {fill(t("canvas.shot.generating"), {
+                      time: r.state?.startedAt ? (
+                        <Elapsed since={r.state.startedAt} />
+                      ) : (
+                        durationText(0)
+                      ),
+                    })}
+                  </span>
+                </div>
+              </Entering>
+            ))}
+            {failed.map((r) => (
+              <Entering key={r.id}>
+                <div className="doc-thumb is-failed">
+                  <WarningOutlined aria-hidden="true" />
+                  <span className="doc-reason">
+                    {t("canvas.shot.failed", { reason: r.state?.error ?? "" })}
+                  </span>
+                  <Button
+                    size="small"
+                    tabIndex={tab}
+                    disabled={splitting}
+                    onClick={() => ops.draw(card.id, r.id)}
+                  >
+                    {t("canvas.shot.retry")}
+                  </Button>
+                </div>
+              </Entering>
+            ))}
+            {missed > 0 && (
+              <Entering>
+                <div className="doc-thumb is-failed is-missed">
+                  <WarningOutlined aria-hidden="true" />
+                  <span className="doc-reason">
+                    {t("canvas.shot.missed", { count: missed })}
+                  </span>
+                  <Button
+                    size="small"
+                    tabIndex={tab}
+                    disabled={splitting || waiting.length > 0}
+                    onClick={() => ops.draw(card.id)}
+                  >
+                    {t("canvas.shot.retry")}
+                  </Button>
+                </div>
+              </Entering>
+            )}
+            {!drawn && (
+              <div className="doc-thumb is-empty">
+                <PictureOutlined aria-hidden="true" />
+                <span>{t("canvas.shot.noCandidates")}</span>
+              </div>
+            )}
+          </div>
+        </PartShown.Provider>
       </section>
       <footer className="doc-foot">
         {view === "images" ? (

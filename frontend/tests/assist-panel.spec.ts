@@ -811,11 +811,37 @@ test("看看 brings the cards into view and rings them, the selection as it was"
     cards: ["far"],
   });
   await expect(card("far")).toHaveCount(0);
+  // Where the view was when the ring was first drawn (with the glide on).
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const layer = () =>
+    page
+      .locator(".canvas-layer")
+      .evaluate((el) => getComputedStyle(el).transform);
+  await page.evaluate(() => {
+    const w = window as unknown as { __ringAt: string };
+    w.__ringAt = "";
+    const look = () => {
+      const r = document.querySelector<HTMLElement>(".assist-ring");
+      if (r && !r.hidden)
+        w.__ringAt = getComputedStyle(
+          document.querySelector(".canvas-layer")!,
+        ).transform;
+      else requestAnimationFrame(look);
+    };
+    look();
+  });
   await panel()
     .getByRole("button", { name: "在画布上看看：添加了一张图片" })
     .click();
   await expect(card("far")).toBeInViewport();
   await expect(ring()).toBeVisible();
+  // It is drawn where the cards came to rest, once they had.
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __ringAt: string }).__ringAt,
+    ),
+  ).toBe(await layer());
+  await page.emulateMedia({ reducedMotion: null });
   await expect(card("story")).toHaveCount(0);
   await expect(page.locator(".canvas-card.is-selected")).toHaveCount(0);
   const around = (await ring().boundingBox())!;
@@ -1115,6 +1141,26 @@ test("the frame says the state; hiding the panel keeps it, 结束协作 takes it
       await expect(frame().locator("i")).toHaveCSS("pointer-events", "none");
       await push({ kind: "user", id: "u1", text: "开始吧" });
       await picture("calm");
+      // Files held over the canvas draw their frame inside this one.
+      const files = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File(["x"], "a.png", { type: "image/png" }));
+        return data;
+      });
+      await page
+        .locator(".canvas-stage")
+        .dispatchEvent("dragover", { dataTransfer: files });
+      const drop = page.locator(".canvas-drop-frame");
+      await expect(drop).toBeVisible();
+      await motionSettled(drop);
+      const inner = (await drop.boundingBox())!;
+      expect(inner.x - edge.x).toBe(10);
+      expect(inner.y - edge.y).toBe(10);
+      await picture("drop");
+      await page
+        .locator(".canvas-stage")
+        .dispatchEvent("dragleave", { dataTransfer: files });
+      await expect(drop).toHaveCount(0);
       // Full while it works, and quicker without starting over.
       const started = await page
         .locator(".assist-frame > i")
@@ -1212,12 +1258,76 @@ test("the frame says the state; hiding the panel keeps it, 结束协作 takes it
     const edge = (await frame().boundingBox())!;
     expect(Math.round(edge.x + edge.width)).toBe(Math.round(over.x - 6));
     await motionSettled(page);
+    // The zoom controls and the map stand clear of the line (2 px wide), on
+    // both sides.
+    for (const what of [".canvas-zoom", ".canvas-minimap"]) {
+      const b = (await page.locator(what).boundingBox())!;
+      expect(edge.x + edge.width - 2 - (b.x + b.width), what).toBeGreaterThan(
+        4,
+      );
+      expect(b.x - (edge.x + 2), what).toBeGreaterThan(4);
+    }
+    // And none of the controls is cut for it.
+    expect(
+      await page
+        .locator(".canvas-zoom")
+        .evaluate(
+          (el) =>
+            [el, ...el.querySelectorAll("button")].filter(
+              (x) => x.scrollWidth > x.clientWidth,
+            ).length,
+        ),
+    ).toBe(0);
     await shot("dark-frame-800-over");
     await button(HIDE).click();
     await motionSettled(page);
     await shot("dark-frame-800-hidden");
   } finally {
     await go("SetAppearance", "dark");
+    await resize(1440, 860);
+  }
+});
+
+test("a note from the assistant stands below a banner at the top of the stage", async () => {
+  await consent();
+  try {
+    for (const [width, height] of [
+      [1440, 860],
+      [800, 600],
+    ]) {
+      await resize(1440, 860);
+      await open();
+      await resize(width, height);
+      const note = toast();
+      const at = async () => (await note.boundingBox())!;
+      await pointerDo("note", "已经暂停");
+      await expect(note).toHaveClass(/is-on/);
+      const free = (await at()).y;
+      // Saving fails: the reason lies over the top of the stage (at 800 it is
+      // at the foot, until a composer is out).
+      await page.evaluate(() => {
+        const app = window.go!.main!.App as unknown as Record<string, unknown>;
+        app.SaveCanvas = async () => {
+          throw new Error("磁盘已满");
+        };
+      });
+      await page
+        .locator(".canvas-stage")
+        .hover({ position: { x: 60, y: 200 } });
+      await page.mouse.wheel(0, 40);
+      const banner = page.locator(".canvas-banner");
+      await expect(banner).toBeVisible({ timeout: 8000 });
+      await pointerDo("note", "已经暂停");
+      await motionSettled(page);
+      const b = (await banner.boundingBox())!;
+      if (width === 1440) {
+        await expect
+          .poll(async () => (await at()).y)
+          .toBeGreaterThanOrEqual(b.y + b.height);
+        await shot("dark-note-banner");
+      } else expect((await at()).y).toBeCloseTo(free, 0);
+    }
+  } finally {
     await resize(1440, 860);
   }
 });

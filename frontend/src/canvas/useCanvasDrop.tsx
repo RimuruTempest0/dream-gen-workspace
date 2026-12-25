@@ -27,6 +27,7 @@ import type { History } from "./history";
 import { hasOpenCanvasModal, typing, type CanvasWindows } from "./keyScope";
 import { revealView } from "./tour";
 import type { useAddCards } from "./useAddCards";
+import { VIEW_MS } from "./useZoomGlide";
 
 /** Room kept round the new cards, and under them for the toolbar (pixels). */
 const ROOM = { pad: 24, below: 56 };
@@ -65,7 +66,7 @@ export function useCanvasDrop({
   canvasPointAt: (e: { clientX: number; clientY: number }) => CanvasPoint;
   addCard: ReturnType<typeof useAddCards>["addCard"];
   warnCardsMax: () => void;
-  glideTo: (next: View) => void;
+  glideTo: (next: View, ms?: number) => void;
   announce: (text: string) => void;
   notification: {
     warning: (m: {
@@ -193,7 +194,7 @@ export function useCanvasDrop({
     );
     if (leave || !added) return;
     const next = revealView(view.current, live.current.size, added, ROOM);
-    if (next !== view.current) glideTo(next);
+    if (next !== view.current) glideTo(next, VIEW_MS);
   };
 
   const dropped = async (files: File[], at: CanvasPoint) => {

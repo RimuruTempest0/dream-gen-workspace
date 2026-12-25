@@ -2773,6 +2773,80 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
   } finally {
     await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   }
+  // The same pan and zoom with collaboration on and its frame breathing (the
+  // panel hidden, so the stage is as wide), and then off once more on the same
+  // build: one run against the other, not against another day's numbers.
+  const line = await go<{ id: string }>("SaveConnection", {
+    kind: "llm",
+    name: "QA 帧率",
+    baseURL: "http://127.0.0.1:9/llm/v1",
+    model: "qa-llm",
+    key: "qa-key",
+    mode: "claude",
+    authMode: "api-key",
+  });
+  const agree = (consent: boolean) =>
+    go("SetAssistSettings", {
+      lineID: line.id,
+      voice: "",
+      speak: false,
+      consent,
+    });
+  const collaboration = async (on: boolean) => {
+    await agree(on);
+    await page.evaluate((on) => {
+      if (on) sessionStorage.setItem("canvas-assist-open", "hidden");
+      else sessionStorage.removeItem("canvas-assist-open");
+    }, on);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(page.locator(".canvas-stage")).toBeVisible();
+    await record();
+    if (on)
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document
+                .querySelector(".assist-frame.is-live > i")
+                ?.getAnimations()[0]?.playState,
+          ),
+        )
+        .toBe("running");
+    else await expect(page.locator(".assist-frame.is-live")).toHaveCount(0);
+  };
+  const breathing = async (mode: string) => {
+    for (const rate of [1, 4]) {
+      await cdpSession.send("Emulation.setCPUThrottlingRate", { rate });
+      const how = `${mode}${rate > 1 ? ", CPU 4x slower" : ""}`;
+      for (const [label, run] of [
+        [
+          "pan",
+          (step: () => Promise<void>) =>
+            panFrom(step, mid, 90, (i) => ({
+              x: Math.sin(i / 6) * 220,
+              y: i * 2,
+            })),
+        ],
+        ["zoom", (step: () => Promise<void>) => wheel(step, 60)],
+      ] as const) {
+        await fitAll();
+        await page.waitForTimeout(800);
+        await measure(`collaboration ${how}: ${label}`, run);
+      }
+    }
+    await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  };
+  try {
+    for (const on of [false, true, false, true]) {
+      await collaboration(on);
+      await breathing(on ? "live" : "off");
+    }
+  } finally {
+    await cdpSession.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    await collaboration(false);
+    await go("DeleteConnection", line.id);
+  }
   // Cards far outside are not rendered at all.
   await page.getByRole("button", { name: "回到 100%" }).click();
   await expect.poll(() => cards().count()).toBeLessThan(100);

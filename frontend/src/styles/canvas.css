@@ -449,7 +449,7 @@
   outline: calc(2px / var(--k)) solid transparent;
   outline-offset: calc(-2px / var(--k));
   pointer-events: none;
-  animation: mark-new var(--motion-arrive) var(--ease-out);
+  animation: mark-new var(--motion-mark) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   .canvas-image img.is-arrived {
@@ -1384,6 +1384,16 @@
   top: auto;
   bottom: 84px;
 }
+/* A composer stands just there (.is-composing: it is at the foot of the stage):
+   under the zoom controls instead. The map is there too and there is no room
+   beside it: it steps aside for the reason. */
+.canvas-work.is-assist-tight.is-composing .canvas-banners {
+  top: 60px;
+  bottom: auto;
+}
+.canvas-work.is-assist-tight.is-composing:has(.canvas-banner) .canvas-minimap {
+  visibility: hidden;
+}
 .canvas-banner {
   display: flex;
   align-items: flex-start;
@@ -1623,6 +1633,24 @@
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
+}
+/* 24 px to press, whatever is seen. */
+.doc-slot-x::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+}
+/* Quiet until its card is in hand, as 添加 beside it steps back; always there
+   for Tab, for touch and by its name. */
+@media (hover: hover) {
+  .canvas-card:not(:hover, .is-selected, :focus-within)
+    .doc-slot-x:not(:focus-visible) {
+    opacity: 0;
+  }
 }
 .doc-slot-x:focus-visible,
 .doc-slot-add:focus-visible {
@@ -3882,7 +3910,8 @@
 }
 .canvas-drop-frame {
   position: absolute;
-  inset: 8px;
+  /* Inside the collaboration frame (6 px in, 2 px of line), not against it. */
+  inset: 16px;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -4179,11 +4208,23 @@
   width: 30px;
   height: 30px;
 }
-/* Breathing only while something is really being made: on the card, and in a
-   place kept for a picture drawn from words. */
+/* Breathing only while something is really being made: on the card, in a place
+   kept for a picture drawn from words, and in a shot's waiting row. Opacity
+   alone: a colour in the keyframes would be painted on the main thread for
+   every frame of every place, while the person pans. */
 .gen-empty.is-working > svg,
-.canvas-slot:not(.is-problem) > svg {
-  animation: working-breath 1.4s ease-in-out infinite alternate;
+.canvas-slot:not(.is-problem) > svg,
+.doc-thumb.is-waiting > svg {
+  color: var(--muted);
+  animation: canvas-waiting 1.4s ease-in-out infinite alternate;
+}
+@keyframes canvas-waiting {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
 }
 /* A state that changed while the card was on screen. */
 :is(.gen-empty, .gen-problem, .gen-status).is-fresh {
@@ -4387,7 +4428,7 @@
   .canvas-ref.is-new {
     outline: 2px solid transparent;
     outline-offset: 2px;
-    animation: mark-new var(--motion-arrive) var(--ease-out);
+    animation: mark-new var(--motion-mark) var(--ease-out);
   }
 }
 .canvas-ref img {
@@ -4500,6 +4541,18 @@ button.canvas-ref.is-add {
 }
 :is(.canvas-composer-addref, button.canvas-ref.is-add):active .anticon {
   scale: 0.9;
+}
+/* Reduced motion: the press says it by colour alone. */
+@media (prefers-reduced-motion: reduce) {
+  .canvas-pick:active:not(:disabled) .canvas-pick-box,
+  .canvas-gen-ref-x:active .anticon,
+  .doc .doc-slot-x:active:not(:disabled) > .anticon,
+  .canvas-link-handle:active > svg,
+  .canvas-gen-play:active .anticon,
+  .canvas-ref-x:active > .anticon,
+  :is(.canvas-composer-addref, button.canvas-ref.is-add):active .anticon {
+    scale: none;
+  }
 }
 .canvas-ref-x:focus-visible,
 .canvas-composer-addref:focus-visible,
@@ -4744,9 +4797,19 @@ button.canvas-ref.is-add:focus-visible {
 .canvas-pick-text.is-picked {
   border-color: var(--primary);
 }
+/* What cannot be ticked, as on a picture: no box, its name and words dimmed,
+   why at full strength. */
 .canvas-pick-text:disabled {
   cursor: default;
+}
+.canvas-pick-text:disabled > :is(strong, .canvas-pick-head) {
   opacity: 0.55;
+}
+.canvas-pick-text:disabled > .canvas-pick-box {
+  visibility: hidden;
+}
+.canvas-pick-text small {
+  color: var(--muted);
 }
 .canvas-pick-text .canvas-pick-box {
   position: static;
@@ -4767,7 +4830,8 @@ button.canvas-ref.is-add:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   .gen-empty.is-working > svg,
-  .canvas-slot:not(.is-problem) > svg {
+  .canvas-slot:not(.is-problem) > svg,
+  .doc-thumb.is-waiting > svg {
     animation: none;
   }
   .canvas-composer {

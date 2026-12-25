@@ -92,6 +92,7 @@ const recorded = () =>
 
 const stage = () => page.locator(".canvas-stage");
 const status = () => page.locator(".canvas-status");
+const said = () => page.locator(".canvas-status-text");
 const saved = () =>
   expect(status()).toHaveText("已保存", {
     timeout: 8000,
@@ -462,6 +463,36 @@ test("what went wrong lies over the stage and moves nothing", async () => {
       expect(apart, other).toBe(true);
     }
     await shot("banner-800-panel");
+    // A composer is out: it stands where the banner did, which goes to the top.
+    await page
+      .locator(".canvas-toolbar")
+      .getByRole("button", { name: "图片生成" })
+      .click();
+    const composer = page.locator(".canvas-composer");
+    // (The view glides to the new card first; the composer waits for it.)
+    await expect(composer).toHaveCSS("opacity", "1");
+    await page.mouse.move(2, 2);
+    await motionSettled(page);
+    const up = await at(".canvas-banner");
+    for (const other of [
+      ".canvas-composer",
+      ".canvas-zoom",
+      ".canvas-minimap",
+      ".canvas-toolbar",
+      ".assist-panel",
+    ]) {
+      if (!(await page.locator(other).isVisible())) continue;
+      const o = await at(other);
+      const apart =
+        up.x + up.width <= o.x ||
+        o.x + o.width <= up.x ||
+        up.y + up.height <= o.y ||
+        o.y + o.height <= up.y;
+      expect(apart, other).toBe(true);
+    }
+    // The map has stepped aside for the reason.
+    await expect(page.locator(".canvas-minimap")).toBeHidden();
+    await shot("banner-800-composer");
     await page.locator("[data-assist-toggle]").click();
     await expect(page.locator(".assist-panel")).toHaveCount(0);
   } finally {
@@ -472,6 +503,117 @@ test("what went wrong lies over the stage and moves nothing", async () => {
   await status().getByRole("button", { name: "立即重试" }).click();
   await saved();
   await expect(banner).toHaveCount(0);
+});
+
+test("at 800 wide the reason takes the end of the stage the composer leaves free, and holds under a press", async () => {
+  // Two generation cards side by side, small enough to be pressed at 800.
+  const id = (await go<{ id: string }>("CreateCanvas", "窄窗口")).id;
+  await go("SaveCanvas", {
+    ...(await go<Record<string, unknown>>("GetCanvas", id)),
+    viewport: { x: 10, y: 150, k: 0.34 },
+    cards: ["a", "b"].map((name, i) => ({
+      id: `${name}-${id.slice(0, 8)}`,
+      kind: "imagegen",
+      x: i * 360,
+      y: 0,
+      w: 320,
+      h: 300,
+      prompt: "海边的清晨",
+    })),
+  });
+  const screen = await browser.contexts()[0].newCDPSession(page);
+  try {
+    await screen.send("Emulation.setDeviceMetricsOverride", {
+      width: 800,
+      height: 600,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await open(id);
+    await page.locator("[data-assist-toggle]").click();
+    await expect(page.locator(".assist-panel")).toBeVisible();
+    await motionSettled(page);
+    await slow("SaveCanvas", 0, "磁盘已满，写不进去");
+    // (The panel lies over the right of the stage here: a pan on the left, by
+    // steps small enough to pan and not to zoom.)
+    const ground = (await stage().boundingBox())!;
+    await page.mouse.move(ground.x + 20, ground.y + 300);
+    await page.mouse.wheel(0, 30);
+    const banner = page.locator(".canvas-banner");
+    await expect(banner).toBeVisible({ timeout: 8000 });
+    const card = (name: string) =>
+      page.locator(`[data-card="${name}-${id.slice(0, 8)}"]`);
+    const composer = page.locator("[data-composer]");
+    const at = async (l: ReturnType<Page["locator"]>) =>
+      (await l.boundingBox())!;
+    const top = async () => (await at(stage())).y;
+
+    // The composer under its card: the reason is at the top.
+    await card("a").click({ position: { x: 20, y: 8 } });
+    await expect(composer).toHaveCSS("opacity", "1");
+    await page.mouse.move(2, 2);
+    await motionSettled(page);
+    expect((await at(banner)).y - (await top())).toBeLessThan(100);
+    // A press on the other card, held: the reason does not move for it, nor
+    // at the release, where the composer stands under the other card.
+    await record(
+      `Math.round(document.querySelector(".canvas-banner")?.getBoundingClientRect().top ?? -1)`,
+    );
+    const b = await at(card("b"));
+    await page.mouse.move(b.x + 20, b.y + 8);
+    await page.mouse.down();
+    await expect(card("b")).toHaveClass(/is-selected/);
+    await expect(composer).toHaveCount(0);
+    await expect(page.locator(".canvas-minimap")).toBeHidden();
+    await page.mouse.up();
+    await expect(composer).toHaveAttribute("data-composer", /^b-/);
+    await expect(composer).toHaveCSS("opacity", "1");
+    await motionSettled(page);
+    expect((await recorded()).map((s) => s.value)).toHaveLength(1);
+
+    // The card low on the stage, its composer above it: the reason is back at
+    // the foot, clear of it, and the map with it.
+    const was = await at(card("b"));
+    // (Above the cards: lower, the composer is over the stage.)
+    await page.mouse.move(ground.x + 20, ground.y + 100);
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -25);
+    await expect
+      .poll(async () => Math.round((await at(card("b"))).y - was.y))
+      .toBe(200);
+    await expect(composer).toHaveCSS("opacity", "1");
+    await page.mouse.move(2, 2);
+    await motionSettled(page);
+    const high = await at(composer);
+    expect(high.y + high.height).toBeLessThan((await at(card("b"))).y);
+    const low = await at(banner);
+    for (const other of [
+      ".canvas-composer",
+      ".canvas-zoom",
+      ".canvas-toolbar",
+      ".assist-panel",
+    ]) {
+      const o = await at(page.locator(other));
+      const apart =
+        low.x + low.width <= o.x ||
+        o.x + o.width <= low.x ||
+        low.y + low.height <= o.y ||
+        o.y + o.height <= low.y;
+      expect(apart, other).toBe(true);
+    }
+    await expect(page.locator(".canvas-minimap")).toBeVisible();
+    await shot("banner-800-composer-above");
+    await slow("SaveCanvas", 0);
+    await status().getByRole("button", { name: "立即重试" }).click();
+    await saved();
+    await page.locator("[data-assist-toggle]").click();
+    await expect(page.locator(".assist-panel")).toHaveCount(0);
+  } finally {
+    await slow("SaveCanvas", 0);
+    await screen.send("Emulation.clearDeviceMetricsOverride");
+    await screen.detach();
+    await list();
+    await go("DeleteCanvas", id);
+  }
 });
 
 test("while saves fail, the reason and the status hold still through every retry", async () => {
@@ -517,7 +659,7 @@ test("while saves fail, the reason and the status hold still through every retry
   // One that takes long is said in the header; the reason stays.
   await slow("SaveCanvas", 1500, "磁盘已满");
   await pan();
-  await expect(status()).toHaveText("正在保存…");
+  await expect(said()).toHaveText("正在保存…");
   await expect(same).toBeVisible();
   await expect(status()).toContainText("保存失败");
   await expect(same).toBeVisible();
@@ -525,7 +667,7 @@ test("while saves fail, the reason and the status hold still through every retry
   await slow("SaveCanvas", 1500);
   await status().getByRole("button", { name: "立即重试" }).click();
   await expect(banner).toHaveCount(0, { timeout: 1000 });
-  await expect(status()).toHaveText("正在保存…");
+  await expect(said()).toHaveText("正在保存…");
   await saved();
   await slow("SaveCanvas", 0);
 });
@@ -535,7 +677,8 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   const words = () => page.locator(".canvas-status-text");
   const left = async () => (await words().boundingBox())!.x;
   const at = await left();
-  const texts = `document.querySelector(".canvas-status")?.textContent ?? ""`;
+  // (The words alone: 立即重试 stays beside them while its save runs.)
+  const texts = `document.querySelector(".canvas-status-text")?.textContent ?? ""`;
   await record(texts);
   await pan();
   await expect(status()).toContainText("有改动");
@@ -563,10 +706,33 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   await record(texts);
   const from = await page.evaluate(() => performance.now());
   await status().getByRole("button", { name: "立即重试" }).click();
-  await expect(status()).toHaveText("正在保存…");
+  await expect(said()).toHaveText("正在保存…");
   const answered = (await recorded()).find((s) => s.value === "正在保存…")!;
   expect(answered.at - from).toBeLessThan(350);
   await saved();
+  await slow("SaveCanvas", 0);
+});
+
+test("立即重试 keeps the keyboard while its save runs, then gives it to the canvas", async () => {
+  await open();
+  await slow("SaveCanvas", 0, "磁盘已满");
+  await pan();
+  const retry = status().getByRole("button", { name: "立即重试" });
+  await expect(retry).toBeVisible({ timeout: 8000 });
+  await slow("SaveCanvas", 1500);
+  await retry.evaluate((el) => el.setAttribute("data-first", ""));
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  // The same button, busy, under the same name.
+  await expect(retry).toHaveAttribute("aria-disabled", "true");
+  await expect(retry).toHaveAttribute("data-first", "");
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAccessibleName("立即重试");
+  await expect(said()).toHaveText("正在保存…");
+  await shot("status-retrying");
+  await saved();
+  await expect(retry).toHaveCount(0);
+  await expect(stage()).toBeFocused();
   await slow("SaveCanvas", 0);
 });
 
@@ -676,4 +842,50 @@ test("the list in both appearances", async () => {
   }
   await go("SetAppearance", "dark");
   await reload();
+});
+
+test("after a canvas is deleted the keyboard is on the next one, the one before, or 新建画布", async () => {
+  await list();
+  const links = page.locator(".canvas-tile-link");
+  const names = () => page.locator(".canvas-tile-name").allTextContents();
+  const remove = async (name: string) => {
+    await page
+      .getByRole("button", { name: `删除 ${name}`, exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    const ok = page
+      .getByRole("dialog")
+      .getByRole("button", { name: "删除画布" });
+    await expect(ok).toBeVisible();
+    await ok.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".canvas-tile.is-leaving")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: `删除 ${name}`, exact: true }),
+    ).toHaveCount(0);
+  };
+  // Three with names of their own, and no others.
+  for (const c of await go<{ id: string }[]>("ListCanvases"))
+    await go("DeleteCanvas", c.id);
+  for (const n of ["丙", "乙", "甲"]) await withCards(n);
+  await reload();
+  await list();
+  await expect(links).toHaveCount(3);
+  const [one, two, three] = await names();
+  // 取消 leaves the keyboard where it was.
+  const del = page.getByRole("button", { name: `删除 ${two}`, exact: true });
+  await del.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(del).toBeFocused();
+  await remove(two);
+  await expect(links.filter({ hasText: three })).toBeFocused();
+  await remove(three);
+  await expect(links.filter({ hasText: one })).toBeFocused();
+  await remove(one);
+  // (The header's: the empty list has one of its own.)
+  await expect(
+    page.getByRole("button", { name: "新建画布" }).first(),
+  ).toBeFocused();
 });

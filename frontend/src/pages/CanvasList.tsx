@@ -127,20 +127,42 @@ export function CanvasList() {
     });
     if (done) setDialog(null);
   }
+  // The tile that is about to leave may hold the keyboard (the question gave it
+  // back to 删除): the next canvas takes it, else the one before, else 新建画布.
+  const newButton = useRef<HTMLButtonElement>(null);
+  function handOn(id: string) {
+    const tile = listEl.current?.querySelector<HTMLElement>(
+      `[data-canvas-tile="${CSS.escape(id)}"]`,
+    )?.parentElement;
+    const at = document.activeElement;
+    if (!tile || (at && at !== document.body && !tile.contains(at))) return;
+    const beside = tile.nextElementSibling ?? tile.previousElementSibling;
+    const to =
+      beside?.querySelector<HTMLElement>("[data-canvas-tile]") ??
+      newButton.current;
+    to?.focus({ preventScroll: true });
+  }
   function remove(c: CanvasSummary) {
     const at = items.findIndex((x) => x.id === c.id);
+    // (The question also closes on 取消: then 删除 keeps the keyboard.)
+    let deleted = false;
     actions.confirm(
       t("canvas.deleteTitle", { name: c.name }),
       t("canvas.deleteBody"),
       async () => {
         await call("DeleteCanvas", c.id);
+        deleted = true;
         setGone({ canvas: c, at, leaving: false });
       },
       true,
       t("canvas.deleteOk"),
       undefined,
       undefined,
-      () => setGone((g) => g && { ...g, leaving: true }),
+      () => {
+        if (!deleted) return;
+        handOn(c.id);
+        setGone((g) => g && { ...g, leaving: true });
+      },
     );
   }
 
@@ -151,6 +173,7 @@ export function CanvasList() {
         sub={t("canvas.sub")}
         action={
           <Button
+            ref={newButton}
             type="primary"
             icon={<PlusOutlined aria-hidden="true" />}
             onClick={() => openDialog({ mode: "create" })}

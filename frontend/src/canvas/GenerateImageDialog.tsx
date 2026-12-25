@@ -45,6 +45,7 @@ export function GenerateImageDialog({
   start,
   onClose,
   onConfirm,
+  afterClose,
 }: {
   open: boolean;
   canvasID: string;
@@ -56,9 +57,12 @@ export function GenerateImageDialog({
   start?: GenerateStart;
   onClose: () => void;
   onConfirm: (answer: GenerateAnswer) => void;
+  /** The window is gone and has given the keyboard back. */
+  afterClose: () => void;
 }) {
   return (
     <Modal
+      afterClose={afterClose}
       rootClassName="canvas-dialog"
       open={open}
       title={t("canvas.gen.title")}
