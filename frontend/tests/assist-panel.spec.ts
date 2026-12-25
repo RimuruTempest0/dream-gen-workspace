@@ -330,7 +330,7 @@ test.afterAll(async () => {
 
 test("without a language model the panel says why and leads to 系统 → 连接", async () => {
   await open();
-  await expect(toggle()).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle()).toHaveAttribute("aria-expanded", "true");
   await expect(panel()).toContainText("协作助手现在用不了");
   const reason = (await go<{ blocked: string }>("AssistSettings")).blocked;
   expect(reason).not.toBe("");
@@ -446,7 +446,7 @@ test("Enter sends, Shift+Enter breaks the line, an input method keeps its Enter,
   await button("关闭 AI 协作").click();
   await expect(panel()).toHaveCount(0);
   await expect(toggle()).toBeFocused();
-  await expect(toggle()).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle()).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("Enter");
   await expect(box()).toHaveValue("半句话");
 });
@@ -1094,6 +1094,95 @@ test("five languages, without clipping", async () => {
   }
 });
 
+/** The header in one row, the switch whole at its right end, nothing under it. */
+async function headerHolds(what: string) {
+  await expect(toggle(), what).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(
+      () =>
+        page.locator(".canvas-bar").evaluate((bar) => {
+          const box = bar.getBoundingClientRect();
+          const button = bar.querySelector("[data-assist-toggle]")!;
+          const mode = button.getBoundingClientRect();
+          const left = bar.querySelector(".canvas-bar-left")!;
+          return {
+            oneRow: box.height < 72,
+            atTheEnd: box.right - mode.right <= 17,
+            clear: Array.from(left.children).every(
+              (el) => el.getBoundingClientRect().right <= mode.left,
+            ),
+            whole: button.scrollWidth <= button.clientWidth,
+          };
+        }),
+      { message: what },
+    )
+    .toEqual({ oneRow: true, atTheEnd: true, clear: true, whole: true });
+}
+
+test("the switch stands at the header's right end, in one row in five languages", async () => {
+  await consent();
+  const before = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  const rename = async (name: string) => {
+    const now = await go<Record<string, unknown>>("GetCanvas", canvasID);
+    await go("SaveCanvas", { ...now, name });
+  };
+  try {
+    // A long title is what the header has to give way with.
+    await rename("一个名字很长很长的画布，用来看标题栏怎么让位".repeat(2));
+    for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+      await go("SetInterfaceLanguage", lang);
+      for (const [width, height] of [
+        [1440, 860],
+        [1000, 700],
+        [800, 600],
+      ]) {
+        await resize(width, height);
+        await open({ panel: false });
+        await expect(toggle()).toHaveAttribute("aria-expanded", "false");
+        await headerHolds(`${lang} ${width}`);
+        const name = (await toggle().textContent())!;
+        // A question waits in the panel that is not shown.
+        await set({ phase: "asking", busy: true });
+        await expect(toggle()).toContainText(`${name} · `);
+        await expect(toggle().locator(".canvas-assist-dot")).toBeVisible();
+        await expect(page.locator("[data-assist-waiting]")).toHaveText(
+          (await toggle().textContent())!,
+        );
+        await headerHolds(`${lang} ${width} waiting`);
+        if (lang === "vi" && width === 800) await shot("header-dark-vi-800");
+      }
+    }
+    await go("SetInterfaceLanguage", "zh-CN");
+    await rename(String(before.name));
+    for (const mode of ["dark", "light"] as const) {
+      await go("SetAppearance", mode);
+      for (const [width, height] of [
+        [1440, 860],
+        [1000, 700],
+        [800, 600],
+      ]) {
+        await resize(width, height);
+        await open({ panel: false });
+        await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+        await shot(`header-${mode}-${width}`);
+        await set({ phase: "asking", busy: true });
+        await expect(toggle().locator(".canvas-assist-dot")).toBeVisible();
+        await shot(`header-${mode}-${width}-waiting`);
+      }
+      // The panel out: the switch says so.
+      await resize(1440, 860);
+      await open();
+      await expect(toggle()).toHaveAttribute("aria-expanded", "true");
+      await shot(`header-${mode}-open`);
+    }
+  } finally {
+    await rename(String(before.name));
+    await go("SetAppearance", "system");
+    await go("SetInterfaceLanguage", "zh-CN");
+    await resize(1440, 860);
+  }
+});
+
 test("light and dark, with no accessibility violations", async () => {
   await consent();
   try {
@@ -1108,6 +1197,7 @@ test("light and dark, with no accessibility violations", async () => {
           const found = await new AxeBuilder({ page })
             .include(".assist-panel")
             .include(".canvas-toolbar")
+            .include(".canvas-bar")
             .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
             .analyze();
           expect(found.violations, `${lang} ${mode} ${what}`).toEqual([]);

@@ -18,7 +18,6 @@ export type ToolbarButtonId =
   | "generate"
   | "group"
   | "settings"
-  | "assist"
   | "delete";
 
 export type ToolbarState = {
@@ -32,15 +31,13 @@ export type ToolbarState = {
   busy: boolean;
   /** Why 整理画布 cannot run now (none: it can). */
   arrangeBlocked?: "empty" | "editing" | "autopilot";
-  /** The AI 协作 panel is open. */
-  assistOpen?: boolean;
 };
 
 export type ToolbarButton = {
   kind: "button";
   id: ToolbarButtonId;
   enabled: boolean;
-  /** Set for the toggles only: true while box select is on, or the panel open. */
+  /** Set for the toggles only: true while box select is on. */
   pressed?: boolean;
   danger?: boolean;
   /** The import button while a transfer is under way: it shows it. */
@@ -57,9 +54,8 @@ export type ToolbarItem = ToolbarButton | { kind: "separator"; id: string };
 
 /**
  * The buttons and separators of the bottom toolbar, in the order they are
- * drawn: mode, history, focus, tidy and import; then what to add; then settings
- * and the AI 协作 panel; and the delete button last, only while there is something
- * to delete.
+ * drawn: mode, history, focus, tidy and import; then what to add; then settings;
+ * and the delete button last, only while there is something to delete.
  */
 export function toolbarItems(state: ToolbarState): ToolbarItem[] {
   const button = (
@@ -89,7 +85,6 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     button("group", true, { shortcut: "Ctrl+G" }),
     separator("settings"),
     button("settings"),
-    button("assist", true, { pressed: !!state.assistOpen }),
   ];
   if (state.deletableCount > 0) {
     items.push(

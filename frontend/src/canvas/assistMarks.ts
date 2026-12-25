@@ -31,8 +31,6 @@ export const TOOLBAR_MARKS: Partial<Record<ToolbarButtonId, AssistMark>> = {
   videogen: skip,
   audiogen: skip,
   group: skip,
-  // The panel's own switch: it would close the conversation.
-  assist: skip,
   delete: person,
 };
 

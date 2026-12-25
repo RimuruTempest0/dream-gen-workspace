@@ -1500,6 +1500,7 @@ test("a question asked while the panel is closed is said on its button", async (
   await expect(toggle).toHaveAccessibleName("AI 协作");
   first.release();
   await expect(toggle).toHaveAccessibleName("AI 协作 · 等你回答");
+  await expect(toggle).toHaveText("AI 协作 · 等你回答");
   await expect(page.locator("[data-assist-waiting]")).toHaveText(
     "AI 协作 · 等你回答",
   );

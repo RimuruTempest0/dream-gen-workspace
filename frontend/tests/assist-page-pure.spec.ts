@@ -68,7 +68,6 @@ test("the canvas's own buttons that delete or write outside are the person's", (
     TOOLBAR_MARKS.videogen,
     TOOLBAR_MARKS.audiogen,
     TOOLBAR_MARKS.group,
-    TOOLBAR_MARKS.assist,
     // What would take back or move the person's work, or the view.
     TOOLBAR_MARKS.undo,
     TOOLBAR_MARKS.redo,

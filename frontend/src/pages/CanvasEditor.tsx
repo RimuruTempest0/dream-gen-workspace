@@ -27,6 +27,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { MessagesSquare } from "lucide-react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
 import {
   App as AntApp,
@@ -3864,8 +3865,6 @@ function Editor({
         return createGroup();
       case "settings":
         return void openSettings();
-      case "assist":
-        return assist.toggle();
       case "delete":
         return removeSelected();
     }
@@ -3929,6 +3928,23 @@ function Editor({
             {saver.name}
           </h1>
           <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
+        </div>
+        {/* The assistant's switch. data-assist-ui: a press here is not the
+            person's own work on the canvas, and the assistant does not see
+            the button. */}
+        <div className="canvas-assist-mode" data-assist-ui>
+          <button
+            type="button"
+            data-assist-toggle
+            aria-expanded={assist.open}
+            onClick={assist.toggle}
+          >
+            <span className="canvas-assist-icon" aria-hidden="true">
+              <MessagesSquare size={16} />
+              {assistWaiting && <i className="canvas-assist-dot" />}
+            </span>
+            {assistWaiting || t("assist.title")}
+          </button>
         </div>
       </header>
       {pollError && (
@@ -4198,8 +4214,6 @@ function Editor({
             deletableCount={selected.size}
             busy={actions.busy}
             arrangeBlocked={arrangeBlocked}
-            assistOpen={assist.open}
-            assistWaiting={assistWaiting}
             stageWidth={free.w}
             zoomWidth={tight ? 0 : zoomWidth}
             onAction={handleToolbarAction}
