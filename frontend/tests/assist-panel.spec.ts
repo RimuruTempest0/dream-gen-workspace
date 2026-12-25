@@ -1126,14 +1126,18 @@ async function headerHolds(what: string) {
 
 test("the switch stands at the header's right end, in one row in five languages", async () => {
   await consent();
-  const before = await go<Record<string, unknown>>("GetCanvas", canvasID);
-  const rename = async (name: string) => {
-    const now = await go<Record<string, unknown>>("GetCanvas", canvasID);
-    await go("SaveCanvas", { ...now, name });
+  const name = (await go<{ name: string }>("GetCanvas", canvasID)).name;
+  const rename = (to: string) => go("RenameCanvas", canvasID, to);
+  // A picture without the pointer resting on the switch.
+  const picture = async (file: string) => {
+    await page.mouse.move(400, 70);
+    await motionSettled(page);
+    await shot(file);
   };
   try {
     // A long title is what the header has to give way with.
-    await rename("一个名字很长很长的画布，用来看标题栏怎么让位".repeat(2));
+    const long = "一个名字很长很长的画布，用来看标题栏怎么让位".repeat(2);
+    await rename(long);
     for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
       await go("SetInterfaceLanguage", lang);
       for (const [width, height] of [
@@ -1143,22 +1147,23 @@ test("the switch stands at the header's right end, in one row in five languages"
       ]) {
         await resize(width, height);
         await open({ panel: false });
+        await expect(page.locator(".canvas-title")).toHaveText(long);
         await expect(toggle()).toHaveAttribute("aria-expanded", "false");
         await headerHolds(`${lang} ${width}`);
-        const name = (await toggle().textContent())!;
+        const words = (await toggle().textContent())!;
         // A question waits in the panel that is not shown.
         await set({ phase: "asking", busy: true });
-        await expect(toggle()).toContainText(`${name} · `);
+        await expect(toggle()).toContainText(`${words} · `);
         await expect(toggle().locator(".canvas-assist-dot")).toBeVisible();
         await expect(page.locator("[data-assist-waiting]")).toHaveText(
           (await toggle().textContent())!,
         );
         await headerHolds(`${lang} ${width} waiting`);
-        if (lang === "vi" && width === 800) await shot("header-dark-vi-800");
+        if (lang === "vi" && width === 800) await picture("header-vi-800");
       }
     }
     await go("SetInterfaceLanguage", "zh-CN");
-    await rename(String(before.name));
+    await rename(name);
     for (const mode of ["dark", "light"] as const) {
       await go("SetAppearance", mode);
       for (const [width, height] of [
@@ -1169,22 +1174,19 @@ test("the switch stands at the header's right end, in one row in five languages"
         await resize(width, height);
         await open({ panel: false });
         await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
-        await motionSettled(page);
-        await shot(`header-${mode}-${width}`);
+        await picture(`header-${mode}-${width}`);
         await set({ phase: "asking", busy: true });
         await expect(toggle().locator(".canvas-assist-dot")).toBeVisible();
-        await motionSettled(page);
-        await shot(`header-${mode}-${width}-waiting`);
+        await picture(`header-${mode}-${width}-waiting`);
       }
       // The panel out: the switch says so.
       await resize(1440, 860);
       await open();
       await expect(toggle()).toHaveAttribute("aria-expanded", "true");
-      await motionSettled(page);
-      await shot(`header-${mode}-open`);
+      await picture(`header-${mode}-open`);
     }
   } finally {
-    await rename(String(before.name));
+    await rename(name);
     await go("SetAppearance", "system");
     await go("SetInterfaceLanguage", "zh-CN");
     await resize(1440, 860);
