@@ -794,6 +794,13 @@ test("no link drag during the 新手指引 or under the save conflict window", a
 
   // Changed elsewhere, and found out while a line is out.
   await reset();
+  // The walk comes back with the canvas and takes the keyboard a moment later:
+  // put it away, or the arrow below may go to its button instead of the card.
+  await page
+    .getByRole("group", { name: "新手指引" })
+    .getByRole("button", { name: "跳过" })
+    .click();
+  await expect(stage()).not.toHaveClass(/no-linking/);
   const other = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", other);
   await card("i2").click();

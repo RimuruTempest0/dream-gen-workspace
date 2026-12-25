@@ -374,10 +374,13 @@
   border-radius: calc(3px / var(--k));
   background: var(--background);
 }
-/* The visible square is small; the part that takes the mouse is larger (24px). */
+/* The visible square is small; the part that takes the mouse is larger (24px).
+   It is sized from the centre: an inset would count from inside the border,
+   whose width the browser rounds. */
 .canvas-handle::after {
   position: absolute;
-  inset: calc(-7px / var(--k));
+  inset: 50%;
+  margin: calc(-12px / var(--k));
   content: "";
 }
 /* Handles are mounted by the hover or the selection. The delay keeps a passing
@@ -2950,6 +2953,11 @@
   }
   .doc-plan-toggle:hover {
     background: var(--soft);
+  }
+  /* The row under the pointer and the open step have given the box its border
+     already, and the ground alone hardly differs from the open step's tone. */
+  .doc .doc-plan-head .doc-plan-toggle:hover {
+    border-color: var(--muted);
   }
   .doc-failed-shot:hover {
     background: color-mix(in srgb, var(--danger) 10%, var(--surface));

@@ -265,6 +265,16 @@ test("the handles follow the pointer a moment later, and can be pressed at once"
   await motionSettled(card("i2"));
   await expect(card("i2")).toHaveCSS("outline-style", "none");
   await shot("cards-hover-dark.png");
+  // The part that takes the mouse is 24px across, around the small square.
+  const box = (await handle.boundingBox())!;
+  const reach = await page.evaluate(
+    ({ x, y }) =>
+      [-13, -11, 11, 13].map((d) =>
+        document.elementFromPoint(x + d, y + d)!.matches(".canvas-handle-se"),
+      ),
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+  );
+  expect(reach).toEqual([false, true, true, false]);
   await away();
   await expect(card("i2").locator(".canvas-handle")).toHaveCount(0);
 });
@@ -381,6 +391,16 @@ test("the cards pass the accessibility check in both appearances", async () => {
     await shot(`cards-hover-${mode}.png`);
     // An empty shot's places, and the stale words without their strip.
     await step("script").locator("[data-step-toggle]").click();
+    // 收起, on the step that is open, still answers the pointer.
+    const toggle = step("script").locator("[data-step-toggle]");
+    await away();
+    await motionSettled(card("s1"));
+    const atRest = await toggle.evaluate(
+      (el) => getComputedStyle(el).borderTopColor,
+    );
+    await toggle.hover();
+    await expect(toggle).not.toHaveCSS("border-top-color", atRest);
+    await shot(`cards-toggle-hover-${mode}.png`);
     await card("s1").getByRole("button", { name: "编辑文字稿" }).click();
     await card("s1").locator("textarea").fill("清晨的海边，风很大。");
     await page.keyboard.press("Escape");
