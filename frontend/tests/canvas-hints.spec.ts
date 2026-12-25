@@ -189,10 +189,10 @@ test("the empty canvas shows a hand, a card shows its border and resize handles 
   const before = await ring();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(card.locator("[data-handle]")).toHaveCount(4);
-  expect(await ring()).not.toBe(before);
+  await expect.poll(ring).not.toBe(before);
   await page.mouse.move(away.x, away.y);
   await expect(page.locator("[data-handle]")).toHaveCount(0);
-  expect(await ring()).toBe(before);
+  await expect.poll(ring).toBe(before);
 });
 
 test("the ring of the focused canvas is for the keyboard: none after a press, square and grey after a walk", async () => {

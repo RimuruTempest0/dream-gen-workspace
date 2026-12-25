@@ -70,6 +70,8 @@ const box = async (selector: string) =>
 // are read until they agree.)
 /** The ring sits around the element: the element's box is inside the ring's. */
 async function ringAround(selector: string) {
+  // The ring follows its target a frame behind, and the two boxes are read one
+  // after the other: the rows of a step card glide when its step changes.
   await expect(async () => {
     const r = (await ring().boundingBox())!;
     const e = await box(selector);

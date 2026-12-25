@@ -16,6 +16,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { requestText } from "./clip-llm";
 import http from "node:http";
 import path from "node:path";
+import { motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -64,6 +65,7 @@ const storedText = async () =>
   ).cards.find((c) => c.kind === "script")?.text ?? "";
 /** Nothing of the card is cut off at its default size. */
 async function fits(label: string) {
+  await motionSettled(scriptCard());
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;
@@ -108,6 +110,7 @@ const axe = async (label: string) => {
   // A button under the pointer is still changing colour for a moment.
   await page.mouse.move(2, 2);
   await page.waitForTimeout(500);
+  await motionSettled(page);
   const r = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();

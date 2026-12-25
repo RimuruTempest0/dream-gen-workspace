@@ -256,15 +256,31 @@
   height: 0;
   transform-origin: 0 0;
 }
+/* A card's ring. Its colour eases; its width follows the zoom (--k changes on
+   every zoom frame), so box-shadow itself is never in a transition. */
+@property --card-ring {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
 .canvas-card {
+  --card-ring: var(--border);
   position: absolute;
   top: 0;
   left: 0;
   z-index: 1;
   border-radius: 4px;
   background: var(--surface);
-  box-shadow: 0 0 0 calc(1px / var(--k)) var(--border);
+  box-shadow: 0 0 0 calc(1px / var(--k)) var(--card-ring);
   cursor: move;
+  transition: --card-ring var(--motion-instant) var(--ease-out);
+}
+/* The global reduced-motion rule puts box-shadow in every transition's list:
+   no card has one there. */
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card {
+    transition-duration: 0s;
+  }
 }
 .canvas-card.is-selected {
   z-index: 2;
@@ -272,10 +288,10 @@
   outline-offset: calc(2px / var(--k));
 }
 .canvas-card.is-group {
+  --card-ring: var(--groupBorder);
   z-index: 0;
   border-radius: 8px;
   background: var(--groupFill);
-  box-shadow: 0 0 0 calc(1px / var(--k)) var(--groupBorder);
 }
 .canvas-card.is-group.is-selected {
   z-index: 0;
@@ -318,11 +334,12 @@
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
-/* The pointer over a card: a clearer border (the resize handles come with it). */
+/* The pointer over a card: one quiet line, clearly less than the selection's
+   outline (the resize handles follow a moment later). */
 @media (hover: hover) {
   .canvas-stage:not(.is-panning) .canvas-card:hover:not(.is-selected) {
-    box-shadow: 0 0 0 calc(2px / var(--k))
-      color-mix(in srgb, var(--primary) 65%, var(--border));
+    --card-ring: color-mix(in srgb, var(--primary) 50%, var(--border));
+    box-shadow: 0 0 0 calc(1.5px / var(--k)) var(--card-ring);
   }
 }
 .canvas-image {
@@ -386,21 +403,31 @@
   font-size: inherit;
 }
 .canvas-handle {
-  --h: calc(12px / var(--k));
+  --h: calc(10px / var(--k));
   position: absolute;
   z-index: 2;
   width: var(--h);
   height: var(--h);
   box-sizing: border-box;
-  border: calc(2px / var(--k)) solid var(--primary);
+  border: calc(1.5px / var(--k)) solid var(--primary);
   border-radius: calc(3px / var(--k));
   background: var(--background);
 }
-/* The visible square is small; the part that takes the mouse is larger. */
+/* The visible square is small; the part that takes the mouse is larger (24px).
+   It is sized from the centre: an inset would count from inside the border,
+   whose width the browser rounds. */
 .canvas-handle::after {
   position: absolute;
-  inset: calc(-6px / var(--k));
+  inset: 50%;
+  margin: calc(-12px / var(--k));
   content: "";
+}
+/* Handles are mounted by the hover or the selection. The delay keeps a passing
+   pointer quiet; they can be pressed from the first frame. */
+.canvas-handle,
+.canvas-link-handle {
+  animation: fade-in var(--motion-instant) var(--ease-out) var(--motion-instant)
+    backwards;
 }
 .canvas-handle-nw {
   top: calc(var(--h) / -2);
@@ -891,12 +918,9 @@
   background: var(--surface);
   color: var(--text);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.2;
   cursor: pointer;
-}
-.doc-view-large:hover {
-  background: var(--soft);
 }
 .doc-view-large:focus-visible {
   outline: 2px solid var(--primary);
@@ -1451,10 +1475,6 @@
   font-size: 9px;
   cursor: pointer;
 }
-.doc-slot-x:hover:not(:disabled) {
-  border-color: var(--danger);
-  color: var(--danger);
-}
 .doc-slot-add {
   display: inline-flex;
   align-items: center;
@@ -1468,10 +1488,6 @@
   color: var(--text);
   font-size: 12px;
   cursor: pointer;
-}
-.doc-slot-add:hover:not(:disabled) {
-  border-color: var(--primary);
-  color: var(--primary);
 }
 .doc-slot-x:focus-visible,
 .doc-slot-add:focus-visible {
@@ -1575,9 +1591,9 @@
   gap: 2px;
 }
 .doc-frame-hint {
-  font-size: 11px;
+  color: var(--muted);
+  font-size: 12px;
   line-height: 1.3;
-  opacity: 0.8;
 }
 /* The foot of a 文字稿 card (0.9.6): the progress on a line of its own, then how
    many shots and the main button with 更多. */
@@ -1689,7 +1705,7 @@
   content: "→" / "";
 }
 .doc-step.is-done {
-  color: var(--text);
+  color: var(--muted);
 }
 .doc-step.is-current {
   border-bottom-color: var(--primary);
@@ -1709,9 +1725,6 @@
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-}
-.doc-main-link:hover {
-  opacity: 0.88;
 }
 .doc-main-link:focus-visible {
   outline: 2px solid var(--text);
@@ -1875,8 +1888,15 @@
   stroke: var(--muted);
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
+  transition: stroke var(--motion-instant) var(--ease-out);
 }
+/* At rest a link is quieter than the cards it joins; the dashes still tell the
+   roles apart. */
 .canvas-links line.is-character {
+  stroke: color-mix(in srgb, var(--primary) 55%, var(--background));
+}
+/* Forward: under the pointer, or one of its cards is selected. */
+.canvas-link:is(:hover, .is-lit) line:not(.canvas-link-hit) {
   stroke: var(--primary);
 }
 .canvas-links line.is-reference {
@@ -1893,6 +1913,7 @@
   opacity: 0;
   cursor: pointer;
   pointer-events: all;
+  transition: opacity var(--motion-instant) var(--ease-out);
 }
 .canvas-link-x circle {
   fill: var(--surface);
@@ -1913,6 +1934,9 @@
 }
 .canvas-link-x:hover circle {
   stroke: var(--danger);
+}
+.canvas-link-x:active circle {
+  fill: var(--dangerBg);
 }
 @media (hover: none) {
   .canvas-link-x {
@@ -2332,7 +2356,6 @@
   font-size: 12px;
   cursor: pointer;
 }
-.doc-dev-open:hover,
 .doc-dev-open[aria-expanded="true"] {
   border-color: var(--primary);
   color: var(--text);
@@ -2540,9 +2563,11 @@
 }
 .doc-progress span {
   display: block;
+  width: 100%;
   height: 100%;
   background: var(--primary);
-  transition: width 0.4s linear;
+  transform-origin: 0 50%;
+  transition: transform var(--motion-layout) var(--ease-out);
 }
 .doc-film-frame {
   flex: 1 1 auto;
@@ -2610,11 +2635,6 @@
 .doc-film-empty .anticon {
   font-size: 26px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .doc-progress span {
-    transition: none;
-  }
-}
 @media (forced-colors: active) {
   .doc-progress {
     border: 1px solid CanvasText;
@@ -2627,8 +2647,9 @@
 /* The stepped 文字稿 card (0.9.13): the six 文字稿的步骤 in a list. Only one is
    open; a step that is done is shut into one line with its summary and 改, and a
    step that is not its turn yet is muted and has nothing to press. The three
-   states differ by more than colour: a check, a ring in the primary colour, a
-   dashed ring. */
+   states differ by more than colour: a check with no ring, a ring in the
+   primary colour, a dashed ring. The step the way is at is the one emphasis;
+   the open step is a tone, not a frame in the frame. */
 .doc-plan {
   display: flex;
   flex: 1 1 auto;
@@ -2649,7 +2670,7 @@
 }
 .doc-plan-step.is-open {
   flex: 1 1 auto;
-  border-color: var(--border);
+  background: color-mix(in srgb, var(--soft) 55%, transparent);
 }
 .doc-plan-head {
   display: flex;
@@ -2670,13 +2691,12 @@
   border: 1px solid var(--border);
   border-radius: 50%;
   color: var(--text);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .doc-plan-step.is-done .doc-plan-no {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--background);
+  border-color: transparent;
+  color: var(--muted);
 }
 .doc-plan-step.is-current .doc-plan-no {
   border-color: var(--primary);
@@ -2696,13 +2716,11 @@
 .doc-plan-step.is-todo .doc-plan-name {
   color: var(--muted);
 }
+/* 可选 is a word beside the name, not a box to press. */
 .doc-plan-opt {
   flex: none;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
 }
 .doc-plan-sum {
@@ -2719,17 +2737,27 @@
   height: 20px;
   margin-left: auto;
   padding: 0 7px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 5px;
   background: transparent;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
   font-size: 12px;
   line-height: 18px;
   cursor: pointer;
 }
-.doc-plan-toggle:hover {
-  background: var(--soft);
+/* 改 and 展开 are always there as words; the box waits for the pointer, the
+   keyboard or an open step. */
+.doc-plan-toggle:focus-visible,
+.doc-plan-step.is-open .doc-plan-toggle {
+  border-color: var(--border);
+  color: var(--text);
+}
+@media (hover: hover) {
+  .doc-plan-step:hover > .doc-plan-head .doc-plan-toggle {
+    border-color: var(--border);
+    color: var(--text);
+  }
 }
 .doc-plan-toggle:focus-visible {
   outline: 2px solid var(--primary);
@@ -2844,9 +2872,6 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.doc-failed-shot:hover {
-  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
-}
 .doc-failed-shot:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
@@ -2857,6 +2882,10 @@
   }
   .doc-plan-step.is-done .doc-plan-no {
     border-color: ButtonText;
+  }
+  /* The tone does not show: the open step is framed. */
+  .doc-plan-step.is-open {
+    border-color: CanvasText;
   }
 }
 
@@ -2886,9 +2915,6 @@
   font-size: 12px;
   text-decoration: underline;
   cursor: pointer;
-}
-.doc-draft-link:hover {
-  opacity: 0.8;
 }
 .doc-draft-link:focus-visible {
   outline: 2px solid var(--primary);
@@ -3068,6 +3094,181 @@
 }
 .doc-look-note.is-full {
   color: var(--danger);
+}
+
+/* ---- the cards at rest and under the pointer (0.9.19) ----
+   A card at rest is its words and its pictures: its tools come forward when the
+   pointer is over it, when it is selected or when the keyboard is in it. Every
+   button of its own answers hover and press, by colour. (画风预设 has its own.) */
+.doc-slot-add {
+  border-color: var(--border);
+  color: var(--muted);
+}
+.canvas-card:is(:hover, .is-selected, :focus-within) .doc-slot-add {
+  border-color: var(--muted);
+  color: var(--text);
+}
+.doc-thumb.is-waiting,
+.doc-thumb.is-empty {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--soft) 55%, transparent);
+}
+/* The script card says it too, in its strip: a shot's own is words and a sign. */
+.doc-shot .doc-stale {
+  padding: 0;
+  background: transparent;
+}
+/* One ivory button per way: a shot's own waits until its card is the one in
+   hand. */
+.canvas-card:not(:hover, .is-selected, :focus-within)
+  .doc-shot
+  .doc-foot
+  .ant-btn-primary:not(:disabled) {
+  background: var(--soft);
+  color: var(--text);
+}
+.doc
+  :is(
+    .doc-view,
+    .doc-view-large,
+    .doc-slot-add,
+    .doc-slot-x,
+    .doc-plan-toggle,
+    .doc-failed-shot,
+    .doc-dev-open,
+    .doc-draft-link,
+    .doc-clip-chip,
+    .doc-clip-play,
+    .doc-film-play,
+    .doc-thumb,
+    .doc-main-link
+  ) {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: var(--motion-instant);
+  transition-timing-function: var(--ease-out);
+}
+/* Choosing a candidate is one moving choice: the ring crosses over and the
+   others step back. */
+.doc-thumb > .canvas-image {
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+@media (hover: hover) {
+  /* 看大图 is on the picture under the pointer or with the keyboard (and in the
+     selection bar). */
+  .doc-view-large {
+    opacity: 0;
+  }
+  .doc-thumb-cell:is(:hover, :focus-within) .doc-view-large {
+    opacity: 1;
+  }
+  .doc-view-large:hover {
+    background: var(--soft);
+  }
+  .doc-view:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--soft) 65%, transparent);
+    color: var(--text);
+  }
+  .doc-view[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--soft);
+  }
+  .doc .doc-slot-add:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  .doc-slot-x:hover:not(:disabled) {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+  .doc-plan-toggle:hover {
+    background: var(--soft);
+  }
+  /* The row under the pointer and the open step have given the box its border
+     already, and the ground alone hardly differs from the open step's tone. */
+  .doc .doc-plan-head .doc-plan-toggle:hover {
+    border-color: var(--muted);
+  }
+  .doc-failed-shot:hover {
+    background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  }
+  .doc-dev-open:hover {
+    border-color: var(--primary);
+    color: var(--text);
+  }
+  .doc-clip-chip:hover:not(:disabled, .is-chosen) {
+    background: var(--soft);
+  }
+  .doc-clip-play:hover {
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+  }
+  .doc-film-play:hover {
+    background: color-mix(in srgb, var(--primary) 6%, var(--soft));
+  }
+  button.doc-thumb:hover:not(:disabled, .is-chosen) {
+    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+  .doc-thumbs.has-chosen button.doc-thumb:hover:not(:disabled) > .canvas-image {
+    opacity: 1;
+  }
+  .doc-main-link:hover {
+    opacity: 0.88;
+  }
+  .doc-draft-link:hover {
+    opacity: 0.8;
+  }
+}
+.doc .doc-view:active:not(:disabled),
+.doc .doc-view-large:active,
+.doc .doc-plan-toggle:active,
+.doc .doc-clip-chip:active:not(:disabled, .is-chosen) {
+  background: var(--border);
+  color: var(--text);
+}
+.doc .doc-slot-add:active:not(:disabled),
+.doc .doc-dev-open:active {
+  background: var(--soft);
+}
+.doc .doc-slot-x:active:not(:disabled) {
+  background: var(--dangerBg);
+}
+.doc .doc-slot-x:active:not(:disabled) > .anticon {
+  scale: 0.9;
+}
+.doc .doc-failed-shot:active {
+  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+}
+.doc .doc-clip-play:active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.doc .doc-film-play:active {
+  background: color-mix(in srgb, var(--primary) 12%, var(--soft));
+}
+.doc button.doc-thumb:active:not(:disabled, .is-chosen) {
+  border-color: var(--primary);
+}
+.doc .doc-main-link:active {
+  opacity: 0.75;
+}
+.doc .doc-draft-link:active {
+  opacity: 0.65;
+}
+
+/* ---- what is new fades in, once (0.9.19) ----
+   A card or a row that came while the person was there (CanvasCardView's
+   is-new, Entering.tsx): opacity only, never the card's transform. */
+.canvas-card.is-new,
+.doc .is-entering {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+/* A step's new body waits for the rows to get out of its way. */
+.doc .doc-plan-body.is-entering {
+  animation-delay: var(--motion-instant);
+  animation-fill-mode: backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The rows do not glide, so there is nothing to wait for. */
+  .doc .doc-plan-body.is-entering {
+    animation-delay: 0s;
+  }
 }
 
 /* 一键做成视频 (0.9.15): the line of where it is (and 停下), or where it stopped and
@@ -3598,7 +3799,7 @@
   height: calc(28px / var(--k));
   box-sizing: border-box;
   padding: 0;
-  border: calc(2px / var(--k)) solid var(--primary);
+  border: calc(1.5px / var(--k)) solid var(--primary);
   border-radius: 50%;
   background: var(--surface);
   color: var(--primary);
@@ -3610,12 +3811,29 @@
   width: calc(16px / var(--k));
   height: calc(16px / var(--k));
 }
+/* The keyboard's card keeps its handle while it is not shown, so showing it is
+   a change of this opacity and not a mount: the same moment's wait, and gone at
+   once. */
 .canvas-card:hover > .canvas-link-handle,
 .canvas-card.is-selected > .canvas-link-handle,
 .canvas-card:focus > .canvas-link-handle,
 .canvas-card:focus-within > .canvas-link-handle {
   opacity: 1;
   pointer-events: auto;
+  transition:
+    opacity var(--motion-instant) var(--ease-out) var(--motion-instant),
+    background-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-card > .canvas-link-handle:hover {
+    background: var(--soft);
+  }
+}
+.canvas-card > .canvas-link-handle:active {
+  background: var(--border);
+}
+.canvas-link-handle:active > svg {
+  scale: 0.9;
 }
 /* On a text card the half inside stops where the card's padding does (12 units
    of the card's own), so a press on a text box or its scrollbar is the box's.
@@ -3867,9 +4085,6 @@
   color: var(--muted);
   font-size: 12px;
 }
-.is-audiogen .gen-charge {
-  font-size: 11px;
-}
 .is-audiogen .gen-reason {
   -webkit-line-clamp: 2;
 }
@@ -3964,7 +4179,7 @@
   flex: none;
 }
 .canvas-links line.is-input {
-  stroke: var(--primary);
+  stroke: color-mix(in srgb, var(--primary) 55%, var(--background));
   stroke-dasharray: 1 6;
   stroke-linecap: round;
   stroke-width: 2.5px;

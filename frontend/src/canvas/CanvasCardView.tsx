@@ -15,6 +15,7 @@ import type {
 import type { Corner, Tier } from "./geometry";
 import { GROUP_TITLE_MAX } from "./group";
 import { CanvasImage } from "./CanvasImage";
+import { EnterScope, useNewCard, type CardArrivals } from "./Entering";
 import { canLinkFrom } from "./connect";
 import { LinkHandle } from "./LinkHandle";
 import type { Cramped } from "./connect";
@@ -122,6 +123,8 @@ export type CardViewProps = {
   /** A 文字稿 card: its run of 一键做成视频 for the face to show, and what stops it (the card's own `auto` gives both when these are not set). */
   run?: FaceRun | null;
   onStop?: () => void;
+  /** The cards that came while the canvas was open (the same object for the life of the page). */
+  born?: CardArrivals;
 };
 
 /** The width a text card is laid out at; the page scales it to the card's. */
@@ -153,9 +156,11 @@ export const CanvasCardView = memo(function CanvasCardView({
   overview,
   run,
   onStop,
+  born,
 }: CardViewProps) {
   // Read for the language: a switch renders the card again in the new one.
   const { t } = useI18n();
+  const [isNew, shown] = useNewCard(card.id, born);
   // The simple face stands in for the card's body (the full card is not drawn
   // underneath); a card that has none keeps its body.
   const faceRun = run !== undefined ? run : faceRunOf(t, script?.auto);
@@ -220,8 +225,10 @@ export const CanvasCardView = memo(function CanvasCardView({
         "canvas-card" +
         (isGroup ? " is-group" : text ? ` is-doc is-${card.kind}` : "") +
         (selected ? " is-selected" : "") +
-        (face ? " is-face" : "")
+        (face ? " is-face" : "") +
+        (isNew ? " is-new" : "")
       }
+      onAnimationEnd={isNew ? shown : undefined}
       data-card={card.id}
       data-face={face ? "overview" : undefined}
       data-group={isGroup ? card.id : undefined}
@@ -245,62 +252,67 @@ export const CanvasCardView = memo(function CanvasCardView({
           onStop={stopFace}
         />
       )}
-      {!face && card.kind === "group" && (
-        <GroupDoc card={card} editing={editing === "title"} ops={ops} />
-      )}
-      {!face && card.kind === "script" && script && (
-        <ScriptDoc
-          card={card}
-          editing={editing}
-          active={tabbable || selected}
-          ops={ops}
-          split={script.split}
-          shotCount={script.shotCount}
-          canDraw={script.canDraw}
-          canClip={script.canClip}
-          next={script.next}
-          slot={script.slot}
-          canvasID={script.canvasID}
-          llm={script.llm}
-          auto={script.auto}
-        />
-      )}
-      {!face && card.kind === "shot" && shot && (
-        <ShotDoc
-          card={card}
-          editing={editing}
-          active={tabbable || selected}
-          tier={tier}
-          ops={ops}
-          stale={shot.stale}
-          splitting={shot.splitting}
-          states={shot.states}
-          ratio={shot.ratio}
-          clipStates={shot.clipStates}
-          framing={shot.framing}
-          slot={shot.slot}
-        />
-      )}
-      {!face && isGenCard(card) && gen && (
-        <GenDoc
-          card={card}
-          active={tabbable || selected}
-          states={gen.states}
-          ops={ops}
-        />
-      )}
-      {!face && card.kind === "film" && film && (
-        <FilmDoc
-          card={card}
-          editing={editing}
-          active={tabbable || selected}
-          stats={film.stats}
-          next={film.next}
-          states={film.states}
-          splitting={film.splitting}
-          hasFFmpeg={film.hasFFmpeg}
-          ops={ops}
-        />
+      {!face && (
+        // Its own first draw each time the full card comes back from the face.
+        <EnterScope>
+          {card.kind === "group" && (
+            <GroupDoc card={card} editing={editing === "title"} ops={ops} />
+          )}
+          {card.kind === "script" && script && (
+            <ScriptDoc
+              card={card}
+              editing={editing}
+              active={tabbable || selected}
+              ops={ops}
+              split={script.split}
+              shotCount={script.shotCount}
+              canDraw={script.canDraw}
+              canClip={script.canClip}
+              next={script.next}
+              slot={script.slot}
+              canvasID={script.canvasID}
+              llm={script.llm}
+              auto={script.auto}
+            />
+          )}
+          {card.kind === "shot" && shot && (
+            <ShotDoc
+              card={card}
+              editing={editing}
+              active={tabbable || selected}
+              tier={tier}
+              ops={ops}
+              stale={shot.stale}
+              splitting={shot.splitting}
+              states={shot.states}
+              ratio={shot.ratio}
+              clipStates={shot.clipStates}
+              framing={shot.framing}
+              slot={shot.slot}
+            />
+          )}
+          {isGenCard(card) && gen && (
+            <GenDoc
+              card={card}
+              active={tabbable || selected}
+              states={gen.states}
+              ops={ops}
+            />
+          )}
+          {card.kind === "film" && film && (
+            <FilmDoc
+              card={card}
+              editing={editing}
+              active={tabbable || selected}
+              stats={film.stats}
+              next={film.next}
+              states={film.states}
+              splitting={film.splitting}
+              hasFFmpeg={film.hasFFmpeg}
+              ops={ops}
+            />
+          )}
+        </EnterScope>
       )}
       {link !== undefined && canLinkFrom(card) && (
         <LinkHandle tab={only ? 0 : -1} cramped={link} />

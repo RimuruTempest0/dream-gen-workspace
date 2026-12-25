@@ -173,6 +173,7 @@ import {
   type ScriptInfo,
   type ShotInfo,
 } from "../canvas/CanvasCardView";
+import { useCardArrivals } from "../canvas/Entering";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import { ComposerPresence, GenComposer } from "../canvas/GenComposer";
 import { markArriving, useForgetMarks } from "../canvas/CanvasImage";
@@ -678,6 +679,8 @@ function Editor({
     startHistory({ cards: initial.cards, links: initial.links }),
   );
   const [doc, setDoc] = useState<Doc>(hist.current.present);
+  // The cards that come while the canvas is open fade in (CanvasCardView).
+  const born = useCardArrivals(doc.cards);
   const [steps, setSteps] = useState({ undo: false, redo: false });
   const view = useRef<View>({ ...initial.viewport });
   const [shown, setShown] = useState<View>(view.current);
@@ -1724,6 +1727,8 @@ function Editor({
             markArriving(
               r.made.flatMap((c) => (c.kind === "image" ? [c.assetID] : [])),
             );
+          // A picture that was made has its own arrival: no card fade on top.
+          for (const c of r.made) born.set(c.id, -Infinity);
           apply(mapAll(hist.current, (d) => addMade(d, r.made)));
           setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
         }
@@ -3714,6 +3719,7 @@ function Editor({
       <CanvasCardView
         key={c.id}
         card={c}
+        born={born}
         n={n}
         selected={selected.has(c.id)}
         handles={(selected.has(c.id) && single) || hoverId === c.id}

@@ -20,7 +20,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { LOOK_PRESETS, sentenceFor } from "../src/canvas/lookPresets";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const docs = path.resolve(import.meta.dirname, "../../docs");
@@ -131,6 +131,7 @@ async function visibleInBox(s: string) {
 }
 /** Nothing of the card is cut off at its default size, and the button is whole. */
 async function fits(label: string) {
+  await motionSettled(scriptCard());
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight, e.scrollWidth, e.clientWidth] : null;
@@ -232,6 +233,7 @@ async function panelFits(label: string) {
   expect.soft(r.rows, `${label}: two rows of three`).toBe(2);
 }
 const axe = async (label: string) => {
+  await motionSettled(page);
   const r = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();

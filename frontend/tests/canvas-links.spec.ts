@@ -381,6 +381,85 @@ test("the keyboard reaches the slot, opens the picker and gets the focus back", 
   await expect(characterSlot().locator(".doc-slot-thumb")).toHaveCount(0);
 });
 
+test("a link follows its card while it is dragged or resized, and stays with a card that is put back", async () => {
+  await reset();
+  // i1 is already a character image of the script.
+  await page.goto("http://wails.localhost/#/canvas");
+  await expect(page.locator(".canvas-stage")).toHaveCount(0);
+  await page.waitForTimeout(400);
+  const c = await go<Record<string, unknown>>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...c,
+    links: [{ id: "l1", from: "i1", to: "s1", role: "character" }],
+  });
+  await openEditor();
+  const line = page.locator(".canvas-links line.is-character");
+  const image = page.locator('[data-card="i1"]');
+  /** The end of the line at the image, and the middle of the image as it is drawn. */
+  const end = () =>
+    line.evaluate((el) => ({
+      x: Number(el.getAttribute("x1")),
+      y: Number(el.getAttribute("y1")),
+    }));
+  const middle = () =>
+    image.evaluate((el: HTMLElement) => {
+      const at = new DOMMatrix(el.style.transform);
+      return {
+        x: at.m41 + parseFloat(el.style.width) / 2,
+        y: at.m42 + parseFloat(el.style.height) / 2,
+      };
+    });
+  const home = await end();
+  expect(home).toEqual(await middle());
+  const grab = async () => {
+    const b = (await image.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+
+  // Dragged: the line is at the card before the mouse is let go.
+  const from = await grab();
+  await page.mouse.move(from.x + 90, from.y + 30, { steps: 5 });
+  await expect.poll(end).not.toEqual(home);
+  expect(await end()).toEqual(await middle());
+  await page.mouse.up();
+  await saved();
+  const dragged = await end();
+  expect(dragged).toEqual(await middle());
+
+  // Resized by its corner: the same.
+  const se = (await image.locator(".canvas-handle-se").boundingBox())!;
+  await page.mouse.move(se.x + se.width / 2, se.y + se.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(se.x + 60, se.y + 45, { steps: 5 });
+  await expect.poll(end).not.toEqual(dragged);
+  expect(await end()).toEqual(await middle());
+  await page.mouse.up();
+  await saved();
+  const resized = await end();
+
+  // Dropped on the shot with Alt: it is linked and goes back, and its line with it.
+  const shot = (await shotCard().boundingBox())!;
+  const at = await grab();
+  await page.mouse.move(
+    (at.x + shot.x + shot.width / 2) / 2,
+    (at.y + shot.y + shot.height / 2) / 2,
+    { steps: 4 },
+  );
+  await page.mouse.move(shot.x + shot.width / 2, shot.y + shot.height / 2, {
+    steps: 4,
+  });
+  await expect.poll(end).not.toEqual(resized);
+  await page.keyboard.down("Alt");
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await expect(page.locator(".canvas-links line.is-reference")).toHaveCount(1);
+  await expect.poll(end).toEqual(resized);
+  expect(await middle()).toEqual(resized);
+  await saved();
+});
+
 test("the slots and the picker pass the accessibility check in 明 and 暗, and read in five languages", async () => {
   await reset();
   await referenceSlot().getByRole("button", { name: "添加参考图" }).click();

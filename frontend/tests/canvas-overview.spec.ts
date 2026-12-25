@@ -19,6 +19,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -165,6 +166,7 @@ async function drag(
 const faceText = (card: Locator) =>
   card.locator(".canvas-face").evaluate((el) => (el as HTMLElement).innerText);
 async function axe() {
+  await motionSettled(page);
   const r = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();

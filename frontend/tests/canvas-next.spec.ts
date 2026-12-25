@@ -19,7 +19,7 @@ import { clipReply, isClipRequest, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const docs = path.resolve(import.meta.dirname, "../../docs");
@@ -80,6 +80,8 @@ async function shot(name: string) {
 /** Nothing of the card is cut off at its default size: not the card, not the list, not the open step. */
 async function fits(label: string, soft = false) {
   const ex = soft ? expect.soft : expect;
+  // The rows of the steps glide and the new body fades in after a change.
+  await motionSettled(scriptCard());
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;
@@ -684,8 +686,9 @@ test("both appearances and the five languages, with the accessibility check", as
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(scriptCard()).toBeVisible();
     await expect(main()).toHaveAttribute("data-next-main", "film");
-    // The three states of a step are told apart in both appearances: a check,
-    // a ring in the primary colour, and a dashed ring (todo has none of the others).
+    // The three states of a step are told apart in both appearances: a check
+    // with no ring, a ring in the primary colour, and a dashed ring (todo has
+    // none of the others).
     const rings = await scriptCard()
       .locator(".doc-plan-no")
       .evaluateAll((els) =>

@@ -4,8 +4,8 @@
 // (a 镜头 and a 成片 name their script), so the svg it is in is hidden from it.
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { CanvasCard } from "../api";
-import type { Rect } from "./geometry";
-import { lineageDrawing, lineageFamilies, styledRect } from "./lineage";
+import { cardPlaces, watchCards } from "./cardStyles";
+import { lineageDrawing, lineageFamilies } from "./lineage";
 
 const make = (name: string, attrs: Record<string, string | number>) => {
   const el = document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -41,28 +41,10 @@ export const CanvasLineage = memo(function CanvasLineage({
     const layer = g?.ownerSVGElement?.parentElement;
     if (!g || !layer) return;
     const draw = () => {
-      // Where the cards are on screen; one that is not rendered (far off
-      // screen) is where the document says.
-      const els = new Map<string, HTMLElement>();
-      for (const el of layer.querySelectorAll<HTMLElement>(
-        ":scope > [data-card]",
-      ))
-        els.set(el.dataset.card!, el);
-      // Each card is read once a draw, however many families ask about it.
-      const read = new Map<string, Rect>();
-      const at = (id: string): Rect => {
-        let rect = read.get(id);
-        if (!rect) {
-          const el = els.get(id);
-          rect = (el && styledRect(el.style)) || cardAt.get(id)!;
-          read.set(id, rect);
-        }
-        return rect;
-      };
       const { rings, arrows } = lineageDrawing(
         families,
         cardAt.values(),
-        at,
+        cardPlaces(layer, cardAt),
         selected,
         zoom,
       );
@@ -99,15 +81,7 @@ export const CanvasLineage = memo(function CanvasLineage({
     draw();
     if (!families.length) return;
     // Any card: one outside the family can be carried in among the shots.
-    const watch = new MutationObserver((changes) => {
-      if (changes.some((c) => (c.target as HTMLElement).dataset?.card)) draw();
-    });
-    watch.observe(layer, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["style"],
-    });
-    return () => watch.disconnect();
+    return watchCards(layer, draw);
   }, [families, cardAt, selected, zoom]);
 
   return <g ref={group} className="canvas-lineage" />;

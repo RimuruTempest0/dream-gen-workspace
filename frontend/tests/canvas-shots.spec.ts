@@ -112,7 +112,9 @@ const countArrivals = () =>
 const arrivals = () =>
   page.evaluate(() => (window as unknown as Record<string, number>).__arrivals);
 async function shot(name: string) {
-  await page.screenshot({ path: path.join(docs, name) });
+  await page.screenshot({
+    path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
+  });
 }
 
 test.beforeAll(async () => {

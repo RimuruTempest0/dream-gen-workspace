@@ -12,7 +12,14 @@
 // button does and, only where there is a ground for it, how long) and, for the
 // steps that bring a new word (镜头, 镜头节奏, 人物与画风, 角色图, 候选图, 片段,
 // 成片), one light line on it (data-term, only while the step is open).
-import { memo, useId, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import { Button, Dropdown } from "antd";
 import {
@@ -53,6 +60,8 @@ import {
   type StepChoice,
 } from "./stepCard";
 import { modelTabPath } from "../modelConnections";
+import { motion } from "../tokens";
+import { EnterScope, Entering } from "./Entering";
 import { AutopilotBar } from "./AutopilotBar";
 import type { AutoView } from "./autopilot";
 
@@ -85,6 +94,53 @@ const MORE_ACTIONS: MainAction[] = ["split", "draw", "clips", "film"];
 
 /** How many characters of the text the done line of 写旁白 shows. */
 const HEAD_CHARS = 8;
+
+/** The name of a row's glide, so that a new one can take over from it. */
+const GLIDE = "step-glide";
+
+/**
+ * Another step is open: the rows of the list move to their new places instead
+ * of jumping there. Inside one card, in its own units (offsetTop), so the zoom
+ * does not matter; no height changes, and never the card itself.
+ */
+function useRowGlide(open: StepKey) {
+  const list = useRef<HTMLOListElement>(null);
+  const was = useRef<{ open: StepKey; tops: number[] } | null>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    const rows = Array.from(el.children) as HTMLElement[];
+    const tops = rows.map((row) => row.offsetTop);
+    const before = was.current;
+    was.current = { open, tops };
+    if (
+      !before ||
+      before.open === open ||
+      el.closest(".canvas-stage.is-panning") ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    rows.forEach((row, i) => {
+      // From where the row is drawn: a glide still under way counts.
+      const running = row.getAnimations().filter((a) => a.id === GLIDE);
+      const drawn = running.length
+        ? new DOMMatrix(getComputedStyle(row).transform).m42
+        : 0;
+      for (const a of running) a.cancel();
+      const from = before.tops[i] + drawn - tops[i];
+      if (from)
+        row.animate(
+          [{ transform: `translateY(${from}px)` }, { transform: "none" }],
+          {
+            id: GLIDE,
+            duration: parseFloat(motion.layout),
+            easing: motion.ease,
+          },
+        );
+    });
+  });
+  return list;
+}
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -293,6 +349,7 @@ export const ScriptDoc = memo(function ScriptDoc({
           : t("canvas.step.run.filmPlain");
     }
   };
+  const rowList = useRowGlide(open);
   const run = next.running;
   const failed = failedOf(next);
   const line = nextLineOf(next, shotCount);
@@ -330,32 +387,38 @@ export const ScriptDoc = memo(function ScriptDoc({
         </p>
       )}
       {failed && (
-        <div className="doc-failed" data-step-failed={failed.kind} data-nodrag>
-          {failed.shots.map((n) => (
-            <button
-              key={n}
-              type="button"
-              className="doc-failed-shot"
-              tabIndex={tab}
-              data-failed-shot={n}
-              // It moves the view and takes the keyboard: the person's.
-              data-assist-skip
-              onClick={() => ops.focusShot(card.id, n)}
-            >
-              <WarningOutlined aria-hidden="true" />
-              {t(
-                failed.kind === "images"
-                  ? "canvas.step.failed.image"
-                  : "canvas.step.failed.clip",
-                { n: String(n) },
-              )}
-              <span className="sr-only">
-                {", "}
-                {t("canvas.step.failed.goAria", { n: String(n) })}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Entering>
+          <div
+            className="doc-failed"
+            data-step-failed={failed.kind}
+            data-nodrag
+          >
+            {failed.shots.map((n) => (
+              <button
+                key={n}
+                type="button"
+                className="doc-failed-shot"
+                tabIndex={tab}
+                data-failed-shot={n}
+                // It moves the view and takes the keyboard: the person's.
+                data-assist-skip
+                onClick={() => ops.focusShot(card.id, n)}
+              >
+                <WarningOutlined aria-hidden="true" />
+                {t(
+                  failed.kind === "images"
+                    ? "canvas.step.failed.image"
+                    : "canvas.step.failed.clip",
+                  { n: String(n) },
+                )}
+                <span className="sr-only">
+                  {", "}
+                  {t("canvas.step.failed.goAria", { n: String(n) })}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Entering>
       )}
       <div className="doc-plan-act">
         <div className="doc-status" data-nodrag>
@@ -544,10 +607,12 @@ export const ScriptDoc = memo(function ScriptDoc({
         return (
           <>
             {next.staleShots && (
-              <p className="doc-stale" role="status" data-step-stale>
-                <WarningOutlined aria-hidden="true" />
-                {t("canvas.step.shots.stale")}
-              </p>
+              <Entering>
+                <p className="doc-stale" role="status" data-step-stale>
+                  <WarningOutlined aria-hidden="true" />
+                  {t("canvas.step.shots.stale")}
+                </p>
+              </Entering>
             )}
             {term("shots")}
             <div className="doc-rhythm" data-rhythm>
@@ -568,19 +633,22 @@ export const ScriptDoc = memo(function ScriptDoc({
               </Button>
             </div>
             {adjusting && (
-              <ShotPacing
-                pace={paceOf(card)}
-                text={text}
-                // Not while a split runs; once the shots are there a change is
-                // asked about first (splitting again loses the images and clips).
-                lock={splitting ? "running" : autoRuns ? "auto" : null}
-                done={shotCount > 0}
-                tab={tab}
-                onPick={(p) => ops.pace(card.id, p)}
-                count={shotCountOf(card)}
-                got={card.shotGot ?? 0}
-                onCount={(n) => ops.count(card.id, n)}
-              />
+              <Entering>
+                <ShotPacing
+                  pace={paceOf(card)}
+                  text={text}
+                  // Not while a split runs; once the shots are there a change
+                  // is asked about first (splitting again loses the images and
+                  // clips).
+                  lock={splitting ? "running" : autoRuns ? "auto" : null}
+                  done={shotCount > 0}
+                  tab={tab}
+                  onPick={(p) => ops.pace(card.id, p)}
+                  count={shotCountOf(card)}
+                  got={card.shotGot ?? 0}
+                  onCount={(n) => ops.count(card.id, n)}
+                />
+              </Entering>
             )}
             {mine && mainRow}
           </>
@@ -671,6 +739,7 @@ export const ScriptDoc = memo(function ScriptDoc({
         </span>
       </header>
       <ol
+        ref={rowList}
         className="doc-plan"
         aria-label={t("canvas.step.list")}
         data-next-progress
@@ -761,9 +830,15 @@ export const ScriptDoc = memo(function ScriptDoc({
                 )}
               </div>
               {isOpen && (
-                <div className="doc-plan-body" id={bodyID} data-step-body={key}>
-                  {body(key)}
-                </div>
+                <Entering>
+                  <div
+                    className="doc-plan-body"
+                    id={bodyID}
+                    data-step-body={key}
+                  >
+                    <EnterScope>{body(key)}</EnterScope>
+                  </div>
+                </Entering>
               )}
             </li>
           );
