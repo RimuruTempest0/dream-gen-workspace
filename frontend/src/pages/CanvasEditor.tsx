@@ -4315,15 +4315,13 @@ function Editor({
           />
           <div className="assist-host" ref={assistPointer.host} />
         </div>
-        {assist.open && (
-          <AssistPanel
-            assist={assist}
-            session={assistSession}
-            pointer={assistPointer.pointer}
-            overlay={assistOver}
-            onShow={showCards}
-          />
-        )}
+        <AssistPanel
+          assist={assist}
+          session={assistSession}
+          pointer={assistPointer.pointer}
+          overlay={assistOver}
+          onShow={showCards}
+        />
       </div>
       {viewer.element}
       {/* (Before the page's own announcer, which stays the last.) */}

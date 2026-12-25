@@ -73,7 +73,10 @@ export function useStageScroll(
       const s = el.getBoundingClientRect();
       const r = target.getBoundingClientRect();
       // A panel lying over the stage (the assistant's) hides what is under it.
-      const over = document.querySelector(".assist-panel.is-over");
+      // (One on its way out does not: it is as good as gone.)
+      const over = document.querySelector(
+        ".assist-panel.is-over:not(.is-leaving)",
+      );
       const right = over ? over.getBoundingClientRect().left : s.right;
       let bottom = s.bottom;
       for (const bar of el.querySelectorAll(BARS)) {

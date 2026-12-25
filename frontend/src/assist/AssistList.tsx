@@ -35,19 +35,29 @@ const STATE_ICONS: Record<Action["state"], LucideIcon> = {
 
 function ActionRow({
   item,
+  fresh,
   onShow,
 }: {
   item: Action;
+  fresh: string;
   onShow: (cards: string[]) => void;
 }) {
   const { t } = useI18n();
   const Icon = STATE_ICONS[item.state];
+  // The glyph fades in when it changes while the row is there, not each time
+  // the panel is opened.
+  const [first] = useState(item.state);
   // The two that need saying are said in words; the others by the glyph, with
   // the word for a screen reader.
   const said = item.state === "failed" || item.state === "refused";
   return (
-    <div className={`assist-item assist-action is-${item.state}`}>
-      <Icon size={14} aria-hidden="true" />
+    <div className={`assist-item assist-action is-${item.state}${fresh}`}>
+      <Icon
+        key={item.state}
+        size={14}
+        aria-hidden="true"
+        className={item.state === first ? undefined : "is-changed"}
+      />
       <span className="assist-action-label">
         {item.label}
         <span className={said ? "assist-action-state" : "sr-only"}>
@@ -72,14 +82,19 @@ function ActionRow({
 
 function QuestionCard({
   item,
+  fresh,
   onAnswer,
 }: {
   item: Question;
+  fresh: string;
   onAnswer: (questionID: string, text: string) => void;
 }) {
   const { t } = useI18n();
   const [own, setOwn] = useState("");
   const open = item.state === "open";
+  // Answered while the card is there: the line that takes the buttons' place
+  // fades in.
+  const [wasOpen] = useState(open);
   const approve = item.purpose === "approve";
   let body: ReactNode;
   if (!open) {
@@ -95,7 +110,9 @@ function QuestionCard({
           : item.answer
             ? t("assist.question.answered", { answer: item.answer })
             : t("assist.question.skipped");
-    body = <p className="assist-card-said">{said}</p>;
+    body = (
+      <p className={`assist-card-said${wasOpen ? " is-new" : ""}`}>{said}</p>
+    );
   } else if (approve) {
     body = (
       // What only the person presses (deleting cards, for one).
@@ -166,7 +183,7 @@ function QuestionCard({
   }
   return (
     <div
-      className={`assist-item assist-card${open ? " is-open" : ""}`}
+      className={`assist-item assist-card${open ? " is-open" : ""}${fresh}`}
       data-question={item.id}
       data-purpose={item.purpose}
     >
@@ -181,14 +198,20 @@ function QuestionCard({
 
 export function AssistItemView({
   item,
+  fresh,
   onAnswer,
   onShow,
-}: { item: AssistItem } & ListActions) {
+}: {
+  item: AssistItem;
+  /** It came while the panel was there: it fades in. */
+  fresh: boolean;
+} & ListActions) {
   const { t } = useI18n();
+  const is = fresh ? " is-new" : "";
   switch (item.kind) {
     case "user":
       return (
-        <div className="assist-item assist-user">
+        <div className={`assist-item assist-user${is}`}>
           <span className="sr-only">{t("assist.you")}</span>
           <p className="assist-bubble">{item.text}</p>
           {item.spoken && (
@@ -201,7 +224,7 @@ export function AssistItemView({
       );
     case "assistant":
       return (
-        <div className="assist-item assist-words">
+        <div className={`assist-item assist-words${is}`}>
           <span className="sr-only">{t("assist.name")}</span>
           <p>
             {item.text}
@@ -212,15 +235,15 @@ export function AssistItemView({
         </div>
       );
     case "action":
-      return <ActionRow item={item} onShow={onShow} />;
+      return <ActionRow item={item} fresh={is} onShow={onShow} />;
     case "question":
-      return <QuestionCard item={item} onAnswer={onAnswer} />;
+      return <QuestionCard item={item} fresh={is} onAnswer={onAnswer} />;
     case "note": {
       const error = item.tone === "error";
       const Icon = error ? CircleAlert : Info;
       return (
         <div
-          className={`assist-item assist-note is-${item.tone}`}
+          className={`assist-item assist-note is-${item.tone}${is}`}
           role={error ? "alert" : undefined}
         >
           <Icon size={14} aria-hidden="true" />

@@ -7,6 +7,9 @@
 // Keys and pastes inside it stay inside (the canvas listens on the document), and
 // everything it opens is drawn inside it (data-assist-ui), so that a press there
 // never counts as taking the canvas back from the assistant.
+//
+// Hidden, it stays in the page while it slides out: out of reach (inert), and
+// with the microphone, the reading and the keyboard already let go.
 import {
   useCallback,
   useEffect,
@@ -26,6 +29,7 @@ import {
 } from "lucide-react";
 import { errorText } from "../api";
 import { useI18n } from "../i18n";
+import { motion } from "../tokens";
 import { useLineNames } from "../ui";
 import { AssistComposer } from "./AssistComposer";
 import {
@@ -67,13 +71,7 @@ function useSessionState(session: AssistSession | null) {
   );
 }
 
-export function AssistPanel({
-  assist,
-  session,
-  pointer,
-  overlay,
-  onShow,
-}: {
+type PanelProps = {
   assist: Assist;
   session: AssistSession | null;
   /** The drawn pointer on the stage: told when the person takes over. */
@@ -82,12 +80,43 @@ export function AssistPanel({
   overlay: boolean;
   /** 看看: bring these cards into view and ring them. */
   onShow: (cards: string[]) => void;
-}) {
+};
+
+/** The panel while it is out, and while it leaves: showing it again then turns
+ * the same one back, with what it held. */
+export function AssistPanel(props: PanelProps) {
+  const shown = props.assist.open;
+  const [was, setWas] = useState(shown);
+  const [leaving, setLeaving] = useState(false);
+  // (Set while drawing, so that no frame is without the panel.)
+  if (was !== shown) {
+    setWas(shown);
+    setLeaving(!shown);
+  }
+  const gone = useCallback(() => setLeaving(false), []);
+  return shown || leaving ? (
+    <Panel {...props} shown={shown} onGone={gone} />
+  ) : null;
+}
+
+function Panel({
+  assist,
+  session,
+  pointer,
+  overlay,
+  onShow,
+  shown,
+  onGone,
+}: PanelProps & { shown: boolean; onGone: () => void }) {
   const { t } = useI18n();
   const { notification } = AntApp.useApp();
   const { settings, save, refresh, wantFocus, setOpen } = assist;
   const state = useSessionState(session);
   const lineName = useLineNames();
+  // Opened by a press, it slides in; remembered from before, it is just there.
+  const [slides] = useState(() => wantFocus.current);
+  // What had been said when it was drawn: only what comes after fades in.
+  const [there] = useState(() => new Set(state.items.map((i) => i.id)));
   const [draft, setDraftState] = useState(assist.draft.current);
   const setDraft = (value: string) => {
     assist.draft.current = value;
@@ -110,14 +139,23 @@ export function AssistPanel({
     );
 
   // A closed panel (or a canvas left) shows no sign of an open microphone and
-  // has nothing to stop the voice with, so it keeps neither.
+  // has nothing to stop the voice with, so it keeps neither. Both go at the
+  // press that hides it, not when it has slid out.
   useEffect(() => {
+    if (!shown) return;
     session?.setPanelOpen(true);
     return () => {
       session?.setPanelOpen(false);
       if (session?.getState().mic) void session.setMic(false);
     };
-  }, [session]);
+  }, [session, shown]);
+  // Out of the page when it has left. (A window that draws no frames ends no
+  // transition.)
+  useEffect(() => {
+    if (shown) return;
+    const late = setTimeout(onGone, 2 * Number.parseFloat(motion.base));
+    return () => clearTimeout(late);
+  }, [shown, onGone]);
 
   // Whether the line has speech is only known after a reading or a recognition.
   useEffect(() => refresh(), [state.busy, state.speechError, refresh]);
@@ -131,7 +169,7 @@ export function AssistPanel({
   // Opened by the person: the keyboard goes where the next thing is done.
   const ready = !!settings?.available && settings.consent;
   useEffect(() => {
-    if (!settings || !wantFocus.current) return;
+    if (!shown || !settings || !wantFocus.current) return;
     wantFocus.current = false;
     if (ready) focusComposer();
     else
@@ -139,7 +177,7 @@ export function AssistPanel({
         panel.current?.querySelector<HTMLElement>("[data-assist-start]") ??
         panel.current
       )?.focus({ preventScroll: true });
-  }, [!!settings, ready]);
+  }, [shown, !!settings, ready]);
 
   // A button that goes away with what it did (a question's answers, 暂停) must
   // not leave the keyboard on the page, where Delete would reach the canvas.
@@ -152,6 +190,8 @@ export function AssistPanel({
     return () => document.removeEventListener("pointerdown", away, true);
   }, []);
   useLayoutEffect(() => {
+    // A panel on its way out lets the keyboard go.
+    if (!shown) held.current = false;
     const at = document.activeElement;
     if (held.current && (!at || at === document.body))
       panel.current?.focus({ preventScroll: true });
@@ -169,10 +209,10 @@ export function AssistPanel({
   };
   useLayoutEffect(() => {
     const el = scroll.current;
-    if (el && pinned.current && state.items.length)
+    if (el && pinned.current && (state.items.length || state.transcribing))
       el.scrollTop = el.scrollHeight;
     if (!state.items.length && behind) setBehind(false);
-  }, [state.items, state.transcribing, ready]);
+  }, [state.items, state.transcribing, state.phase, ready]);
   useEffect(() => {
     const el = scroll.current;
     if (!el) return;
@@ -208,6 +248,10 @@ export function AssistPanel({
   const streaming = state.items.some(
     (i) => i.kind === "assistant" && i.streaming,
   );
+  // Sent and not yet answered: said where the answer will come.
+  const thinking =
+    state.phase === "thinking" && !streaming && state.items.length > 0;
+  const pauseWords = t(paused ? "assist.resume" : "assist.pause");
 
   const body = () => {
     if (!settings)
@@ -242,11 +286,20 @@ export function AssistPanel({
     >
       <aside
         ref={panel}
-        className={overlay ? "assist-panel is-over" : "assist-panel"}
+        className={
+          "assist-panel" +
+          (overlay ? " is-over" : "") +
+          (slides ? " slides" : "") +
+          (shown ? "" : " is-leaving")
+        }
         aria-label={t("assist.title")}
         data-assist-ui
         data-phase={state.phase}
+        inert={!shown}
         tabIndex={-1}
+        onTransitionEnd={(e) => {
+          if (!shown && e.target === e.currentTarget) onGone();
+        }}
         onKeyDown={(e) => e.stopPropagation()}
         onPaste={(e) => e.stopPropagation()}
         onFocus={() => (held.current = true)}
@@ -259,12 +312,16 @@ export function AssistPanel({
         }}
       >
         <header className="assist-head">
-          <h2>{t("assist.title")}</h2>
-          {ready && (
-            <span className="assist-phase" data-phase={state.phase}>
-              {t(`assist.phase.${state.phase}`)}
-            </span>
-          )}
+          {/* The state stands under the name, so that no word of it, in any
+              language, can push the buttons onto a row of their own. */}
+          <div>
+            <h2>{t("assist.title")}</h2>
+            {ready && (
+              <span className="assist-phase" data-phase={state.phase}>
+                {t(`assist.phase.${state.phase}`)}
+              </span>
+            )}
+          </div>
           {/* Read out only when it is the person's turn: a turn of many steps
               would otherwise talk over its own words. */}
           <span className="sr-only" role="status" data-assist-announce>
@@ -273,25 +330,29 @@ export function AssistPanel({
               : ""}
           </span>
           <div className="assist-head-actions">
+            {/* Over a narrow canvas an icon, so that the head stays one row. */}
             {session && (paused || canPause(state.phase, state.busy)) && (
-              <button
-                type="button"
-                className="assist-pause"
-                onClick={() => {
-                  if (paused) session.resume();
-                  else {
-                    pointer?.takeover();
-                    session.pause();
-                  }
-                }}
-              >
-                {paused ? (
-                  <Play size={13} aria-hidden="true" />
-                ) : (
-                  <Pause size={13} aria-hidden="true" />
-                )}
-                {t(paused ? "assist.resume" : "assist.pause")}
-              </button>
+              <Tooltip title={overlay ? pauseWords : ""}>
+                <button
+                  type="button"
+                  className="assist-pause"
+                  aria-label={overlay ? pauseWords : undefined}
+                  onClick={() => {
+                    if (paused) session.resume();
+                    else {
+                      pointer?.takeover();
+                      session.pause();
+                    }
+                  }}
+                >
+                  {paused ? (
+                    <Play size={13} aria-hidden="true" />
+                  ) : (
+                    <Pause size={13} aria-hidden="true" />
+                  )}
+                  {!overlay && pauseWords}
+                </button>
+              </Tooltip>
             )}
             <Tooltip title={t("assist.new")}>
               <button
@@ -323,7 +384,8 @@ export function AssistPanel({
             />
             {/* Hides the panel only: collaboration stays on (结束协作 is in
                 the canvas's header). */}
-            <Tooltip title={t("assist.close")}>
+            {/* (Its tooltip goes at the press, not out with the panel.) */}
+            <Tooltip title={shown ? t("assist.close") : ""}>
               <button
                 type="button"
                 className="assist-icon"
@@ -376,6 +438,7 @@ export function AssistPanel({
                   <AssistItemView
                     key={item.id}
                     item={item}
+                    fresh={!there.has(item.id)}
                     onAnswer={(id, text) => {
                       session?.answer(id, text);
                       focusComposer();
@@ -383,6 +446,23 @@ export function AssistPanel({
                     onShow={onShow}
                   />
                 ))}
+                {thinking && (
+                  // (The head's state says this to a screen reader.)
+                  <p className="assist-thinking" aria-hidden="true">
+                    <i />
+                    {t("assist.phase.thinking")}
+                  </p>
+                )}
+              </div>
+            )}
+            {/* Where the words being written down will land. */}
+            {ready && (
+              <div role="status">
+                {state.transcribing && (
+                  <p className="assist-transcribing">
+                    {t("assist.composer.transcribing")}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -402,11 +482,6 @@ export function AssistPanel({
         </div>
         {ready && (
           <footer className="assist-foot">
-            {state.transcribing && (
-              <p className="assist-line-note" role="status">
-                {t("assist.composer.transcribing")}
-              </p>
-            )}
             {state.speechError && (
               <p className="assist-line-note is-error" role="alert">
                 {state.speechError}
