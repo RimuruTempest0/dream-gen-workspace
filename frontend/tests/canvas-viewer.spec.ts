@@ -381,6 +381,8 @@ test("five languages fit, and light and dark pass axe", async () => {
     await go("SetAppearance", mode);
     await open();
     await imageCard().click();
+    // The bar fades in: its contrast is read when it is all there.
+    await expect(bar()).toHaveCSS("opacity", "1");
     const onBar = await new AxeBuilder({ page })
       .include(".canvas-selection-bar")
       .include('[data-card="shot-1"] .doc-thumbs')

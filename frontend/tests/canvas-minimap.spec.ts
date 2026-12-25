@@ -9,6 +9,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -253,6 +254,8 @@ test("supports five languages, light/dark modes, and passes axe accessibility", 
     await page.reload();
     await page.locator(".canvas-stage").waitFor();
     await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+    await expect(page.locator(".canvas-minimap")).toBeVisible();
+    await motionSettled(page);
     const axe = await new AxeBuilder({ page })
       .include(".canvas-minimap")
       .include(".canvas-zoom")

@@ -195,6 +195,49 @@ test("the empty canvas shows a hand, a card shows its border and resize handles 
   expect(await ring()).toBe(before);
 });
 
+test("the ring of the focused canvas is for the keyboard: none after a press, square and grey after a walk", async () => {
+  await reset("off");
+  await freshCanvas("焦点框");
+  // A script open for typing: the last input was a key, so the browser would
+  // ring whatever gets the focus next.
+  await page.getByRole("button", { name: "添加文字稿" }).click();
+  await expect(cards().first().locator("textarea")).toBeFocused();
+  await page.keyboard.type("海");
+  await page.keyboard.press("Escape");
+  const stage = page.locator(".canvas-stage");
+  const ring = () =>
+    stage.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return s.outlineStyle === "none" || s.outlineColor === "rgba(0, 0, 0, 0)"
+        ? "none"
+        : `${s.outlineWidth} ${s.outlineOffset} ${s.borderRadius}`;
+    });
+  await page.waitForTimeout(500);
+  await cards().first().click();
+  await expect(stage).toBeFocused();
+  for (const key of ["v", "h", "Escape"]) {
+    await page.keyboard.press(key);
+    await expect(stage).toBeFocused();
+    expect(await ring(), key).toBe("none");
+  }
+  // Walking with the keyboard: Tab to the card and back to the canvas.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(stage).toBeFocused();
+  await expect.poll(ring).toBe("2px -2px 0px");
+  if (process.env.CANVAS_SHOTS)
+    await page.screenshot({
+      path: path.join(process.env.CANVAS_SHOTS, "stage-ring-keyboard.png"),
+    });
+  // Another press hides it again, and an arrow key brings it back.
+  await page.waitForTimeout(500);
+  await cards().first().click();
+  await expect(stage).toBeFocused();
+  expect(await ring()).toBe("none");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(ring).toBe("2px -2px 0px");
+});
+
 test("tip 1: the first card lands, the bubble is beside it, is read out, goes at the next key, and never comes again", async () => {
   await reset("auto-off");
   await freshCanvas("小提示一");

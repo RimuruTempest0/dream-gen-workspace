@@ -15,7 +15,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -719,7 +719,7 @@ test("the wheel glides about 150 ms to its target with the cursor's point held, 
   await openEditor();
   await expect(cards().first()).toBeVisible();
   await page.getByRole("button", { name: "回到 100%" }).click();
-  await expect(page.locator(".canvas-zoom-level")).toHaveText("100%");
+  await expect.poll(async () => (await view()).k).toBe(1);
   await saved();
   const stage = (await page.locator(".canvas-stage").boundingBox())!;
   const cursor = {
@@ -832,7 +832,7 @@ test("buttons, the percentage and the keys glide too, around the middle of the v
   const zero = await sampleView(() => page.keyboard.press("0"));
   expect(moving(zero).length).toBeGreaterThan(3);
   expect(zero[zero.length - 1].k).toBeCloseTo(1, 3);
-  const fit = await sampleView(() => page.keyboard.press("1"));
+  const fit = await sampleView(() => page.keyboard.press("1"), 700);
   const fitted = fit[fit.length - 1];
   await expect.poll(async () => (await view()).k).toBeCloseTo(fitted.k, 4);
   expect(fitted.k).toBeLessThanOrEqual(1);
@@ -841,6 +841,60 @@ test("buttons, the percentage and the keys glide too, around the middle of the v
     expect(b.x).toBeGreaterThanOrEqual(stage.x - 1);
     expect(b.x + b.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
   }
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
+test("a far trip of the view takes longer than a zoom step; the percentage says where it goes, and + and - say when they are at their end", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  const level = page.locator(".canvas-zoom-level");
+  const zoomIn = page.getByRole("button", { name: "放大" });
+  const zoomOut = page.getByRole("button", { name: "缩小" });
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect.poll(async () => (await view()).k).toBe(1);
+  await saved();
+  const span = (s: Sample[]) => {
+    const run = moving(s);
+    return run[run.length - 1].t - run[0].t;
+  };
+  // A step: about 150 ms.
+  const step = await sampleView(() => zoomIn.click(), 700);
+  expect(span(step)).toBeLessThan(260);
+  // All cards, from far in: the layout's 360 ms.
+  for (let i = 0; i < 4; i++) await zoomIn.click();
+  await expect.poll(async () => (await view()).k).toBeGreaterThan(2.4);
+  const trip = await sampleView(() => fitAll(), 900);
+  expect(span(trip)).toBeGreaterThan(270);
+  // The number is the target's from the start of the glide, not a passing one.
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect.poll(async () => (await view()).k).toBe(1);
+  const said = await page.evaluate(async () => {
+    const out: string[] = [];
+    const label = document.querySelector(".canvas-zoom-level")!;
+    const read = () => out.push(label.textContent!);
+    const watch = new MutationObserver(read);
+    watch.observe(label, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    document.querySelector<HTMLElement>('[aria-label="放大"]')!.click();
+    await new Promise((r) => setTimeout(r, 400));
+    watch.disconnect();
+    return [...new Set(out)];
+  });
+  expect(said).toEqual(["125%"]);
+  // At 400% and 10% the button says it cannot go on, and keeps the focus.
+  await expect(zoomIn).not.toHaveAttribute("aria-disabled", "true");
+  for (let i = 0; i < 8; i++) await zoomIn.click({ force: true });
+  await expect(level).toHaveText("400%");
+  await expect(zoomIn).toHaveAttribute("aria-disabled", "true");
+  await expect(zoomIn).toBeFocused();
+  await expect(zoomOut).not.toHaveAttribute("aria-disabled", "true");
+  for (let i = 0; i < 18; i++) await zoomOut.click({ force: true });
+  await expect(level).toHaveText("10%");
+  await expect(zoomOut).toHaveAttribute("aria-disabled", "true");
+  await expect(zoomIn).not.toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "回到 100%" }).click();
 });
 
@@ -2394,6 +2448,8 @@ test("undo and redo look different, a disabled button reads as disabled, and del
     // The delete button that appears is red, not the colour of the others.
     await cards().first().click();
     await expect(del).toBeVisible();
+    // It fades in at the end of the bar.
+    await motionSettled(page.locator(".canvas-toolbar"));
     const on = await style(del);
     expect(on.opacity).toBe("1");
     expect(on.color).not.toBe(off.color);

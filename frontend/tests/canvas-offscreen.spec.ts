@@ -12,6 +12,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -174,6 +175,7 @@ test("not while the view moves; once still it appears and is announced once", as
   expect(await heard()).toBe(1);
   for (const other of [".canvas-toolbar", ".canvas-minimap", ".canvas-zoom"])
     expect(await overlaps(".canvas-offscreen-box", other)).toBe(false);
+  await motionSettled(page.locator(".canvas-offscreen"));
   const axe = await new AxeBuilder({ page })
     .include(".canvas-offscreen")
     .analyze();
@@ -376,6 +378,7 @@ test("five languages, light and dark, at the smallest window: clear of the toolb
         expect(
           await overlay().evaluate((el) => el.scrollWidth <= el.clientWidth),
         ).toBe(true);
+        await motionSettled(page.locator(".canvas-offscreen"));
         const axe = await new AxeBuilder({ page })
           .include(".canvas-offscreen")
           .analyze();

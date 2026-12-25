@@ -924,16 +924,20 @@ test("docked in a wide window, over the canvas in a narrow one; the controls kee
   const stage = () => page.locator(".canvas-stage").boundingBox();
   const full = (await stage())!;
   expect((await controls()).overlap).toBe(false);
-  // With the panel closed, selecting a card (delete joins the bar) leaves the
-  // bar in the middle of the stage, at the width the program opens with.
-  await card("story").click({ position: { x: 14, y: 10 } });
-  await expect(page.locator(".canvas-toolbar .canvas-remove")).toBeVisible();
+  // With the panel closed the bar is in the middle of the stage at the width
+  // the program opens with, and selecting a card (delete joins it at the right
+  // end) does not move it.
+  const first = page.locator(".canvas-toolbar-btn").first();
+  const restAt = (await first.boundingBox())!;
   await expect
     .poll(async () => {
       const bar = (await page.locator(".canvas-toolbar").boundingBox())!;
       return Math.abs(bar.x + bar.width / 2 - (full.x + full.width / 2));
     })
     .toBeLessThanOrEqual(1);
+  await card("story").click({ position: { x: 14, y: 10 } });
+  await expect(page.locator(".canvas-toolbar .canvas-remove")).toBeVisible();
+  expect((await first.boundingBox())!.x).toBe(restAt.x);
   await page.keyboard.press("Escape");
   const title = page.locator(".canvas-title");
   const titleAt = (await title.boundingBox())!;

@@ -10,10 +10,19 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import fs from "node:fs";
+import path from "node:path";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
+const shots = process.env.CANVAS_SHOTS;
+async function shot(name: string) {
+  if (!shots) return;
+  fs.mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, name) });
+}
 let browser: Browser;
 let page: Page;
 let canvasID = "";
@@ -158,6 +167,10 @@ test.beforeAll(async () => {
   await page.waitForFunction(() => !!window.go?.main?.App);
   await go("SetAppearance", "dark");
   await go("SetInterfaceLanguage", "zh-CN");
+  // The saved language reaches the page on a load: the spec before this one may
+  // have left it in another.
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
   assets = await seed(2);
   await openSeededCanvas();
 });
@@ -260,6 +273,87 @@ test("a press that moves nothing keeps the bar, on the card and on its handle", 
   }
 });
 
+test("a dragged card puts the bar out of sight, and it comes back where the card went", async () => {
+  const card = page.locator('[data-card="img-1"]');
+  const bar = page.locator(".canvas-selection-bar");
+  await page.waitForTimeout(500);
+  await card.click();
+  await expect(bar).toHaveCSS("opacity", "1");
+  await shot("selection-bar-above.png");
+  await bar.evaluate((el: HTMLElement) => (el.dataset.kept = "yes"));
+  const before = (await bar.boundingBox())!;
+  const at = (await card.boundingBox())!;
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  const x = at.x + at.width / 2;
+  const y = at.y + at.height / 2;
+  // Up to the top of the stage, where the bar has to go below the card.
+  const up = at.y - stage.y - 20;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - up, { steps: 4 });
+  // The same bar, not seen and not in the way.
+  await expect(bar).toBeHidden();
+  await expect(bar).toHaveAttribute("data-kept", "yes");
+  await page.mouse.up();
+  await expect(bar).toBeVisible();
+  await expect(bar).toHaveAttribute("data-kept", "yes");
+  await expect(bar).toHaveAttribute("data-placement", "below");
+  await expect(bar).toHaveCSS("opacity", "1");
+  // Where the card went: it is not where it was, and it is under the card now.
+  const now = (await bar.boundingBox())!;
+  const dropped = (await card.boundingBox())!;
+  expect(now.y).not.toBe(before.y);
+  expect(now.y).toBeGreaterThanOrEqual(dropped.y + dropped.height);
+  // Under the card, the tooltips open downward, away from the picture.
+  const copy = bar.getByRole("button", { name: "复制" });
+  await copy.hover();
+  const tip = page
+    .locator(".ant-tooltip:not(.ant-tooltip-hidden)")
+    .filter({ hasText: "复制" });
+  await expect(tip).toBeVisible();
+  await motionSettled(page);
+  expect((await tip.boundingBox())!.y).toBeGreaterThanOrEqual(
+    (await copy.boundingBox())!.y + (await copy.boundingBox())!.height,
+  );
+  await shot("selection-bar-below.png");
+  // Another selection is another bar, and it fades in, a moment late: a press
+  // that turns into a drag has taken it away before anything showed.
+  await page.evaluate(() => {
+    const w = window as unknown as { fade: string };
+    w.fade = "";
+    new MutationObserver((_, watch) => {
+      const el = document.querySelector(
+        ".canvas-selection-bar:not([data-kept])",
+      );
+      if (!el) return;
+      watch.disconnect();
+      requestAnimationFrame(() => {
+        w.fade = (el.getAnimations() as CSSTransition[])
+          .filter((a) => a.transitionProperty === "opacity")
+          .map((a) => {
+            const t = a.effect!.getTiming();
+            return `${t.delay}+${t.duration}`;
+          })
+          .join();
+      });
+    }).observe(document.querySelector(".canvas-body")!, {
+      childList: true,
+      subtree: true,
+    });
+  });
+  await page.locator('[data-card="img-2"]').click();
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toHaveAttribute("data-kept", "yes");
+  await expect
+    .poll(() =>
+      page.evaluate(() => (window as unknown as { fade: string }).fade),
+    )
+    .toBe("120+200");
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await card.boundingBox())!.y).toBe(at.y);
+  await page.keyboard.press("Escape");
+});
+
 test("1 image + 1 script shows link toggle in floating selection bar and not in bottom toolbar", async () => {
   await page.locator('[data-card="img-1"]').click();
   await page
@@ -337,9 +431,13 @@ test("selection bar supports 5 languages, light/dark modes, and passes axe-core"
     await page.reload();
     await page.locator(".canvas-stage").waitFor();
     await page.locator('[data-card="img-1"]').click();
+    // It fades in: the contrast is read when it is all there.
+    await expect(bar).toHaveCSS("opacity", "1");
+    await motionSettled(bar);
     const axe = await new AxeBuilder({ page })
       .include(".canvas-selection-bar")
       .analyze();
     expect(axe.violations).toEqual([]);
+    await shot(`selection-bar-${mode}.png`);
   }
 });

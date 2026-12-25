@@ -15,6 +15,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -203,6 +204,101 @@ test("the buttons come in three groups, and delete shows only with a selection",
   ]);
   await page.keyboard.press("Escape");
   await expect(toolbar().locator(".canvas-remove")).toHaveCount(0);
+});
+
+/** Where the bar's first button and the bar's right end are. */
+async function placeOfBar() {
+  const first = (await toolbar().getByRole("button").first().boundingBox())!;
+  const bar = (await toolbar().boundingBox())!;
+  return { first: first.x, end: bar.x + bar.width };
+}
+
+test("selecting a card leaves the bar where it stood; delete joins at its right end", async () => {
+  const session = await browser.contexts()[0].newCDPSession(page);
+  try {
+    // The window the program opens with, and two narrower ones.
+    for (const width of [0, 1400, 1300]) {
+      if (width)
+        await session.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 800,
+          deviceScaleFactor: 1,
+          mobile: false,
+        });
+      await expect
+        .poll(async () => {
+          const bar = (await toolbar().boundingBox())!;
+          const zoom = (await zoomBox())!;
+          return zoom.x - (bar.x + bar.width);
+        })
+        .toBeGreaterThanOrEqual(8);
+      const rest = await placeOfBar();
+      await cards().first().click();
+      await expect(toolbar().locator(".canvas-remove")).toBeVisible();
+      await motionSettled(toolbar());
+      const selected = await placeOfBar();
+      expect(selected.first, `at ${width}`).toBe(rest.first);
+      expect(selected.end).toBeGreaterThan(rest.end);
+      expect(selected.end).toBeLessThanOrEqual((await zoomBox())!.x - 7);
+      // The whole of it: nothing scrolled out of sight.
+      expect(
+        await toolbar().evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(0);
+      await page.keyboard.press("Escape");
+      await expect(toolbar().locator(".canvas-remove")).toHaveCount(0);
+      expect(await placeOfBar()).toEqual(rest);
+    }
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+  }
+});
+
+test("a press shows on the button, and the bars step back until the pointer is on them", async () => {
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  const away = () => page.mouse.move(stage.x + 40, stage.y + 40);
+  const scale = (button: Locator) =>
+    button.locator("svg").evaluate((el) => getComputedStyle(el).scale);
+  const colour = (el: Locator) => el.evaluate((e) => getComputedStyle(e).color);
+  const buttons = [
+    toolbar().getByRole("button", { name: "从作品添加" }),
+    page.locator(".canvas-zoom").getByRole("button", { name: "放大" }),
+  ];
+  try {
+    for (const button of buttons) {
+      await away();
+      await motionSettled(page);
+      const atRest = await colour(button);
+      await button.hover();
+      await expect.poll(() => colour(button)).not.toBe(atRest);
+      expect(await scale(button)).toBe("none");
+      await page.mouse.down();
+      await expect.poll(() => scale(button)).toBe("0.9");
+      // Let go elsewhere: nothing is pressed.
+      await away();
+      await page.mouse.up();
+      await expect.poll(() => scale(button)).toBe("none");
+    }
+    // A button that cannot be used does not give way.
+    const undo = toolbar().getByRole("button", { name: "撤销" });
+    await expect(undo).toHaveAttribute("aria-disabled", "true");
+    await undo.hover();
+    await page.mouse.down();
+    await motionSettled(page);
+    expect(await scale(undo)).toBe("none");
+    await away();
+    await page.mouse.up();
+    // Reduced motion: the ground still answers, the icon stays its size.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await buttons[0].hover();
+    await page.mouse.down();
+    await motionSettled(page);
+    expect(await scale(buttons[0])).toBe("none");
+    await away();
+    await page.mouse.up();
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
 });
 
 test("the onboarding points at 添加文字稿 in the bar", async () => {
@@ -536,6 +632,12 @@ test("the bar looks as specified in dark and light, and passes axe", async () =>
     expect(look.btn).toEqual([32, 32]);
     expect(look.sep).toEqual([1, 24]);
     expect(look.icon).toEqual([16, 16]);
+    // The zoom controls' middle is the bar's: the two stand in one line.
+    const zoom = (await zoomBox())!;
+    const bar = (await toolbar().boundingBox())!;
+    expect(zoom.y + zoom.height / 2).toBe(bar.y + bar.height / 2);
+    await motionSettled(page);
+    await shot(`toolbar-rest-${mode}.png`);
     // Dark panel in the dark appearance, light panel in the light one.
     const [r, g, b] = (look.bg.match(/[\d.]+/g) ?? []).map(Number);
     const lum = (r + g + b) / 3;
@@ -544,6 +646,7 @@ test("the bar looks as specified in dark and light, and passes axe", async () =>
     await cards().first().click();
     await page.mouse.move(700, 600);
     await page.waitForTimeout(400);
+    await motionSettled(page);
     await shot(`toolbar-${mode}.png`);
     const axe = await new AxeBuilder({ page })
       .include(".canvas-toolbar")
