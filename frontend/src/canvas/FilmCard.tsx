@@ -24,6 +24,7 @@ import {
   type Field,
 } from "./TextCards";
 import type { NextStep } from "./nextStep";
+import { Entering } from "./Entering";
 import {
   DEFAULT_MUSIC_VOLUME,
   FILM_TITLE_MAX,
@@ -212,27 +213,35 @@ export const FilmDoc = memo(function FilmDoc({
         </span>
       </header>
       {!hasFFmpeg && (
-        <p className="doc-stale" role="status">
-          <WarningOutlined aria-hidden="true" />
-          {t("canvas.film.noFFmpeg")}
-        </p>
+        <Entering>
+          <p className="doc-stale" role="status">
+            <WarningOutlined aria-hidden="true" />
+            {t("canvas.film.noFFmpeg")}
+          </p>
+        </Entering>
       )}
       {splitting ? (
-        <p className="doc-stale" role="status">
-          <WarningOutlined aria-hidden="true" />
-          {t("canvas.shot.splitting")}
-        </p>
+        <Entering>
+          <p className="doc-stale" role="status">
+            <WarningOutlined aria-hidden="true" />
+            {t("canvas.shot.splitting")}
+          </p>
+        </Entering>
       ) : stats.total === 0 ? (
-        <p className="doc-stale">
-          <WarningOutlined aria-hidden="true" />
-          {t("canvas.film.noShots")}
-        </p>
-      ) : (
-        lacking && (
+        <Entering>
           <p className="doc-stale">
             <WarningOutlined aria-hidden="true" />
-            {t("canvas.film.missing", { shots: stats.missing.join(", ") })}
+            {t("canvas.film.noShots")}
           </p>
+        </Entering>
+      ) : (
+        lacking && (
+          <Entering>
+            <p className="doc-stale">
+              <WarningOutlined aria-hidden="true" />
+              {t("canvas.film.missing", { shots: stats.missing.join(", ") })}
+            </p>
+          </Entering>
         )
       )}
       <TextField
@@ -342,127 +351,139 @@ export const FilmDoc = memo(function FilmDoc({
       </section>
       <section className="doc-film-result" data-nodrag>
         {making && (
-          <div
-            className="doc-film-making"
-            role="group"
-            aria-label={t("canvas.film.progress")}
-          >
-            {making.state === "queued" ? (
-              <span className="doc-busy">
-                <LoadingOutlined aria-hidden="true" />
-                {making.position > 0
-                  ? t("canvas.film.queued", { count: making.position })
-                  : t("canvas.film.starting")}
-              </span>
-            ) : (
-              <>
-                <div
-                  className="doc-progress"
-                  role="progressbar"
-                  aria-label={t("canvas.film.progress")}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={pct}
-                >
-                  <span style={{ width: `${pct}%` }} />
-                </div>
+          <Entering>
+            <div
+              className="doc-film-making"
+              role="group"
+              aria-label={t("canvas.film.progress")}
+            >
+              {making.state === "queued" ? (
                 <span className="doc-busy">
                   <LoadingOutlined aria-hidden="true" />
-                  {t(
-                    stageKeys[making.stage || "encoding"] ??
-                      "canvas.film.stage.encoding",
-                  )}
-                  {` · ${pct}%`}
+                  {making.position > 0
+                    ? t("canvas.film.queued", { count: making.position })
+                    : t("canvas.film.starting")}
                 </span>
-              </>
-            )}
-            <Button
-              size="small"
-              tabIndex={tab}
-              onClick={() => ops.filmCancel(makingID)}
-            >
-              {t("canvas.film.cancel")}
-            </Button>
-          </div>
+              ) : (
+                <>
+                  <div
+                    className="doc-progress"
+                    role="progressbar"
+                    aria-label={t("canvas.film.progress")}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={pct}
+                  >
+                    <span style={{ transform: `scaleX(${pct / 100})` }} />
+                  </div>
+                  <span className="doc-busy">
+                    <LoadingOutlined aria-hidden="true" />
+                    {t(
+                      stageKeys[making.stage || "encoding"] ??
+                        "canvas.film.stage.encoding",
+                    )}
+                    {` · ${pct}%`}
+                  </span>
+                </>
+              )}
+              <Button
+                size="small"
+                tabIndex={tab}
+                onClick={() => ops.filmCancel(makingID)}
+              >
+                {t("canvas.film.cancel")}
+              </Button>
+            </div>
+          </Entering>
         )}
         {chosen && chosenID && chosen.state === "done" ? (
           <>
-            <div className="doc-film-frame">
-              <Player
-                src={`/media/film/${encodeURIComponent(chosenID)}`}
-                play={t("canvas.film.play", { n: number(chosenID) })}
-                label={t("canvas.film.player", { n: number(chosenID) })}
-                tab={tab}
-                className="doc-film-video"
-                buttonClass="doc-film-play"
-              />
-            </div>
-            <div className="doc-film-meta">
-              {doneIDs.length > 1 && (
-                <div
-                  className="doc-clip-chips"
-                  role="group"
-                  aria-label={t("canvas.film.title")}
+            <Entering>
+              <div className="doc-film-frame">
+                <Player
+                  src={`/media/film/${encodeURIComponent(chosenID)}`}
+                  play={t("canvas.film.play", { n: number(chosenID) })}
+                  label={t("canvas.film.player", { n: number(chosenID) })}
+                  tab={tab}
+                  className="doc-film-video"
+                  buttonClass="doc-film-play"
+                />
+              </div>
+            </Entering>
+            <Entering>
+              <div className="doc-film-meta">
+                {doneIDs.length > 1 && (
+                  <div
+                    className="doc-clip-chips"
+                    role="group"
+                    aria-label={t("canvas.film.title")}
+                  >
+                    {doneIDs.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`doc-clip-chip${id === chosenID ? " is-chosen" : ""}`}
+                        aria-pressed={id === chosenID}
+                        aria-label={
+                          t("canvas.film.chip", { n: number(id) }) +
+                          (id === chosenID
+                            ? `, ${t("canvas.shot.chosen")}`
+                            : "")
+                        }
+                        title={t("canvas.film.chip", { n: number(id) })}
+                        tabIndex={tab}
+                        onClick={() => ops.filmChoose(card.id, id)}
+                      >
+                        {id === chosenID && (
+                          <CheckOutlined aria-hidden="true" />
+                        )}
+                        {number(id)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <span className="doc-count">
+                  {clock(chosen.seconds ?? 0)}
+                  {chosen.bytes ? ` · ${megabytes(chosen.bytes)}` : ""}
+                  {chosen.width && chosen.height
+                    ? ` · ${chosen.width}×${chosen.height}`
+                    : ""}
+                </span>
+              </div>
+            </Entering>
+            <Entering>
+              <div className="doc-actions doc-film-export">
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined aria-hidden="true" />}
+                  tabIndex={tab}
+                  // Files of this computer are the person's.
+                  data-assist-person
+                  onClick={() => ops.filmExport(chosenID, "mp4")}
                 >
-                  {doneIDs.map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`doc-clip-chip${id === chosenID ? " is-chosen" : ""}`}
-                      aria-pressed={id === chosenID}
-                      aria-label={
-                        t("canvas.film.chip", { n: number(id) }) +
-                        (id === chosenID ? `, ${t("canvas.shot.chosen")}` : "")
-                      }
-                      title={t("canvas.film.chip", { n: number(id) })}
-                      tabIndex={tab}
-                      onClick={() => ops.filmChoose(card.id, id)}
-                    >
-                      {id === chosenID && <CheckOutlined aria-hidden="true" />}
-                      {number(id)}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <span className="doc-count">
-                {clock(chosen.seconds ?? 0)}
-                {chosen.bytes ? ` · ${megabytes(chosen.bytes)}` : ""}
-                {chosen.width && chosen.height
-                  ? ` · ${chosen.width}×${chosen.height}`
-                  : ""}
-              </span>
-            </div>
-            <div className="doc-actions doc-film-export">
-              <Button
-                size="small"
-                icon={<DownloadOutlined aria-hidden="true" />}
-                tabIndex={tab}
-                // Files of this computer are the person's.
-                data-assist-person
-                onClick={() => ops.filmExport(chosenID, "mp4")}
-              >
-                {t("canvas.film.exportMp4")}
-              </Button>
-              <Button
-                size="small"
-                icon={<DownloadOutlined aria-hidden="true" />}
-                tabIndex={tab}
-                data-assist-person
-                onClick={() => ops.filmExport(chosenID, "srt")}
-              >
-                {t("canvas.film.exportSrt")}
-              </Button>
-              <Button
-                size="small"
-                type="text"
-                icon={<FolderOpenOutlined aria-hidden="true" />}
-                tabIndex={tab}
-                data-assist-person
-                onClick={() => ops.filmReveal(chosenID)}
-              >
-                {t("canvas.film.reveal")}
-              </Button>
-            </div>
+                  {t("canvas.film.exportMp4")}
+                </Button>
+                <Button
+                  size="small"
+                  icon={<DownloadOutlined aria-hidden="true" />}
+                  tabIndex={tab}
+                  data-assist-person
+                  onClick={() => ops.filmExport(chosenID, "srt")}
+                >
+                  {t("canvas.film.exportSrt")}
+                </Button>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<FolderOpenOutlined aria-hidden="true" />}
+                  tabIndex={tab}
+                  data-assist-person
+                  onClick={() => ops.filmReveal(chosenID)}
+                >
+                  {t("canvas.film.reveal")}
+                </Button>
+              </div>
+            </Entering>
           </>
         ) : (
           !making && (
@@ -481,27 +502,28 @@ export const FilmDoc = memo(function FilmDoc({
                 ? t("canvas.film.canceled")
                 : t("canvas.film.failed", { reason: s.error ?? "" });
           return (
-            <div
-              className="doc-clip-note is-failed"
-              key={id}
-              role="group"
-              aria-label={text}
-            >
-              <span className="doc-reason" title={text}>
-                <WarningOutlined aria-hidden="true" /> {text}
-              </span>
-              <span className="doc-clip-note-actions">
-                <Button
-                  size="small"
-                  type="text"
-                  tabIndex={tab}
-                  data-assist-person
-                  onClick={() => ops.filmDismiss(card.id, id)}
-                >
-                  {t("canvas.clip.dismiss")}
-                </Button>
-              </span>
-            </div>
+            <Entering key={id}>
+              <div
+                className="doc-clip-note is-failed"
+                role="group"
+                aria-label={text}
+              >
+                <span className="doc-reason" title={text}>
+                  <WarningOutlined aria-hidden="true" /> {text}
+                </span>
+                <span className="doc-clip-note-actions">
+                  <Button
+                    size="small"
+                    type="text"
+                    tabIndex={tab}
+                    data-assist-person
+                    onClick={() => ops.filmDismiss(card.id, id)}
+                  >
+                    {t("canvas.clip.dismiss")}
+                  </Button>
+                </span>
+              </div>
+            </Entering>
           );
         })}
       </section>

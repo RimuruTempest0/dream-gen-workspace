@@ -4,7 +4,12 @@
 // (estimateShots). Beside it the 镜头数: a number of shots the customer may fill
 // in instead, with the range that can be filled in; a number that cannot be
 // done is moved to the nearest that can, with the reason.
-import { useId, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useState,
+  type AnimationEvent,
+  type KeyboardEvent,
+} from "react";
 import { useI18n } from "../i18n";
 import {
   IMAGES_PER_REQUEST,
@@ -40,6 +45,9 @@ export type ShotPacingProps = {
   got: number;
   /** Set the 镜头数 (0 takes it away); the number has been moved into the range already. */
   onCount: (count: number) => void;
+  /** Its fade in when 调整 opens it (Entering). */
+  className?: string;
+  onAnimationEnd?: (e: AnimationEvent) => void;
 };
 
 /** What moved a number that was filled in: it was under the least or over the most. */
@@ -55,6 +63,8 @@ export function ShotPacing({
   count,
   got,
   onCount,
+  className,
+  onAnimationEnd,
 }: ShotPacingProps) {
   const { t } = useI18n();
   const label = t("canvas.pace.label");
@@ -118,7 +128,8 @@ export function ShotPacing({
   const rangeId = `count-range-${useId()}`;
   return (
     <div
-      className="doc-pace"
+      className={className ? `doc-pace ${className}` : "doc-pace"}
+      onAnimationEnd={onAnimationEnd}
       data-nodrag
       data-pace={pace}
       data-pace-lock={lock ?? undefined}

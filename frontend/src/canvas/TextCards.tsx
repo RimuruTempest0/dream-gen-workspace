@@ -39,6 +39,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { CanvasImage } from "./CanvasImage";
+import { EnterScope, Entering } from "./Entering";
 import { ClipPrompts } from "./ClipPrompts";
 import { LinkSlot, type SlotInfo } from "./LinkSlot";
 import type { Tier } from "./geometry";
@@ -565,16 +566,20 @@ export const ShotDoc = memo(function ShotDoc({
         </span>
       </header>
       {splitting ? (
-        <p className="doc-stale" role="status">
-          <WarningOutlined aria-hidden="true" />
-          {t("canvas.shot.splitting")}
-        </p>
+        <Entering>
+          <p className="doc-stale" role="status">
+            <WarningOutlined aria-hidden="true" />
+            {t("canvas.shot.splitting")}
+          </p>
+        </Entering>
       ) : (
         stale && (
-          <p className="doc-stale">
-            <WarningOutlined aria-hidden="true" />
-            {t("canvas.shot.stale")}
-          </p>
+          <Entering>
+            <p className="doc-stale">
+              <WarningOutlined aria-hidden="true" />
+              {t("canvas.shot.stale")}
+            </p>
+          </Entering>
         )
       )}
       <section className="doc-field doc-field-narration">
@@ -651,184 +656,195 @@ export const ShotDoc = memo(function ShotDoc({
           )}
         </div>
         {view === "clips" && (
-          <div
-            className="doc-clips"
-            style={{ ["--ratio" as string]: ratioCss(ratio) }}
-            data-nodrag
-          >
-            <div className="doc-clip-main">
-              {chosenClip ? (
-                <ClipPlayer
-                  clipID={chosenClip}
-                  n={clips.indexOf(chosenClip) + 1}
-                  tab={tab}
-                  onVideoChange={handleVideoChange}
-                />
-              ) : (
-                <div className="doc-clip-empty">
-                  <VideoCameraOutlined aria-hidden="true" />
-                  <span>{t("canvas.clip.none")}</span>
-                </div>
-              )}
-            </div>
-            <div className="doc-clip-side">
-              {clips.length > 0 && (
-                <div
-                  className="doc-clip-chips"
-                  role="group"
-                  aria-label={t("canvas.shot.clips")}
-                >
-                  {clips.map((id, i) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`doc-clip-chip${id === chosenClip ? " is-chosen" : ""}`}
-                      aria-pressed={id === chosenClip}
-                      aria-label={
-                        t("canvas.clip.title", { n: i + 1 }) +
-                        (id === chosenClip
-                          ? `, ${t("canvas.shot.chosen")}`
-                          : "")
-                      }
-                      title={t("canvas.clip.title", { n: i + 1 })}
-                      tabIndex={tab}
-                      disabled={splitting}
-                      onClick={() => ops.chooseClip(card.id, id)}
-                    >
-                      {id === chosenClip && (
-                        <CheckOutlined aria-hidden="true" />
-                      )}
-                      {i + 1}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <ClipPrompts
-                tab={tab}
-                items={[
-                  ...clips.map((id, i) => ({
-                    id,
-                    kind: "clip" as const,
-                    n: i + 1,
-                  })),
-                  ...clipRequests.flatMap((r, i) =>
-                    r.state &&
-                    r.state.state !== "unsent" &&
-                    r.state.state !== "done"
-                      ? [{ id: r.id, kind: "request" as const, n: i + 1 }]
-                      : [],
-                  ),
-                ]}
-              />
-              {clipWaiting.map((r) => (
-                <div className="doc-clip-note is-waiting" key={r.id}>
-                  <LoadingOutlined aria-hidden="true" />
-                  <span>
-                    {fill(
-                      t(
-                        waitingKeys[r.state?.stage ?? "queued"] ??
-                          "canvas.clip.waiting.queued",
-                      ),
-                      {
-                        time: r.state?.startedAt ? (
-                          <Elapsed since={r.state.startedAt} />
-                        ) : (
-                          durationText(0)
-                        ),
-                      },
-                    )}
-                    {(r.state?.resends ?? 0) > 0 && (
-                      <> {t("canvas.clip.resent", { n: r.state!.resends })}</>
-                    )}
-                    {r.state?.problem && (
-                      <>
-                        {" "}
-                        {t("canvas.clip.checkProblem", {
-                          reason: r.state.problem,
-                        })}
-                      </>
-                    )}
-                  </span>
-                </div>
-              ))}
-              {clipOver.map((r) => {
-                const st = r.state!;
-                // Its clip is on the shot, and another attempt is still being asked about.
-                if (st.state === "done")
-                  return (
-                    <div className="doc-clip-note is-waiting" key={r.id}>
-                      <LoadingOutlined aria-hidden="true" />
-                      <span>{t("canvas.clip.alsoChecking")}</span>
-                    </div>
-                  );
-                const checking = !!st.watching && st.stage !== "downloadFailed";
-                const text =
-                  st.stage === "downloadFailed"
-                    ? t("canvas.clip.downloadFailed", {
-                        reason: st.error ?? "",
-                      })
-                    : st.state === "unknown"
-                      ? st.resends > 0
-                        ? t("canvas.clip.unknown", {
-                            n: st.resends,
-                            reason: st.error ?? "",
-                          })
-                        : t("canvas.clip.unknownNoResend", {
-                            reason: st.error ?? "",
-                          })
-                      : t("canvas.clip.failed", { reason: st.error ?? "" });
-                return (
-                  <div
-                    className="doc-clip-note is-failed"
-                    key={r.id}
-                    role="group"
-                    aria-label={text}
-                  >
-                    <span className="doc-reason" title={text}>
-                      <WarningOutlined aria-hidden="true" /> {text}
-                    </span>
-                    {checking && (
-                      <span className="doc-reason">
-                        {t("canvas.clip.stillChecking")}
-                      </span>
-                    )}
-                    <span className="doc-clip-note-actions">
-                      {checking ? null : st.stage === "downloadFailed" ? (
-                        <Button
-                          size="small"
-                          tabIndex={tab}
-                          onClick={() => ops.redownload(r.id)}
-                        >
-                          {t("canvas.clip.redownload")}
-                        </Button>
-                      ) : (
-                        <Button
-                          size="small"
-                          tabIndex={tab}
-                          disabled={splitting || clipWaiting.length > 0}
-                          onClick={() => ops.makeClip(card.id, r.id)}
-                        >
-                          {t("canvas.shot.retry")}
-                        </Button>
-                      )}
-                      {!checking && (
-                        <Button
-                          size="small"
-                          type="text"
-                          tabIndex={tab}
-                          // It gives up a paid request's record: the person's.
-                          data-assist-person
-                          onClick={() => ops.dismissClip(card.id, r.id)}
-                        >
-                          {t("canvas.clip.dismiss")}
-                        </Button>
-                      )}
-                    </span>
+          <EnterScope>
+            <div
+              className="doc-clips"
+              style={{ ["--ratio" as string]: ratioCss(ratio) }}
+              data-nodrag
+            >
+              <div className="doc-clip-main">
+                {chosenClip ? (
+                  <ClipPlayer
+                    clipID={chosenClip}
+                    n={clips.indexOf(chosenClip) + 1}
+                    tab={tab}
+                    onVideoChange={handleVideoChange}
+                  />
+                ) : (
+                  <div className="doc-clip-empty">
+                    <VideoCameraOutlined aria-hidden="true" />
+                    <span>{t("canvas.clip.none")}</span>
                   </div>
-                );
-              })}
+                )}
+              </div>
+              <div className="doc-clip-side">
+                {clips.length > 0 && (
+                  <div
+                    className="doc-clip-chips"
+                    role="group"
+                    aria-label={t("canvas.shot.clips")}
+                  >
+                    {clips.map((id, i) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`doc-clip-chip${id === chosenClip ? " is-chosen" : ""}`}
+                        aria-pressed={id === chosenClip}
+                        aria-label={
+                          t("canvas.clip.title", { n: i + 1 }) +
+                          (id === chosenClip
+                            ? `, ${t("canvas.shot.chosen")}`
+                            : "")
+                        }
+                        title={t("canvas.clip.title", { n: i + 1 })}
+                        tabIndex={tab}
+                        disabled={splitting}
+                        onClick={() => ops.chooseClip(card.id, id)}
+                      >
+                        {id === chosenClip && (
+                          <CheckOutlined aria-hidden="true" />
+                        )}
+                        {i + 1}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <ClipPrompts
+                  tab={tab}
+                  items={[
+                    ...clips.map((id, i) => ({
+                      id,
+                      kind: "clip" as const,
+                      n: i + 1,
+                    })),
+                    ...clipRequests.flatMap((r, i) =>
+                      r.state &&
+                      r.state.state !== "unsent" &&
+                      r.state.state !== "done"
+                        ? [{ id: r.id, kind: "request" as const, n: i + 1 }]
+                        : [],
+                    ),
+                  ]}
+                />
+                {clipWaiting.map((r) => (
+                  <Entering key={r.id}>
+                    <div className="doc-clip-note is-waiting">
+                      <LoadingOutlined aria-hidden="true" />
+                      <span>
+                        {fill(
+                          t(
+                            waitingKeys[r.state?.stage ?? "queued"] ??
+                              "canvas.clip.waiting.queued",
+                          ),
+                          {
+                            time: r.state?.startedAt ? (
+                              <Elapsed since={r.state.startedAt} />
+                            ) : (
+                              durationText(0)
+                            ),
+                          },
+                        )}
+                        {(r.state?.resends ?? 0) > 0 && (
+                          <>
+                            {" "}
+                            {t("canvas.clip.resent", { n: r.state!.resends })}
+                          </>
+                        )}
+                        {r.state?.problem && (
+                          <>
+                            {" "}
+                            {t("canvas.clip.checkProblem", {
+                              reason: r.state.problem,
+                            })}
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </Entering>
+                ))}
+                {clipOver.map((r) => {
+                  const st = r.state!;
+                  // Its clip is on the shot, and another attempt is still being asked about.
+                  if (st.state === "done")
+                    return (
+                      <Entering key={r.id}>
+                        <div className="doc-clip-note is-waiting">
+                          <LoadingOutlined aria-hidden="true" />
+                          <span>{t("canvas.clip.alsoChecking")}</span>
+                        </div>
+                      </Entering>
+                    );
+                  const checking =
+                    !!st.watching && st.stage !== "downloadFailed";
+                  const text =
+                    st.stage === "downloadFailed"
+                      ? t("canvas.clip.downloadFailed", {
+                          reason: st.error ?? "",
+                        })
+                      : st.state === "unknown"
+                        ? st.resends > 0
+                          ? t("canvas.clip.unknown", {
+                              n: st.resends,
+                              reason: st.error ?? "",
+                            })
+                          : t("canvas.clip.unknownNoResend", {
+                              reason: st.error ?? "",
+                            })
+                        : t("canvas.clip.failed", { reason: st.error ?? "" });
+                  return (
+                    <Entering key={r.id}>
+                      <div
+                        className="doc-clip-note is-failed"
+                        role="group"
+                        aria-label={text}
+                      >
+                        <span className="doc-reason" title={text}>
+                          <WarningOutlined aria-hidden="true" /> {text}
+                        </span>
+                        {checking && (
+                          <span className="doc-reason">
+                            {t("canvas.clip.stillChecking")}
+                          </span>
+                        )}
+                        <span className="doc-clip-note-actions">
+                          {checking ? null : st.stage === "downloadFailed" ? (
+                            <Button
+                              size="small"
+                              tabIndex={tab}
+                              onClick={() => ops.redownload(r.id)}
+                            >
+                              {t("canvas.clip.redownload")}
+                            </Button>
+                          ) : (
+                            <Button
+                              size="small"
+                              tabIndex={tab}
+                              disabled={splitting || clipWaiting.length > 0}
+                              onClick={() => ops.makeClip(card.id, r.id)}
+                            >
+                              {t("canvas.shot.retry")}
+                            </Button>
+                          )}
+                          {!checking && (
+                            <Button
+                              size="small"
+                              type="text"
+                              tabIndex={tab}
+                              // It gives up a paid request's record: the person's.
+                              data-assist-person
+                              onClick={() => ops.dismissClip(card.id, r.id)}
+                            >
+                              {t("canvas.clip.dismiss")}
+                            </Button>
+                          )}
+                        </span>
+                      </div>
+                    </Entering>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          </EnterScope>
         )}
         <div
           hidden={view !== "images"}
@@ -886,50 +902,56 @@ export const ShotDoc = memo(function ShotDoc({
             </div>
           ))}
           {waiting.map((r) => (
-            <div className="doc-thumb is-waiting" key={r.id}>
-              <LoadingOutlined aria-hidden="true" />
-              <span>
-                {fill(t("canvas.shot.generating"), {
-                  time: r.state?.startedAt ? (
-                    <Elapsed since={r.state.startedAt} />
-                  ) : (
-                    durationText(0)
-                  ),
-                })}
-              </span>
-            </div>
+            <Entering key={r.id}>
+              <div className="doc-thumb is-waiting">
+                <LoadingOutlined aria-hidden="true" />
+                <span>
+                  {fill(t("canvas.shot.generating"), {
+                    time: r.state?.startedAt ? (
+                      <Elapsed since={r.state.startedAt} />
+                    ) : (
+                      durationText(0)
+                    ),
+                  })}
+                </span>
+              </div>
+            </Entering>
           ))}
           {failed.map((r) => (
-            <div className="doc-thumb is-failed" key={r.id}>
-              <WarningOutlined aria-hidden="true" />
-              <span className="doc-reason">
-                {t("canvas.shot.failed", { reason: r.state?.error ?? "" })}
-              </span>
-              <Button
-                size="small"
-                tabIndex={tab}
-                disabled={splitting}
-                onClick={() => ops.draw(card.id, r.id)}
-              >
-                {t("canvas.shot.retry")}
-              </Button>
-            </div>
+            <Entering key={r.id}>
+              <div className="doc-thumb is-failed">
+                <WarningOutlined aria-hidden="true" />
+                <span className="doc-reason">
+                  {t("canvas.shot.failed", { reason: r.state?.error ?? "" })}
+                </span>
+                <Button
+                  size="small"
+                  tabIndex={tab}
+                  disabled={splitting}
+                  onClick={() => ops.draw(card.id, r.id)}
+                >
+                  {t("canvas.shot.retry")}
+                </Button>
+              </div>
+            </Entering>
           ))}
           {missed > 0 && (
-            <div className="doc-thumb is-failed is-missed">
-              <WarningOutlined aria-hidden="true" />
-              <span className="doc-reason">
-                {t("canvas.shot.missed", { count: missed })}
-              </span>
-              <Button
-                size="small"
-                tabIndex={tab}
-                disabled={splitting || waiting.length > 0}
-                onClick={() => ops.draw(card.id)}
-              >
-                {t("canvas.shot.retry")}
-              </Button>
-            </div>
+            <Entering>
+              <div className="doc-thumb is-failed is-missed">
+                <WarningOutlined aria-hidden="true" />
+                <span className="doc-reason">
+                  {t("canvas.shot.missed", { count: missed })}
+                </span>
+                <Button
+                  size="small"
+                  tabIndex={tab}
+                  disabled={splitting || waiting.length > 0}
+                  onClick={() => ops.draw(card.id)}
+                >
+                  {t("canvas.shot.retry")}
+                </Button>
+              </div>
+            </Entering>
           )}
           {!drawn && (
             <div className="doc-thumb is-empty">

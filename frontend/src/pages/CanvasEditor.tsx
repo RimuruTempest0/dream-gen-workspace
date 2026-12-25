@@ -163,6 +163,7 @@ import {
   type ScriptInfo,
   type ShotInfo,
 } from "../canvas/CanvasCardView";
+import { useCardArrivals } from "../canvas/Entering";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
 import { GenComposer } from "../canvas/GenComposer";
 import { GenGlyph } from "../canvas/GenGlyph";
@@ -3302,6 +3303,8 @@ function Editor({
   zoomedOut.current = outNow;
   const faces = outNow && tour === null;
   const cards = doc.cards;
+  // The cards that come while the canvas is open fade in (CanvasCardView).
+  const born = useCardArrivals(cards);
   const single = selected.size === 1;
   const inView: { c: CanvasCard; n: number }[] = [];
   // Only the cards near the view keep a remembered image size.
@@ -3643,6 +3646,7 @@ function Editor({
       <CanvasCardView
         key={c.id}
         card={c}
+        born={born}
         n={n}
         selected={selected.has(c.id)}
         handles={(selected.has(c.id) && single) || hoverId === c.id}
