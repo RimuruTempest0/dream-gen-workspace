@@ -1149,7 +1149,7 @@ test("the frame says the state; hiding the panel keeps it, 结束协作 takes it
       });
       await page
         .locator(".canvas-stage")
-        .dispatchEvent("dragenter", { dataTransfer: files });
+        .dispatchEvent("dragover", { dataTransfer: files });
       const drop = page.locator(".canvas-drop-frame");
       await expect(drop).toBeVisible();
       await motionSettled(drop);
