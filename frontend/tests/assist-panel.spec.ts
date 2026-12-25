@@ -935,9 +935,14 @@ test("docked in a wide window, over the canvas in a narrow one; the controls kee
     })
     .toBeLessThanOrEqual(1);
   await page.keyboard.press("Escape");
+  const title = page.locator(".canvas-title");
+  const titleAt = (await title.boundingBox())!;
   await toggle().click();
   await expect.poll(async () => (await panel().boundingBox())!.width).toBe(380);
   await expect.poll(async () => (await stage())!.width).toBe(full.width - 380);
+  // The header is as wide as before: docking does not make it the narrow one.
+  await expect(page.locator(".canvas-bar")).not.toHaveClass(/is-narrow/);
+  expect(await title.boundingBox()).toEqual(titleAt);
   let now = await controls();
   expect(now.overlap).toBe(false);
   // At the width the program opens with, the whole toolbar is still in sight.

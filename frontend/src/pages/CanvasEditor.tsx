@@ -821,7 +821,11 @@ function Editor({
     asking,
     settings: settings !== null,
   };
-  const narrow = size.w > 0 && size.w <= NARROW;
+  // By the header's own width, not the stage's: the docked panel takes 380px of
+  // the stage and none of the header.
+  const headerRef = useRef<HTMLElement>(null);
+  const headerWidth = useElementWidth(headerRef);
+  const narrow = headerWidth > 0 && headerWidth <= NARROW;
 
   // ---- leaving the page ----
   // Rail clicks, the back button and the browser's own back all go through the
@@ -3913,7 +3917,10 @@ function Editor({
   );
   return (
     <div className="canvas-editor" ref={root}>
-      <header className={narrow ? "canvas-bar is-narrow" : "canvas-bar"}>
+      <header
+        ref={headerRef}
+        className={narrow ? "canvas-bar is-narrow" : "canvas-bar"}
+      >
         <div className="canvas-bar-left">
           <Tooltip title={t("canvas.back")}>
             <Button
