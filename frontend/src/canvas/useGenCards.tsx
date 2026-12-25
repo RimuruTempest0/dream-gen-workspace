@@ -40,6 +40,7 @@ import {
   GEN_KINDS,
   type CanvasGenCard,
 } from "./gen";
+import { markArriving, markLanding } from "./CanvasImage";
 import type { GenPatch, GenPlan, GenRequestState } from "./genDriver";
 import { genModule } from "./genRegistry";
 import {
@@ -67,6 +68,22 @@ const EVENT_QUIET_MS = 400;
  * while the program runs, so leaving the canvas and coming back keeps it.
  */
 const picked = new Set<string>();
+
+/** What the composer on screen covers, in the canvas's own units. */
+function composerArea(view: View) {
+  // (Its own place, not where a glide or its entrance draws it.)
+  const el = document.querySelector<HTMLElement>(
+    ".canvas-composer[data-composer]:not(.is-away)",
+  );
+  return (
+    el && {
+      x: (el.offsetLeft - view.x) / view.k,
+      y: (el.offsetTop - view.y) / view.k,
+      w: el.offsetWidth / view.k,
+      h: el.offsetHeight / view.k,
+    }
+  );
+}
 
 type Notifier = {
   info: (m: { message: string; duration?: number }) => void;
@@ -115,6 +132,9 @@ export function useGenCards({
   statesRef.current = states;
   const [pollError, setPollError] = useState("");
   const polls = useRef({ asked: 0, applied: 0, failed: 0 });
+  // Opened with requests still out: what the first answer brings was made while
+  // the person was away, and is simply there.
+  const awayLook = useRef(cards.some((c) => genRequests(c).length > 0));
   // Requests being sent now, the ones believed never sent, and the cards being
   // sent.
   const sending = useRef(new Set<string>());
@@ -184,6 +204,8 @@ export function useGenCards({
       if (mine < polls.current.applied) return;
       polls.current.applied = mine;
       tracker.current.observe(fresh);
+      const fromAway = awayLook.current;
+      awayLook.current = false;
       const live = new Set(
         hist.current.present.cards.flatMap((c) => genRequests(c)),
       );
@@ -218,7 +240,10 @@ export function useGenCards({
         });
         return changed ? { ...d, cards: next } : d;
       });
-      if (merged !== hist.current) apply(merged);
+      if (merged !== hist.current) {
+        if (!fromAway) markArriving(arrived);
+        apply(merged);
+      }
       if (arrived.size)
         announce(t("canvas.make.done", { count: arrived.size }));
     },
@@ -561,12 +586,16 @@ export function useGenCards({
     if (!now) return;
     if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
     const size = cardSize(shape.w, shape.h, newCardLongSide(view.current.k));
+    // The composer stays with this card, often right beside it: the new card
+    // is put clear of it too, or the ring that shows it would be under it.
+    const under = composerArea(view.current);
     const [spot] = placeCards(
       [size],
       { x: now.x + now.w + GAP + size.w / 2, y: now.y + size.h / 2 },
-      d.cards,
+      under ? [...d.cards, under] : d.cards,
       size.w * 2,
     );
+    markLanding(assetID);
     change({
       ...d,
       cards: [

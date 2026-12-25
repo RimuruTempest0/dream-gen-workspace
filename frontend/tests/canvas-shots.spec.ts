@@ -90,6 +90,27 @@ async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
 }
+/**
+ * From now on, the pictures that come up with the app's arrival are counted (by
+ * their class: this spec has reduced motion, where the arrival is a plain fade).
+ */
+const countArrivals = () =>
+  page.evaluate(() => {
+    const w = window as unknown as Record<string, number | boolean>;
+    w.__arrivals = 0;
+    if (w.__countingArrivals) return;
+    w.__countingArrivals = true;
+    document.addEventListener(
+      "animationstart",
+      (e) => {
+        if ((e.target as Element).classList.contains("is-arrived"))
+          (w.__arrivals as number)++;
+      },
+      true,
+    );
+  });
+const arrivals = () =>
+  page.evaluate(() => (window as unknown as Record<string, number>).__arrivals);
 async function shot(name: string) {
   await page.screenshot({ path: path.join(docs, name) });
 }
@@ -408,9 +429,12 @@ test("drawing asks how many images, shows the wait, and offers the candidates", 
       return card.requests?.length ?? 0;
     })
     .toBe(1);
+  await countArrivals();
   await expect(first.locator(".doc-thumb[aria-pressed]")).toHaveCount(2, {
     timeout: 20000,
   });
+  // Both arrived, as every picture made here does.
+  await expect.poll(arrivals).toBe(2);
   imageDelay = 0;
   expect(imageRequests).toHaveLength(2);
   // Scene description with the look, the line against text, and the canvas's size.
@@ -476,6 +500,8 @@ test("a picked candidate is one undo step, and images that arrive stay when undo
   await expect(shotCards()).toHaveCount(3);
   await expect(thumbs).toHaveCount(2);
   await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true");
+  // Undo and redo mounted them again: nothing arrives twice.
+  await expect(first.locator("img.is-arrived")).toHaveCount(0);
   await saved();
 });
 
@@ -737,9 +763,14 @@ test("leaving the page does not lose the images or a split that were still being
   ).toBeVisible();
   await wait(3500);
   imageDelay = 0;
+  await countArrivals();
   await openEditor();
   const thumbs = shotCards().first().locator(".doc-thumb[aria-pressed]");
   await expect(thumbs).toHaveCount(4, { timeout: 15000 });
+  // Made while the person was away: simply there.
+  await expect(thumbs.locator("img")).toHaveCount(4);
+  await page.waitForTimeout(300);
+  expect(await arrivals()).toBe(0);
   await saved();
   // The chosen one is still the one that was picked (the second of the first two).
   const shot1 = (await stored()).cards.find(

@@ -279,6 +279,8 @@ async function open() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
   await callsSettled(page);
+  // (A mouse left over a button by the spec before opens its tooltip.)
+  await page.mouse.move(2, 2);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await expect(scriptCard()).toBeVisible();

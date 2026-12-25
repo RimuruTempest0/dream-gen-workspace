@@ -123,7 +123,7 @@ export function LinkPicker({
                         toggle({ assetID: c.assetID, cardID: c.cardID })
                       }
                     >
-                      <CanvasImage assetID={c.assetID} tier="thumb" />
+                      <CanvasImage assetID={c.assetID} tier="thumb" quiet />
                       <span className="canvas-pick-box" aria-hidden="true">
                         {on && <CheckOutlined />}
                       </span>
@@ -236,7 +236,7 @@ export function InputPicker({
                 disabled={used || (full && !on)}
                 onClick={() => toggle({ assetID: c.assetID, cardID: c.cardID })}
               >
-                <CanvasImage assetID={c.assetID} tier="thumb" />
+                <CanvasImage assetID={c.assetID} tier="thumb" quiet />
                 <span className="canvas-pick-box" aria-hidden="true">
                   {on && <CheckOutlined />}
                 </span>

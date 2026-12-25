@@ -174,7 +174,8 @@ import {
   type ShotInfo,
 } from "../canvas/CanvasCardView";
 import type { CardOps, Field, FilmPatch } from "../canvas/TextCards";
-import { GenComposer } from "../canvas/GenComposer";
+import { ComposerPresence, GenComposer } from "../canvas/GenComposer";
+import { markArriving, useForgetMarks } from "../canvas/CanvasImage";
 import { GenGlyph } from "../canvas/GenGlyph";
 import { useGenCards } from "../canvas/useGenCards";
 import {
@@ -304,6 +305,10 @@ const NO_ASSETS = new Set<string>();
 /** The composer's height before it is drawn: the room a new card is placed with. */
 const COMPOSER_ROOM = 190;
 const NO_IDS: string[] = [];
+
+/** The 候选图 of every 镜头 of these cards. */
+const candidatesOf = (cards: CanvasCard[]) =>
+  cards.flatMap((c) => (c.kind === "shot" ? (c.candidates ?? []) : []));
 
 /** The program is asked to forget a split job (its result is on the canvas and saved, or was shown). */
 const dismissSplit = (id: string) =>
@@ -767,6 +772,13 @@ function Editor({
   // the answers to the look-ups of images (one that was overtaken is dropped).
   const tracker = useRef(new UnsentTracker());
   const polls = useRef({ asked: 0, applied: 0, failed: 0 });
+  // Opened with pictures still out: what the first answer brings was made while
+  // the person was away, and is simply there.
+  const awayLook = useRef(
+    pendingRequests(initial.cards).length > 0 ||
+      pendingGenerationIds(initial.generations ?? []).length > 0,
+  );
+  useForgetMarks();
   const [pollError, setPollError] = useState("");
   const appliedSplits = useRef(new Set<string>());
   // Split jobs whose shots are on the canvas, to be forgotten once that is saved.
@@ -1647,6 +1659,8 @@ function Editor({
       if (mine < polls.current.applied) return;
       polls.current.applied = mine;
       tracker.current.observe(states);
+      const fromAway = awayLook.current;
+      awayLook.current = false;
       const live = new Set([
         ...pendingRequests(hist.current.present.cards),
         ...pendingGenerationIds(gensRef.current),
@@ -1657,6 +1671,7 @@ function Editor({
       // Finished requests put their images on the shot; the change is made in every
       // undo step, so undoing something else never takes the images away.
       const before = candidateCount(hist.current.present);
+      const had = new Set(candidatesOf(hist.current.present.cards));
       const guard = {
         sending: sending.current,
         unsent: (id: string) => tracker.current.isUnsent(id),
@@ -1675,6 +1690,10 @@ function Editor({
         return changed ? { ...d, cards } : d;
       });
       if (merged !== hist.current) {
+        if (!fromAway)
+          markArriving(
+            candidatesOf(merged.present.cards).filter((id) => !had.has(id)),
+          );
         apply(merged);
         const added = candidateCount(merged.present) - before;
         if (added > 0)
@@ -1701,6 +1720,10 @@ function Editor({
         );
         if (r.generations !== gens) setGenerations(r.generations);
         if (r.made.length) {
+          if (!fromAway)
+            markArriving(
+              r.made.flatMap((c) => (c.kind === "image" ? [c.assetID] : [])),
+            );
           apply(mapAll(hist.current, (d) => addMade(d, r.made)));
           setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
         }
@@ -2840,10 +2863,10 @@ function Editor({
     unlink: unlinkSlot,
     commitGroupTitle,
     genChoose: genCards.choose,
-    genRetry: (id, requestID) => void genCards.press(id, requestID),
-    genRecover: (id, requestID) => void genCards.recover(id, requestID),
+    genRetry: (id, requestID) => genCards.press(id, requestID),
+    genRecover: (id, requestID) => genCards.recover(id, requestID),
     genDismissMissed: genCards.dismissMissed,
-    genDismiss: (id, requestID) => void genCards.dismiss(id, requestID),
+    genDismiss: (id, requestID) => genCards.dismiss(id, requestID),
     genFit: genCards.fit,
   };
   // The same functions for the life of the page, so cards are not rendered again for them.
@@ -4270,37 +4293,41 @@ function Editor({
               </div>
             )}
           </div>
-          {composerCard && (
-            <GenComposer
-              key={composerCard.id}
-              card={composerCard}
-              no={genNo.get(composerCard.id) ?? 1}
-              doc={doc}
-              canvasID={initial.id}
-              canvasRatio={line.ratio}
-              saved={saver.state === "saved"}
-              lines={JSON.stringify(line)}
-              view={shown}
-              stage={free}
-              hidden={
-                dragging || viewportMoving || editing !== null || menu.open
-              }
-              states={genCards.states}
-              focusWanted={composerFocus === composerCard.id}
-              onFocused={() => setComposerFocus("")}
-              onPrompt={(value) => editChange(composerCard.id, "prompt", value)}
-              onPromptStart={endPrompt}
-              onPromptEnd={endPrompt}
-              onOptions={(patch) =>
-                void genCards.setOptions(composerCard.id, patch)
-              }
-              onUnlink={unlinkSlot}
-              onAddRef={() => setInputTarget(composerCard.id)}
-              onSend={() => genCards.press(composerCard.id)}
-              onLeave={() => focusCard(composerCard.id)}
-              say={(words) => sayAgain(words)}
-            />
-          )}
+          <ComposerPresence>
+            {composerCard ? (
+              <GenComposer
+                key={composerCard.id}
+                card={composerCard}
+                no={genNo.get(composerCard.id) ?? 1}
+                doc={doc}
+                canvasID={initial.id}
+                canvasRatio={line.ratio}
+                saved={saver.state === "saved"}
+                lines={JSON.stringify(line)}
+                view={shown}
+                stage={free}
+                hidden={
+                  dragging || viewportMoving || editing !== null || menu.open
+                }
+                states={genCards.states}
+                focusWanted={composerFocus === composerCard.id}
+                onFocused={() => setComposerFocus("")}
+                onPrompt={(value) =>
+                  editChange(composerCard.id, "prompt", value)
+                }
+                onPromptStart={endPrompt}
+                onPromptEnd={endPrompt}
+                onOptions={(patch) =>
+                  void genCards.setOptions(composerCard.id, patch)
+                }
+                onUnlink={unlinkSlot}
+                onAddRef={() => setInputTarget(composerCard.id)}
+                onSend={() => genCards.press(composerCard.id)}
+                onLeave={() => focusCard(composerCard.id)}
+                say={(words) => sayAgain(words)}
+              />
+            ) : null}
+          </ComposerPresence>
           <SelectionBar
             selectedCards={selectedCards}
             links={doc.links}

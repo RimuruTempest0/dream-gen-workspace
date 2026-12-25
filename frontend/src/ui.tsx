@@ -995,6 +995,7 @@ export function ImageViewer({
   sizeText,
   getContainer,
   afterClose,
+  from,
 }: {
   items: ViewerItem[];
   index: number | null;
@@ -1006,6 +1007,8 @@ export function ImageViewer({
   getContainer?: () => HTMLElement;
   /** After the window has gone (focus back to what opened it). */
   afterClose?: () => void;
+  /** The point of the page it grows out of (else where the press was). */
+  from?: { x: number; y: number };
 }) {
   const open = index !== null && index >= 0 && index < items.length;
   const item = open ? items[index] : undefined;
@@ -1073,6 +1076,7 @@ export function ImageViewer({
       destroyOnHidden
       getContainer={getContainer}
       afterClose={afterClose}
+      mousePosition={from}
       footer={
         item && (
           <div className="viewer-footer">

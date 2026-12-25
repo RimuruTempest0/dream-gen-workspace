@@ -791,6 +791,10 @@ test("no link drag during the 新手指引 or under the save conflict window", a
   await page.mouse.move(b.x + b.width + 80, b.y + 200, { steps: 4 });
   await expect(page.locator(".canvas-connect-line")).toHaveCount(0);
   await page.mouse.up();
+  // Over with it: a walk left behind comes back with the page, takes the
+  // keyboard a moment after it opens, and lets no line be drawn.
+  await page.getByRole("button", { name: "跳过" }).click();
+  await expect(stage()).not.toHaveClass(/no-linking/);
 
   // Changed elsewhere, and found out while a line is out.
   await reset();

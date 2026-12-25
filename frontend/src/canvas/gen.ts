@@ -685,6 +685,13 @@ export const COMPOSER_GAP = 12;
 export const COMPOSER_MARGIN = 12;
 /** The toolbar lies along the bottom of the stage: the composer stays above it. */
 export const COMPOSER_BOTTOM = 88;
+/** Beside a card: clear of its link handle (a 26 px round on its edge). */
+export const COMPOSER_SIDE = 24;
+/** The narrowest it gets beside a card; less room, and it goes over the card. */
+export const COMPOSER_SIDE_MIN = 380;
+/** Its height at rest (three rows of the prompt), and what the references add. */
+export const COMPOSER_REST = 148;
+export const COMPOSER_REFS = 56;
 /** The room the selection bar takes above a card. */
 const BAR_H = 54;
 
@@ -698,10 +705,17 @@ export const screenRect = (card: Rect, view: View): Rect => ({
 
 /**
  * Where the composer goes (stage pixels): centred under its card; above the
- * selection bar when there is no room below; else along the bottom, over the
- * card. Always inside the stage.
+ * selection bar when there is no room below; else beside the card, narrowed to
+ * the room there is (`w`); else along the bottom, over the card. Always inside
+ * the stage. Which of these is chosen by `rest`, the height it has at rest, not
+ * by the height it has grown to: typing in it never makes it change sides.
  */
-export function composerSpot(card: Rect, stage: Size, box: Size) {
+export function composerSpot(
+  card: Rect,
+  stage: Size,
+  box: Size,
+  rest = box.h,
+): { x: number; y: number; w?: number } {
   const x = Math.max(
     COMPOSER_MARGIN,
     Math.min(
@@ -712,13 +726,41 @@ export function composerSpot(card: Rect, stage: Size, box: Size) {
   const floor = stage.h - COMPOSER_BOTTOM - box.h;
   const below = card.y + card.h + COMPOSER_GAP;
   const above = card.y - BAR_H - COMPOSER_GAP - box.h;
-  const y =
-    below <= floor && below >= COMPOSER_MARGIN
-      ? below
-      : above >= COMPOSER_MARGIN && above <= floor
-        ? above
-        : Math.max(COMPOSER_MARGIN, Math.min(below, floor));
-  return { x: Math.round(x), y: Math.round(y) };
+  const lowest = stage.h - COMPOSER_BOTTOM - rest;
+  const atRest = card.y - BAR_H - COMPOSER_GAP - rest;
+  const fits = below <= lowest && below >= COMPOSER_MARGIN;
+  const over = atRest >= COMPOSER_MARGIN && atRest <= lowest;
+  if (!fits && !over) {
+    // Over the card would cover what was just made: beside it, right first.
+    const least = Math.min(box.w, COMPOSER_SIDE_MIN);
+    const right = card.x + card.w + COMPOSER_SIDE;
+    const left = card.x - COMPOSER_SIDE;
+    const roomRight = stage.w - COMPOSER_MARGIN - right;
+    const roomLeft = left - COMPOSER_MARGIN;
+    const side =
+      right >= COMPOSER_MARGIN && roomRight >= least
+        ? "right"
+        : left <= stage.w - COMPOSER_MARGIN && roomLeft >= least
+          ? "left"
+          : "";
+    if (side) {
+      const w = Math.floor(
+        Math.min(box.w, side === "right" ? roomRight : roomLeft),
+      );
+      const spot = {
+        x: Math.round(side === "right" ? right : left - w),
+        // Level with the card's top, never under the toolbar or off the stage.
+        y: Math.round(Math.max(COMPOSER_MARGIN, Math.min(card.y, floor))),
+      };
+      return w < box.w ? { ...spot, w } : spot;
+    }
+  }
+  // Grown past the room it was chosen for: it stays there, held on the stage.
+  const y = !fits && over ? above : Math.min(below, floor);
+  return {
+    x: Math.round(x),
+    y: Math.round(Math.max(COMPOSER_MARGIN, y)),
+  };
 }
 
 /**

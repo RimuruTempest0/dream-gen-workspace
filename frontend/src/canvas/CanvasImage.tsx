@@ -2,7 +2,12 @@
 // size on screen decides which of the three sizes the server is asked for; a new
 // size is fetched and decoded in the background and swapped in when it is ready,
 // so zooming never blanks a card.
-import { useEffect, useRef, useState } from "react";
+//
+// A picture that was just made comes up from the dark once (the app's one
+// arrival), and one just put on the canvas shows where it landed. Both are told
+// to this file before the commit that draws them and forgotten after it: a card
+// mounted later (a pan, a zoom, an undo) plays nothing.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "antd";
 import { mediaURL } from "../ui";
 import { useI18n } from "../i18n";
@@ -13,17 +18,46 @@ import type { Tier } from "./geometry";
 const shown = new Set<string>();
 const RETRY_DELAY = 1200;
 
+// Asset ids, between the change that brings them and the commit that draws it.
+const arriving = new Set<string>();
+const landing = new Set<string>();
+/** These were just asked for and paid: they arrive. */
+export function markArriving(assetIDs: Iterable<string>) {
+  for (const id of assetIDs) arriving.add(id);
+}
+/** A card of this picture was just put on the canvas: it shows where. */
+export function markLanding(assetID: string) {
+  landing.add(assetID);
+}
+/** For the canvas: what no card in view drew is forgotten with that commit. */
+export function useForgetMarks() {
+  useLayoutEffect(() => {
+    arriving.clear();
+    landing.clear();
+  });
+}
+const marksOf = (assetID: string, quiet: boolean) => ({
+  assetID,
+  arrive: !quiet && arriving.has(assetID),
+  land: !quiet && landing.has(assetID),
+});
+
 export function CanvasImage({
   assetID,
   tier,
   onSize,
+  quiet = false,
 }: {
   assetID: string;
   tier: Tier;
   /** The picture's own shape, once it is shown (any tier keeps it). */
   onSize?: (width: number, height: number) => void;
+  /** A small copy of a picture shown elsewhere: it neither arrives nor lands. */
+  quiet?: boolean;
 }) {
   const { t } = useI18n();
+  const [marks, setMarks] = useState(() => marksOf(assetID, quiet));
+  if (marks.assetID !== assetID) setMarks(marksOf(assetID, quiet));
   const base = mediaURL(assetID, tier);
   // Tries for this address. A new size (another address) starts again from
   // none, so an earlier failure never carries over to it.
@@ -70,8 +104,19 @@ export function CanvasImage({
       window.clearTimeout(timer);
     };
   }, [want]);
+  // (Until the new one is decoded, the old picture is still the one shown.)
+  const arrive =
+    marks.arrive &&
+    !!current?.startsWith(`${mediaURL(assetID, "thumb").split("?")[0]}?`);
   return (
-    <div className="canvas-image">
+    <div
+      className={"canvas-image" + (marks.land ? " is-landed" : "")}
+      onAnimationEnd={(e) => {
+        // (The ring is the wrapper's own, on its ::after.)
+        if (e.target === e.currentTarget)
+          setMarks((m) => ({ ...m, land: false }));
+      }}
+    >
       {current && (
         <img
           src={current}
@@ -87,7 +132,18 @@ export function CanvasImage({
                 e.currentTarget.naturalHeight,
               ))
           }
-          className={waited.current ? "is-waited" : undefined}
+          className={
+            arrive ? "is-arrived" : waited.current ? "is-waited" : undefined
+          }
+          onAnimationEnd={
+            arrive
+              ? () => {
+                  // Once: without the class, nothing plays it again.
+                  waited.current = false;
+                  setMarks((m) => ({ ...m, arrive: false }));
+                }
+              : undefined
+          }
         />
       )}
       {!current && own.failed && (
