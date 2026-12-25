@@ -27,3 +27,31 @@ export async function panTo(target: Locator) {
     })
     .toBe(true);
 }
+
+// Pans the canvas, as a user would, until `whole` (the card) is inside it and the
+// thing itself out from
+// under the minimap, which lies over the canvas's bottom right corner: a click
+// brings a card beyond the right edge just into view, its last row under the
+// minimap.
+export async function panClear(target: Locator, whole: Locator = target) {
+  await panTo(whole);
+  const page = target.page();
+  const under = async () => {
+    const map = await page.locator(".canvas-minimap").boundingBox();
+    const box = (await target.boundingBox())!;
+    return map &&
+      box.x + box.width > map.x &&
+      box.x < map.x + map.width &&
+      box.y + box.height > map.y &&
+      box.y < map.y + map.height
+      ? box.x + box.width - map.x + 24
+      : 0;
+  };
+  const dx = await under();
+  if (!dx) return;
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + 60);
+  // (Sideways only: read as a pan.)
+  await page.mouse.wheel(dx, 0);
+  await expect.poll(under).toBe(0);
+}
