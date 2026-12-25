@@ -641,6 +641,42 @@ test("move, resize, copy, group, minimap, the simple face, delete, reload unchan
   await shot("light-faces");
 });
 
+test("a press that moves nothing keeps the composer; a drag puts it out of sight", async () => {
+  await reset({ cards: [gen("a", "imagegen", 0, 0, { prompt: "海边" })] });
+  await pick("a");
+  await expect(composer()).toBeVisible();
+  const held = async () => {
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    await expect(composer()).not.toHaveClass(/is-out-of-sight/);
+    await expect(composer()).toBeVisible();
+  };
+  const box = (await card("a").boundingBox())!;
+  const title = { x: box.x + 60, y: box.y + 12 };
+  for (const at of [
+    title,
+    await middle(card("a").locator("[data-handle=se]")),
+  ]) {
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await held();
+    await page.mouse.move(at.x + 1, at.y + 1);
+    await held();
+    await page.mouse.up();
+    await held();
+  }
+  await page.mouse.move(title.x, title.y);
+  await page.mouse.down();
+  await page.mouse.move(title.x + 30, title.y + 30, { steps: 5 });
+  await expect(composer()).toHaveClass(/is-out-of-sight/);
+  await page.mouse.up();
+  await expect(composer()).not.toHaveClass(/is-out-of-sight/);
+});
+
 test("send: asked first, the request id saved before the call, results on the card", async () => {
   await reset({
     cards: [

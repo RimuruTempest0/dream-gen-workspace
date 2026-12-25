@@ -226,6 +226,40 @@ test("single image selection bar shows generate, copy, delete and opens Generate
   ).toHaveAttribute("data-pointer-mode", "hand");
 });
 
+test("a press that moves nothing keeps the bar, on the card and on its handle", async () => {
+  const card = page.locator('[data-card="img-1"]');
+  const bar = page.locator(".canvas-selection-bar");
+  await card.click();
+  await expect(bar).toBeVisible();
+  // The same element all through: not taken away and drawn again.
+  await bar.evaluate((el: HTMLElement) => (el.dataset.kept = "yes"));
+  const held = async () => {
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+    await expect(bar).toHaveAttribute("data-kept", "yes");
+    await expect(bar).toBeVisible();
+  };
+  for (const part of [card, card.locator("[data-handle=se]")]) {
+    // (A second press on a face this soon would zoom to the card.)
+    await page.waitForTimeout(500);
+    const at = (await part.boundingBox())!;
+    const x = at.x + at.width / 2;
+    const y = at.y + at.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await held();
+    // Short of a drag, it is still a press.
+    await page.mouse.move(x + 1, y + 1);
+    await held();
+    await page.mouse.up();
+    await held();
+  }
+});
+
 test("1 image + 1 script shows link toggle in floating selection bar and not in bottom toolbar", async () => {
   await page.locator('[data-card="img-1"]').click();
   await page

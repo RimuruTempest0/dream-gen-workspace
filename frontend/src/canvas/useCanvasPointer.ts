@@ -171,6 +171,10 @@ export function useCanvasPointer({
   const [gesturing, setGesturing] = useState<
     "" | "pan" | "drag" | "resize" | "box" | "link"
   >("");
+  // What floats beside the selection steps out of the way for this, not for
+  // `gesturing`: a press is not a drag. True once a pan, drag or resize has
+  // really moved, at once for a link or a box selection, until the gesture ends.
+  const [dragging, setDragging] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
   const hintRef = useRef<LinkHint | null>(null);
@@ -274,6 +278,7 @@ export function useCanvasPointer({
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       setGesturing("link");
+      setDragging(true);
       return;
     }
     if (target.closest("button, a, input, textarea, [data-nodrag]")) return;
@@ -422,6 +427,7 @@ export function useCanvasPointer({
     gesture.current = g;
     el.setPointerCapture(e.pointerId);
     setGesturing(g.kind);
+    if (g.kind === "box") setDragging(true);
   }
 
   // An image dragged alone over a script or shot says what letting go with Alt
@@ -466,6 +472,7 @@ export function useCanvasPointer({
     const slow = Math.hypot(p.x - g.sx, p.y - g.sy) < DRAG_SLOP;
     if (g.kind === "pan") {
       if (!g.moved && slow) return;
+      if (!g.moved) setDragging(true);
       g.moved = true;
       // The point that was grabbed stays under the pointer.
       view.current = { x: p.x - g.wx * k, y: p.y - g.wy * k, k };
@@ -473,6 +480,7 @@ export function useCanvasPointer({
       showView();
     } else if (g.kind === "drag") {
       if (!g.moved && slow) return;
+      if (!g.moved) setDragging(true);
       g.moved = true;
       const w = world(p);
       // The whole group's offset is rounded once, so the cards keep their
@@ -496,6 +504,7 @@ export function useCanvasPointer({
       connect.current?.move(world(p), !!stage.current!.contains(at));
     } else if (g.kind === "resize") {
       if (!g.began && slow) return;
+      if (!g.began) setDragging(true);
       g.began = true;
       const w = world(p);
       const targetPt = { x: w.x + g.grab.x, y: w.y + g.grab.y };
@@ -549,6 +558,7 @@ export function useCanvasPointer({
     if (g?.kind !== "link") return false;
     gesture.current = null;
     setGesturing("");
+    setDragging(false);
     if (stage.current?.hasPointerCapture(g.pointer))
       stage.current.releasePointerCapture(g.pointer);
     connect.current?.cancel();
@@ -579,6 +589,7 @@ export function useCanvasPointer({
     if (!g) return;
     gesture.current = null;
     setGesturing("");
+    setDragging(false);
     if (hintRef.current) {
       hintRef.current = null;
       setLinkHint(null);
@@ -732,6 +743,7 @@ export function useCanvasPointer({
 
   return {
     gesturing,
+    dragging,
     isGesturing,
     linkHint,
     onPointerDown,

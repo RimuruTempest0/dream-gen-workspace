@@ -3200,6 +3200,7 @@ function Editor({
   // ---- pointer (frontend/src/canvas/useCanvasPointer.ts) ----
   const {
     gesturing,
+    dragging,
     isGesturing,
     linkHint,
     onPointerDown,
@@ -4172,10 +4173,7 @@ function Editor({
               view={shown}
               stage={free}
               hidden={
-                gesturing !== "" ||
-                viewportMoving ||
-                editing !== null ||
-                menu.open
+                dragging || viewportMoving || editing !== null || menu.open
               }
               states={genCards.states}
               focusWanted={composerFocus === composerCard.id}
@@ -4199,7 +4197,7 @@ function Editor({
             view={shown}
             stageSize={free}
             hidden={
-              gesturing !== "" ||
+              dragging ||
               viewportMoving ||
               editing !== null ||
               settings !== null ||
