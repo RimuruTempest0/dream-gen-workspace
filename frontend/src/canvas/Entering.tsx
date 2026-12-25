@@ -20,7 +20,11 @@ import {
  */
 const NEW_FOR = 1000;
 
-/** When each card that came while the canvas was open did so. */
+/**
+ * When each card that came while the canvas was open did so. Put -Infinity
+ * under an id before its card is added and it does not fade (a picture that was
+ * made, which arrives in its own way).
+ */
 export type CardArrivals = Map<string, number>;
 
 /**
@@ -37,7 +41,7 @@ export function useCardArrivals(
     for (const { id } of cards)
       if (!known.current.has(id)) {
         known.current.add(id);
-        born.set(id, performance.now());
+        if (!born.has(id)) born.set(id, performance.now());
       }
   return born;
 }

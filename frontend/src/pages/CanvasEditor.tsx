@@ -632,6 +632,8 @@ function Editor({
     startHistory({ cards: initial.cards, links: initial.links }),
   );
   const [doc, setDoc] = useState<Doc>(hist.current.present);
+  // The cards that come while the canvas is open fade in (CanvasCardView).
+  const born = useCardArrivals(doc.cards);
   const [steps, setSteps] = useState({ undo: false, redo: false });
   const view = useRef<View>({ ...initial.viewport });
   const [shown, setShown] = useState<View>(view.current);
@@ -1658,6 +1660,8 @@ function Editor({
         );
         if (r.generations !== gens) setGenerations(r.generations);
         if (r.made.length) {
+          // A picture that was made has its own arrival: no card fade on top.
+          for (const c of r.made) born.set(c.id, -Infinity);
           apply(mapAll(hist.current, (d) => addMade(d, r.made)));
           setAnnouncement(t("canvas.gen.arrived", { count: r.made.length }));
         }
@@ -3303,8 +3307,6 @@ function Editor({
   zoomedOut.current = outNow;
   const faces = outNow && tour === null;
   const cards = doc.cards;
-  // The cards that come while the canvas is open fade in (CanvasCardView).
-  const born = useCardArrivals(cards);
   const single = selected.size === 1;
   const inView: { c: CanvasCard; n: number }[] = [];
   // Only the cards near the view keep a remembered image size.
