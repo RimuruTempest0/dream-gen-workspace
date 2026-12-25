@@ -3982,7 +3982,16 @@ function Editor({
                 <MessagesSquare size={16} />
               )}
             </span>
-            {assistLabel}
+            {/* The narrow header has no room for both beside a failed save:
+                it shows what holds, and keeps the whole sentence as the name. */}
+            {assistStill && narrow ? (
+              <>
+                <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
+                {t(`assist.phase.${assistStill}`)}
+              </>
+            ) : (
+              assistLabel
+            )}
           </button>
           {assist.live && (
             <Tooltip title={narrow ? t("assist.mode.end") : ""}>

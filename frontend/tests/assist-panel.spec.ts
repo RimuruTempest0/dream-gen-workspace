@@ -1583,7 +1583,13 @@ test("a failed save keeps 立即重试 whole beside the switch, in one row", asy
             { message: what },
           )
           .toEqual({ inTheStatus: true, whole: true, said: true });
-        if (width === 800 && (lang === "en" || lang === "ko")) {
+        // The narrow header shows what holds and keeps the sentence as the name.
+        const sentence = (await toggle().textContent())!;
+        await expect(toggle()).toHaveAccessibleName(sentence);
+        expect(await toggle().locator(".sr-only").count(), what).toBe(
+          width < 1100 ? 1 : 0,
+        );
+        if (width === 800 && ["en", "vi", "ko"].includes(lang)) {
           await page.mouse.move(400, 70);
           await motionSettled(page);
           await shot(`header-${lang}-800-failed`);
