@@ -80,9 +80,8 @@
   gap: 8px;
 }
 .canvas-assist-mode [data-assist-toggle] {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-grid;
+  place-items: center;
   box-sizing: border-box;
   height: 32px;
   padding: 0 14px 0 12px;
@@ -99,6 +98,24 @@
     border-color var(--motion-instant) var(--ease-out),
     color var(--motion-instant) var(--ease-out),
     opacity var(--motion-instant) var(--ease-out);
+}
+/* Never narrower than it is off (the unseen words): on, it covers all of the
+   place it was pressed at, in every language, and 结束协作 stands clear. */
+.canvas-assist-face,
+.canvas-assist-mode [data-assist-toggle]::after {
+  grid-area: 1 / 1;
+}
+.canvas-assist-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.canvas-assist-mode [data-assist-toggle]::after {
+  content: attr(data-off);
+  height: 0;
+  /* The icon and the gap before them. */
+  padding-left: 22px;
+  visibility: hidden;
 }
 /* The panel it shows is out. */
 .canvas-assist-mode [data-assist-toggle][aria-expanded="true"] {
@@ -148,7 +165,7 @@
   border-radius: 1px;
   background: var(--warning);
 }
-/* 结束协作, beside it: quieter than the switch. */
+/* 结束协作, before it: quieter than the switch. */
 .canvas-assist-end {
   display: inline-flex;
   align-items: center;
@@ -581,16 +598,16 @@
   animation: fade-in var(--motion-instant) var(--ease-out);
 }
 /* The model has the words and has not answered: the dot is still (only the
-   stage's frame breathes). As tall as the reply's first line, which takes its
-   place. */
+   stage's frame breathes). No taller than an action's row or a reply's first
+   line, so that nothing above moves back when either takes its place. */
 .assist-thinking {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 24.5px;
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+  line-height: 1.5;
   animation: fade-in var(--motion-base) var(--ease-out);
 }
 .assist-thinking i {
@@ -875,6 +892,14 @@
   .assist-icon:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--soft);
     color: var(--text);
+  }
+  /* One that is on stands on the hover's ground already: a step further.
+     (:where, so that the press below still wins.) */
+  .assist-icon:where([aria-pressed="true"], [aria-expanded="true"]):hover:not(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
+    background: color-mix(in srgb, var(--soft), var(--text) 6%);
   }
   .assist-pause:hover,
   .assist-chip:hover,

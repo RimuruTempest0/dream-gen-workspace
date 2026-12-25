@@ -248,9 +248,11 @@ function Panel({
   const streaming = state.items.some(
     (i) => i.kind === "assistant" && i.streaming,
   );
-  // Sent and not yet answered: said where the answer will come.
+  // Sent and not yet answered: said where the answer will come. Only until that
+  // first answer: a row that came and went at each later step of a turn would
+  // move the list every time (the head's state and the frame say it then).
   const thinking =
-    state.phase === "thinking" && !streaming && state.items.length > 0;
+    state.phase === "thinking" && state.items.at(-1)?.kind === "user";
   const pauseWords = t(paused ? "assist.resume" : "assist.pause");
 
   const body = () => {

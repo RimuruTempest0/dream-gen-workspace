@@ -172,6 +172,19 @@ export function createPointer(root: HTMLElement): AssistPointer {
     breath = null;
   }
 
+  /** Paused: the line comes to its full strength and stays, so that the dim
+   * frame is as plain whenever in the cycle the pause came. */
+  function holdBreath(held: Animation) {
+    if (held.playState !== "running") return;
+    const from = getComputedStyle(glow).opacity;
+    held.pause();
+    held.currentTime = 0;
+    glow.animate([{ opacity: from }, { opacity: 1 }], {
+      duration: ms(motion.layout),
+      easing: motion.ease,
+    });
+  }
+
   /** The frame breathes while collaboration is on: quicker while it works (by
    * the playback rate, which keeps the place in the cycle), still while paused,
    * not at all with reduced motion. */
@@ -192,7 +205,7 @@ export function createPointer(root: HTMLElement): AssistPointer {
       ],
       { duration: ms(motion.breath), iterations: Infinity },
     );
-    if (layer.dataset.phase === "paused") return breath.pause();
+    if (layer.dataset.phase === "paused") return holdBreath(breath);
     breath.updatePlaybackRate(working ? BREATH_WORKING : 1);
     breath.play();
   }
@@ -400,6 +413,17 @@ export function createPointer(root: HTMLElement): AssistPointer {
       // Paused or stopped. (Not while it waits: it may be on its way to the
       // confirmation the person is to answer.)
       if (phase === "paused" || phase === "ready") halt();
+      // The person began to speak, which stops the turn: a glide under way, and
+      // the words about what will not happen, stop too. (A pointer already on
+      // its way out goes on out.)
+      if (
+        phase === "listening" &&
+        glide &&
+        !pointer.classList.contains("is-leaving")
+      ) {
+        words("");
+        halt();
+      }
       if (working) {
         awake();
         appear();

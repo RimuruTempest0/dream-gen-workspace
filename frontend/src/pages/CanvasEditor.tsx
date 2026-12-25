@@ -3967,32 +3967,9 @@ function Editor({
             press, or a confirmation on its way would open afterwards), and the
             assistant does not see the buttons. */}
         <div className="canvas-assist-mode" data-assist-ui>
-          <button
-            ref={assistToggle}
-            type="button"
-            className={assist.live ? "is-live" : undefined}
-            data-assist-toggle
-            aria-expanded={assist.open}
-            onClick={assist.toggle}
-          >
-            <span className="canvas-assist-icon" aria-hidden="true">
-              {assist.live ? (
-                <i className="canvas-assist-live" data-held={assistStill} />
-              ) : (
-                <MessagesSquare size={16} />
-              )}
-            </span>
-            {/* The narrow header has no room for both beside a failed save:
-                it shows what holds, and keeps the whole sentence as the name. */}
-            {assistStill && narrow ? (
-              <>
-                <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
-                {t(`assist.phase.${assistStill}`)}
-              </>
-            ) : (
-              assistLabel
-            )}
-          </button>
+          {/* Before the switch, so that the switch keeps the right end on and
+              off: a second press where it was pressed never ends or restarts
+              collaboration. */}
           {assist.live && (
             <Tooltip title={narrow ? t("assist.mode.end") : ""}>
               <button
@@ -4009,6 +3986,36 @@ function Editor({
               </button>
             </Tooltip>
           )}
+          <button
+            ref={assistToggle}
+            type="button"
+            className={assist.live ? "is-live" : undefined}
+            data-assist-toggle
+            data-off={t("assist.mode.start")}
+            aria-expanded={assist.open}
+            onClick={assist.toggle}
+          >
+            <span className="canvas-assist-face">
+              <span className="canvas-assist-icon" aria-hidden="true">
+                {assist.live ? (
+                  <i className="canvas-assist-live" data-held={assistStill} />
+                ) : (
+                  <MessagesSquare size={16} />
+                )}
+              </span>
+              {/* The narrow header has no room for both beside a failed save:
+                  it shows what holds, and keeps the whole sentence as the
+                  name. */}
+              {assistStill && narrow ? (
+                <span>
+                  <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
+                  {t(`assist.phase.${assistStill}`)}
+                </span>
+              ) : (
+                assistLabel
+              )}
+            </span>
+          </button>
         </div>
       </header>
       {pollError && (
