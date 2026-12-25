@@ -1905,6 +1905,8 @@ async function headerHolds(what: string) {
 }
 
 test("the switch stands at the header's right end, in one row in five languages", async () => {
+  // Five languages at three widths, the canvas opened twice for each.
+  test.setTimeout(150000);
   await consent();
   const name = (await go<{ name: string }>("GetCanvas", canvasID)).name;
   const rename = (to: string) => go("RenameCanvas", canvasID, to);
