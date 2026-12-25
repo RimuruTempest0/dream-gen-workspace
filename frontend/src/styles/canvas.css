@@ -4083,6 +4083,16 @@ button.canvas-ref.is-add:focus-visible {
   border-color: transparent;
   background: transparent;
 }
+/* With no box, the chevron is what says the value opens: antd's faint one is
+   under 3:1 on the panel. */
+.canvas-composer .canvas-composer-foot .ant-select-arrow {
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .canvas-composer .canvas-composer-foot .ant-select:hover .ant-select-arrow {
+    color: var(--text);
+  }
+}
 /* (The extra class outweighs antd's own hover border.) */
 .canvas-composer
   .canvas-composer-foot
