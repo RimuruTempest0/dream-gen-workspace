@@ -354,6 +354,30 @@ test("a dragged card puts the bar out of sight, and it comes back where the card
   await page.keyboard.press("Escape");
 });
 
+test("while a box is drawn the bar is not in the page, and it comes with what the box caught", async () => {
+  const bar = page.locator(".canvas-selection-bar");
+  await page.waitForTimeout(500);
+  await page.locator('[data-card="img-1"]').click();
+  await expect(bar).toBeVisible();
+  const at = (await page.locator('[data-card="img-2"]').boundingBox())!;
+  // From the empty stage above the second picture down into it, adding to
+  // the selection: more is selected at every card the box meets.
+  await page.keyboard.down("Shift");
+  await page.mouse.move(at.x + at.width / 2, at.y - 40);
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 20, at.y + at.height / 2, {
+    steps: 4,
+  });
+  await expect(page.locator(".canvas-box")).toBeVisible();
+  await expect(page.locator(".canvas-card.is-selected")).toHaveCount(2);
+  await expect(bar).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect(bar).toHaveCSS("opacity", "1");
+  await expect(bar.getByRole("button", { name: "打组" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
 test("1 image + 1 script shows link toggle in floating selection bar and not in bottom toolbar", async () => {
   await page.locator('[data-card="img-1"]').click();
   await page

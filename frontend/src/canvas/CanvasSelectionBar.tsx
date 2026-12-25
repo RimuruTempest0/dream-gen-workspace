@@ -67,7 +67,7 @@ export function SelectionBar({
   stageSize: Size;
   /** Not in the page: a window, a menu, an edit or a moving view has the floor. */
   hidden: boolean;
-  /** A card is being dragged or resized, or a box drawn: out of sight until let go. */
+  /** A card is being dragged or resized: out of sight until let go. */
   held: boolean;
   onAction: (id: SelectionBarActionId) => void;
 }) {

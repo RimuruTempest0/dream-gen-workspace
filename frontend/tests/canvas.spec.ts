@@ -790,6 +790,49 @@ test("another wheel step during a glide pushes the target on and goes on from wh
   await page.getByRole("button", { name: "回到 100%" }).click();
 });
 
+// The cards' rings and handles are sized by --k: a wheel step must not restyle
+// them, nor render the editor, or zooming costs a frame's work at every notch.
+test("a run of wheel steps writes the zoom variable at the pace the view is committed, not at every step", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor();
+  await page.getByRole("button", { name: "回到 100%" }).click();
+  await expect.poll(async () => (await view()).k).toBe(1);
+  await saved();
+  const run = await page.evaluate(async () => {
+    const stage = document.querySelector(".canvas-stage")!;
+    const layer = document.querySelector<HTMLElement>(".canvas-layer")!;
+    const r = stage.getBoundingClientRect();
+    let last = layer.style.getPropertyValue("--k");
+    let writes = 0;
+    const watch = new MutationObserver(() => {
+      const k = layer.style.getPropertyValue("--k");
+      if (k !== last) writes++;
+      last = k;
+    });
+    watch.observe(layer, { attributes: true, attributeFilter: ["style"] });
+    const t0 = performance.now();
+    // One step a frame, six in and six out, so no limit is reached.
+    for (let i = 0; i < 36; i++) {
+      stage.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: Math.floor(i / 6) % 2 ? 100 : -100,
+          clientX: r.x + r.width / 2,
+          clientY: r.y + r.height / 2,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+    watch.disconnect();
+    return { writes, ms: performance.now() - t0 };
+  });
+  // It glided all along: the view was committed on the way.
+  expect(run.writes).toBeGreaterThan(0);
+  expect(run.writes).toBeLessThan(run.ms / 60 + 3);
+  await page.getByRole("button", { name: "回到 100%" }).click();
+});
+
 test("buttons, the percentage and the keys glide too, around the middle of the viewport", async () => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openEditor();

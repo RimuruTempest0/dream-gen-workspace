@@ -155,7 +155,13 @@ import {
   useCanvasSaver,
   type SaveState,
 } from "../canvas/useCanvasSaver";
-import { VIEW_MS, paintView, useZoomGlide } from "../canvas/useZoomGlide";
+import {
+  VIEW_MS,
+  paintView,
+  useAimedZoom,
+  useZoomGlide,
+  type ZoomAim,
+} from "../canvas/useZoomGlide";
 import { Minimap } from "../canvas/CanvasMinimap";
 import { CanvasOffscreen } from "../canvas/CanvasOffscreen";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
@@ -503,11 +509,42 @@ function SelectionAnnouncement({
   );
 }
 
+const percentOf = (k: number) => Math.round(k * 100);
+const atZoomFloor = (k: number) => k <= MIN_ZOOM;
+const atZoomCeiling = (k: number) => k >= MAX_ZOOM;
+
+/** The percentage, the one thing of the zoom controls a wheel step renders. */
+function ZoomLevel({
+  aim,
+  shownZoom,
+  onReset,
+}: {
+  aim: ZoomAim;
+  shownZoom: number;
+  onReset: () => void;
+}) {
+  const { t } = useI18n();
+  const percent = useAimedZoom(aim, shownZoom, percentOf);
+  const label = t("canvas.zoom.resetAt", { percent: `${percent}%` });
+  return (
+    <Tooltip title={label} {...CANVAS_TIP}>
+      <Button
+        type="text"
+        className="canvas-zoom-level"
+        aria-label={label}
+        data-assist-skip
+        onClick={onReset}
+      >
+        {percent}%
+      </Button>
+    </Tooltip>
+  );
+}
+
 const ZoomControls = memo(function ZoomControls({
   wrapRef,
-  percent,
-  atMin,
-  atMax,
+  aim,
+  shownZoom,
   help,
   minimapCollapsed,
   onToggleMinimap,
@@ -517,10 +554,10 @@ const ZoomControls = memo(function ZoomControls({
   onReset,
 }: {
   wrapRef?: React.Ref<HTMLDivElement>;
-  percent: number;
-  /** The zoom cannot go further out, or in. */
-  atMin: boolean;
-  atMax: boolean;
+  /** Where a glide is heading; the number says it at once. */
+  aim: ZoomAim;
+  /** The zoom of the page's view, shown when nothing glides. */
+  shownZoom: number;
   help: ReactNode;
   minimapCollapsed: boolean;
   onToggleMinimap: () => void;
@@ -530,6 +567,9 @@ const ZoomControls = memo(function ZoomControls({
   onReset: () => void;
 }) {
   const { t } = useI18n();
+  // At its end the zoom cannot go further out, or in.
+  const atMin = useAimedZoom(aim, shownZoom, atZoomFloor);
+  const atMax = useAimedZoom(aim, shownZoom, atZoomCeiling);
   const minimapLabel = t(
     minimapCollapsed ? "canvas.minimap.show" : "canvas.minimap.hide",
   );
@@ -551,20 +591,7 @@ const ZoomControls = memo(function ZoomControls({
           onClick={onOut}
         />
       </Tooltip>
-      <Tooltip
-        title={t("canvas.zoom.resetAt", { percent: `${percent}%` })}
-        {...CANVAS_TIP}
-      >
-        <Button
-          type="text"
-          className="canvas-zoom-level"
-          aria-label={t("canvas.zoom.resetAt", { percent: `${percent}%` })}
-          data-assist-skip
-          onClick={onReset}
-        >
-          {percent}%
-        </Button>
-      </Tooltip>
+      <ZoomLevel aim={aim} shownZoom={shownZoom} onReset={onReset} />
       <Tooltip title={t("canvas.zoom.in")} {...CANVAS_TIP}>
         <Button
           type="text"
@@ -915,20 +942,18 @@ function Editor({
   // A pinch, a slide, a drag and every other move go through moveView, which
   // stops the glide where it is. A glide frame only moves the layer; the view
   // state and the saved view follow, and the image sizes after the zoom rests.
-  // The zoom a glide is heading for: the percentage says it at once.
-  const [aim, setAim] = useState<number | null>(null);
-  const { glideTo, moveView, stopGlide, glideBase, isGliding } = useZoomGlide({
-    view,
-    layer,
-    stage,
-    putView,
-    moved: useCallback(() => {
-      armSettle();
-      saver.markDirty();
-    }, [armSettle, saver.markDirty]),
-    commit: useCallback(() => setShown(view.current), []),
-    aimed: setAim,
-  });
+  const { glideTo, moveView, stopGlide, glideBase, isGliding, aim } =
+    useZoomGlide({
+      view,
+      layer,
+      stage,
+      putView,
+      moved: useCallback(() => {
+        armSettle();
+        saver.markDirty();
+      }, [armSettle, saver.markDirty]),
+      commit: useCallback(() => setShown(view.current), []),
+    });
   useQuietStageFocus(stage);
 
   useLayoutEffect(() => {
@@ -3718,8 +3743,6 @@ function Editor({
     transform: viewTransform(viewNow),
     "--k": viewNow.k,
   } as CSSProperties;
-  const zoom = aim ?? shown.k;
-  const percent = Math.round(zoom * 100);
   // The one selected card that generates has its composer.
   const composerCard =
     selected.size === 1 &&
@@ -4220,11 +4243,15 @@ function Editor({
             links={doc.links}
             view={shown}
             stageSize={free}
-            // A card dragged or resized, or a box drawn, only puts it out of
-            // sight; a pan takes it away, as a moving view does.
-            held={dragging && gesturing !== "pan" && gesturing !== "link"}
+            // A card dragged or resized only puts it out of sight. A pan takes
+            // it away, as a moving view does, and so does a box: each card the
+            // box meets would build an unseen bar anew.
+            held={dragging && (gesturing === "drag" || gesturing === "resize")}
             hidden={
-              (dragging && (gesturing === "pan" || gesturing === "link")) ||
+              (dragging &&
+                (gesturing === "pan" ||
+                  gesturing === "link" ||
+                  gesturing === "box")) ||
               viewportMoving ||
               editing !== null ||
               settings !== null ||
@@ -4260,9 +4287,8 @@ function Editor({
           />
           <ZoomControls
             wrapRef={zoomRef}
-            percent={percent}
-            atMin={zoom <= MIN_ZOOM}
-            atMax={zoom >= MAX_ZOOM}
+            aim={aim}
+            shownZoom={shown.k}
             help={help}
             minimapCollapsed={minimapCollapsed}
             onToggleMinimap={toggleMinimap}
