@@ -460,9 +460,29 @@ test("the composer sits under its card, above it or along the bottom, inside the
     x: 190,
     y: 134,
   });
-  // Neither: along the bottom, clear of the toolbar, over the card.
+  // Neither: beside the card, level with its top, clear of its handle.
   expect(composerSpot({ x: 0, y: 100, w: 100, h: 650 }, stage, box)).toEqual({
-    x: 12,
+    x: 124,
+    y: 100,
+  });
+  // Less room there than it is wide: narrowed, but never under 380.
+  expect(composerSpot({ x: 452, y: 100, w: 100, h: 650 }, stage, box)).toEqual({
+    x: 576,
+    y: 100,
+    w: 412,
+  });
+  // No room on the right: on the left, against the card.
+  expect(composerSpot({ x: 600, y: 100, w: 320, h: 650 }, stage, box)).toEqual({
+    x: 56,
+    y: 100,
+  });
+  // A card above the window: the composer beside it stays on the stage.
+  expect(composerSpot({ x: 0, y: -300, w: 100, h: 1000 }, stage, box).y).toBe(
+    12,
+  );
+  // No room at either side: along the bottom, clear of the toolbar, over it.
+  expect(composerSpot({ x: 340, y: 100, w: 320, h: 650 }, stage, box)).toEqual({
+    x: 240,
     y: 800 - COMPOSER_BOTTOM - 200,
   });
   expect(composerSpot({ x: 980, y: 100, w: 300, h: 200 }, stage, box).x).toBe(
