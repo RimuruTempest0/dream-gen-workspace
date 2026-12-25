@@ -802,10 +802,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const its = label(found.c);
     if (!found.c.fillable) return fail("this control is not a text field", its);
     pointer()?.act("type");
-    const result = await until(page.typeInto(control, text), op.signal);
-    if (result === ABORTED)
-      return stopped(op, "while the field was being filled; look again", its)!;
-    return result.ok ? done(OK, its) : fail(result.reason, its);
+    return pressed(op, page.typeInto(control, text, op.signal), its);
   }
 
   async function pressKey(
@@ -884,6 +881,9 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (context.signal.aborted) return fail("stopped: nothing was changed");
     const stop = new AbortController();
     const abort = () => stop.abort();
+    // Kept after the call: the page holds this signal for a confirmation that
+    // may still be on its way, and a later 停止 has to reach it. (The turn's
+    // signal goes with the turn.)
     context.signal.addEventListener("abort", abort, { once: true });
     const op: Op = {
       signal: stop.signal,
@@ -918,7 +918,6 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       );
     } finally {
       off();
-      context.signal.removeEventListener("abort", abort);
     }
   }
 

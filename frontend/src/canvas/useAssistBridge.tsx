@@ -148,12 +148,16 @@ const TYPING_MS = 4000;
 const PAUSE_MS = 20_000;
 /** How long a press may take to open its confirmation. */
 const PRESS_MS = 8000;
-/** A press whose confirmation has not come after this long has none. */
+/** However long the program goes on answering, a press's confirmation is not
+ * waited for past this. */
 const FLOW_MS = 60_000;
 /** Time enough for a press to have taken the focus or the selection. */
 const TAKEN_MS = 40;
 /** How long a dialog that just opened may still give its button the focus. */
 const ARM_MS = 1500;
+/** A button or a choice of a list or menu. */
+const CHOICES =
+  "button, [role='button'], [role='menuitem'], [role='option'], .ant-select, .ant-select-item-option";
 /** What the program answers that says nothing about a press. */
 const UNRELATED = /Assist(Step|Speak|Transcribe)|States-/;
 /** The words the program may still be answering are quiet this long. */
@@ -175,7 +179,7 @@ const calling = () =>
   Object.keys(
     (window as unknown as { wails?: { callbacks?: object } }).wails
       ?.callbacks ?? {},
-  ).filter((id) => !UNRELATED.test(id)).length;
+  ).filter((id) => !UNRELATED.test(id));
 
 /** The app confirmations open now. */
 const confirmations = () =>
@@ -236,6 +240,11 @@ function makePage(deps: () => AssistBridgeDeps) {
     /** It was held back because the person was typing. */
     typed: boolean;
   } | null = null;
+  /** The person's own act that the program is still answering: the next
+   * confirmation may be theirs. */
+  let theirFlow: object | null = null;
+  /** The confirmations asked while there was one: a count to compare. */
+  let theirAsks = 0;
   /** The undo step of the text being written now (assist/typing.ts). */
   let writing = { key: "", value: "", older: new WeakSet<Doc>() };
   /** What the person chose in a confirmation. */
@@ -279,6 +288,40 @@ function makePage(deps: () => AssistBridgeDeps) {
     logged({ act: said, ...(title ? { title } : {}) });
   };
 
+  /** The person did something that may ask a question: a button, a key, a
+   * field they leave. It is theirs while the calls it started, and those that
+   * start as one of these is answered, are not answered; other calls under way
+   * (a cost being worked out somewhere else) are none of it. */
+  const theyAct = () => {
+    const mine = (theirFlow = {});
+    const asked = new Set(confirmations());
+    const end = Date.now() + FLOW_MS;
+    const chain = new Set<string>();
+    let known = new Set(calling());
+    let looks = 0;
+    let quiet = 0;
+    const look = () => {
+      if (theirFlow !== mine) return;
+      const now = new Set(calling());
+      const answered = [...chain].filter((id) => !now.has(id));
+      // (The first two looks: what the act itself started.)
+      if (looks++ < 2 || answered.length)
+        for (const id of now) if (!known.has(id)) chain.add(id);
+      for (const id of answered) chain.delete(id);
+      known = now;
+      quiet = chain.size || leaving() ? 0 : quiet + 1;
+      if (
+        quiet >= QUIET_TICKS ||
+        Date.now() > end ||
+        confirmations().some((w) => !asked.has(w))
+      )
+        theirFlow = null;
+      else window.setTimeout(look, 50);
+    };
+    // After the act's own handlers have run.
+    window.setTimeout(look, 0);
+  };
+
   const purge = () => {
     for (const s of ours) if (!surfaceOpen(s)) ours.delete(s);
   };
@@ -299,12 +342,7 @@ function makePage(deps: () => AssistBridgeDeps) {
     const press = (target: Element) => {
       // A button or a choice of their own: what it asks is theirs. (A click on
       // the canvas or in a field is not: the assistant's press stays held.)
-      if (
-        target.closest(
-          "button, [role='button'], [role='menuitem'], [role='option'], .ant-select",
-        )
-      )
-        flight = null;
+      if (target.closest(CHOICES)) flight = null;
       const cardID = cardOfElement(target);
       const controlID = controls.idOf(target);
       tell({
@@ -372,10 +410,26 @@ function makePage(deps: () => AssistBridgeDeps) {
       }
       if (inUI(e.target)) return;
       touch();
+      // Enter does things (in a text of several lines it is only a character);
+      // Space presses a choice of a list or menu, elsewhere it pans.
+      if (
+        !e.isComposing &&
+        !e.repeat &&
+        e.target instanceof Element &&
+        (e.key === "Enter"
+          ? !(e.target instanceof HTMLTextAreaElement)
+          : e.key === " " && !!e.target.closest(CHOICES))
+      )
+        theyAct();
+    };
+    // Leaving a field takes what was typed there (镜头数, for one).
+    const left = (e: FocusEvent) => {
+      if (e.isTrusted && !inUI(e.target) && e.target === theirField) theyAct();
     };
     const click = (e: MouseEvent) => {
       if (!e.isTrusted || inUI(e.target) || !(e.target instanceof Element))
         return;
+      if (e.target.closest(CHOICES)) theyAct();
       const button = e.target.closest(".ant-modal-confirm-btns button");
       const wrap = button?.closest(".ant-modal-wrap");
       if (button && wrap)
@@ -397,6 +451,7 @@ function makePage(deps: () => AssistBridgeDeps) {
       ["input", input],
       ["compositionstart", composition],
       ["compositionend", composition],
+      ["focusout", left],
       ["click", click],
       ["wheel", other],
       ["paste", other],
@@ -458,6 +513,11 @@ function makePage(deps: () => AssistBridgeDeps) {
 
   /** Asked by the canvas before each of its confirmations. */
   function holds() {
+    // Never one that may be the person's own.
+    if (theirFlow) {
+      theirAsks++;
+      return false;
+    }
     const mine = flight;
     // The first confirmation is the end of a press's flow.
     flight = null;
@@ -712,14 +772,17 @@ function makePage(deps: () => AssistBridgeDeps) {
 
   // ---- windows and controls ----------------------------------------------------
 
+  /** The program still has something to say about what was last done. */
+  const answering = () => calling().length > 0 || leaving();
+
   /** Until the confirmation opens, or the program has been quiet for a while. */
-  async function settled(opened: () => boolean) {
+  async function settled(opened: () => boolean, limit = PRESS_MS) {
     const started = Date.now();
     let quiet = 0;
-    while (Date.now() - started < PRESS_MS) {
+    while (Date.now() - started < limit) {
       await wait(50);
       if (opened()) return;
-      quiet = calling() || leaving() ? 0 : quiet + 1;
+      quiet = answering() ? 0 : quiet + 1;
       if (quiet >= QUIET_TICKS) return;
     }
   }
@@ -779,10 +842,14 @@ function makePage(deps: () => AssistBridgeDeps) {
     const at = inputs;
     const mine = (flight = { signal, at: Date.now(), typed: false });
     // The confirmation the press opens, caught as it appears: the person may
-    // answer it before the next look.
+    // answer it before the next look. (Not one the person asked for meanwhile.)
+    const asks = theirAsks;
     let asked: HTMLElement | undefined;
     const opened = () =>
-      (asked ??= confirmations().find((w) => !before.has(w)));
+      (asked ??=
+        theirAsks === asks
+          ? confirmations().find((w) => !before.has(w))
+          : undefined);
     const watch = new MutationObserver(() => void opened());
     watch.observe(document.body, {
       childList: true,
@@ -808,6 +875,14 @@ function makePage(deps: () => AssistBridgeDeps) {
     claim();
     const wrap = opened();
     watch.disconnect();
+    // A press leaves nothing behind: only while the program is still answering
+    // it may its confirmation come.
+    const drop = () => {
+      if (flight === mine) flight = null;
+    };
+    if (flight === mine && answering())
+      void settled(() => flight !== mine, FLOW_MS).then(drop);
+    else drop();
     if (wrap) return { ok: true, decision: decisionOf(wrap) };
     return mine.typed ? no(t("assistWorld.why.typing")) : { ok: true };
   }
@@ -822,6 +897,10 @@ function makePage(deps: () => AssistBridgeDeps) {
   function usable(id: string): HTMLElement | { ok: false; reason: string } {
     const el = controls.element(id);
     if (!el) return no(t("assistWorld.why.gone"));
+    // (It may have opened while the act waited for the person to pause.)
+    const root = deps().root.current;
+    if (root && dialogInfo(root)?.personOnly)
+      return no(t("assistWorld.why.person"));
     // Asked again at the moment of the act, not only when it was listed.
     if (isPersonControl(el) || isSecret(el))
       return no(t("assistWorld.why.person"));
@@ -873,30 +952,47 @@ function makePage(deps: () => AssistBridgeDeps) {
     }, signal);
   }
 
-  function typeInto(id: string, text: string): ActResult {
+  /** The field that may be filled now; else why not. */
+  function writable(
+    id: string,
+  ): HTMLInputElement | { ok: false; reason: string } {
     const el = usable(id);
     if (!(el instanceof HTMLElement)) return el;
     if (!isFillable(el)) return no(t("assistWorld.why.notField"));
-    // A field the person is in (not one a window merely focused as it opened),
-    // or any field while they type on the canvas.
-    if (theyTypeHere() || (el === document.activeElement && el === theirField))
+    // A field the person is in (not one a window merely focused as it opened).
+    if (el === document.activeElement && el === theirField)
       return no(t("assistWorld.why.typing"));
     // In their window only an empty box is filled.
     if (el.value && theirs(surfaceOf(el)))
       return no(t("assistWorld.why.theirs"));
+    return el;
+  }
+
+  /** The same way as a press: a field may take what was typed when the
+   * keyboard leaves it, and ask a question about it. */
+  async function typeInto(
+    id: string,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<PressResult> {
+    const first = writable(id);
+    if (!(first instanceof HTMLElement)) return first;
+    const why = await pause(signal);
+    if (why) return no(why);
+    const el = writable(id);
+    if (!(el instanceof HTMLElement)) return el;
     const value = el.maxLength > 0 ? text.slice(0, el.maxLength) : text;
     const proto =
       el instanceof HTMLTextAreaElement
         ? HTMLTextAreaElement.prototype
         : HTMLInputElement.prototype;
-    own(() => {
+    return pressed(() => {
       // React hears a value written through the element's own setter.
       Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
       el.dispatchEvent(new Event("input", { bubbles: true }));
       // Some fields take what was typed when the keyboard leaves them.
       el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
-    return ok;
+    }, signal);
   }
 
   /** What the key would do now, or why it is not pressed. */

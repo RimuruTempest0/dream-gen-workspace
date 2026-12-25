@@ -696,6 +696,48 @@ test("presses that change the view or a window do not count as nothing happening
   session.dispose();
 });
 
+test("type_text that opens a confirmation tells what the person chose", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    { id: "c1", role: "textbox", name: "Count", where: "card", fillable: true },
+  ];
+  const decision = deferred<"confirmed" | "declined">();
+  h.page.typeInto = () => ({ ok: true, decision: decision.promise });
+  const run = h.start("type_text", { control: "c1", text: "8" });
+  await settle();
+  expect(run.state.out).toBeUndefined();
+  decision.resolve("declined");
+  await run.promise;
+  expect(JSON.parse(run.state.out!.content)).toEqual({
+    ok: true,
+    person: "declined",
+  });
+});
+
+test("the signal a press keeps still follows the turn after the tool has returned", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    { id: "c1", role: "button", name: "Send", where: "composer" },
+    { id: "c2", role: "textbox", name: "Count", where: "card", fillable: true },
+  ];
+  const kept: AbortSignal[] = [];
+  h.page.pressControl = (_id, signal) => (kept.push(signal!), { ok: true });
+  h.page.typeInto = (_id, _text, signal) => (kept.push(signal!), { ok: true });
+  h.page.pressKey = (_key, signal) => (kept.push(signal!), { ok: true });
+  for (const [name, input] of [
+    ["press", { control: "c1" }],
+    ["type_text", { control: "c2", text: "8" }],
+    ["press_key", { key: "Enter" }],
+  ] as const) {
+    const run = h.start(name, input);
+    await run.promise;
+    expect(run.state.out!.ok, name).toBe(true);
+    // Its confirmation may still be on the way; 停止 comes later.
+    run.abort.abort();
+  }
+  expect(kept.map((s) => s.aborted)).toEqual([true, true, true]);
+});
+
 // ---- the view ---------------------------------------------------------------
 
 test("the view moves to a card out of sight only when the person has left the canvas alone", async () => {

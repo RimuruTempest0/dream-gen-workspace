@@ -50,6 +50,9 @@ export type CanvasToolbarProps = {
   arrangeBlocked?: ToolbarState["arrangeBlocked"];
   /** The AI 协作 panel is open. */
   assistOpen: boolean;
+  /** It is closed and the assistant waits for an answer in it: what its button
+   * then says ("" otherwise). */
+  assistWaiting: string;
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
@@ -136,6 +139,7 @@ export function CanvasToolbar({
   busy,
   arrangeBlocked,
   assistOpen,
+  assistWaiting,
   stageWidth,
   zoomWidth,
   onAction,
@@ -206,7 +210,8 @@ export function CanvasToolbar({
         />
       );
     const view = VIEWS[item.id];
-    const label = view.label(item);
+    const waiting = item.id === "assist" && !!assistWaiting;
+    const label = waiting ? assistWaiting : view.label(item);
     const Icon = view.icon(item);
     const reason = item.reason
       ? t(`canvas.arrange.blocked.${item.reason}`)
@@ -230,6 +235,7 @@ export function CanvasToolbar({
     if (item.danger) classes.push("is-danger");
     if (item.pressed) classes.push("is-pressed");
     if (item.busy) classes.push("is-busy");
+    if (waiting) classes.push("is-waiting");
     return (
       <Tooltip
         key={item.id}

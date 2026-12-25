@@ -966,6 +966,9 @@ func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]
 			call.readStreamUsage(frame)
 			return build.frame(frame)
 		})
+		if e != nil && build.foreign && !build.messages {
+			e = errAssistNotMessages
+		}
 	} else {
 		// A relay that ignores "stream" answers with one JSON message.
 		watchdog.Stop()
@@ -980,7 +983,11 @@ func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]
 	var said assistProviderError
 	switch {
 	case errors.As(e, &said):
-		return failed("error", s.msg("assist.err.providerRecord"), assistFailure{text: s.msg("assist.err.provider", "error", s.redact(said.message, key))})
+		return failed("error", s.msg("assist.err.providerRecord"), assistFailure{text: s.msg("assist.err.provider", "error", s.providerWords(s.redact(said.message, key)))})
+	case errors.Is(e, errAssistNotMessages):
+		// Trying again would not help, so it is not told as a cut.
+		wrong := s.msg("assist.err.notCompatible")
+		return failed("error", wrong, assistFailure{text: wrong})
 	case e != nil:
 		return failed("dropped", s.msg("assist.err.cut"), assistFailure{text: s.msg("assist.err.cut")})
 	}
@@ -1002,11 +1009,20 @@ func (s *Service) assistAsk(ctx context.Context, run assistRun, body map[string]
 	return reply, nil
 }
 
+// providerWords is what a service wrote, fit to show: it may quote an address,
+// and in a hosted edition that is the provider's. Call it without s.mu held.
+func (s *Service) providerWords(text string) string {
+	s.mu.Lock()
+	scrub := s.mcpScrubberLocked()
+	s.mu.Unlock()
+	return scrub.message(text)
+}
+
 // assistStatusText is the sentence for an HTTP status of the language model.
 func (s *Service) assistStatusText(status int, detail string) string {
 	switch {
 	case status == 400 || status == 422:
-		return s.msg("assist.err.http.input", "status", status, "error", detail)
+		return s.msg("assist.err.http.input", "status", status, "error", s.providerWords(detail))
 	case status == 401 || status == 402 || status == 403:
 		return s.msg("assist.err.http.key", "status", status)
 	case status == 404 || status == 405:
@@ -1016,5 +1032,5 @@ func (s *Service) assistStatusText(status int, detail string) string {
 	case status == 408 || status >= 500:
 		return s.msg("assist.err.http.later", "status", status)
 	}
-	return s.msg("assist.err.http.other", "status", status, "error", detail)
+	return s.msg("assist.err.http.other", "status", status, "error", s.providerWords(detail))
 }

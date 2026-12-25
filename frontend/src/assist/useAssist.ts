@@ -157,6 +157,20 @@ export function useAssistPointer(session: AssistSession | null) {
   return { host: setHost, pointer };
 }
 
+/** A question or a permission of the conversation waits for the person: the
+ * closed panel's button says so (the panel is not opened for them). */
+export function useAssistAsking(session: AssistSession | null) {
+  const subscribe = useCallback(
+    (changed: () => void) =>
+      session ? session.subscribe(changed) : () => undefined,
+    [session],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => session?.getState().phase === "asking",
+  );
+}
+
 /** The 看看 chip: the cards of an action brought into view and ringed, without
  * changing the selection. */
 export function useShowCards({

@@ -16,6 +16,10 @@ const assistReplyBytes = 1 << 20
 
 var errAssistReplyTooBig = errors.New("assist: the reply is too large")
 
+// errAssistNotMessages is a 200 answer that is not the Messages API: the
+// address is wrong, or the service speaks another format.
+var errAssistNotMessages = errors.New("assist: the answer is not of the Messages API")
+
 // assistProviderError is an "error" event, or an error object in place of a reply.
 type assistProviderError struct{ message string }
 
@@ -37,6 +41,8 @@ type assistBuild struct {
 	// text block starts on a new line there as it does in AssistReply.Text.
 	spoken bool
 	emit   func(string)
+	// Whether the stream held any event of the Messages API, and anything else.
+	messages, foreign bool
 }
 
 func newAssistBuild(emit func(string)) *assistBuild {
@@ -97,8 +103,18 @@ func (b *assistBuild) frame(frame []byte) error {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if len(data) == 0 || json.Unmarshal([]byte(strings.Join(data, "\n")), &v) != nil {
+	if len(data) == 0 {
 		return nil // a ping or a comment line
+	}
+	if json.Unmarshal([]byte(strings.Join(data, "\n")), &v) != nil {
+		b.foreign = true // the "[DONE]" of another format, for one
+		return nil
+	}
+	switch v.Type {
+	case "message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop", "ping", "error":
+		b.messages = true
+	default:
+		b.foreign = true
 	}
 	switch v.Type {
 	case "error":
@@ -163,14 +179,14 @@ func (b *assistBuild) message(raw []byte) error {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if e := json.Unmarshal(raw, &v); e != nil {
-		return e
+	if json.Unmarshal(raw, &v) != nil {
+		return errAssistNotMessages
 	}
 	if v.Error != nil {
 		return assistProviderError{v.Error.Message}
 	}
 	if v.Content == nil && v.StopReason == "" {
-		return errors.New("assist: the reply is not a message")
+		return errAssistNotMessages
 	}
 	for i, body := range v.Content {
 		text, _ := body["text"].(string)

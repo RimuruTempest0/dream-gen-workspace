@@ -119,7 +119,7 @@ export function useGenCards({
   // sent.
   const sending = useRef(new Set<string>());
   const tracker = useRef(new UnsentTracker());
-  const planning = useRef(new Set<string>());
+  const planning = useRef(new Map<string, { gated: boolean }>());
   const downloads = useImageDownloads();
 
   const cardOf = (id: string) => {
@@ -366,9 +366,20 @@ export function useGenCards({
   ): Promise<GenSendResult> => {
     const first = sendable(id);
     if ("why" in first) return { blocked: first.why };
-    if (planning.current.has(id)) return { blocked: t("canvas.make.why.busy") };
+    // The customer's own press takes the place of the assistant's request that
+    // has not asked yet (it may be waiting for them, or be stopped already).
+    const other = planning.current.get(id);
+    if (other && (gate || !other.gated))
+      return { blocked: t("canvas.make.why.busy") };
     if (dialogOpen()) return { blocked: t("canvas.make.why.dialog") };
-    planning.current.add(id);
+    const mine = { gated: !!gate };
+    planning.current.set(id, mine);
+    /** The customer pressed meanwhile: theirs asks, this one says no more. */
+    const overtaken = () => planning.current.get(id) !== mine;
+    const theirs: GenSendResult = {
+      blocked: t("canvas.make.why.busy"),
+      told: true,
+    };
     try {
       if ((await flush()) !== "saved")
         return { blocked: t("canvas.make.why.notSaved") };
@@ -384,8 +395,10 @@ export function useGenCards({
         };
       }
       if (!plan.ok) return { blocked: plan.blocked };
+      if (overtaken()) return theirs;
       const held = await gate?.();
       if (held) return { blocked: held };
+      if (overtaken()) return theirs;
       if (dialogOpen()) return { blocked: t("canvas.make.why.dialog") };
       // The plan took a moment: it may be of a card that has changed since.
       const now = sendable(id);
@@ -438,7 +451,7 @@ export function useGenCards({
           });
       });
     } finally {
-      planning.current.delete(id);
+      if (!overtaken()) planning.current.delete(id);
     }
   };
 

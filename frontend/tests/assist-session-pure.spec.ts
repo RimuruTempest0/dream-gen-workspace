@@ -877,6 +877,30 @@ test("nothing is read when switched off or when the line has no speech", async (
   expect(mute.state().mic).toBe(false);
 });
 
+test("a closed panel is silent: what waits is dropped, and nothing more is read", async () => {
+  const h = harness();
+  h.settings.speak = true;
+  h.voice.play = () => new Promise<void>(() => {});
+  await h.send("hi");
+  h.step().delta("One. Two. Three. ");
+  await settle();
+  // One is being read and the next is fetched meanwhile.
+  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two."]);
+  h.session.setPanelOpen(false);
+  expect(h.cancelled).toEqual([]);
+  expect(h.voice.silenced).toBeGreaterThan(0);
+  h.step().delta("Four. ");
+  await h.step().reply(uses("One. Two. Three. Four.", ["arrange"]));
+  await h.step().reply(says("Five. Six."));
+  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two."]);
+  // The choice to read aloud is the person's and stays.
+  expect(h.state().speak).toBe(true);
+  h.session.setPanelOpen(true);
+  await h.send("again");
+  await h.step().reply(says("Seven."));
+  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two.", "Seven."]);
+});
+
 test("a speech failure is one line and the task goes on", async () => {
   let fail = 0;
   const h = harness();
