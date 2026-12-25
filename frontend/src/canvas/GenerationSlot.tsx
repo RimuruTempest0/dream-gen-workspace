@@ -5,8 +5,9 @@
 // carries the reason and the two ways on: 重试 asks again (the window opens with
 // the same words), 忽略 takes the places away. Not a card: it cannot be selected
 // or linked, and a press anywhere but on the two buttons goes through to the canvas.
+import { useState } from "react";
 import { Button } from "antd";
-import { WarningOutlined } from "@ant-design/icons";
+import { LoadingOutlined, WarningOutlined } from "@ant-design/icons";
 import type { CanvasGeneration, CanvasSlot } from "../api";
 import { t } from "../i18n";
 import type { GenerationProblem } from "./generate";
@@ -48,9 +49,40 @@ export function GenerationSlot({
   /** The first open place of the request: it carries the reason and the buttons. */
   first: boolean;
   problem: GenerationProblem | null;
-  onRetry: (g: CanvasGeneration) => void;
-  onIgnore: (g: CanvasGeneration) => void;
+  /** Over once the window it opened is closed and what it asked is sent. */
+  onRetry: (g: CanvasGeneration) => Promise<unknown>;
+  onIgnore: (g: CanvasGeneration) => Promise<unknown>;
 }) {
+  // The two buttons show that they are busy, as a generation card's do.
+  const [acting, setActing] = useState<"" | "retry" | "ignore">("");
+  const act = (
+    kind: "retry" | "ignore",
+    button: HTMLElement,
+    run: () => Promise<unknown>,
+  ) => {
+    if (acting) return;
+    const had = document.activeElement === button;
+    const stage = button.closest<HTMLElement>(".canvas-stage");
+    setActing(kind);
+    void run().finally(() => {
+      setActing("");
+      // The keyboard was on the button and its place has gone: the canvas
+      // takes it. (A frame later, when the page has been drawn without it.)
+      if (had)
+        requestAnimationFrame(() => {
+          const at = document.activeElement;
+          if (!button.isConnected && (!at || at === document.body))
+            stage?.focus({ preventScroll: true });
+        });
+    });
+  };
+  const busyWith = (kind: "retry" | "ignore") => ({
+    // (Without a name of its own, or the button's would change.)
+    loading: acting === kind && {
+      icon: <LoadingOutlined aria-hidden="true" />,
+    },
+    "aria-disabled": (!!acting && acting !== kind) || undefined,
+  });
   const style = {
     transform: `translate(${slot.x}px, ${slot.y}px)`,
     width: slot.w,
@@ -89,7 +121,8 @@ export function GenerationSlot({
         <Button
           size="small"
           aria-label={t("canvas.gen.retryOf", { prompt })}
-          onClick={() => onRetry(g)}
+          {...busyWith("retry")}
+          onClick={(e) => act("retry", e.currentTarget, () => onRetry(g))}
         >
           {t("canvas.gen.retry")}
         </Button>
@@ -98,7 +131,8 @@ export function GenerationSlot({
           aria-label={t("canvas.gen.ignoreOf", { prompt })}
           // It stops and gives up a request: the person's.
           data-assist-person
-          onClick={() => onIgnore(g)}
+          {...busyWith("ignore")}
+          onClick={(e) => act("ignore", e.currentTarget, () => onIgnore(g))}
         >
           {t("canvas.gen.ignore")}
         </Button>

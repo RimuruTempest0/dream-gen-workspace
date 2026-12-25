@@ -493,9 +493,12 @@ function MinimapIcon() {
 const SaveStatus = memo(function SaveStatus({
   state,
   onRetry,
+  onGone,
 }: {
   state: SaveState;
   onRetry: () => void;
+  /** 立即重试 went while it had the keyboard. */
+  onGone: () => void;
 }) {
   const { t } = useI18n();
   // Every pan is saved, and a local write is over in a blink: the words change
@@ -515,6 +518,24 @@ const SaveStatus = memo(function SaveStatus({
     return () => window.clearTimeout(id);
   }, [holding]);
   const said = holding ? kept : state;
+  // 立即重试 stays, busy, while the save of a failed one runs: the keyboard on
+  // it does not fall to the page.
+  const failing = useRef(false);
+  if (state !== "saving") failing.current = state === "failed";
+  const retrying = said === "saving" && failing.current;
+  const button = useRef<HTMLElement | null>(null);
+  const handBack = useRef(false);
+  // (A ref is let go before its element leaves the page: the focus is still seen.)
+  const retryRef = useCallback((el: HTMLElement | null) => {
+    if (!el && button.current && button.current === document.activeElement)
+      handBack.current = true;
+    button.current = el;
+  }, []);
+  useLayoutEffect(() => {
+    if (!handBack.current) return;
+    handBack.current = false;
+    onGone();
+  });
   // Not a live region: it changes on every pan. What the screen reader hears is
   // in SaveAnnouncement.
   return (
@@ -532,11 +553,16 @@ const SaveStatus = memo(function SaveStatus({
       <span key={said} className="canvas-status-text">
         {t(`canvas.status.${said}`)}
       </span>
-      {said === "failed" && (
+      {(said === "failed" || retrying) && (
         <Button
+          ref={retryRef}
           type="link"
           size="small"
+          // (Without a name of its own, or the button's would change.)
+          loading={retrying && { icon: <LoadingOutlined aria-hidden="true" /> }}
+          aria-disabled={retrying || undefined}
           onClick={() => {
+            if (retrying) return;
             setAsked(true);
             onRetry();
           }}
@@ -966,6 +992,11 @@ function Editor({
     saveFailing.current = false;
     void saver.flush();
   }, [saver.flush]);
+  const retryGone = useCallback(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body)
+      stage.current?.focus({ preventScroll: true });
+  }, []);
   const setGenerations = useCallback(
     (next: CanvasGeneration[]) => {
       gensRef.current = next;
@@ -1253,7 +1284,7 @@ function Editor({
       // not from where the view is now: that glide is kept, only moved.
       const from = glideBase();
       const next = composerView(from, live.current.size, card, COMPOSER_ROOM);
-      if (next !== from) glideTo(next);
+      if (next !== from) glideTo(next, VIEW_MS);
     },
     [glideBase, glideTo],
   );
@@ -2176,11 +2207,18 @@ function Editor({
     },
     [initial.id, notification, setGenerations, t],
   );
-  /** Ask again for a request that did not come: the window starts with what it asked. */
+  /** Ask again for a request that did not come: the window starts with what it
+   * asked. Over once the window is gone and what it asked is sent. */
+  const retryClosed = useRef<() => void>(undefined);
+  const retrySent = useRef<Promise<void>>(undefined);
   const retryGeneration = useCallback(async (g: CanvasGeneration) => {
     opening.current = true;
     await saverRef.current.flush();
+    retrySent.current = undefined;
+    const closed = new Promise<void>((done) => (retryClosed.current = done));
     setGenDialog({ selected: g.references ?? [], again: g });
+    await closed;
+    await retrySent.current;
   }, []);
   /** Shots that are not waiting for images. */
   const idle = (cards: CanvasCard[], ids: string[]) =>
@@ -3387,6 +3425,7 @@ function Editor({
   const {
     gesturing,
     dragging,
+    selecting,
     isGesturing,
     linkHint,
     onPointerDown,
@@ -3882,8 +3921,10 @@ function Editor({
     transform: viewTransform(viewNow),
     "--k": viewNow.k,
   } as CSSProperties;
-  // The one selected card that generates has its composer.
+  // The one selected card that generates has its composer, once the press that
+  // selected it is let go.
   const composerCard =
+    !selecting &&
     selected.size === 1 &&
     selectedCards[0] &&
     isGenCard(selectedCards[0]) &&
@@ -3891,6 +3932,28 @@ function Editor({
     !asking
       ? selectedCards[0]
       : null;
+  // Where the banners end while they stand at the top of the stage, for what
+  // stands under them there (the assistant's note). They move up for a composer
+  // in the smallest layout.
+  const composing = !!composerCard;
+  const banners = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = banners.current;
+    const body = el?.parentElement;
+    if (!el || !body) return;
+    const tell = () => {
+      const atTop = el.offsetHeight > 0 && el.offsetTop < body.clientHeight / 2;
+      body.style.setProperty(
+        "--banners-floor",
+        atTop ? `${el.offsetTop + el.offsetHeight}px` : "0px",
+      );
+    };
+    tell();
+    const watch = new ResizeObserver(tell);
+    watch.observe(el);
+    watch.observe(body);
+    return () => watch.disconnect();
+  }, [tight, composing]);
   // What the composer's ＋ offers (the last one stays while the window closes).
   const openInput = (() => {
     const target = doc.cards.find((c) => c.id === inputTarget);
@@ -4141,7 +4204,11 @@ function Editor({
           <h1 className="canvas-title" title={saver.name}>
             {saver.name}
           </h1>
-          <SaveStatus state={saver.state} onRetry={retrySave} />
+          <SaveStatus
+            state={saver.state}
+            onRetry={retrySave}
+            onGone={retryGone}
+          />
         </div>
         {/* Collaboration's switch. data-assist-ui: a press here is not the
             person's own work on the canvas (ending must not count as their
@@ -4205,12 +4272,13 @@ function Editor({
           (assist.open && assistOver ? " is-assist-over" : "") +
           (assist.open && !assistOver ? " is-assist-docked" : "") +
           (aside ? " is-assist-aside" : "") +
-          (tight ? " is-assist-tight" : "")
+          (tight ? " is-assist-tight" : "") +
+          (composing ? " is-composing" : "")
         }
       >
         <div className="canvas-body">
           {/* Over the stage, so one that comes or goes moves nothing. */}
-          <div className="canvas-banners">
+          <div ref={banners} className="canvas-banners">
             {pollError && (
               <div className="canvas-banner" role="status">
                 <WarningOutlined aria-hidden="true" />
@@ -4313,8 +4381,8 @@ function Editor({
                     slot={s}
                     first={i === 0}
                     problem={problem}
-                    onRetry={(x) => void retryGeneration(x)}
-                    onIgnore={(x) => void ignoreGeneration(x)}
+                    onRetry={retryGeneration}
+                    onIgnore={ignoreGeneration}
                   />
                 ));
               })}
@@ -4460,6 +4528,7 @@ function Editor({
                 (gesturing === "pan" ||
                   gesturing === "link" ||
                   gesturing === "box")) ||
+              selecting ||
               viewportMoving ||
               editing !== null ||
               settings !== null ||
@@ -4743,10 +4812,11 @@ function Editor({
           }
         }
         onClose={() => setGenDialog(null)}
+        afterClose={() => retryClosed.current?.()}
         onConfirm={(answer) => {
           const again = genDialog?.again;
           setGenDialog(null);
-          void submitGenerate(answer, again, genDialog?.at);
+          retrySent.current = submitGenerate(answer, again, genDialog?.at);
         }}
       />
       <AssetPicker

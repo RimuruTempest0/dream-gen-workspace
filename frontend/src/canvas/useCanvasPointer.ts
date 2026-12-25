@@ -175,6 +175,10 @@ export function useCanvasPointer({
   // `gesturing`: a press is not a drag. True once a pan, drag or resize has
   // really moved, at once for a link or a box selection, until the gesture ends.
   const [dragging, setDragging] = useState(false);
+  // The press that made this selection is still down: it may become a drag, so
+  // nothing comes out beside the selection until it is let go. (A press on a
+  // card selected already is not one: it hides nothing.)
+  const [selecting, setSelecting] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const [linkHint, setLinkHint] = useState<LinkHint | null>(null);
   const hintRef = useRef<LinkHint | null>(null);
@@ -367,7 +371,10 @@ export function useCanvasPointer({
         else sel = new Set(sel).add(id);
       } else if (!sel.has(id)) sel = new Set([id]);
       else only = id;
-      if (sel !== live.current.selected) select(sel);
+      if (sel !== live.current.selected) {
+        select(sel);
+        setSelecting(true);
+      }
       const starts = new Map<string, Pt>();
       for (const c of live.current.doc.cards) {
         if (!sel.has(c.id)) continue;
@@ -590,6 +597,7 @@ export function useCanvasPointer({
     gesture.current = null;
     setGesturing("");
     setDragging(false);
+    setSelecting(false);
     if (hintRef.current) {
       hintRef.current = null;
       setLinkHint(null);
@@ -744,6 +752,7 @@ export function useCanvasPointer({
   return {
     gesturing,
     dragging,
+    selecting,
     isGesturing,
     linkHint,
     onPointerDown,
