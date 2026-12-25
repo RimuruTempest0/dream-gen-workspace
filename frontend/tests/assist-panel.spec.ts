@@ -14,7 +14,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { installFakeSession, type FakeWindow } from "./assist-fake-session";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
 
@@ -1169,15 +1169,18 @@ test("the switch stands at the header's right end, in one row in five languages"
         await resize(width, height);
         await open({ panel: false });
         await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+        await motionSettled(page);
         await shot(`header-${mode}-${width}`);
         await set({ phase: "asking", busy: true });
         await expect(toggle().locator(".canvas-assist-dot")).toBeVisible();
+        await motionSettled(page);
         await shot(`header-${mode}-${width}-waiting`);
       }
       // The panel out: the switch says so.
       await resize(1440, 860);
       await open();
       await expect(toggle()).toHaveAttribute("aria-expanded", "true");
+      await motionSettled(page);
       await shot(`header-${mode}-open`);
     }
   } finally {
