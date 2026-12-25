@@ -968,6 +968,36 @@ test("the pointer travels calmly and halts where it is drawn when the person tak
   await page.mouse.move(host.x + 90, host.y + 60, { steps: 4 });
   await expect(ring()).toBeHidden();
   await page.mouse.up();
+
+  // The ring goes by a fade, not at once.
+  await pointerDo("ring", around);
+  await motionSettled(page);
+  expect(
+    await page.evaluate(() => {
+      (window as unknown as FakeWindow).__assistPanelQA!.pointer.ring(null);
+      const el = document.querySelector<HTMLElement>(".assist-ring")!;
+      return { hidden: el.hidden, fading: el.getAnimations().length };
+    }),
+  ).toEqual({ hidden: false, fading: 1 });
+  await expect(ring()).toBeHidden();
+  // The note keeps its words while it fades, so the pill does not shrink.
+  await expect(toast()).toHaveText("", { timeout: 4000 });
+  expect(
+    await toast().evaluate(
+      (el) =>
+        new Promise<string>((done) => {
+          new MutationObserver((_, watch) => {
+            if (el.classList.contains("is-on")) return;
+            watch.disconnect();
+            done(el.textContent!);
+          }).observe(el, { attributes: true });
+          (window as unknown as FakeWindow).__assistPanelQA!.pointer.note(
+            "记一笔",
+          );
+        }),
+    ),
+  ).toBe("记一笔");
+  await expect(toast()).toHaveText("");
 });
 
 test("no frame and no 协作中 before the person has agreed", async () => {
@@ -1173,6 +1203,20 @@ test("with reduced motion the pointer jumps and nothing breathes", async () => {
     const b = (await pointer().boundingBox())!;
     expect(Math.round(b.x)).toBe(Math.round(to.x + 10));
     expect(Math.round(b.y)).toBe(Math.round(to.y + 10));
+    // What is drawn by a Web Animation fades in the short time too.
+    await motionSettled(page);
+    expect(
+      await page.evaluate(
+        (to) => {
+          (window as unknown as FakeWindow).__assistPanelQA!.pointer.ring(to);
+          return document
+            .querySelector(".assist-ring")!
+            .getAnimations()
+            .map((a) => a.effect!.getTiming().duration);
+        },
+        { left: to.x, top: to.y, width: to.width, height: to.height },
+      ),
+    ).toEqual([120]);
     // No breath (a Web Animation, which animationName does not show) and no
     // loop anywhere in the drawing; the frame still says the state.
     await expect(frame()).toHaveCSS("opacity", "1");
