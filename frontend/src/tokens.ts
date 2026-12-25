@@ -113,6 +113,12 @@ export const motion = {
   // Only for the moon in the top-left corner changing phase (明 / 暗).
   phase: "640ms",
   ease: "cubic-bezier(0.16, 1, 0.3, 1)",
+  // Only for the 协作助手's drawn pointer travelling: it starts and stops
+  // gently, where `ease` leaps off.
+  glide: "cubic-bezier(0.45, 0, 0.2, 1)",
+  // Only for one breath of the collaboration frame round the stage. Reduced
+  // motion does not shorten it: the breath is not run at all.
+  breath: "4000ms",
 };
 export function installTokens(mode: Mode = "dark") {
   const root = document.documentElement.style;
@@ -125,6 +131,8 @@ export function installTokens(mode: Mode = "dark") {
   root.setProperty("--motion-arrive", motion.arrive);
   root.setProperty("--motion-phase", motion.phase);
   root.setProperty("--ease-out", motion.ease);
+  root.setProperty("--ease-glide", motion.glide);
+  root.setProperty("--motion-breath", motion.breath);
   root.setProperty("color-scheme", mode);
   document.documentElement.dataset.mode = mode;
 }
