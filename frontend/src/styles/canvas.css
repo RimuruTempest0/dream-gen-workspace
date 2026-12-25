@@ -260,9 +260,6 @@
   justify-content: center;
   width: 14px;
 }
-.canvas-status-text {
-  animation: fade-in var(--motion-instant) var(--ease-out);
-}
 .canvas-status.is-failed {
   color: var(--danger);
 }

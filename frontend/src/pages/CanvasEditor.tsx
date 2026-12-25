@@ -550,9 +550,9 @@ const SaveStatus = memo(function SaveStatus({
           <WarningOutlined aria-hidden="true" />
         ) : null}
       </i>
-      <span key={said} className="canvas-status-text">
-        {t(`canvas.status.${said}`)}
-      </span>
+      {/* The words change as they are, without a fade: a save ends by itself,
+          at any moment, and words half faded in are too faint just then. */}
+      <span className="canvas-status-text">{t(`canvas.status.${said}`)}</span>
       {(said === "failed" || retrying) && (
         <Button
           ref={retryRef}
