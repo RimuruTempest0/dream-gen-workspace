@@ -13,6 +13,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { motionSettled } from "./settle";
 import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
@@ -117,6 +118,7 @@ async function clipBoth() {
 }
 /** Checks the page, or only what is under `include` (the folded rail has links with no name already, which is not this ticket's). */
 const axe = async (label: string, include?: string) => {
+  await motionSettled(page);
   const builder = new AxeBuilder({ page }).withTags([
     "wcag2a",
     "wcag2aa",
@@ -410,6 +412,8 @@ async function shot(name: string) {
 const shotCard = (order: number) => page.locator(`[data-card="h${order}"]`);
 /** Nothing of the card is cut off at its default size: not the card, not the list, not the open step. */
 async function fits(label: string) {
+  // The rows of the steps glide after a change.
+  await motionSettled(scriptCard());
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;

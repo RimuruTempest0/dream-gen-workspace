@@ -19,7 +19,7 @@ import { clipReply, isClipRequest, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { callsSettled } from "./settle";
+import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 // A whole run (a split, pictures, clips and a film) is longer than the usual 45 seconds.
 test.setTimeout(240000);
@@ -80,6 +80,7 @@ const saved = () =>
   });
 const STATES = ["wcag2a", "wcag2aa", "wcag21aa"];
 const axe = async (label: string) => {
+  await motionSettled(page);
   const r = await new AxeBuilder({ page }).withTags(STATES).analyze();
   expect(r.violations, label).toEqual([]);
 };
@@ -106,6 +107,8 @@ async function fits(label: string) {
     scriptCard(),
     `${label}: a full card, not a face`,
   ).not.toHaveAttribute("data-face", "overview");
+  // The rows of the steps glide and the new body fades in after a change.
+  await motionSettled(scriptCard());
   const r = await scriptCard().evaluate((el) => {
     const size = (e: Element | null) =>
       e ? [e.scrollHeight, e.clientHeight] : null;
@@ -141,6 +144,7 @@ async function fits(label: string) {
  * it as with it taken away (the card's text and the 更多 row are the same).
  */
 async function addsNoHeight(label: string) {
+  await motionSettled(scriptCard());
   const measure = (hidden: boolean) =>
     scriptCard().evaluate((el, hide) => {
       const b = el.querySelector("[data-auto-start]") as HTMLElement;

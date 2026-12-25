@@ -68,13 +68,17 @@ const box = async (selector: string) =>
   (await page.locator(selector).first().boundingBox())!;
 /** The ring sits around the element: the element's box is inside the ring's. */
 async function ringAround(selector: string) {
-  const r = (await ring().boundingBox())!;
-  const e = await box(selector);
-  expect(r).toBeTruthy();
-  expect(e.x).toBeGreaterThanOrEqual(r.x - 1);
-  expect(e.y).toBeGreaterThanOrEqual(r.y - 1);
-  expect(e.x + e.width).toBeLessThanOrEqual(r.x + r.width + 1);
-  expect(e.y + e.height).toBeLessThanOrEqual(r.y + r.height + 1);
+  // The ring follows its target a frame behind, and the two boxes are read one
+  // after the other: the rows of a step card glide when its step changes.
+  await expect(async () => {
+    const r = (await ring().boundingBox())!;
+    const e = await box(selector);
+    expect(r).toBeTruthy();
+    expect(e.x).toBeGreaterThanOrEqual(r.x - 1);
+    expect(e.y).toBeGreaterThanOrEqual(r.y - 1);
+    expect(e.x + e.width).toBeLessThanOrEqual(r.x + r.width + 1);
+    expect(e.y + e.height).toBeLessThanOrEqual(r.y + r.height + 1);
+  }).toPass({ timeout: 3000 });
 }
 async function insideStage(selector: string) {
   const s = (await page.locator(".canvas-stage").boundingBox())!;
