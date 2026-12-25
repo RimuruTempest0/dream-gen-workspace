@@ -7,6 +7,9 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  /* The panel slides in and out past the right edge. (clip, not hidden: it
+     cannot be scrolled to, and the other direction stays open.) */
+  overflow-x: clip;
 }
 .canvas-work > .canvas-body {
   min-width: 0;
@@ -77,9 +80,8 @@
   gap: 8px;
 }
 .canvas-assist-mode [data-assist-toggle] {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: inline-grid;
+  place-items: center;
   box-sizing: border-box;
   height: 32px;
   padding: 0 14px 0 12px;
@@ -97,9 +99,31 @@
     color var(--motion-instant) var(--ease-out),
     opacity var(--motion-instant) var(--ease-out);
 }
+/* Never narrower than it is off (the unseen words): on, it covers all of the
+   place it was pressed at, in every language, and 结束协作 stands clear. */
+.canvas-assist-face,
+.canvas-assist-mode [data-assist-toggle]::after {
+  grid-area: 1 / 1;
+}
+.canvas-assist-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.canvas-assist-mode [data-assist-toggle]::after {
+  content: attr(data-off);
+  height: 0;
+  /* The icon and the gap before them. */
+  padding-left: 22px;
+  visibility: hidden;
+}
 /* The panel it shows is out. */
 .canvas-assist-mode [data-assist-toggle][aria-expanded="true"] {
   background: var(--soft);
+}
+/* Collaboration is on: the outline takes up the frame's colour. */
+.canvas-assist-mode [data-assist-toggle].is-live {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
 }
 @media (hover: hover) {
   .canvas-assist-mode [data-assist-toggle]:hover {
@@ -113,24 +137,68 @@
 .canvas-assist-mode [data-assist-toggle][aria-expanded]:active {
   background: color-mix(in srgb, var(--soft), var(--text) 14%);
 }
+.canvas-bar.is-narrow .canvas-assist-mode {
+  gap: 4px;
+}
 .canvas-bar.is-narrow .canvas-assist-mode [data-assist-toggle] {
   padding: 0 10px 0 8px;
 }
 .canvas-assist-icon {
-  position: relative;
-  display: inline-flex;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
 }
-/* A question waits in the panel that is not shown: a dot on the icon (the words
-   say the rest). */
-.canvas-assist-dot {
-  position: absolute;
-  top: -3px;
-  right: -3px;
+/* Collaboration is on: a still dot (only the stage's frame breathes). With the
+   panel hidden it also marks a question that waits (a halo) and a paused turn;
+   the words say the same. */
+.canvas-assist-live {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 0 0 2px var(--surface);
+}
+.canvas-assist-live[data-held="asking"] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.canvas-assist-live[data-held="paused"] {
+  border-radius: 1px;
+  background: var(--warning);
+}
+/* 结束协作, before it: quieter than the switch. */
+.canvas-assist-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: fade-in var(--motion-base) var(--ease-out);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-assist-end:hover {
+    background: var(--soft);
+    color: var(--text);
+  }
+}
+.canvas-assist-end:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 14%);
+  color: var(--text);
+}
+.canvas-bar.is-narrow .canvas-assist-end {
+  width: 32px;
+  padding: 0;
 }
 
 /* ---- the panel ---- */
@@ -156,34 +224,71 @@
   width: 340px;
   box-shadow: var(--toolbarShadow);
 }
+/* It slides, and the layout changes once: opening, the stage makes room at the
+   press and the panel comes into it; leaving, it is out of the layout at once
+   and goes over the full stage. Only one opened by a press slides in: a
+   remembered one is just there. */
+.assist-panel {
+  transition:
+    translate var(--motion-layout) var(--ease-out),
+    opacity var(--motion-layout) var(--ease-out);
+}
+@starting-style {
+  .assist-panel.slides {
+    translate: 100%;
+  }
+}
+.assist-panel.is-leaving {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  /* Above the stage's drawings (.assist-host, 45): it goes off and uncovers
+     the frame, which is not drawn across it. */
+  z-index: 46;
+  pointer-events: none;
+  translate: 100%;
+  transition-duration: var(--motion-base);
+}
+/* Without movement it fades. */
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .assist-panel.slides {
+      translate: none;
+      opacity: 0;
+    }
+  }
+  .assist-panel.is-leaving {
+    translate: none;
+    opacity: 0;
+  }
+}
 /* Where the keyboard lands when the button it was on has gone. */
 .assist-panel:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
+/* One row in every language and state, so the list never moves under a turn:
+   the name with its state below, and the buttons. */
 .assist-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: 8px;
   min-height: 52px;
   box-sizing: border-box;
-  padding: 8px 10px 8px 16px;
+  padding: 5px 10px 5px 16px;
   border-bottom: 1px solid var(--border);
 }
 .assist-head h2 {
   margin: 0;
-  font: 400 17px/1.4 var(--serif);
+  font: 400 17px/22px var(--serif);
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .assist-phase {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 1px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
   color: var(--muted);
   font-size: 12px;
   line-height: 18px;
@@ -204,10 +309,7 @@
 }
 .assist-phase[data-phase="thinking"]::before,
 .assist-phase[data-phase="acting"]::before,
-.assist-phase[data-phase="listening"]::before {
-  background: currentcolor;
-  animation: assist-breathe 1.6s ease-in-out infinite;
-}
+.assist-phase[data-phase="listening"]::before,
 .assist-phase[data-phase="asking"]::before {
   background: currentcolor;
 }
@@ -223,6 +325,12 @@
   align-items: center;
   gap: 2px;
   margin-left: auto;
+}
+/* Over a narrow canvas there is no room for its word: 暂停 is an icon there. */
+.assist-panel.is-over .assist-pause {
+  justify-content: center;
+  width: 30px;
+  padding: 0;
 }
 .assist-icon {
   display: inline-grid;
@@ -240,7 +348,6 @@
     background-color var(--motion-instant) var(--ease-out),
     color var(--motion-instant) var(--ease-out);
 }
-.assist-icon:hover,
 .assist-icon[aria-pressed="true"],
 .assist-icon[aria-expanded="true"] {
   background: var(--soft);
@@ -268,9 +375,6 @@
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
-}
-.assist-pause:hover {
-  border-color: var(--primary);
 }
 .assist-panel button:focus-visible,
 .assist-panel a:focus-visible,
@@ -399,9 +503,6 @@
   font-size: 12px;
   cursor: pointer;
 }
-.assist-chip:hover {
-  border-color: var(--primary);
-}
 .assist-card {
   display: flex;
   flex-direction: column;
@@ -461,9 +562,6 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.assist-skip:hover {
-  color: var(--text);
-}
 .assist-note {
   display: flex;
   gap: 8px;
@@ -497,6 +595,61 @@
   white-space: nowrap;
   cursor: pointer;
   transform: translateX(-50%);
+  animation: fade-in var(--motion-instant) var(--ease-out);
+}
+/* The model has the words and has not answered: the dot is still (only the
+   stage's frame breathes). No taller than an action's row or a reply's first
+   line, so that nothing above moves back when either takes its place. */
+.assist-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.assist-thinking i {
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+/* Words being written down: an outline where their bubble will be. */
+.assist-transcribing {
+  width: fit-content;
+  margin: 12px 0 0 auto;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px 12px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+/* What comes while the panel is there; what was already said does not move
+   when it is opened. */
+.assist-item.is-new {
+  animation: assist-item-in var(--motion-base) var(--ease-out);
+}
+.assist-card-said.is-new {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.assist-action > svg.is-changed {
+  animation: fade-in var(--motion-instant) var(--ease-out);
+}
+@keyframes assist-item-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-item.is-new {
+    animation-name: fade-in;
+  }
 }
 
 /* ---- before the conversation ---- */
@@ -534,7 +687,6 @@
   color: var(--text);
 }
 .assist-link:hover {
-  border-color: var(--primary);
   color: var(--text);
 }
 .assist-disclosure dl {
@@ -589,13 +741,6 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    background-color var(--motion-instant) var(--ease-out),
-    border-color var(--motion-instant) var(--ease-out);
-}
-.assist-idea:hover {
-  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
-  background: var(--soft);
 }
 .assist-idea > svg {
   grid-row: 1 / span 2;
@@ -610,11 +755,6 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
-}
-/* On the soft ground of a pointed-at card the muted words would be faint. */
-.assist-idea:hover span,
-.assist-idea:hover > svg {
-  color: var(--text);
 }
 .assist-hint {
   margin: 0;
@@ -650,7 +790,6 @@
 /* The box's border is the focus mark of the borderless field in it. */
 .assist-box:has(.assist-input:focus) {
   border-color: var(--primary);
-  box-shadow: 0 0 0 1px var(--primary);
 }
 .assist-input.ant-input {
   padding: 4px 8px;
@@ -692,7 +831,8 @@
   gap: 4px;
   width: auto;
   min-width: 30px;
-  padding: 0 6px;
+  /* The icon is 7px from the right edge with the level bars and without. */
+  padding: 0 7px;
 }
 .assist-levels {
   display: inline-flex;
@@ -700,11 +840,13 @@
   gap: 2px;
   height: 14px;
 }
+/* Scaled, not resized: the level changes many times a second. */
 .assist-levels i {
   width: 3px;
+  height: 14px;
   border-radius: 2px;
   background: var(--text);
-  transition: height var(--motion-instant) linear;
+  transition: transform var(--motion-instant) var(--ease-out);
 }
 .assist-stop {
   border: 1px solid var(--border);
@@ -728,6 +870,93 @@
   background: var(--soft);
   color: var(--muted);
   cursor: not-allowed;
+}
+
+/* ---- the panel's own buttons answer the pointer ----
+   Colours ease; a press is a step past hover. */
+.assist-icon,
+.assist-pause,
+.assist-chip,
+.assist-link,
+.assist-skip,
+.assist-latest,
+.assist-idea,
+.assist-send {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .assist-icon:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--soft);
+    color: var(--text);
+  }
+  /* One that is on stands on the hover's ground already: a step further.
+     (:where, so that the press below still wins.) */
+  .assist-icon:where([aria-pressed="true"], [aria-expanded="true"]):hover:not(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
+    background: color-mix(in srgb, var(--soft), var(--text) 6%);
+  }
+  .assist-pause:hover,
+  .assist-chip:hover,
+  .assist-link:hover {
+    border-color: var(--primary);
+  }
+  .assist-pause:hover,
+  .assist-chip:hover,
+  .assist-link:hover {
+    background: var(--soft);
+  }
+  /* (It floats on the raised ground, which in 暗 is --soft itself.) */
+  .assist-latest:hover {
+    border-color: color-mix(in srgb, var(--muted) 60%, var(--toolbarBorder));
+    background: color-mix(in srgb, var(--elevated), var(--text) 7%);
+  }
+  .assist-skip:hover {
+    color: var(--text);
+  }
+  .assist-idea:hover {
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+    background: var(--soft);
+  }
+  /* On the soft ground of a pointed-at card the muted words would be faint. */
+  .assist-idea:hover span,
+  .assist-idea:hover > svg {
+    color: var(--text);
+  }
+  .assist-send:not([aria-disabled="true"]):hover {
+    background: var(--primaryHover);
+  }
+}
+.assist-icon:active:not(:disabled, [aria-disabled="true"]),
+.assist-pause:active,
+.assist-chip:active,
+.assist-link:active,
+.assist-idea:active,
+.assist-latest:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 14%);
+  color: var(--text);
+}
+.assist-idea:active span,
+.assist-idea:active > svg {
+  color: var(--text);
+}
+.assist-skip:active {
+  opacity: 0.6;
+}
+.assist-send:not([aria-disabled="true"]):active {
+  background: color-mix(in srgb, var(--primary), var(--background) 24%);
+}
+/* Where an icon is the whole button it gives a little under the press. */
+@media (prefers-reduced-motion: no-preference) {
+  .assist-icon:active:not(:disabled, [aria-disabled="true"]) > svg,
+  .assist-send:not([aria-disabled="true"]):active > svg {
+    scale: 0.9;
+  }
 }
 
 /* ---- the settings window ---- */
@@ -764,18 +993,43 @@
 .assist-layer * {
   pointer-events: none;
 }
+/* The collaboration frame: on while the mode is live, inside the stage and
+   round, so that it is not taken for the stage's square focus ring. The
+   element's brightness says the state (calm while it waits for the person, full
+   while it works, dim while paused); its child is what breathes
+   (AssistPointer.ts). */
 .assist-frame {
   position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 55%, transparent);
-  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 14%, transparent);
+  inset: 6px;
+  border-radius: var(--radius);
   opacity: 0;
   transition: opacity var(--motion-layout) var(--ease-out);
 }
-.assist-frame.is-on {
+.assist-frame > i {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--primary) 88%, transparent);
+  border-radius: inherit;
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+/* An ink glow on paper looks like dirt, and the line alone reads as one more
+   border: a flat, faint band beside it makes it a frame. */
+[data-mode="light"] .assist-frame > i {
+  box-shadow: inset 0 0 0 4px
+    color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.assist-frame.is-live {
+  opacity: 0.65;
+}
+.assist-frame.is-live.is-on {
   opacity: 1;
-  animation: assist-breathe 2.4s ease-in-out infinite;
+}
+.assist-layer[data-phase="paused"] .assist-frame.is-live {
+  opacity: 0.3;
+}
+.assist-frame:not(.is-live) {
+  transition-duration: var(--motion-base);
 }
 .assist-ring {
   position: absolute;
@@ -869,9 +1123,6 @@
   letter-spacing: 0.04em;
   line-height: 16px;
 }
-.assist-pointer.is-busy .assist-pointer-badge {
-  animation: assist-breathe 1.6s ease-in-out infinite;
-}
 .assist-intent {
   top: 17px;
   left: 44px;
@@ -928,11 +1179,6 @@
   opacity: 1;
 }
 
-@keyframes assist-breathe {
-  50% {
-    opacity: 0.45;
-  }
-}
 @keyframes assist-blink {
   to {
     visibility: hidden;
@@ -944,9 +1190,6 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .assist-frame.is-on,
-  .assist-phase::before,
-  .assist-pointer-badge,
   .assist-caret,
   .assist-action.is-running > svg {
     animation: none !important;
@@ -965,8 +1208,12 @@
     border: 1px solid ButtonText;
   }
   .assist-ring,
-  .assist-frame {
+  .assist-frame > i {
     border-color: Highlight;
+  }
+  .canvas-assist-live {
+    forced-color-adjust: none;
+    background: CanvasText;
   }
   .assist-pointer-body path {
     fill: CanvasText;

@@ -1,7 +1,7 @@
 // The 助手指针 (0.9.18): a drawn pointer with its "AI" mark and a few words about
 // what it is about to do, a ripple when it acts, a ring round what it works on,
-// the thin frame of the stage while it thinks or acts, and the note that says the
-// person took over. It is only a drawing: nothing here moves the system cursor,
+// the breathing frame of the stage while collaboration is on, and the note that
+// says the person took over. It is only a drawing: nothing here moves the system cursor,
 // sends a pointer or mouse event, takes the focus or can be pressed
 // (pointer-events: none on all of it, assist.css). No React.
 //
@@ -42,6 +42,9 @@ export type AssistPointer = {
    * by itself after that long. */
   ring(rect: RingRect | null, label?: string, ms?: number): void;
   setPhase(phase: AssistPhase): void;
+  /** Lights the stage's frame while collaboration is on. Its brightness and
+   * breath follow the phase. */
+  setLive(live: boolean): void;
   /** Back to its resting place and out of sight. */
   park(): void;
   /** The person took over: says so for a moment. */
@@ -55,6 +58,10 @@ export type AssistPointer = {
 const LINGER_MS = 900;
 const TOAST_MS = 1800;
 const RING_PAD = 6;
+/** The breath is this much quicker while it thinks or acts, and dips to this
+ * share of the frame's brightness. */
+const BREATH_WORKING = 1.6;
+const BREATH_LOW = 0.6;
 
 // The arrow: its tip is at 2,2 of the box.
 const ARROW =
@@ -74,7 +81,10 @@ function element(tag: string, className: string, parent: Element) {
 export function createPointer(root: HTMLElement): AssistPointer {
   const layer = element("div", "assist-layer", root);
   layer.setAttribute("data-assist-ui", "");
+  // Two elements, so that the fade between states and the breath never fight
+  // over one opacity.
   const frame = element("div", "assist-frame", layer);
+  const glow = element("i", "", frame);
   const ringEl = element("div", "assist-ring", layer);
   const ringLabel = element("span", "assist-ring-label", ringEl);
   const pointer = element("div", "assist-pointer", layer);
@@ -100,6 +110,12 @@ export function createPointer(root: HTMLElement): AssistPointer {
   let ringTimer = 0;
   let toastTimer = 0;
   let glideTimer = 0;
+  let live = false;
+  let working = false;
+  let breath: Animation | null = null;
+  let breathTimer = 0;
+  let ringOut: Animation | null = null;
+  let ringOutTimer = 0;
   pointer.hidden = true;
   ringEl.hidden = true;
 
@@ -139,6 +155,62 @@ export function createPointer(root: HTMLElement): AssistPointer {
     done?.();
   }
 
+  /** A glide under way stops where it is drawn: the person has taken over, or
+   * the turn is paused or stopped. */
+  function halt() {
+    if (!glide) return;
+    place(drawnAt());
+    settle();
+  }
+
+  /** How long the pointer and the ring take to fade in. (Web Animations do not
+   * see the stylesheet's rule for reduced motion.) */
+  const fadeIn = () => ms(reduced.matches ? motion.instant : motion.base);
+
+  function stopBreath() {
+    breath?.cancel();
+    breath = null;
+  }
+
+  /** Paused: the line comes to its full strength and stays, so that the dim
+   * frame is as plain whenever in the cycle the pause came. */
+  function holdBreath(held: Animation) {
+    if (held.playState !== "running") return;
+    const from = getComputedStyle(glow).opacity;
+    held.pause();
+    held.currentTime = 0;
+    glow.animate([{ opacity: from }, { opacity: 1 }], {
+      duration: ms(motion.layout),
+      easing: motion.ease,
+    });
+  }
+
+  /** The frame breathes while collaboration is on: quicker while it works (by
+   * the playback rate, which keeps the place in the cycle), still while paused,
+   * not at all with reduced motion. */
+  function breathe() {
+    window.clearTimeout(breathTimer);
+    if (reduced.matches) return stopBreath();
+    if (!live) {
+      // Held until the frame has faded out, so that it does not brighten.
+      breath?.pause();
+      breathTimer = window.setTimeout(stopBreath, ms(motion.base));
+      return;
+    }
+    breath ??= glow.animate(
+      [
+        { opacity: 1, easing: "ease-in-out" },
+        { opacity: BREATH_LOW, easing: "ease-in-out" },
+        { opacity: 1 },
+      ],
+      { duration: ms(motion.breath), iterations: Infinity },
+    );
+    if (layer.dataset.phase === "paused") return holdBreath(breath);
+    breath.updatePlaybackRate(working ? BREATH_WORKING : 1);
+    breath.play();
+  }
+  reduced.addEventListener("change", breathe);
+
   function appear() {
     if (!pointer.hidden) {
       pointer.classList.remove("is-gone");
@@ -148,7 +220,7 @@ export function createPointer(root: HTMLElement): AssistPointer {
     pointer.classList.remove("is-gone");
     place(at ?? restPoint(size()));
     pointer.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: ms(motion.base),
+      duration: fadeIn(),
       easing: motion.ease,
     });
   }
@@ -170,7 +242,7 @@ export function createPointer(root: HTMLElement): AssistPointer {
     }
     glide = pointer.animate(
       [{ transform: translate(start) }, { transform: translate(to) }],
-      { duration, easing: motion.ease },
+      { duration, easing: motion.glide },
     );
     return new Promise<void>((resolve) => {
       arrived = resolve;
@@ -179,10 +251,29 @@ export function createPointer(root: HTMLElement): AssistPointer {
     });
   }
 
-  function wipeRing() {
-    window.clearTimeout(ringTimer);
+  /** A ring on its way out stays where it is. */
+  function keepRing() {
+    window.clearTimeout(ringOutTimer);
+    ringOut?.cancel();
+    ringOut = null;
+  }
+
+  function hideRing() {
+    keepRing();
     ringEl.hidden = true;
     ringLabel.textContent = "";
+  }
+
+  function wipeRing() {
+    window.clearTimeout(ringTimer);
+    if (ringEl.hidden || ringOut) return;
+    ringOut = ringEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: ms(motion.instant),
+      easing: motion.ease,
+      fill: "forwards",
+    });
+    // (A timer: a window that draws no frames finishes no animation.)
+    ringOutTimer = window.setTimeout(hideRing, ms(motion.instant));
   }
 
   function words(text: string) {
@@ -220,7 +311,11 @@ export function createPointer(root: HTMLElement): AssistPointer {
     toast.classList.add("is-on");
     toastTimer = window.setTimeout(() => {
       toast.classList.remove("is-on");
-      toast.textContent = "";
+      // Emptied when it has faded: the pill does not shrink while it goes.
+      toastTimer = window.setTimeout(
+        () => (toast.textContent = ""),
+        ms(motion.base),
+      );
     }, TOAST_MS);
   }
 
@@ -290,7 +385,8 @@ export function createPointer(root: HTMLElement): AssistPointer {
       ringEl.style.height = `${rect.height + 2 * RING_PAD}px`;
       ringLabel.textContent = label;
       ringLabel.hidden = !label;
-      const fresh = ringEl.hidden;
+      const fresh = ringEl.hidden || !!ringOut;
+      keepRing();
       ringEl.hidden = false;
       if (label) {
         ringLabel.style.maxWidth = widest();
@@ -301,7 +397,7 @@ export function createPointer(root: HTMLElement): AssistPointer {
       }
       if (fresh)
         ringEl.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: ms(motion.base),
+          duration: fadeIn(),
           easing: motion.ease,
         });
       if (forMs) ringTimer = window.setTimeout(wipeRing, forMs);
@@ -310,10 +406,24 @@ export function createPointer(root: HTMLElement): AssistPointer {
       if (disposed) return;
       window.clearTimeout(linger);
       layer.dataset.phase = phase;
-      const working = phase === "thinking" || phase === "acting";
+      working = phase === "thinking" || phase === "acting";
       frame.classList.toggle("is-on", working);
-      pointer.classList.toggle("is-busy", working);
       pointer.classList.toggle("is-paused", phase === "paused");
+      breathe();
+      // Paused or stopped. (Not while it waits: it may be on its way to the
+      // confirmation the person is to answer.)
+      if (phase === "paused" || phase === "ready") halt();
+      // The person began to speak, which stops the turn: a glide under way, and
+      // the words about what will not happen, stop too. (A pointer already on
+      // its way out goes on out.)
+      if (
+        phase === "listening" &&
+        glide &&
+        !pointer.classList.contains("is-leaving")
+      ) {
+        words("");
+        halt();
+      }
       if (working) {
         awake();
         appear();
@@ -324,8 +434,15 @@ export function createPointer(root: HTMLElement): AssistPointer {
         linger = window.setTimeout(park, LINGER_MS);
       }
     },
+    setLive(next) {
+      if (disposed || next === live) return;
+      live = next;
+      frame.classList.toggle("is-live", live);
+      breathe();
+    },
     park,
     takeover() {
+      halt();
       say(t("assist.pointer.takeover"));
     },
     note: say,
@@ -336,6 +453,10 @@ export function createPointer(root: HTMLElement): AssistPointer {
       window.clearTimeout(linger);
       window.clearTimeout(ringTimer);
       window.clearTimeout(toastTimer);
+      window.clearTimeout(breathTimer);
+      reduced.removeEventListener("change", breathe);
+      stopBreath();
+      keepRing();
       settle();
       layer.remove();
     },

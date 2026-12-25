@@ -129,6 +129,20 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
             popupMatchSelectWidth={false}
             onChange={props.onLine}
           />
+          {/* Before the others, which are then not pushed along when it comes
+              with the first typed letter. */}
+          {busy && typed && (
+            <Tooltip title={t("assist.composer.stop")}>
+              <button
+                type="button"
+                className="assist-icon assist-stop"
+                aria-label={t("assist.composer.stop")}
+                onClick={props.onStop}
+              >
+                <Square size={12} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          )}
           <Tip title={micTip} off={micBlocked} id={micWhy}>
             <button
               type="button"
@@ -141,22 +155,23 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
                 if (!micBlocked) props.onMic();
               }}
             >
-              {mic ? (
-                <Mic size={16} aria-hidden="true" />
-              ) : (
-                <MicOff size={16} aria-hidden="true" />
-              )}
+              {/* Left of the icon, so that the icon stays under the press. */}
               {mic && (
                 <span className="assist-levels" aria-hidden="true">
                   {BARS.map((top, i) => (
                     <i
                       key={i}
                       style={{
-                        height: `${3 + Math.round(props.micLevel * top * 11)}px`,
+                        transform: `scaleY(${(3 + Math.round(props.micLevel * top * 11)) / 14})`,
                       }}
                     />
                   ))}
                 </span>
+              )}
+              {mic ? (
+                <Mic size={16} aria-hidden="true" />
+              ) : (
+                <MicOff size={16} aria-hidden="true" />
               )}
             </button>
           </Tip>
@@ -179,18 +194,6 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               )}
             </button>
           </Tip>
-          {busy && typed && (
-            <Tooltip title={t("assist.composer.stop")}>
-              <button
-                type="button"
-                className="assist-icon assist-stop"
-                aria-label={t("assist.composer.stop")}
-                onClick={props.onStop}
-              >
-                <Square size={12} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          )}
           <Tooltip title={sendLabel}>
             <button
               type="button"

@@ -39,7 +39,7 @@
     { "zh-CN": "外部工具", "en": "external tool", "vi": "công cụ bên ngoài", "ja": "外部ツール", "ko": "외부 도구", "note": "Another program on this computer (for example Claude Code) that makes images through this one; also the tag on what it made." },
     { "zh-CN": "视频卡片", "en": "video generation card", "vi": "thẻ tạo video", "ja": "動画生成カード", "ko": "동영상 생성 카드", "note": "A canvas card that makes one video from its prompt and what is linked into it." },
     { "zh-CN": "协作助手", "en": "assistant", "vi": "trợ lý", "ja": "アシスタント", "ko": "도우미", "note": "The AI in the AI 协作 panel that works on the canvas with the person. Never Copilot, bot or agent." },
-    { "zh-CN": "AI 协作", "en": "AI assist", "vi": "Trợ lý AI", "ja": "AI アシスト", "ko": "AI 도우미", "note": "Name of the canvas panel and of the toolbar button that opens it. Never Copilot." },
+    { "zh-CN": "AI 协作", "en": "AI assist", "vi": "Trợ lý AI", "ja": "AI アシスト", "ko": "AI 도우미", "note": "Name of the canvas panel, and in the words of the switch in the canvas header (assist.mode.*). Never Copilot." },
     { "zh-CN": "访问令牌", "en": "access token", "vi": "mã truy cập", "ja": "アクセストークン", "ko": "액세스 토큰", "note": "The secret an external tool sends with every request. Never the word for a service's API Key." }
   ],
   "avoid": [

@@ -27,7 +27,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { MessagesSquare } from "lucide-react";
+import { MessagesSquare, X } from "lucide-react";
 import { Link, useBlocker, useNavigate, useParams } from "react-router-dom";
 import {
   App as AntApp,
@@ -130,7 +130,7 @@ import { useAssistBridge } from "../canvas/useAssistBridge";
 import { freeStage } from "../assist/panelLogic";
 import {
   useAssist,
-  useAssistAsking,
+  useAssistHeld,
   useAssistOverlay,
   useAssistPointer,
   useShowCards,
@@ -3824,13 +3824,38 @@ function Editor({
     scripted: assist.scripted,
     refresh: assist.refresh,
   });
-  const assistPointer = useAssistPointer(assistSession);
+  const assistPointer = useAssistPointer(assistSession, assist.live, dragging);
   pointerRef.current = assistPointer.pointer;
-  const assistAsking = useAssistAsking(assistSession);
-  const assistWaiting =
-    assistAsking && !assist.open
-      ? `${t("assist.title")} · ${t("assist.phase.asking")}`
-      : "";
+  // (The panel says this itself when it is out; a panel remembered as hidden is
+  // never mounted, so the conversation is told from here too.)
+  useEffect(
+    () => assistSession?.setPanelOpen(assist.open),
+    [assistSession, assist.open],
+  );
+  // The header's switch: what it says, and what a hidden panel holds up.
+  const assistHeld = useAssistHeld(assistSession);
+  const assistStill = assist.live && !assist.open ? assistHeld : "";
+  const assistLabel = !assist.live
+    ? t("assist.mode.start")
+    : !assistStill
+      ? t("assist.mode.on")
+      : `${t("assist.mode.on")} · ${t(`assist.phase.${assistStill}`)}`;
+  const assistWaiting = assistStill === "asking" ? assistLabel : "";
+  const assistToggle = useRef<HTMLButtonElement>(null);
+  // 结束协作. The turn is stopped before the microphone goes, so that one note
+  // says it; a confirmation already open and a paid request already confirmed
+  // stay the person's.
+  const endAssist = () => {
+    assistSession?.stop();
+    void assistSession?.setMic(false);
+    assistSession?.setPanelOpen(false);
+    assistPointer.pointer?.park();
+    assistPointer.pointer?.setLive(false);
+    assist.end();
+    // Its button goes away: the keyboard must not fall to the page, where
+    // Delete would reach the canvas.
+    assistToggle.current?.focus({ preventScroll: true });
+  };
   // The panel's 看看: those cards into view and ringed, the selection as it was.
   const showCards = useShowCards({
     pointer: assistPointer.pointer,
@@ -3937,21 +3962,59 @@ function Editor({
           </h1>
           <SaveStatus state={saver.state} onRetry={() => void saver.flush()} />
         </div>
-        {/* The assistant's switch. data-assist-ui: a press here is not the
-            person's own work on the canvas, and the assistant does not see
-            the button. */}
+        {/* Collaboration's switch. data-assist-ui: a press here is not the
+            person's own work on the canvas (ending must not count as their
+            press, or a confirmation on its way would open afterwards), and the
+            assistant does not see the buttons. */}
         <div className="canvas-assist-mode" data-assist-ui>
+          {/* Before the switch, so that the switch keeps the right end on and
+              off: a second press where it was pressed never ends or restarts
+              collaboration. */}
+          {assist.live && (
+            <Tooltip title={narrow ? t("assist.mode.end") : ""}>
+              <button
+                type="button"
+                className="canvas-assist-end"
+                aria-label={narrow ? t("assist.mode.end") : undefined}
+                onClick={endAssist}
+              >
+                {narrow ? (
+                  <X size={16} aria-hidden="true" />
+                ) : (
+                  t("assist.mode.end")
+                )}
+              </button>
+            </Tooltip>
+          )}
           <button
+            ref={assistToggle}
             type="button"
+            className={assist.live ? "is-live" : undefined}
             data-assist-toggle
+            data-off={t("assist.mode.start")}
             aria-expanded={assist.open}
             onClick={assist.toggle}
           >
-            <span className="canvas-assist-icon" aria-hidden="true">
-              <MessagesSquare size={16} />
-              {assistWaiting && <i className="canvas-assist-dot" />}
+            <span className="canvas-assist-face">
+              <span className="canvas-assist-icon" aria-hidden="true">
+                {assist.live ? (
+                  <i className="canvas-assist-live" data-held={assistStill} />
+                ) : (
+                  <MessagesSquare size={16} />
+                )}
+              </span>
+              {/* The narrow header has no room for both beside a failed save:
+                  it shows what holds, and keeps the whole sentence as the
+                  name. */}
+              {assistStill && narrow ? (
+                <span>
+                  <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
+                  {t(`assist.phase.${assistStill}`)}
+                </span>
+              ) : (
+                assistLabel
+              )}
             </span>
-            {assistWaiting || t("assist.title")}
           </button>
         </div>
       </header>
@@ -4259,15 +4322,13 @@ function Editor({
           />
           <div className="assist-host" ref={assistPointer.host} />
         </div>
-        {assist.open && (
-          <AssistPanel
-            assist={assist}
-            session={assistSession}
-            pointer={assistPointer.pointer}
-            overlay={assistOver}
-            onShow={showCards}
-          />
-        )}
+        <AssistPanel
+          assist={assist}
+          session={assistSession}
+          pointer={assistPointer.pointer}
+          overlay={assistOver}
+          onShow={showCards}
+        />
       </div>
       {viewer.element}
       {/* (Before the page's own announcer, which stays the last.) */}
