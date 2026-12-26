@@ -422,6 +422,10 @@ func TestOtherEditionsAreServedTheirOwnAddresses(t *testing.T) {
 					t.Errorf("%s lost the person's own address:\n%s", name, named)
 				}
 			}
+			// The ledger keeps it too: it is the person's own to check against.
+			if len(dataFiles(t, a).naming(secrets)) == 0 {
+				t.Error("the ledger lost the person's own address")
+			}
 		})
 	}
 }
