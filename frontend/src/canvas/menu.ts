@@ -25,9 +25,15 @@ const ADD_ITEMS: ReadonlyArray<{ kind: AddKind; labelKey: MessageKey }> = [
   { kind: "group", labelKey: "canvas.addGroup" },
 ];
 
-/** The add menu's items, in their one order; `kinds` leaves only those. */
-export function addMenuItems(kinds?: ReadonlyArray<AddKind>) {
-  return kinds ? ADD_ITEMS.filter((i) => kinds.includes(i.kind)) : ADD_ITEMS;
+/**
+ * The add menu's items, in their one order; `kinds` leaves only those. The
+ * hosted edition makes no audio.
+ */
+export function addMenuItems(kinds?: ReadonlyArray<AddKind>, hosted = false) {
+  const all = hosted
+    ? ADD_ITEMS.filter((i) => i.kind !== "audiogen")
+    : ADD_ITEMS;
+  return kinds ? all.filter((i) => kinds.includes(i.kind)) : all;
 }
 
 /** The Menu key, or Shift + F10. */

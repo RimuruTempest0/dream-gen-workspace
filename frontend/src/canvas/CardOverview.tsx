@@ -20,6 +20,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { useI18n } from "../i18n";
+import { useHosted } from "../License";
 import type { Tier } from "./geometry";
 import { CanvasImage } from "./CanvasImage";
 import { GenGlyph } from "./GenGlyph";
@@ -64,12 +65,15 @@ function Kind({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
 /** What stops a 文字稿 card's way, in the canvas's own words. */
 function Need({ need }: { need: FaceNeed }) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const text =
     need.reason === "pick"
       ? t("canvas.overview.pick", {
           shots: need.shots.join(t("canvas.next.sep")) + (need.more ? "…" : ""),
         })
-      : t(`canvas.overview.needModel.${need.model}`);
+      : t(
+          `canvas.overview.needModel.${hosted && need.model === "video" ? "videoHosted" : need.model}`,
+        );
   return (
     <p className="canvas-face-need" data-face-need={need.reason}>
       <ExclamationCircleOutlined aria-hidden="true" />

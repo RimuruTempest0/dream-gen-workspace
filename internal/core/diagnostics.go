@@ -244,8 +244,10 @@ func (s *Service) redactorLocked(conns []Connection, lang string) func(string) s
 	}
 	secrets := s.store.savedSecrets()
 	address := i18n.T(lang, "data.diagnostics.lineAddress")
+	// The hosted edition's own lines also without their port or their scheme.
+	provider := s.store.providerAddresses(lang)
 	return func(text string) string {
-		text = redactText(text, secrets, lang)
+		text = provider.known(redactText(text, secrets, lang))
 		for _, h := range hosts {
 			text = strings.ReplaceAll(text, h, address)
 		}

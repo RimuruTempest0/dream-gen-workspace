@@ -1142,20 +1142,7 @@ func TestAssistLicenceGates(t *testing.T) {
 	if !slices.Equal(ids(), want(main.ID)) {
 		t.Fatal(ids())
 	}
-	// Hosted: the provider's lines only.
-	old := productLine
-	productLine = "creative"
-	t.Cleanup(func() { productLine = old })
-	s.lic.mode = "active"
-	if !slices.Equal(ids(), want(main.ID, backup.ID)) {
-		t.Fatal(ids())
-	}
-	changeConnection(t, s, main.ID, func(c *Connection) { c.Managed = "" })
-	changeConnection(t, s, backup.ID, func(c *Connection) { c.Managed = "" })
-	if got := s.AssistSettings(); got.Available || !strings.Contains(got.Blocked, "软件提供方") {
-		t.Fatalf("%+v", got)
-	}
-	productLine = old
+	// The hosted edition has no assistant at all: hosted_edition_test.go.
 
 	// A licence that blocks generating blocks all three.
 	s.lic = licenseState{mode: "invalid", message: missingCustomerFile}

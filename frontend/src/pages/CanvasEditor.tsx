@@ -799,6 +799,8 @@ function Editor({
     confirm: (...args) => !assistHold.current() && ownActions.confirm(...args),
   };
   const license = useLicense().data;
+  // 托管版: no assistant and no new audio card (core/hosted_edition.go).
+  const hosted = !!license?.hosted;
 
   // The document: cards and links, with undo history. The viewport is separate.
   const hist = useRef<History>(
@@ -4223,57 +4225,59 @@ function Editor({
             person's own work on the canvas (ending must not count as their
             press, or a confirmation on its way would open afterwards), and the
             assistant does not see the buttons. */}
-        <div className="canvas-assist-mode" data-assist-ui>
-          {/* Before the switch, so that the switch keeps the right end on and
-              off: a second press where it was pressed never ends or restarts
-              collaboration. */}
-          {assist.live && (
-            <Tooltip title={narrow ? t("assist.mode.end") : ""}>
-              <button
-                type="button"
-                className="canvas-assist-end"
-                aria-label={narrow ? t("assist.mode.end") : undefined}
-                onClick={endAssist}
-              >
-                {narrow ? (
-                  <X size={16} aria-hidden="true" />
+        {!assist.absent && (
+          <div className="canvas-assist-mode" data-assist-ui>
+            {/* Before the switch, so that the switch keeps the right end on and
+                off: a second press where it was pressed never ends or restarts
+                collaboration. */}
+            {assist.live && (
+              <Tooltip title={narrow ? t("assist.mode.end") : ""}>
+                <button
+                  type="button"
+                  className="canvas-assist-end"
+                  aria-label={narrow ? t("assist.mode.end") : undefined}
+                  onClick={endAssist}
+                >
+                  {narrow ? (
+                    <X size={16} aria-hidden="true" />
+                  ) : (
+                    t("assist.mode.end")
+                  )}
+                </button>
+              </Tooltip>
+            )}
+            <button
+              ref={assistToggle}
+              type="button"
+              className={assist.live ? "is-live" : undefined}
+              data-assist-toggle
+              data-off={t("assist.mode.start")}
+              aria-expanded={assist.open}
+              onClick={assist.toggle}
+            >
+              <span className="canvas-assist-face">
+                <span className="canvas-assist-icon" aria-hidden="true">
+                  {assist.live ? (
+                    <i className="canvas-assist-live" data-held={assistStill} />
+                  ) : (
+                    <MessagesSquare size={16} />
+                  )}
+                </span>
+                {/* The narrow header has no room for both beside a failed save:
+                    it shows what holds, and keeps the whole sentence as the
+                    name. */}
+                {assistStill && narrow ? (
+                  <span>
+                    <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
+                    {t(`assist.phase.${assistStill}`)}
+                  </span>
                 ) : (
-                  t("assist.mode.end")
-                )}
-              </button>
-            </Tooltip>
-          )}
-          <button
-            ref={assistToggle}
-            type="button"
-            className={assist.live ? "is-live" : undefined}
-            data-assist-toggle
-            data-off={t("assist.mode.start")}
-            aria-expanded={assist.open}
-            onClick={assist.toggle}
-          >
-            <span className="canvas-assist-face">
-              <span className="canvas-assist-icon" aria-hidden="true">
-                {assist.live ? (
-                  <i className="canvas-assist-live" data-held={assistStill} />
-                ) : (
-                  <MessagesSquare size={16} />
+                  assistLabel
                 )}
               </span>
-              {/* The narrow header has no room for both beside a failed save:
-                  it shows what holds, and keeps the whole sentence as the
-                  name. */}
-              {assistStill && narrow ? (
-                <span>
-                  <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
-                  {t(`assist.phase.${assistStill}`)}
-                </span>
-              ) : (
-                assistLabel
-              )}
-            </span>
-          </button>
-        </div>
+            </button>
+          </div>
+        )}
       </header>
       <div
         className={
@@ -4471,7 +4475,9 @@ function Editor({
                   role="group"
                   aria-label={t("canvas.make.entry")}
                 >
-                  {GEN_KINDS.map((kind) => (
+                  {GEN_KINDS.filter(
+                    (kind) => !(hosted && kind === "audiogen"),
+                  ).map((kind) => (
                     <button
                       key={kind}
                       type="button"
@@ -4560,6 +4566,7 @@ function Editor({
             deletableCount={selected.size}
             busy={actions.busy}
             arrangeBlocked={arrangeBlocked}
+            hosted={hosted}
             stageWidth={free.w}
             zoomWidth={tight ? 0 : zoomWidth}
             onAction={handleToolbarAction}

@@ -72,3 +72,14 @@ test("a double click is two presses on blank canvas, neither a drag", () => {
     false,
   );
 });
+
+test("the hosted edition offers no audio card, on blank canvas or from a link", () => {
+  expect(addMenuItems(undefined, true).map((i) => i.kind)).toEqual(
+    addMenuItems()
+      .map((i) => i.kind)
+      .filter((k) => k !== "audiogen"),
+  );
+  expect(
+    addMenuItems(["videogen", "audiogen"], true).map((i) => i.kind),
+  ).toEqual(["videogen"]);
+});

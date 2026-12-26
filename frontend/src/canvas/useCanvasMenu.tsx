@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { CanvasCard, CanvasLink } from "../api";
 import { useI18n } from "../i18n";
+import { useHosted } from "../License";
 import type { CanvasPoint } from "./addCard";
 import { selectionBarIcon } from "./CanvasSelectionBar";
 import { GEN_ICONS } from "./GenGlyph";
@@ -116,6 +117,7 @@ export function useCanvasMenu({
   onCardAction: (id: SelectionBarActionId) => void;
 }) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // Where the keyboard was when the menu opened, and goes back to.
@@ -150,7 +152,7 @@ export function useCanvasMenu({
 
   /** The add menu at a canvas point; false when there is none now. */
   const openAdd = (request: AddMenuRequest) => {
-    if (blocked() || !addMenuItems(request.kinds).length) return false;
+    if (blocked() || !addMenuItems(request.kinds, hosted).length) return false;
     // With cards selected, 分组 would wrap them and 生成图片 would take their
     // pictures: what is added from here is new, so nothing stays selected.
     // (A linked card's menu keeps the selection: closed without a choice, the
@@ -402,7 +404,7 @@ export function useCanvasMenu({
     });
     const items =
       menu.type === "add"
-        ? addMenuItems(menu.kinds).map(({ kind, labelKey }) => {
+        ? addMenuItems(menu.kinds, hosted).map(({ kind, labelKey }) => {
             const Icon = ICONS[kind];
             return entry(
               kind,

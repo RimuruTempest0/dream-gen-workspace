@@ -50,10 +50,13 @@ type AssistLine struct {
 type AssistSettings struct {
 	// Available is false without a usable language model or when the licence does
 	// not allow it; Blocked then says why.
-	Available bool         `json:"available"`
-	Blocked   string       `json:"blocked"`
-	Lines     []AssistLine `json:"lines"`
-	LineID    string       `json:"lineID"`
+	Available bool   `json:"available"`
+	Blocked   string `json:"blocked"`
+	// Hosted: the edition has no assistant at all (hosted_edition.go), so the
+	// page shows none of it.
+	Hosted bool         `json:"hosted,omitempty"`
+	Lines  []AssistLine `json:"lines"`
+	LineID string       `json:"lineID"`
 	// Speech is "unknown" (not tried), "yes" or "no" for the line's service.
 	Speech  string `json:"speech"`
 	Voice   string `json:"voice"`
@@ -315,6 +318,9 @@ func (s *Service) assistNoLineLocked() string {
 // assistLineLocked is the line the next request goes to; the error says why
 // there is none.
 func (s *Service) assistLineLocked() (assistLine, error) {
+	if s.hostedLocked() {
+		return assistLine{}, s.fail("assist.err.hosted")
+	}
 	if msg := s.licenseBlockMessageLocked(); msg != "" {
 		return assistLine{}, errors.New(msg)
 	}
@@ -335,6 +341,10 @@ func (s *Service) AssistSettings() AssistSettings {
 func (s *Service) assistSettingsLocked() AssistSettings {
 	p := s.assistPrefsLocked()
 	out := AssistSettings{Lines: []AssistLine{}, Speech: "unknown", Voice: p.Voice, Speak: p.Speak, Consent: p.Consent}
+	if s.hostedLocked() {
+		out.Hosted, out.Blocked = true, s.msg("assist.err.hosted")
+		return out
+	}
 	if msg := s.licenseBlockMessageLocked(); msg != "" {
 		out.Blocked = msg
 		return out

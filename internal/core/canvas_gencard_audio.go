@@ -88,6 +88,10 @@ func (s *Service) audioCardLocked(canvasID, cardID string) (Canvas, CanvasCard, 
 func (s *Service) planAudioLocked(c Canvas, card CanvasCard) (CardAudioPlan, assistLine, string) {
 	text := s.genSentText(c, card)
 	plan := CardAudioPlan{Characters: utf8.RuneCountInString(text), Billed: billedCharacters(text), Voice: card.Voice}
+	if s.hostedLocked() {
+		plan.Blocked = s.msg("genAudio.err.hosted")
+		return plan, assistLine{}, text
+	}
 	// The line of the 协作助手 when usable, else the first usable one.
 	conn, key, e := s.speechLineLocked()
 	if e != nil {

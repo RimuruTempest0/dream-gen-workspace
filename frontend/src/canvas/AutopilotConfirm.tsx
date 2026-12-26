@@ -211,9 +211,12 @@ export function AutoConfirm({
           )}
           {retryUnknown && (
             <p data-auto-confirm-retry-unknown>
-              {t("canvas.auto.confirm.retryUnknown", {
-                shots: again.unknown.join(sep),
-              })}
+              {t(
+                license?.hosted
+                  ? "canvas.auto.confirm.retryUnknownHosted"
+                  : "canvas.auto.confirm.retryUnknown",
+                { shots: again.unknown.join(sep) },
+              )}
             </p>
           )}
         </div>
