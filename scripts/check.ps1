@@ -90,5 +90,6 @@ Invoke-Checked 'Go vet (default)' { go vet ./... }
 Invoke-Checked 'Go vet (desktopqa)' { go vet -tags desktopqa ./... }
 Invoke-Checked 'Go vet (clipprobe)' { go vet -tags clipprobe ./... }
 Invoke-Checked 'Go vet (filmprobe)' { go vet -tags filmprobe ./... }
-Invoke-Checked 'Go test (admin desktopqa)' { go test -tags desktopqa ./cmd/admin }
+# (The program's own: what a hosted page is served needs the QA build's licence hooks.)
+Invoke-Checked 'Go test (desktopqa: program and admin)' { go test -tags desktopqa . ./cmd/admin }
 Invoke-Checked 'Go test' { go test ./... }

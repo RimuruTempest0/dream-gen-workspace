@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows/registry"
+
 	"imageworkbench/internal/core"
 )
 
@@ -294,10 +296,12 @@ func program(t *testing.T, edition, way string) (*App, []string) {
 		if e = os.MkdirAll(folder, 0o700); e != nil {
 			t.Fatal(e)
 		}
-		_, code, e := core.WriteTestHostedWithVideo(filepath.Join(dir, "licence"), image.base, llm.base, video.base, 9, 9)
+		id, code, e := core.WriteTestHostedWithVideo(filepath.Join(dir, "licence"), image.base, llm.base, video.base, 9, 9)
 		if e != nil {
 			t.Fatal(e)
 		}
+		// The licence keeps its trial count in the registry too.
+		t.Cleanup(func() { _ = registry.DeleteKey(registry.CURRENT_USER, `Software\ImageWorkbench\QA\`+id) })
 		if e = s.LoadLicense(folder); e != nil {
 			t.Fatal(e)
 		}
