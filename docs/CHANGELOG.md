@@ -7,7 +7,7 @@
 这一版新增“画布”：把一段文字拆成镜头，出图、做成视频片段，再拼成一条成片。原有的图片和设置都保留。
 
 - 左侧导航多了“画布”。
-- 做视频要先添加视频模型；托管版由提供方开通视频线路。
+- 做视频要先添加视频模型；托管版要向提供方要新的授权文件。
 - 第一次“拼成片”时按提示下载成片组件（约 53 MB）。
 - “AI 模型”改叫语言模型，“图片服务”改叫图片模型，已保存的连接不变。
 - 专业模式的“最近生成”只放本次打开后生成的图，更早的在“全部记录”。
@@ -47,7 +47,7 @@
 This version adds the Canvas: split a text into shots, make pictures and video clips, and join them into a final video. Your pictures and settings are kept.
 
 - The left navigation has a new "Canvas" entry.
-- For video, add a video model first. In the hosted edition your provider turns on the video line.
+- For video, add a video model first. In the hosted edition, ask your provider for a new licence file.
 - On your first final video, download the final video component when asked (about 53 MB).
 - "AI model" is now language model and "image service" is image model. Connections stay.
 - "Recent" in Pro mode shows this session's pictures only. Older ones: "All history".
