@@ -286,7 +286,8 @@ test("托管版没有 AI 协作和音频生成；画布上原有的音频卡片�
   const canvasID = await newCanvas("托管版音频");
   await open(canvasID, [
     audio("heard", 40, 40, { prompt: "你好", audioRequests: ["qa-read-1"] }),
-    audio("empty", 40, 260),
+    // (Beside it: the composer under one card must not cover the other.)
+    audio("empty", 660, 40),
   ]);
   const plan = await go<{ token: string; blocked: string }>(
     "PlanCardAudio",
@@ -365,7 +366,7 @@ test("托管版没有 AI 协作和音频生成；画布上原有的音频卡片�
   const saved = path.join(temp, "heard.wav");
   await go("ExportAudioToPath", recording, saved);
   expect(fs.statSync(saved).size).toBeGreaterThan(44);
-  await shot("audio-recording-light");
+  await shot("audio-recording");
 
   // An empty one says it at once, in the card and in its composer.
   await expect(card("empty").locator(".gen-empty")).toContainText(
@@ -400,20 +401,22 @@ test("托管版没有 AI 协作和音频生成；画布上原有的音频卡片�
   await open(canvasID);
   await absent();
 
-  // Nothing to add one with: blank canvas and its menu.
+  // Nothing to add one with: blank canvas and its menu (which the 新手指引,
+  // started by the first empty canvas, would keep shut).
+  await go("SetOnboardingQA", "off", 0, []);
   const blank = await newCanvas("托管版空画布");
   await open(blank);
   await expect(page.locator("[data-entry-gen]")).toHaveCount(2);
   await expect(page.locator('[data-entry-gen="audiogen"]')).toHaveCount(0);
-  await shot("blank-light");
+  await shot("blank");
   await page.locator(".canvas-stage").click({
     button: "right",
     position: { x: 60, y: 60 },
   });
-  const menu = page.getByRole("menu");
+  const menu = page.locator(".canvas-menu");
   await expect(menu.getByRole("menuitem", { name: "视频生成" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "音频生成" })).toHaveCount(0);
-  await shot("menu-light");
+  await shot("menu");
   await page.keyboard.press("Escape");
 
   // Not one request for speech since the licence came.
@@ -521,7 +524,7 @@ test("托管版有视频线路：视频卡片不说费用，结果未知时请�
   await expect(confirmation()).not.toContainText("费用未知");
   await expect(confirmation()).not.toContainText("价目");
   await expect(confirmation()).not.toContainText("¥");
-  await shot("video-confirm-light");
+  await shot("video-confirm");
   await page.keyboard.press("Escape");
   await expect(confirmation()).toHaveCount(0);
 
@@ -554,7 +557,7 @@ test("托管版有视频线路：视频卡片不说费用，结果未知时请�
   const reason = card("shot-1").locator(".doc-clip-note.is-failed");
   await expect(reason).toContainText("请先联系提供方确认", { timeout: 15000 });
   await expect(reason).not.toContainText("后台");
-  await shot("clip-maybe-accepted-light");
+  await shot("clip-maybe-accepted");
 
   // And one whose result is unknown: the card and the confirmation of 一键做成视频
   // (the state is handed to the page; making a real one takes a lost program).
@@ -579,7 +582,7 @@ test("托管版有视频线路：视频卡片不说费用，结果未知时请�
   const retry = page.locator("[data-auto-confirm-retry-unknown]");
   await expect(retry).toContainText("请先联系提供方核对");
   await expect(retry).not.toContainText("后台");
-  await shot("clip-unknown-confirm-light");
+  await shot("clip-unknown-confirm");
   await page.keyboard.press("Escape");
   expect(speechCalls()).toHaveLength(1);
 });
