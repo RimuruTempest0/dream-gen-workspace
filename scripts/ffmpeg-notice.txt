@@ -1,19 +1,21 @@
-﻿ffmpeg 来源说明 / About the bundled ffmpeg
+﻿ffmpeg 来源说明 / About this ffmpeg
 
-本程序的“拼成片”功能随包附带 ffmpeg.exe，作为独立程序在本机运行，不联网、不上传任何内容。
-The "final video" feature runs the bundled ffmpeg.exe as a separate program on this computer. It sends nothing anywhere.
+本程序的“拼成片”功能使用这个文件夹里的 ffmpeg.exe：它随完整包附带，或由程序下载到这里。它作为独立程序在本机运行，不联网、不上传任何内容。
+The "final video" feature runs the ffmpeg.exe in this folder. It comes with the full package, or the program downloads it here. It runs as a separate program on this computer and sends nothing anywhere.
 
 构建 / Build
-  FFmpeg-Builds（BtbN）的固定版本 autobuild-2026-11-24-12-41，win64-lgpl 构建
-  FFmpeg n8.1.3-41-ga8029b6528（提交 a8029b6528）
-  下载地址 / Download:
-  https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-24-12-41/ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-8.1.zip
+  FFmpeg-Builds（BtbN）的每日构建 autobuild-2026-11-24-12-41，win64-lgpl 构建
+  FFmpeg n8.1.3-41-ga8029b6528（提交 a8029b6528fecbcb5d99b331cfc76e6467b9bc77）
+  原始压缩包 / Original archive:
+  ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-8.1.zip
+  BtbN 只保留近期的每日构建，这个压缩包已不在它的发布页面上；提供方存有一份。
+  BtbN keeps only recent daily builds, so this archive is no longer on its release page; the provider keeps a copy.
 
 校验 / Checksums (SHA-256)
   压缩包 / archive  2201df4d6cbdcbbda9e612645605735821bb4cd0b120a9683f970c4c4e2de8e4
   ffmpeg.exe        f5b1839c0dd71bb78d690628c1a72adf169365f10402b8038430e3c759e42d4b
-  构建本程序时会先核对 ffmpeg.exe 的指纹，不符就中止。
-  The build of this program checks the fingerprint of ffmpeg.exe first and stops when it does not match.
+  构建本程序时、程序安装下载来的 ffmpeg 时，都先核对 ffmpeg.exe 的指纹，不符就中止。
+  The build of this program, and the program itself when it installs a downloaded copy, check the fingerprint of ffmpeg.exe first and stop when it does not match.
 
 许可证 / License
   这是 FFmpeg 的 LGPL 构建（GNU Lesser General Public License 第 3 版），不含 GPL 部分（没有 x264、x265 等）。
@@ -24,9 +26,17 @@ The "final video" feature runs the bundled ffmpeg.exe as a separate program on t
   H.264 video is encoded with the encoder that comes with Windows (Media Foundation), not x264.
 
 源代码 / Source code
-  FFmpeg 的源代码可从 https://ffmpeg.org/ 获取（git 提交 a8029b6528，标签 n8.1.3 之后的第 41 个提交）；
-  构建脚本见 https://github.com/BtbN/FFmpeg-Builds 。也可向把本程序交给你的人索取。
-  The FFmpeg source code is available from https://ffmpeg.org/ (git commit a8029b6528, 41 commits after the tag n8.1.3);
-  the build scripts are at https://github.com/BtbN/FFmpeg-Builds . You can also ask the person who gave you this program.
+  FFmpeg 源代码（提交 a8029b6528fecbcb5d99b331cfc76e6467b9bc77，标签 n8.1.3 之后的第 41 个提交）：
+  https://github.com/FFmpeg/FFmpeg/tree/a8029b6528fecbcb5d99b331cfc76e6467b9bc77
+  构建脚本（BtbN/FFmpeg-Builds 提交 b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd，其中写明每个第三方库的来源和版本）：
+  https://github.com/BtbN/FFmpeg-Builds/tree/b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd
+  这两份源代码的压缩包和可下载的 ffmpeg 放在同一个发布页面上：
+  ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz、FFmpeg-Builds-b9ebe81995-source.tar.gz。也可向把本程序交给你的人索取。
+  The FFmpeg source code (commit a8029b6528fecbcb5d99b331cfc76e6467b9bc77, 41 commits after the tag n8.1.3):
+  https://github.com/FFmpeg/FFmpeg/tree/a8029b6528fecbcb5d99b331cfc76e6467b9bc77
+  The build scripts (BtbN/FFmpeg-Builds commit b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd, which name the source and version of every third-party library):
+  https://github.com/BtbN/FFmpeg-Builds/tree/b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd
+  Archives of both are on the same release page as the downloadable ffmpeg:
+  ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz and FFmpeg-Builds-b9ebe81995-source.tar.gz. You can also ask the person who gave you this program.
 
 FFmpeg 是 FFmpeg 项目的商标。/ FFmpeg is a trademark of the FFmpeg project.

@@ -28,8 +28,8 @@ import (
 // name with the old hash.
 const (
 	Name         = "ImageWorkbench-ffmpeg-n8.1.3-41-r1.zip"
-	Size   int64 = 55757644
-	SHA256       = "32ae413696e89dee51c57ff308fbb04b1cc08f00f93f435793792c83143a28b6"
+	Size   int64 = 55758092
+	SHA256       = "f5a3bf108cc39ca348620819b822d5e175fbb57395630ab5504b5e991df76773"
 	// ExeSHA256 is the hash of ffmpeg.exe, the one scripts\build.ps1 pins.
 	ExeSHA256 = "f5b1839c0dd71bb78d690628c1a72adf169365f10402b8038430e3c759e42d4b"
 
@@ -49,6 +49,15 @@ func Entries() []string {
 		out[i] = Dir + "/" + name
 	}
 	return out
+}
+
+// SourceArchives are the names of the two source archives that stand beside the
+// component on the release page: the FFmpeg source of this build and the build
+// scripts that made it. scripts/ffmpeg-notice.txt, which is inside the
+// component, tells the reader they are there, so the admin tool does not
+// announce a program that downloads the component while one of them is missing.
+func SourceArchives() []string {
+	return []string{"ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz", "FFmpeg-Builds-b9ebe81995-source.tar.gz"}
 }
 
 // An entry that claims to unpack to more than this is not one of ours.

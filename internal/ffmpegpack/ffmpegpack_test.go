@@ -437,3 +437,30 @@ func TestScriptMakesThePinnedComponent(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The notice inside the component tells its reader where the source is: the two
+// archives beside the component, and the two commits. A name that changes here
+// and not there would send the reader to a file that is not on the release page.
+func TestNoticeNamesTheSourceArchives(t *testing.T) {
+	notice := repoFile(t, "scripts", "ffmpeg-notice.txt")
+	if !bytes.HasPrefix(notice, []byte{0xEF, 0xBB, 0xBF}) {
+		t.Fatal("scripts/ffmpeg-notice.txt must keep its UTF-8 BOM: Notepad reads it as the system code page otherwise")
+	}
+	if len(SourceArchives()) != 2 {
+		t.Fatalf("SourceArchives() = %v, want the FFmpeg source and the build scripts", SourceArchives())
+	}
+	for _, name := range SourceArchives() {
+		if got := bytes.Count(notice, []byte(name)); got != 2 {
+			t.Errorf("the notice names %s %d time(s), want once in Chinese and once in English", name, got)
+		}
+	}
+	for _, commit := range []string{"a8029b6528fecbcb5d99b331cfc76e6467b9bc77", "b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd"} {
+		if !bytes.Contains(notice, []byte("/tree/"+commit)) {
+			t.Errorf("the notice lacks the address of commit %s", commit)
+		}
+	}
+	// The daily build's own download address is gone upstream: it must not come back.
+	if bytes.Contains(notice, []byte("/releases/download/autobuild-")) {
+		t.Error("the notice points at a BtbN daily build's download, which BtbN removes after a while")
+	}
+}
