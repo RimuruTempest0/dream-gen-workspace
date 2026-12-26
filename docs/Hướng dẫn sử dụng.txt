@@ -73,7 +73,7 @@ Canvas · Ghép thành video:
 Tách cảnh xong, thẻ video hoàn chỉnh tự được đặt ở cuối hàng cảnh quay (lỡ xóa thì bấm "Xem video hoàn chỉnh" trong "Thêm") và cho biết cảnh nào còn thiếu clip. Trên thẻ có thể đặt tiêu đề mở đầu (để trống thì không có), chuyển cảnh (Mờ dần hoặc Cắt thẳng), phụ đề (bật hoặc tắt) và nhạc nền (tệp âm thanh trên máy, tự giảm nhỏ khi có lời dẫn). Đủ clip thì bấm "Ghép video hoàn chỉnh": ghép ngay trên máy này, không gọi mô hình, không tốn tiền và có thể "Hủy". Xong thì phát, "Xuất mp4", "Xuất phụ đề (.srt)" hoặc "Hiện trong thư mục".
 
 Canvas · Thành phần ghép video:
-Ghép video hoàn chỉnh cần thành phần ghép video: bản LGPL của ffmpeg, khoảng 56 MB (nút tải tính theo cách khác nên ghi 53.2 MB), chỉ chạy trên máy này và không gửi đi bất cứ thứ gì. Gói đầy đủ đã có sẵn trong thư mục ffmpeg của thư mục chương trình.
+Ghép video hoàn chỉnh cần thành phần ghép video: bản LGPL của ffmpeg, khoảng 53 MB, chỉ chạy trên máy này và không gửi đi bất cứ thứ gì. Gói đầy đủ đã có sẵn trong thư mục ffmpeg của thư mục chương trình.
 Chương trình được cập nhật một chạm thì không có. Khi đó thẻ video hoàn chỉnh hiện nút "Tải thành phần ghép video": chỉ cần tải một lần, không tính phí. Khi tải có tiến độ và có thể "Hủy"; nếu chưa cài được sẽ ghi lý do kèm nút "Thử lại". Tệp chỉ được cài vào thư mục ffmpeg của thư mục chương trình sau khi kiểm tra đúng, cài xong dùng được ngay, không phải khởi động lại. Khi còn thiếu, bấm "Tạo video bằng một chạm" sẽ không hiện hộp xác nhận và không gửi gì: thẻ kịch bản đưa ra đúng nút tải đó, cài xong bạn bấm lại.
 Khi không có nút tải: bản mã nguồn mở hãy chép thư mục ffmpeg đầy đủ vào thư mục chương trình; bản dịch vụ hãy xin nhà cung cấp.
 
