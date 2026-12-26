@@ -167,6 +167,10 @@ func (b *agentBridge) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// told is a refusal as Claude Code is told it. It keeps what it is told in its
+// records, in the data folder: in the hosted edition with no line's address.
+func (b *agentBridge) told(text string) string { return b.service.lineAddresses().known(text) }
+
 // forward sends one request to a line and relays the reply.
 func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix string, body []byte, connection Connection, key string) forwardResult {
 	reasoningOff := suffix == "/messages" && connection.Mode == "compatible" && b.reasoningOff()
@@ -252,7 +256,7 @@ func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix str
 			return forwardSilent
 		}
 		finish("error", 0, e.Error())
-		http.Error(w, b.service.redact(e.Error(), key), 502)
+		http.Error(w, b.told(b.service.redact(e.Error(), key)), 502)
 		return forwardDone
 	}
 	defer resp.Body.Close()
@@ -282,7 +286,7 @@ func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix str
 		finish("error", resp.StatusCode, apiMessage(raw, key, b.service.Language()))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(resp.StatusCode)
-		json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "api_error", "message": apiMessage(raw, key, b.service.Language())}})
+		json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "api_error", "message": b.told(apiMessage(raw, key, b.service.Language()))}})
 		return forwardDone
 	}
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
@@ -309,6 +313,9 @@ func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix str
 				hitLimit = hitLimit || reply.hitLimit
 			}
 			frame = bytes.ReplaceAll(frame, []byte(key), []byte(b.service.msg("log.hidden")))
+			if bytes.Contains(frame, []byte("event: error")) || bytes.Contains(frame, []byte(`"type":"error"`)) {
+				frame = []byte(b.told(string(frame)))
+			}
 			_, err := w.Write(frame)
 			if flush != nil {
 				flush.Flush()
