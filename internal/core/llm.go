@@ -202,6 +202,11 @@ func (s *Service) ValidateLLMCapabilities(id, testID string) (result LLMCapabili
 		_ = s.store.appendLog(level, "connection", id, text)
 	}()
 	s.mu.Lock()
+	// The check asks the model: not with a licence that lets nothing be spent.
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		s.mu.Unlock()
+		return LLMCapabilities{}, errors.New(msg)
+	}
 	var c Connection
 	e := s.store.Get("connection", id, &c)
 	c = normalizeConnection(c)

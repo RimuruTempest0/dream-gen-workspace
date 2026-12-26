@@ -84,8 +84,9 @@ func (s *Service) claimTask(download bool) bool {
 				continue
 			}
 			// A refused image waits (unsent) while the LLM rewrites its prompt; one
-			// left waiting when the app last exited is rewritten now.
-			if !download && t.Rewording {
+			// left waiting when the app last exited is rewritten now. When nothing
+			// more may be sent it is not rewritten either: it is paused below.
+			if !download && t.Rewording && !s.trialStopLocked() {
 				s.startRewordLocked(t.ID)
 				continue
 			}

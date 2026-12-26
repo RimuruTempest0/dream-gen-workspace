@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -252,6 +253,9 @@ func (s *Service) validateAgentInput(in AgentInput) (Connection, []SkillRecord, 
 func (s *Service) StartAgentAnalysis(in AgentInput) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		return "", errors.New(msg)
+	}
 	if e := s.agentBusy(); e != nil {
 		return "", e
 	}
@@ -283,6 +287,9 @@ func (s *Service) StartAgentAnalysis(in AgentInput) (string, error) {
 func (s *Service) ContinueAgentAnalysis(in AgentContinuation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		return errors.New(msg)
+	}
 	if e := s.agentBusy(); e != nil {
 		return e
 	}

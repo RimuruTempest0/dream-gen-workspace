@@ -55,6 +55,31 @@ func (s *Service) noteRunningLocked(now time.Time) {
 	_ = saveShared(s.lic.profile.SoftwareID, s.lic.shared)
 }
 
+// videoHoldsImportLocked says whether a new licence has to wait for clips under
+// way. The hosted edition uses the provider's lines only, so a clip on the
+// person's own line could not even be asked about afterwards (it may be billed to
+// their key), and a clip being prepared would use the provider's language model.
+// Not waited for: a result already given up on, a clip whose line is gone, and a
+// clip on the provider's line whose checks keep failing, which a new licence may
+// be what mends.
+func (s *Service) videoHoldsImportLocked() bool {
+	tasks, e := s.listVideoTasks(activeVideoStatuses...)
+	if e != nil {
+		return false
+	}
+	for _, t := range tasks {
+		var c Connection
+		if t.Lost || s.store.Get("connection", t.ConnectionID, &c) != nil {
+			continue
+		}
+		if c.Managed != "" && t.CheckErrors > 0 {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // ImportCustomerFile replaces customer.dat beside the program with a renewed one
 // from the provider: it must be signed by a trusted key and belong to this
 // software (same software ID). The licence is then read again; images, tasks,
@@ -78,12 +103,16 @@ func (s *Service) ImportCustomerFile(source string) (LicenseStatus, error) {
 		current = rec.SoftwareID
 	}
 	busy := s.agentRunID != ""
+	clips := s.videoHoldsImportLocked()
 	s.mu.Unlock()
 	if dir == "" || licenseKey() == "" {
 		return LicenseStatus{}, s.fail("license.import.notUsed")
 	}
 	if busy {
 		return LicenseStatus{}, s.fail("license.import.busy")
+	}
+	if clips {
+		return LicenseStatus{}, s.fail("license.import.videoBusy")
 	}
 	keys := []string{licenseKey()}
 	p, e := license.Verify(data, keys)
