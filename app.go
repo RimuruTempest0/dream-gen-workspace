@@ -386,7 +386,7 @@ func (a *App) Backup() (bool, error) {
 
 // TakeStartupNotice is what the program has to say once about its start (the
 // copy before an update that could not be made), or "".
-func (a *App) TakeStartupNotice() string { return a.service.TakeStartupNotice() }
+func (a *App) TakeStartupNotice() string { return shown(a, a.service.TakeStartupNotice()) }
 
 // ChooseCustomerFile asks for a renewed customer.dat from the provider.
 func (a *App) ChooseCustomerFile() (string, error) {
