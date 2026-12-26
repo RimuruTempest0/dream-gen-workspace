@@ -296,6 +296,12 @@ func TestALicenceIsNotImportedWhileClipsAreUnderWay(t *testing.T) {
 	refusedRenewal(VideoTask{Status: "polling", ConnectionID: provided.ID})
 	imported("a check that keeps failing", VideoTask{Status: "polling", CheckErrors: 1, ConnectionID: provided.ID})
 	imported("a clip whose line is gone", VideoTask{Status: "polling", CheckErrors: 1, ConnectionID: "no such line"})
+	// Already hosted (a delivery package put over the program brings customer.dat
+	// without an import): a clip on the person's own line can no longer be asked
+	// about, so waiting for it protects nothing and would hold a corrected licence
+	// back for a day.
+	imported("hosted already, a clip on the person's own line", VideoTask{Status: "polling", ConnectionID: own.ID})
+	imported("hosted already, a clip being prepared for the person's own line", VideoTask{Status: "preparing", ConnectionID: own.ID})
 }
 
 // What the hosted edition says about a line that is not the licence's is true
