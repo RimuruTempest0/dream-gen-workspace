@@ -180,11 +180,6 @@ export function Creative() {
     });
 
   const releases = [...(state.data?.creative ?? [])].reverse();
-  // Why the version just built is never uploaded. The list may not have it yet,
-  // so the source's reason stands in while it is still at that version.
-  const doneRefused =
-    releases.find((r) => r.version === done?.version)?.uploadRefused ||
-    (done && src?.version === done.version ? src.uploadRefused : undefined);
   // The ledger, not the build result, knows whether it has been uploaded since.
   const doneUploaded = releases.some(
     (r) => r.version === done?.version && !!r.uploadedAt,
@@ -200,14 +195,6 @@ export function Creative() {
           <h2 id="creative-source-title">将要构建的代码</h2>
         </div>
         <LineFacts src={src} />
-        {src?.uploadRefused && (
-          <Alert
-            className="license-notice"
-            type="warning"
-            showIcon
-            message={src.uploadRefused}
-          />
-        )}
         {!src?.blocked && (
           <p className="hint">
             大众版按这个提交里的版本号发布。构建在管理工具自己的构建目录里进行，不会切换源码目录的分支。
@@ -256,32 +243,34 @@ export function Creative() {
             翻译后请看一遍，可以直接修改；构建时签进 update.json
             的就是这里的文字。
           </p>
-          <Space wrap>
-            <Button
-              type="primary"
-              loading={building}
-              disabled={
-                !src ||
-                !!src.blocked ||
-                !version ||
-                !notes?.trim() ||
-                !notesEn.trim()
-              }
-              onClick={async () => {
-                setLog([]);
-                setDone(undefined);
-                try {
-                  setBuilding(true);
-                  await call("BuildCreative", version, notes ?? "", notesEn);
-                } catch (e) {
-                  setBuilding(false);
-                  setLog([errorText(e)]);
+          {!src?.localTest && (
+            <Space wrap>
+              <Button
+                type="primary"
+                loading={building}
+                disabled={
+                  !src ||
+                  !!src.blocked ||
+                  !version ||
+                  !notes?.trim() ||
+                  !notesEn.trim()
                 }
-              }}
-            >
-              构建大众版 {version}
-            </Button>
-          </Space>
+                onClick={async () => {
+                  setLog([]);
+                  setDone(undefined);
+                  try {
+                    setBuilding(true);
+                    await call("BuildCreative", version, notes ?? "", notesEn);
+                  } catch (e) {
+                    setBuilding(false);
+                    setLog([errorText(e)]);
+                  }
+                }}
+              >
+                构建大众版 {version}
+              </Button>
+            </Space>
+          )}
           <p className="hint">
             完整包留在本机，由你私下发给顾客。更新包不带内置 Claude
             Code，和签名的 update.json 一起放进 upload 文件夹。
@@ -309,26 +298,23 @@ export function Creative() {
         {src?.uploadBlocked && (
           <Alert type="warning" showIcon message={src.uploadBlocked} />
         )}
-        {done &&
-          !doneRefused &&
-          !doneUploaded &&
-          uploading !== done.version && (
-            <Alert
-              type="info"
-              showIcon
-              message={`${done.version} 已准备好，还没有上传`}
-              action={
-                <Button
-                  size="small"
-                  type="primary"
-                  disabled={!!src?.uploadBlocked}
-                  onClick={() => upload(done.version)}
-                >
-                  上传 {done.version}
-                </Button>
-              }
-            />
-          )}
+        {done && !doneUploaded && uploading !== done.version && (
+          <Alert
+            type="info"
+            showIcon
+            message={`${done.version} 已准备好，还没有上传`}
+            action={
+              <Button
+                size="small"
+                type="primary"
+                disabled={!!src?.uploadBlocked}
+                onClick={() => upload(done.version)}
+              >
+                上传 {done.version}
+              </Button>
+            }
+          />
+        )}
         <p className="hint">
           上传会先传更新包、再替换
           update.json，然后从公开地址读回来核对。只能上传比 Release

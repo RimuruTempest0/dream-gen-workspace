@@ -77,15 +77,15 @@ func TestUploadCreativeIsBlockedForABuildOfAnotherBranch(t *testing.T) {
 	CreativeBranch = "canvas"
 	t.Cleanup(func() { CreativeBranch = orig })
 	a := open(t)
-	builtCreative(t, a, "0.9.4")
+	builtCreative(t, a, "0.9.20")
 	h := newFakeHost()
 	if s := a.LineSource(CreativeLine); s.UploadBlocked == "" || s.Branch != "canvas" {
 		t.Fatalf("%+v", s)
 	}
-	if _, e := a.CreativeUploadPlan(context.Background(), "0.9.4", h); e == nil || !strings.Contains(e.Error(), "画布线仅本机测试，未合并 main 前不可上传公开更新发布位") {
+	if _, e := a.CreativeUploadPlan(context.Background(), "0.9.20", h); e == nil || !strings.Contains(e.Error(), "画布线仅本机测试，未合并 main 前不可上传公开更新发布位") {
 		t.Fatalf("CreativeUploadPlan should be blocked on canvas branch, got: %v", e)
 	}
-	if _, e := a.UploadCreative(context.Background(), "0.9.4", h, func(string) {}); e == nil || !strings.Contains(e.Error(), "画布线仅本机测试，未合并 main 前不可上传公开更新发布位") || len(h.uploads) != 0 {
+	if _, e := a.UploadCreative(context.Background(), "0.9.20", h, func(string) {}); e == nil || !strings.Contains(e.Error(), "画布线仅本机测试，未合并 main 前不可上传公开更新发布位") || len(h.uploads) != 0 {
 		t.Fatalf("UploadCreative should be blocked on canvas branch, got: %v, uploads: %v", e, h.uploads)
 	}
 }
@@ -279,12 +279,22 @@ func TestFilmComponentIsAskedForFrom0920On(t *testing.T) {
 	}
 }
 
+// builtByAnOlderTool puts a build of version into the ledger the way a tool
+// without the refusal did.
+func builtByAnOlderTool(t *testing.T, a *Admin, version string) {
+	t.Helper()
+	since := canvasTestSince
+	canvasTestSince = FilmComponentSince
+	defer func() { canvasTestSince = since }()
+	builtCreative(t, a, version)
+}
+
 // 0.9.0 to 0.9.19 were the canvas line's local test versions: never uploaded,
 // whatever the release holds.
 func TestLocalTestVersionsOfTheCanvasLineAreNeverUploaded(t *testing.T) {
 	a := open(t)
 	for version, refused := range map[string]bool{"0.8.3": false, "0.8.100": false, "0.9.0": true, "0.9.4": true, "0.9.19": true, "0.9.20": false, "0.10.0": false} {
-		builtCreative(t, a, version)
+		builtByAnOlderTool(t, a, version)
 		h := newFakeHost()
 		h.onRelease = filmFiles()
 		_, planned := a.CreativeUploadPlan(context.Background(), version, h)
@@ -303,16 +313,85 @@ func TestLocalTestVersionsOfTheCanvasLineAreNeverUploaded(t *testing.T) {
 		if refused && len(h.uploads) != 0 {
 			t.Errorf("%s: uploaded %v", version, h.uploads)
 		}
-		// The page shows the same reason on the version's row and before a build.
+		// The page shows the same reason on the version's row.
 		row := ""
 		for _, r := range a.State().Creative {
 			if r.Version == version {
 				row = r.UploadRefused
 			}
 		}
-		before := a.LineSource(CreativeLine).UploadRefused
-		if refused && (planned == nil || row != planned.Error() || before != planned.Error()) || !refused && (row != "" || before != "") {
-			t.Errorf("%s: row %q, before the build %q", version, row, before)
+		if refused && (planned == nil || row != planned.Error()) || !refused && row != "" {
+			t.Errorf("%s: row %q", version, row)
+		}
+	}
+}
+
+// Such a version is not built either, so none enters the ledger through this
+// tool: refused before anything is checked out, said before the button is there.
+func TestLocalTestVersionsOfTheCanvasLineAreNotBuilt(t *testing.T) {
+	for version, refused := range map[string]bool{"0.8.3": false, "0.9.0": true, "0.9.4": true, "0.9.19": true, "0.9.20": false, "0.10.0": false} {
+		a := open(t)
+		creativeRepo(t, a, version)
+		checkedOut, built := false, false
+		a.prepare = func(repo, line, commit string) (string, error) {
+			checkedOut = true
+			return repo, nil
+		}
+		before := a.LineSource(CreativeLine)
+		if !refused {
+			if before.LocalTest || before.Blocked != "" {
+				t.Errorf("%s: %+v", version, before)
+			}
+			if _, e := a.BuildCreative(context.Background(), version, "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e != nil {
+				t.Errorf("%s: %v", version, e)
+			}
+			continue
+		}
+		_, e := a.BuildCreative(context.Background(), version, "说明", "Notes", builderFunc(func() { built = true }), func(string) {})
+		if e == nil || !strings.Contains(e.Error(), version+" 不能构建") || !strings.Contains(e.Error(), "本机测试版本") || !strings.Contains(e.Error(), "0.9.20") {
+			t.Errorf("%s: %v", version, e)
+			continue
+		}
+		if checkedOut || built || len(a.State().Creative) != 0 {
+			t.Errorf("%s: checked out %v, built %v, ledger %v", version, checkedOut, built, a.State().Creative)
+		}
+		if !before.LocalTest || before.Blocked != e.Error() {
+			t.Errorf("%s: the page is told %+v", version, before)
+		}
+	}
+}
+
+// A ledger written by an older tool can hold such a build: no hosted package is
+// put together from it.
+func TestNoHostedPackageFromALocalTestVersion(t *testing.T) {
+	for version, refused := range map[string]bool{"0.8.3": false, "0.9.0": true, "0.9.19": true, "0.9.20": false} {
+		a := open(t)
+		stock(t, a, 1, "")
+		c, _ := a.CreateCustomer("客户", 0, -1)
+		a.AutoAssign(c.ID)
+		builtByAnOlderTool(t, a, version)
+		source := a.HostedSource()
+		d, e := a.BuildPackage(context.Background(), c.ID, version, func(string) {})
+		if !refused {
+			if e != nil || source.LocalTest || source.Blocked != "" {
+				t.Errorf("%s: %v %+v", version, e, source)
+			}
+			continue
+		}
+		if e == nil || !strings.Contains(e.Error(), version) || !strings.Contains(e.Error(), "本机测试版本") || !strings.Contains(e.Error(), "0.9.20") {
+			t.Errorf("%s: a package was made: %v %v", version, d.Zip, e)
+			continue
+		}
+		if len(a.State().Customers[0].Deliveries) != 0 {
+			t.Errorf("%s: a delivery was recorded", version)
+		}
+		if !source.LocalTest || source.Blocked != e.Error() {
+			t.Errorf("%s: the page is told %+v", version, source)
+		}
+		// Building 0.9.20 is the way out.
+		builtCreative(t, a, "0.9.20")
+		if _, e = a.BuildPackage(context.Background(), c.ID, "0.9.20", func(string) {}); e != nil {
+			t.Errorf("%s: %v", version, e)
 		}
 	}
 }

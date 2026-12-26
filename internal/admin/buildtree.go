@@ -260,10 +260,10 @@ type LineSource struct {
 	Blocked string `json:"blocked"`
 	// UploadBlocked is why public uploads are refused now, or "".
 	UploadBlocked string `json:"uploadBlocked,omitempty"`
-	// UploadRefused is why Version, once built, is never uploaded ("" = it may be).
-	UploadRefused string `json:"uploadRefused,omitempty"`
-	ReleasePage   string `json:"releasePage,omitempty"`
-	ReleaseURL    string `json:"releaseURL,omitempty"`
+	// LocalTest marks a Version that is never built: Blocked says why.
+	LocalTest   bool   `json:"localTest,omitempty"`
+	ReleasePage string `json:"releasePage,omitempty"`
+	ReleaseURL  string `json:"releaseURL,omitempty"`
 }
 
 func (a *Admin) lineHead(repo, branch string) (LineHead, error) {
@@ -301,8 +301,8 @@ func (a *Admin) LineSource(line string) LineSource {
 		return s
 	}
 	s.Version, s.Commit, s.Subject, s.At = h.Version, h.Short, h.Subject, h.At
-	if line == CreativeLine {
-		s.UploadRefused = uploadRefusal(h.Version)
+	if line == CreativeLine && localTestVersion(h.Version) {
+		s.LocalTest, s.Blocked = true, buildRefusal(h.Version)
 	}
 	if h.Current == branch {
 		s.Uncommitted = len(h.Changed)

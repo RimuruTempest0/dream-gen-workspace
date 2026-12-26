@@ -148,7 +148,7 @@ func TestRetiredEcommerceRecordsAreRefused(t *testing.T) {
 func TestHostedVideoRequiresVersion094OrHigher(t *testing.T) {
 	isolate(t)
 	a := open(t)
-	creativeRepo(t, a, "0.9.3")
+	creativeRepo(t, a, "0.8.3")
 	stock(t, a, 2, "http://127.0.0.1:1/v1")
 	vu, e := a.SaveUpstream(Upstream{Name: "视频中转", Kind: "video", BaseURL: "https://example.com/v1"})
 	if e != nil {
@@ -175,26 +175,26 @@ func TestHostedVideoRequiresVersion094OrHigher(t *testing.T) {
 		t.Fatalf("AutoAssignVideo = %v, %v", missing, e)
 	}
 
-	if _, e = a.BuildCreative(context.Background(), "0.9.3", "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e != nil {
+	if _, e = a.BuildCreative(context.Background(), "0.8.3", "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e != nil {
 		t.Fatal(e)
 	}
 	// Non-video customer can still package with < 0.9.4.
-	if _, e = a.BuildPackage(context.Background(), plainCust.ID, "0.9.3", func(string) {}); e != nil {
-		t.Fatalf("non-video customer rejected at 0.9.3: %v", e)
+	if _, e = a.BuildPackage(context.Background(), plainCust.ID, "0.8.3", func(string) {}); e != nil {
+		t.Fatalf("non-video customer rejected at 0.8.3: %v", e)
 	}
 	// Video customer is rejected below 0.9.4.
-	if _, e = a.BuildPackage(context.Background(), videoCust.ID, "0.9.3", func(string) {}); e == nil || !strings.Contains(e.Error(), HostedVideoSince) || !strings.Contains(e.Error(), "发布大众版") {
-		t.Fatalf("video customer should be rejected at 0.9.3, got: %v", e)
+	if _, e = a.BuildPackage(context.Background(), videoCust.ID, "0.8.3", func(string) {}); e == nil || !strings.Contains(e.Error(), HostedVideoSince) || !strings.Contains(e.Error(), "发布大众版") {
+		t.Fatalf("video customer should be rejected at 0.8.3, got: %v", e)
 	}
 
 	// Video customer succeeds at >= 0.9.4 and the ZIP carries the 5 ffmpeg files.
-	sourceAt(a, "0.9.4")
-	if _, e = a.BuildCreative(context.Background(), "0.9.4", "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e != nil {
+	sourceAt(a, "0.9.20")
+	if _, e = a.BuildCreative(context.Background(), "0.9.20", "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e != nil {
 		t.Fatal(e)
 	}
-	d, e := a.BuildPackage(context.Background(), videoCust.ID, "0.9.4", func(string) {})
+	d, e := a.BuildPackage(context.Background(), videoCust.ID, "0.9.20", func(string) {})
 	if e != nil {
-		t.Fatalf("video customer failed at 0.9.4: %v", e)
+		t.Fatalf("video customer failed at 0.9.20: %v", e)
 	}
 	names := strings.Join(zipNames(t, d.Zip), " ")
 	for _, want := range []string{"ffmpeg/ffmpeg.exe", "ffmpeg/LICENSE.txt", "ffmpeg/COPYING.GPLv3.txt", "ffmpeg/THIRD-PARTY.txt", "ffmpeg/来源说明.txt", "customer.dat"} {
