@@ -538,3 +538,95 @@ func TestComponentIsThePinnedOne(t *testing.T) {
 		t.Errorf("%q %+v %q", address, pack, dir)
 	}
 }
+
+// shortStall makes a download give up after d without a byte. Called before the
+// rig, so that the real limit is back only when the download has ended.
+func shortStall(t *testing.T, d time.Duration) {
+	old := componentStall
+	componentStall = d
+	t.Cleanup(func() { componentStall = old })
+}
+
+func TestComponentDownloadThatStopsAnsweringIsGivenUp(t *testing.T) {
+	zipped, pack := componentZip(t)
+	for name, serve := range map[string]http.HandlerFunc{
+		"half way":          stall(zipped),
+		"before the answer": func(_ http.ResponseWriter, q *http.Request) { <-q.Context().Done() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			shortStall(t, 500*time.Millisecond)
+			r := newComponentRig(t, zipped, pack)
+			r.handle(serve)
+			st := r.download(t)
+			if st.Present || st.Error != r.s.msg("component.err.stalled", "seconds", int(componentStall.Seconds())) {
+				t.Fatalf("%+v", st)
+			}
+			noAddressIn(t, r, st.Error)
+			if got := r.leftovers(t); len(got) > 0 {
+				t.Errorf("left %q", got)
+			}
+			r.handle(sendBytes(zipped))
+			if st = r.download(t); !st.Present || st.Error != "" {
+				t.Fatalf("again: %+v", st)
+			}
+		})
+	}
+}
+
+// Longer in all than the limit, but never silent for that long: not cut.
+func TestComponentDownloadThatIsSlowButMovesIsNotCut(t *testing.T) {
+	zipped, pack := componentZip(t)
+	shortStall(t, time.Second)
+	r := newComponentRig(t, zipped, pack)
+	r.handle(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(zipped)))
+		const pieces = 12
+		for i := range pieces {
+			w.Write(zipped[len(zipped)*i/pieces : len(zipped)*(i+1)/pieces])
+			w.(http.Flusher).Flush()
+			time.Sleep(200 * time.Millisecond)
+		}
+	})
+	began := time.Now()
+	if st := r.download(t); !st.Present || st.Error != "" {
+		t.Fatalf("%+v", st)
+	}
+	if taken := time.Since(began); taken < 2*componentStall {
+		t.Fatalf("over in %s: the download was not slower than the limit", taken)
+	}
+}
+
+// An antivirus program may remove ffmpeg.exe the moment it has its name: the
+// download must not call that installed, or it would be offered again and again
+// with no reason.
+func TestComponentThatIsTakenAwayRightAfterTheInstallationSaysSo(t *testing.T) {
+	zipped, pack := componentZip(t)
+	r := newComponentRig(t, zipped, pack)
+	exe := filepath.Join(r.program, ffmpegpack.Dir, ffmpegpack.ExeName)
+	r.s.comp.standIn.installed = func() {
+		if e := os.Remove(exe); e != nil {
+			t.Error(e)
+		}
+	}
+	st := r.download(t)
+	if st.Present || !st.Offer || st.Error != r.s.msg("component.err.removed") {
+		t.Fatalf("%+v", st)
+	}
+	noAddressIn(t, r, st.Error)
+	logs, e := r.s.ListLogs("", "", "", 0, 100)
+	if e != nil {
+		t.Fatal(e)
+	}
+	installed, failed := 0, 0
+	for _, l := range logs.Items {
+		switch {
+		case l.Message == r.s.msg("component.log.installed"):
+			installed++
+		case l.Message == r.s.msg("component.log.failed", "error", st.Error):
+			failed++
+		}
+	}
+	if installed != 0 || failed != 1 {
+		t.Errorf("logged installed %d times and the failure %d times", installed, failed)
+	}
+}

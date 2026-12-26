@@ -33,6 +33,72 @@ let browser: Browser, page: Page, server: http.Server, root: string;
 let assetID = "";
 const problems: string[] = [];
 
+// The 协作助手's model (the real conversation, page bridge and Go side; only the
+// language model is this file's): what it was shown and what its presses got.
+type SeenControl = {
+  id: string;
+  name: string;
+  where: string;
+  personOnly?: boolean;
+};
+const assist = {
+  /** The name of the control the next turn presses ("" when none is asked for). */
+  press: "",
+  seen: undefined as SeenControl | undefined,
+  results: [] as string[],
+};
+type Block = { type: string; text?: string; content?: unknown };
+
+/** One step of a turn: a press of the asked control, then a word after its result. */
+function assistReply(
+  res: http.ServerResponse,
+  request: { messages: { content: Block[] }[] },
+) {
+  const last = request.messages[request.messages.length - 1].content;
+  const results = last
+    .filter((b) => b.type === "tool_result")
+    .map((b) => String(b.content));
+  let call: { control: string } | undefined;
+  if (results.length) assist.results.push(...results);
+  else {
+    const state = [...last]
+      .reverse()
+      .find((b) => b.text?.startsWith("<canvas_state>"))!;
+    const { controls } = JSON.parse(
+      state.text!.replace(/^<canvas_state>\n|\n<\/canvas_state>$/g, ""),
+    ) as { controls: SeenControl[] };
+    assist.seen = controls.find(
+      (c) => c.name === assist.press && c.where === "card",
+    );
+    call = assist.seen && { control: assist.seen.id };
+  }
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const send = (data: object) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+  send({ type: "message_start", message: { usage: { input_tokens: 10 } } });
+  send({
+    type: "content_block_start",
+    index: 0,
+    content_block: call
+      ? { type: "tool_use", id: `call_${Date.now()}`, name: "press", input: {} }
+      : { type: "text", text: "" },
+  });
+  send({
+    type: "content_block_delta",
+    index: 0,
+    delta: call
+      ? { type: "input_json_delta", partial_json: JSON.stringify(call) }
+      : { type: "text_delta", text: "好的。" },
+  });
+  send({ type: "content_block_stop", index: 0 });
+  send({
+    type: "message_delta",
+    delta: { stop_reason: call ? "tool_use" : "end_turn" },
+    usage: { output_tokens: 5 },
+  });
+  send({ type: "message_stop" });
+  res.end();
+}
+
 /** What the stand-in services saw: nothing may be asked without the component. */
 const seen = { llm: 0, image: 0, video: 0 };
 /** The download server: the stand-in ZIP and how it answers for it. */
@@ -247,11 +313,11 @@ test.beforeAll(async () => {
           data: [{ id: "qa-image" }, { id: "qa-llm" }, { id: "h3-turbo" }],
         });
       if (url === "/llm/v1/messages") {
+        const request = JSON.parse(Buffer.from(raw, "latin1").toString("utf8"));
+        if (request.tools?.some((t: { name: string }) => t.name === "press"))
+          return assistReply(res, request);
         seen.llm++;
-        const text = requestText(
-          JSON.parse(Buffer.from(raw, "latin1").toString("utf8")).messages[0]
-            .content,
-        );
+        const text = requestText(request.messages[0].content);
         return reply(200, {
           content: [
             {
@@ -311,6 +377,10 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   part.finish?.();
+  // The web view keeps an open 协作 panel from one spec to the next.
+  await page
+    ?.evaluate(() => sessionStorage.removeItem("canvas-assist-open"))
+    .catch(() => {});
   await go("StopTestComponent").catch(() => {});
   await go("ResetDesktopQA").catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
@@ -628,6 +698,64 @@ test("both themes and five languages: the offer, the progress and the failure, o
   }
   await go("SetInterfaceLanguage", "zh-CN");
   await go("SetAppearance", "dark");
+});
+
+test("the 协作助手 cannot press 下载成片组件, 取消 or 重试: they are the person's", async () => {
+  await withoutFFmpeg();
+  const lines = await go<{ id: string; kind: string }[]>("ListConnections");
+  await go("SetAssistSettings", {
+    lineID: lines.find((c) => c.kind === "llm")!.id,
+    voice: "",
+    speak: false,
+    consent: true,
+  });
+  await open(await makeCanvas("助手", true));
+  await page.locator("[data-assist-toggle]").click();
+  const box = page.locator(".assist-panel textarea.assist-input");
+  await expect(box).toBeVisible();
+  const refused = "refused: only the person can press this";
+  /** The model tries the control of this name; what it was shown and told. */
+  const tries = async (name: string) => {
+    assist.press = name;
+    assist.seen = undefined;
+    assist.results = [];
+    await box.fill(`点“${name}”`);
+    await box.press("Enter");
+    await expect.poll(() => assist.results.length, { timeout: 20000 }).toBe(1);
+    await expect(page.locator(".assist-panel .assist-phase")).toHaveText(
+      "等待指令",
+      { timeout: 20000 },
+    );
+    expect(assist.seen, `${name} is shown to it`).toMatchObject({
+      personOnly: true,
+    });
+    expect(assist.results, name).toEqual([refused]);
+  };
+
+  await tries("下载成片组件（3.0 MB）");
+  await page.waitForTimeout(500);
+  expect(part.requests).toBe(0);
+  await expect(bar()).toHaveCount(0);
+
+  // The person starts it; the model may not give it up.
+  part.mode = "stall";
+  await download().click();
+  await expect(bar()).toHaveAttribute("aria-valuenow", "50");
+  await tries("取消");
+  await page.waitForTimeout(500);
+  await expect(bar()).toHaveCount(1);
+  await cancel().click();
+
+  // And not ask for it again after it failed.
+  part.mode = "500";
+  await download().click();
+  await expect(download()).toHaveText("重试");
+  const asked = part.requests;
+  await tries("重试");
+  await page.waitForTimeout(500);
+  expect(part.requests).toBe(asked);
+  await page.locator(".canvas-assist-end").click();
+  await expect(box).toHaveCount(0);
 });
 
 test("no errors or warnings were logged while all of this was used", () => {

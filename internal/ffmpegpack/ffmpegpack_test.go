@@ -478,3 +478,50 @@ func TestPinnedArchiveSizesAreThoseOfTheKeptFiles(t *testing.T) {
 		}
 	}
 }
+
+// "Present" is only that ffmpeg.exe is there, so its contents must be on the
+// disk before the folder gets its name: after a power loss a name may survive
+// what was written behind it.
+func TestUnpackFlushesEveryFileBeforeTheFolderCounts(t *testing.T) {
+	path, c := pack(t, standIn())
+	program := t.TempDir()
+	flushed := map[string]int64{}
+	old := syncFile
+	defer func() { syncFile = old }()
+	syncFile = func(f *os.File) error {
+		if _, e := os.Stat(filepath.Join(program, Dir)); !errors.Is(e, fs.ErrNotExist) {
+			t.Errorf("%s was flushed after the folder had its name", f.Name())
+		}
+		info, e := f.Stat()
+		if e != nil {
+			t.Fatal(e)
+		}
+		flushed[Dir+"/"+filepath.Base(f.Name())] = info.Size()
+		return old(f)
+	}
+	if e := c.Unpack(context.Background(), path, program); e != nil {
+		t.Fatal(e)
+	}
+	for _, en := range standIn() {
+		if flushed[en.name] != int64(len(en.body)) {
+			t.Errorf("%s: flushed %d bytes of %d", en.name, flushed[en.name], len(en.body))
+		}
+	}
+}
+
+func TestUnpackThatCannotFlushInstallsNothing(t *testing.T) {
+	path, c := pack(t, standIn())
+	program := t.TempDir()
+	old := syncFile
+	defer func() { syncFile = old }()
+	full := errors.New("the disk is full")
+	syncFile = func(*os.File) error { return full }
+	e := c.Unpack(context.Background(), path, program)
+	var told *i18n.Error
+	if !errors.As(e, &told) || told.Key != "component.err.write" || !errors.Is(e, full) {
+		t.Fatalf("%v", e)
+	}
+	if got := listing(t, program); len(got) != 0 {
+		t.Errorf("left %q", got)
+	}
+}

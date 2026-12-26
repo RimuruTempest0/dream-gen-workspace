@@ -261,6 +261,14 @@ func (c Component) Unpack(ctx context.Context, zipPath, programDir string) error
 			return writeError(e)
 		}
 		e = c.copyEntry(ctx, out, files[name], name)
+		// Onto the disk before the folder gets its name: the program takes
+		// ffmpeg.exe for installed because it is there, so a power loss must not
+		// leave the name without the contents.
+		if e == nil {
+			if flushed := syncFile(out); flushed != nil {
+				e = writeError(flushed)
+			}
+		}
 		if closed := out.Close(); e == nil && closed != nil {
 			e = writeError(closed)
 		}
@@ -296,6 +304,9 @@ func takePlace(ctx context.Context, temp, dest string) error {
 	_ = os.Remove(aside) // stays when something else is in it
 	return nil
 }
+
+// syncFile is replaced by tests.
+var syncFile = (*os.File).Sync
 
 // renameDir and renameWait are replaced by tests. A rename is tried again for a
 // while: an antivirus program may still be reading the file that was written.
