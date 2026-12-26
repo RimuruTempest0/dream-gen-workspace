@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -48,6 +49,62 @@ async function settle() {
   // Buttons fade between disabled and enabled; a scan mid-fade reads a colour
   // that is on screen for a few frames only.
   await page.waitForFunction(() => document.getAnimations().length === 0);
+}
+
+// The app's bound methods, as the pages call them.
+const app = <T>(name: string, ...args: unknown[]) =>
+  page.evaluate(
+    ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
+    [name, args] as const,
+  ) as Promise<T>;
+
+const git = (...args: string[]) =>
+  execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" })
+    .toString()
+    .trim();
+
+// A new commit of main in the stand-in source folder, at this version.
+function sourceAt(version: string) {
+  fs.writeFileSync(
+    path.join(repo, "wails.json"),
+    `{ "info": { "productVersion": "${version}" } }\n`,
+  );
+  git(
+    "-c",
+    "user.name=qa",
+    "-c",
+    "user.email=qa@example.invalid",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-a",
+    "-m",
+    "QA creative source",
+  );
+}
+
+// Builds that version on main, as the 发布大众版 page would.
+async function buildCreative(version: string) {
+  sourceAt(version);
+  await app("BuildCreative", version, "QA 说明", "QA notes");
+  await expect
+    .poll(
+      async () =>
+        (await app<{ creative: { version: string }[] }>("State")).creative.map(
+          (r) => r.version,
+        ),
+      { timeout: 60000 },
+    )
+    .toContain(version);
+}
+
+// Pictures for whoever looks at the run; the admin tool has the dark theme only.
+async function shot(name: string, fullPage = true) {
+  if (!process.env.ADMIN_SHOTS) return;
+  await page.screenshot({
+    path: path.join(process.env.ADMIN_SHOTS, `${name}.png`),
+    fullPage,
+  });
 }
 
 test.describe.configure({ mode: "serial" });
@@ -198,11 +255,6 @@ async function importKeys(
 }
 
 test("管理工具：上游与 Key 池、顾客、自动分配、能力验证、交付包与换 Key", async () => {
-  const app = <T>(name: string, ...args: unknown[]) =>
-    page.evaluate(
-      ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
-      [name, args] as const,
-    ) as Promise<T>;
   // The tool has its own version, separate from the app's.
   await expect(page.locator(".sidebar-bottom")).toContainText(
     /管理工具 \d+\.\d+\.\d+/,
@@ -288,9 +340,10 @@ test("管理工具：上游与 Key 池、顾客、自动分配、能力验证、
     .click();
   await expect(page.getByText("已收款 · 可发激活码")).toBeVisible();
   await expect(page.getByText("待能力验证")).toHaveCount(0);
+  // Every line the image and LLM keys fill; the two video lines stay empty.
   await expect(
     page.locator(".ant-tag").filter({ hasText: "未分配" }),
-  ).toHaveCount(0);
+  ).toHaveText(["未分配 · 可选", "未分配 · 可选"]);
   await page.getByRole("button", { name: "显示" }).click();
   await expect(page.locator(".admin-code code")).toHaveText(
     /^[0-9A-Z]{5}(-[0-9A-Z]{5}){4}$/,
@@ -350,17 +403,9 @@ test("管理工具：上游与 Key 池、顾客、自动分配、能力验证、
   ).toMatch(/^2030-06-30T|^2030-06-29T/);
 
   // A hosted package is put together from a built mass-market version: build
-  // 0.7.34 first (fake builder), as the 发布大众版 page would.
-  await app("BuildCreative", "0.7.34", "QA 说明", "QA notes");
-  await expect
-    .poll(
-      async () =>
-        (await app<{ creative: { version: string }[] }>("State")).creative.map(
-          (r) => r.version,
-        ),
-      { timeout: 60000 },
-    )
-    .toContain("0.7.34");
+  // 0.7.34 first (fake builder).
+  await buildCreative("0.7.34");
+  sourceAt("0.9.4");
   const pack = page.getByRole("button", { name: /^生成交付包/ });
   await expect(pack).toHaveText(/0\.7\.34/, { timeout: 15000 });
   await pack.click();
@@ -560,18 +605,40 @@ test("管理工具：上游与 Key 池、顾客、自动分配、能力验证、
   await expect(keyRows).toHaveCount(left - 1);
 });
 
+test("顾客：记录里拿的是 0.7.34 的顾客（后面用来看视频线路的提醒）", async () => {
+  type St = {
+    upstreams: { id: string; name: string }[];
+    keys: { id: string; upstreamID: string; verified: boolean }[];
+    customers: { id: string; deliveries: { version: string }[] }[];
+  };
+  const st = await app<St>("State");
+  const relay = st.upstreams.find((u) => u.name === "QA 幻灵")!.id;
+  const llm = st.upstreams.find((u) => u.name === "QA LLM")!.id;
+  await app("ImportKeys", relay, "primary", "sk-qa-old-img1-0123456789", "");
+  await app("ImportKeys", relay, "backup", "sk-qa-old-img2-0123456789", "");
+  await app("ImportKeys", llm, "primary", "sk-qa-old-llm1-0123456789", "");
+  for (const k of (await app<St>("State")).keys)
+    if (k.upstreamID === llm && !k.verified) await app("VerifyLLM", k.id);
+  const old = await app<{ id: string }>("CreateCustomer", "QA 旧版顾客", 10, 2);
+  await app("AutoAssign", old.id);
+  await app("BuildPackage", old.id, "0.7.34");
+  await expect
+    .poll(
+      async () =>
+        (await app<St>("State")).customers
+          .find((c) => c.id === old.id)!
+          .deliveries.map((d) => d.version),
+      { timeout: 60000 },
+    )
+    .toEqual(["0.7.34"]);
+});
+
 test("发布大众版：显示将要构建的提交，未提交的改动不进包，源码目录不被改动", async () => {
-  const { execFileSync } = await import("node:child_process");
   // The English notes are translated with a verified LLM key no customer holds
   // (mock LLM). It is added here and deleted again at the end, so the pool the
   // next test starts from is unchanged.
   type Key = { id: string; upstreamID: string; verified: boolean };
   type St = { upstreams: { id: string; name: string }[]; keys: Key[] };
-  const app = <T>(name: string, ...args: unknown[]) =>
-    page.evaluate(
-      ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
-      [name, args] as const,
-    ) as Promise<T>;
   const before = new Set((await app<St>("State")).keys.map((k) => k.id));
   const llm = (await app<St>("State")).upstreams.find(
     (u) => u.name === "QA LLM",
@@ -580,10 +647,6 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
   const added = (await app<St>("State")).keys.filter((k) => !before.has(k.id));
   expect(added).toHaveLength(1);
   await app("VerifyLLM", added[0].id);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" })
-      .toString()
-      .trim();
   const build = page.getByRole("button", { name: /^构建大众版/ });
   const edited = '{ "info": { "productVersion": "0.9.4" } }\n// edited';
   try {
@@ -592,7 +655,7 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     await expect(page.getByText("QA creative source")).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByText("canvas", { exact: true })).toBeVisible();
+    await expect(page.getByText("main", { exact: true })).toBeVisible();
     await expect(build).toHaveText(/0\.9\.4/);
 
     // The notes come from the changelog of that commit, without its verification part.
@@ -628,6 +691,10 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     await expect(page.getByText("大众版已构建并签名。")).toBeVisible({
       timeout: 60000,
     });
+    await expect(page.getByText("0.9.4 已准备好，还没有上传")).toBeVisible();
+    await expect(page.getByRole("log", { name: "构建记录" })).toContainText(
+      "没有记录过本机配置",
+    );
 
     // Built from the commit, in the line's build folder; the source folder keeps
     // its branch and its uncommitted work.
@@ -637,7 +704,7 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
         "utf8",
       ),
     ).not.toContain("edited");
-    expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("canvas");
+    expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     expect(fs.readFileSync(path.join(repo, "wails.json"), "utf8")).toBe(edited);
 
     const out = path.join(repo, "release", "creative", "0.9.4");
@@ -677,13 +744,41 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     const row = page.locator(".ant-table-row").filter({ hasText: "0.9.4" });
     await expect(row).toBeVisible();
 
-    // On canvas branch, public upload to creative Release is locked in UI and backend.
-    await expect(page.getByText(/画布线仅本机测试/)).toBeVisible();
+    // Upload (QA: a stand-in release, nothing reaches GitHub). The confirmation
+    // names both files in order and the release; one click sends them. A build
+    // of main is not locked.
+    await expect(page.getByText(/画布线仅本机测试/)).toHaveCount(0);
+    await settle();
+    await row.getByRole("button", { name: "上传到 GitHub" }).click();
+    const confirm = page.getByRole("dialog", {
+      name: "把大众版 0.9.4 上传到 GitHub？",
+    });
+    await expect(confirm).toContainText(
+      /ImageWorkbench-update-0\.9\.4\.zip[\s\S]*update\.json/,
+    );
+    await expect(confirm).toContainText("还没有 update.json");
+    await expect(confirm).toContainText("Pre-release");
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    const a11yConfirm = await new AxeBuilder({ page })
+      .include(".ant-modal")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(a11yConfirm.violations).toEqual([]);
+    await confirm.getByRole("button", { name: "上传" }).click();
     await expect(
-      row.getByRole("button", { name: "上传到 GitHub" }),
-    ).toBeDisabled();
-    await expect(app("CreativeUploadPlan", "0.9.4")).rejects.toThrow(/画布线/);
-    await expect(app("UploadCreative", "0.9.4")).rejects.toThrow(/画布线/);
+      page.getByText(/0\.9\.4 已上传并从公开地址核对过/),
+    ).toBeVisible({ timeout: 30000 });
+    await expect(row).toContainText("已上传");
+    await expect(page.getByText("0.9.4 已准备好，还没有上传")).toHaveCount(0);
+    // Uploading again names the version already there.
+    await row.getByRole("button", { name: "上传到 GitHub" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "把大众版 0.9.4 上传到 GitHub？" }),
+    ).toContainText("Release 上现在已经是 0.9.4");
+    await page
+      .getByRole("dialog", { name: "把大众版 0.9.4 上传到 GitHub？" })
+      .getByRole("button", { name: "取消" })
+      .click();
 
     await settle();
     const a11y = await new AxeBuilder({ page })
@@ -709,11 +804,6 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
     keys: Key[];
     customers: { name: string; softwareID: string; line?: string }[];
   };
-  const app = <T>(name: string, ...args: unknown[]) =>
-    page.evaluate(
-      ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
-      [name, args] as const,
-    ) as Promise<T>;
   const st = await app<St>("State");
   const relay = st.upstreams.find((u) => u.name === "QA 幻灵")!.id;
   const llm = st.upstreams.find((u) => u.name === "QA LLM")!.id;
@@ -804,11 +894,6 @@ test("管理工具：视频上游、视频 Key 池、试用片段数、自动分
       slots?: Record<string, string>;
     }[];
   };
-  const app = <T>(name: string, ...args: unknown[]) =>
-    page.evaluate(
-      ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
-      [name, args] as const,
-    ) as Promise<T>;
 
   const beforeSt = await app<St>("State");
   const relay = beforeSt.upstreams.find((u) => u.name === "QA 幻灵")!.id;
@@ -890,4 +975,165 @@ test("管理工具：视频上游、视频 Key 池、试用片段数、自动分
   expect(bytes.includes(Buffer.from("customer.dat"))).toBe(true);
   expect(bytes.includes(Buffer.from("ffmpeg/ffmpeg.exe"))).toBe(true);
   expect(bytes.includes(Buffer.from("sk-qa-video"))).toBe(false);
+});
+
+test("发布大众版：Release 上还没有成片组件时，0.9.20 不能上传", async () => {
+  await buildCreative("0.9.20");
+  await page.getByRole("link", { name: "发布大众版" }).click();
+  const row = page.locator(".ant-table-row").filter({ hasText: "0.9.20" });
+  const upload = row.getByRole("button", { name: "上传到 GitHub" });
+  await upload.click();
+  const notice = page.locator(".ant-notification-notice");
+  for (const part of [
+    "还不能发布 0.9.20",
+    /ImageWorkbench-ffmpeg-.+\.zip/,
+    /ffmpeg-.+-source\.tar\.gz/,
+    /FFmpeg-Builds-.+-source\.tar\.gz/,
+    "docs/release-github.md",
+  ])
+    await expect(notice).toContainText(part);
+  // Refused before the confirmation: nothing to confirm, nothing sent.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(row).not.toContainText("已上传");
+  await page.waitForFunction(() => document.getAnimations().length === 0);
+  const a11y = await new AxeBuilder({ page })
+    .include(".ant-notification")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(a11y.violations).toEqual([]);
+  await shot("admin-upload-refused", false);
+  await notice.locator(".ant-notification-notice-close").click();
+
+  // The provider puts the three files on the release (QA: the stand-in's marker).
+  fs.writeFileSync(path.join(repo, "release", "qa-release-has-component"), "");
+  await upload.click();
+  const confirm = page.getByRole("dialog", {
+    name: "把大众版 0.9.20 上传到 GitHub？",
+  });
+  await expect(confirm).toContainText("Release 上现在是 0.9.4");
+  await confirm.getByRole("button", { name: "上传" }).click();
+  await expect(page.getByText(/0\.9\.20 已上传并从公开地址核对过/)).toBeVisible(
+    { timeout: 30000 },
+  );
+  await expect(row).toContainText("已上传");
+});
+
+test("顾客：带视频线路时，先问顾客的程序是不是 0.9.4 或更高", async () => {
+  type Who = {
+    id: string;
+    name: string;
+    deliveries: { version: string }[];
+  };
+  type St = {
+    upstreams: { id: string; kind: string }[];
+    customers: Who[];
+  };
+  const st = await app<St>("State");
+  const who = (name: string) => st.customers.find((c) => c.name === name)!;
+  const old = who("QA 旧版顾客");
+  const video = st.upstreams.find((u) => u.kind === "video")!.id;
+  await app("ImportKeys", video, "primary", "sk-qa-video-3-0123456789", "");
+  await app("AutoAssignVideo", old.id);
+  // Saving a licence file opens a native save dialog: a stand-in records the
+  // call instead.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.qaSaved = [];
+    w.qaSave = w.go.main.App.SaveCustomerFile;
+    w.go.main.App.SaveCustomerFile = async (id: string) => {
+      w.qaSaved.push(id);
+      return true;
+    };
+  });
+  const saved = () => page.evaluate(() => (window as any).qaSaved as string[]);
+  const visit = async (c: Who) => {
+    await page.getByRole("link", { name: "顾客", exact: true }).click();
+    await page.getByRole("link", { name: c.name, exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: c.name, level: 1 }),
+    ).toBeVisible();
+  };
+  const license = page.getByRole("button", { name: "只生成授权文件" });
+  const pack = page.getByRole("button", { name: /^生成交付包/ });
+  const warning = page.locator(".ant-alert").filter({ hasText: "记录里" });
+  const ask = page.getByRole("dialog", {
+    name: "顾客的程序已经是 0.9.4 或更高了吗？",
+  });
+  try {
+    // Their last package carried 0.7.34: said on the page and in the question.
+    await visit(old);
+    await expect(warning).toContainText("0.7.34");
+    await expect(warning).toContainText("0.9.4");
+    await expect(
+      page.getByText(/已经装了大众版（0\.9\.4 或更高）/),
+    ).toBeVisible();
+    await settle();
+    await shot("admin-old-program");
+    const a11y = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(a11y.violations).toEqual([]);
+    await license.click();
+    await expect(ask).toContainText("记录里上次交付给这位顾客的是 0.7.34");
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    await shot("admin-license-ask", false);
+    const a11yAsk = await new AxeBuilder({ page })
+      .include(".ant-modal")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(a11yAsk.violations).toEqual([]);
+    await ask.getByRole("button", { name: "取消" }).click();
+    await expect(ask).toBeHidden();
+    expect(await saved()).toEqual([]);
+    await license.click();
+    await ask.getByRole("button", { name: "是，生成授权文件" }).click();
+    await expect.poll(saved).toEqual([old.id]);
+    await expect(page.locator(".ant-notification-notice")).toContainText(
+      "大众版 0.9.4 起",
+    );
+
+    // The package brings a new program, but the old one must be replaced by it.
+    await pack.click();
+    const whole = page.getByRole("dialog", {
+      name: "这位顾客要整个换成新程序",
+    });
+    await expect(whole).toContainText("记录里上次交付给这位顾客的是 0.7.34");
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    await shot("admin-package-ask", false);
+    await whole.getByRole("button", { name: "取消" }).click();
+    await expect(whole).toBeHidden();
+    await expect(page.getByText("交付包已生成。")).toHaveCount(0);
+    await pack.click();
+    await whole.getByRole("button", { name: "生成交付包" }).click();
+    await expect(page.getByText("交付包已生成。")).toBeVisible({
+      timeout: 60000,
+    });
+    // The ledger now records the new program.
+    await expect(warning).toHaveCount(0);
+
+    // Video lines, recorded program new enough: still asked, nothing recorded
+    // to point at.
+    await visit(who("QA 视频顾客"));
+    await expect(warning).toHaveCount(0);
+    await license.click();
+    await expect(ask).toContainText("0.9.4");
+    await expect(ask).not.toContainText("记录里");
+    await ask.getByRole("button", { name: "取消" }).click();
+    await expect(ask).toBeHidden();
+
+    // No video lines: as before, 0.7.34 is enough and nothing is asked.
+    const plain = who("QA 顾客");
+    await visit(plain);
+    await expect(
+      page.getByText(/已经装了大众版（0\.7\.34 或更高）/),
+    ).toBeVisible();
+    await license.click();
+    await expect.poll(saved).toEqual([old.id, plain.id]);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    await page.evaluate(() => {
+      const w = window as any;
+      w.go.main.App.SaveCustomerFile = w.qaSave;
+    });
+  }
 });

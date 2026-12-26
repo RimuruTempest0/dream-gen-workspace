@@ -76,6 +76,7 @@ func main() {
 	}
 	root := filepath.Dir(exe)
 	core.CleanupUpdates(root)
+	writeManuals(root)
 	data := filepath.Join(root, "data")
 	if path := savedDataPath(root); path != "" {
 		data = path

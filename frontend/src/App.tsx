@@ -23,6 +23,7 @@ import {
 import type { SmartProgress } from "./agent-api";
 import { call, type Summary } from "./api";
 import { useData, coalesce } from "./ui";
+import { useUpgradeCopyNotice } from "./upgradeCopyNotice";
 import { TemplatesPage } from "./Templates";
 import { SmartImages } from "./SmartImages";
 import { runStepName } from "./RunSteps";
@@ -154,6 +155,7 @@ export default function App() {
   const { modal, notification } = AntApp.useApp();
   const summary = useData<Summary>(["summary"], "Dashboard", [], 4000);
   const canvasRing = useCanvasRailProgress();
+  useUpgradeCopyNotice();
   // The rail stays open; the user collapses it with the button beside the
   // wordmark, and the choice is kept for the next start.
   const [collapsed, setCollapsed] = useState(() => {

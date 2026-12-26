@@ -398,6 +398,8 @@ export function SubmitSuite(arg1:string,arg2:number,arg3:string):Promise<string>
 
 export function SystemAppearance():Promise<string>;
 
+export function TakeStartupNotice():Promise<string>;
+
 export function TestConnection(arg1:core.ConnectionInput):Promise<core.TestResult>;
 
 export function UpdateAsset(arg1:string,arg2:string,arg3:boolean):Promise<void>;

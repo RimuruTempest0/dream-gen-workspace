@@ -182,7 +182,7 @@ func (x *App) BuildPackage(customerID, version string) error {
 	go func() {
 		defer x.building.Unlock()
 		log := func(s string) { runtime.EventsEmit(x.ctx, "build:log", s) }
-		d, e := x.a.BuildPackage(context.Background(), customerID, version, admin.LocalDataDir(x.a.State().RepoRoot), log)
+		d, e := x.a.BuildPackage(context.Background(), customerID, version, log)
 		result := map[string]any{"ok": e == nil}
 		if e != nil {
 			result["error"] = e.Error()
@@ -211,7 +211,7 @@ func (x *App) BuildCreative(version, notes, notesEn string) error {
 	go func() {
 		defer x.building.Unlock()
 		log := func(s string) { runtime.EventsEmit(x.ctx, "creative:log", s) }
-		r, e := x.a.BuildCreative(context.Background(), version, notes, notesEn, x.builder, admin.LocalDataDir(x.a.State().RepoRoot), log)
+		r, e := x.a.BuildCreative(context.Background(), version, notes, notesEn, x.builder, log)
 		result := map[string]any{"ok": e == nil}
 		if e != nil {
 			result["error"] = e.Error()
