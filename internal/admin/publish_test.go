@@ -63,7 +63,7 @@ func (h *fakeHost) Fetch(_ context.Context, name string) ([]byte, error) {
 func builtCreative(t *testing.T, a *Admin, version string) CreativeRelease {
 	t.Helper()
 	creativeRepo(t, a, version)
-	r, e := a.BuildCreative(context.Background(), version, "说明 "+version, "Notes "+version, fakeBuilder{update: true}, "", func(string) {})
+	r, e := a.BuildCreative(context.Background(), version, "说明 "+version, "Notes "+version, fakeBuilder{update: true}, func(string) {})
 	if e != nil {
 		t.Fatal(e)
 	}
