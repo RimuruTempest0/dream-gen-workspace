@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"imageworkbench/internal/ffmpegpack"
 	"imageworkbench/internal/i18n"
@@ -71,9 +72,19 @@ type componentStandIn struct {
 	// the program folder by dir, and makes IW_FFMPEG not count.
 	qa            bool
 	manifest, dir string
+	// installed, in the tests, runs between the installation and the look for
+	// ffmpeg: an antivirus program taking it away.
+	installed func()
 }
 
 var errComponentAddress = i18n.Fail("component.err.address")
+
+// componentStall is how long a download may bring nothing before it is given up
+// (a connection that stays open and says nothing never fails by itself); a slow
+// one that moves is not cut. Tests shorten it.
+var componentStall = 60 * time.Second
+
+var errComponentStalled = errors.New("component download stalled")
 
 func (s *Service) waitComponent() { s.comp.workers.Wait() }
 
@@ -218,6 +229,9 @@ func (s *Service) runComponent(ctx context.Context, run int, st *Store, address 
 	defer s.comp.workers.Done()
 	_ = st.appendLog("info", "app", "", s.msg("component.log.started"))
 	e := s.fetchComponent(ctx, run, address, pack, dir)
+	if e == nil {
+		e = s.componentTakenAway(dir)
+	}
 	switch {
 	case e == nil:
 		_ = st.appendLog("info", "app", "", s.msg("component.log.installed"))
@@ -233,6 +247,24 @@ func (s *Service) runComponent(ctx context.Context, run int, st *Store, address 
 	})
 }
 
+// componentTakenAway looks, with the lookup the film uses, for the ffmpeg that
+// was just installed. An antivirus program may remove it at once; without a
+// reason the card would only offer the same download again.
+func (s *Service) componentTakenAway(dir string) error {
+	s.mu.Lock()
+	standIn := s.comp.standIn
+	s.mu.Unlock()
+	if standIn != nil && standIn.installed != nil {
+		standIn.installed()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ffmpegLocked(dir) == "" {
+		return i18n.Fail("component.err.removed")
+	}
+	return nil
+}
+
 // fetchComponent downloads the component under the updater's rules (the same
 // transport and proxy, never from https down to http, exact size, SHA-256) and
 // installs it. Its errors name no address: what a request says about itself
@@ -242,7 +274,15 @@ func (s *Service) fetchComponent(ctx context.Context, run int, address string, p
 	if e := os.MkdirAll(work, 0o700); e != nil {
 		return componentWriteError(e)
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", address, nil)
+	// The request has a context of its own, which the watch ends; ctx stays the
+	// person's 取消 and the program closing.
+	answering, giveUp := context.WithCancelCause(ctx)
+	defer giveUp(nil)
+	limit := componentStall
+	watch := time.AfterFunc(limit, func() { giveUp(errComponentStalled) })
+	defer watch.Stop()
+	stalled := func() error { return i18n.Fail("component.err.stalled", "seconds", int(limit.Seconds())) }
+	req, e := http.NewRequestWithContext(answering, "GET", address, nil)
 	if e != nil || !secureAddress(req.URL) {
 		return errComponentAddress
 	}
@@ -250,6 +290,8 @@ func (s *Service) fetchComponent(ctx context.Context, run int, address string, p
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case e != nil && context.Cause(answering) == errComponentStalled:
+		return stalled()
 	case errors.Is(e, errComponentAddress):
 		return errComponentAddress
 	case e != nil:
@@ -269,7 +311,11 @@ func (s *Service) fetchComponent(ctx context.Context, run int, address string, p
 	}
 	defer os.Remove(f.Name())
 	out := &componentWriter{w: f}
-	n, e := io.Copy(out, &componentReader{r: io.LimitReader(resp.Body, pack.Size+1), s: s, run: run})
+	// The answer is here; from now on every byte puts the limit off again.
+	watch.Reset(limit)
+	moved := func() { watch.Reset(limit) }
+	n, e := io.Copy(out, &componentReader{r: io.LimitReader(resp.Body, pack.Size+1), s: s, run: run, moved: moved})
+	watch.Stop()
 	if closed := f.Close(); closed != nil && out.err == nil {
 		out.err = closed
 	}
@@ -280,6 +326,8 @@ func (s *Service) fetchComponent(ctx context.Context, run int, address string, p
 		return componentWriteError(out.err)
 	case n > pack.Size:
 		return ffmpegpack.ErrMismatch
+	case (e != nil || n < pack.Size) && context.Cause(answering) == errComponentStalled:
+		return stalled()
 	case e != nil || n < pack.Size:
 		return i18n.Fail("component.err.interrupted")
 	}
@@ -336,13 +384,17 @@ func (w *componentWriter) Write(b []byte) (int, error) {
 // componentReader counts what has arrived, for the progress bar. No event is
 // sent for it: the page asks while a download is under way.
 type componentReader struct {
-	r   io.Reader
-	s   *Service
-	run int
+	r     io.Reader
+	s     *Service
+	run   int
+	moved func() // called when bytes have come
 }
 
 func (p *componentReader) Read(b []byte) (int, error) {
 	n, e := p.r.Read(b)
+	if n > 0 {
+		p.moved()
+	}
 	p.s.mu.Lock()
 	if p.run == p.s.comp.run {
 		p.s.comp.downloaded += int64(n)
