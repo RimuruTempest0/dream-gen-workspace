@@ -77,6 +77,8 @@ export type CreativeRelease = {
   notesEn?: string;
   /** When the tool put this version on the creative release (admin 1.11.0). */
   uploadedAt?: string;
+  /** Why this version is never uploaded; none = it may be. */
+  uploadRefused?: string;
 };
 export type UploadPlan = {
   version: string;
@@ -103,6 +105,8 @@ export type LineSource = {
   uncommitted: number;
   blocked: string;
   uploadBlocked?: string;
+  /** Why `version`, once built, is never uploaded. */
+  uploadRefused?: string;
   releasePage?: string;
   releaseURL?: string;
 };

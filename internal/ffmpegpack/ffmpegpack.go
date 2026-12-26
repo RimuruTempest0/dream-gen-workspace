@@ -51,13 +51,22 @@ func Entries() []string {
 	return out
 }
 
-// SourceArchives are the names of the two source archives that stand beside the
-// component on the release page: the FFmpeg source of this build and the build
-// scripts that made it. scripts/ffmpeg-notice.txt, which is inside the
-// component, tells the reader they are there, so the admin tool does not
-// announce a program that downloads the component while one of them is missing.
-func SourceArchives() []string {
-	return []string{"ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz", "FFmpeg-Builds-b9ebe81995-source.tar.gz"}
+// Archive is a file that stands on the release page: its name and size there.
+type Archive struct {
+	Name string
+	Size int64
+}
+
+// SourceArchives are the two source archives that stand beside the component on
+// the release page: the FFmpeg source of this build and the build scripts that
+// made it. scripts/ffmpeg-notice.txt, which is inside the component, tells the
+// reader they are there, so the admin tool does not announce a program that
+// downloads the component while one of them is missing or of another size.
+func SourceArchives() []Archive {
+	return []Archive{
+		{"ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz", 16924184},
+		{"FFmpeg-Builds-b9ebe81995-source.tar.gz", 119514},
+	}
 }
 
 // An entry that claims to unpack to more than this is not one of ours.

@@ -38,6 +38,21 @@ const (
 // ffmpeg (docs/adr/0007).
 const FilmComponentSince = "0.9.20"
 
+// canvasTestSince is where the canvas line's local test versions start. They run
+// up to FilmComponentSince and were never meant for customers: such a program
+// has no download of the film component and no copy of the data before the
+// update, its hosted edition spends the provider's keys without a limit, and a
+// customer cannot go back from it.
+const canvasTestSince = "0.9.0"
+
+// uploadRefusal is why version is never uploaded, or "" when it may be.
+func uploadRefusal(version string) string {
+	if versionLess(version, canvasTestSince) || !versionLess(version, FilmComponentSince) {
+		return ""
+	}
+	return fmt.Sprintf("%s 不能上传：%s 起、%s 之前的版本是画布线的本机测试版本，从来不是给顾客的。请构建 %s 或更高的版本", version, canvasTestSince, FilmComponentSince, FilmComponentSince)
+}
+
 // ErrNotPublished: the release holds no such file yet.
 var ErrNotPublished = errors.New("not published")
 
@@ -122,8 +137,9 @@ func (a *Admin) creativeRecord(version string) (CreativeRelease, []byte, error) 
 }
 
 // checkFilmComponent refuses to announce a program that downloads the film
-// component while the release lacks what it will ask for: the component, by name
-// and size, and the two source archives its licence notice sends the reader to.
+// component while the release lacks what it will ask for: the component and the
+// two source archives its licence notice sends the reader to, each by name and
+// size.
 func checkFilmComponent(version string, rel HostRelease) error {
 	if versionLess(version, FilmComponentSince) {
 		return nil
@@ -133,14 +149,12 @@ func checkFilmComponent(version string, rel HostRelease) error {
 		sizes[f.Name] = f.Size
 	}
 	var missing []string
-	if size, ok := sizes[ffmpegpack.Name]; !ok {
-		missing = append(missing, ffmpegpack.Name)
-	} else if size != ffmpegpack.Size {
-		missing = append(missing, fmt.Sprintf("%s（现在是 %d 字节，应为 %d 字节，请删掉后重新上传）", ffmpegpack.Name, size, ffmpegpack.Size))
-	}
-	for _, name := range ffmpegpack.SourceArchives() {
-		if _, ok := sizes[name]; !ok {
-			missing = append(missing, name)
+	wanted := append([]ffmpegpack.Archive{{Name: ffmpegpack.Name, Size: ffmpegpack.Size}}, ffmpegpack.SourceArchives()...)
+	for _, file := range wanted {
+		if size, ok := sizes[file.Name]; !ok {
+			missing = append(missing, file.Name)
+		} else if size != file.Size {
+			missing = append(missing, fmt.Sprintf("%s（现在是 %d 字节，应为 %d 字节，请删掉后重新上传）", file.Name, size, file.Size))
 		}
 	}
 	if len(missing) == 0 {
@@ -173,6 +187,9 @@ func (a *Admin) CreativeUploadPlan(ctx context.Context, version string, host Rel
 	if CreativeBranch != "main" {
 		return UploadPlan{}, errors.New(canvasUploadBlockedMsg)
 	}
+	if why := uploadRefusal(version); why != "" {
+		return UploadPlan{}, errors.New(why)
+	}
 	r, _, e := a.creativeRecord(version)
 	if e != nil {
 		return UploadPlan{}, e
@@ -204,6 +221,9 @@ func (a *Admin) CreativeUploadPlan(ctx context.Context, version string, host Rel
 func (a *Admin) UploadCreative(ctx context.Context, version string, host ReleaseHost, log func(string)) (CreativeRelease, error) {
 	if CreativeBranch != "main" {
 		return CreativeRelease{}, errors.New(canvasUploadBlockedMsg)
+	}
+	if why := uploadRefusal(version); why != "" {
+		return CreativeRelease{}, errors.New(why)
 	}
 	r, manifest, e := a.creativeRecord(version)
 	if e != nil {

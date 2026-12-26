@@ -85,8 +85,8 @@ func (h *qaHost) Release(context.Context) (admin.HostRelease, error) {
 	}
 	if _, e := os.Stat(filepath.Join(os.Getenv("IMAGEWORKBENCH_ADMIN_REPO"), "release", "qa-release-has-component")); e == nil {
 		r.Assets = append(r.Assets, admin.HostAsset{Name: ffmpegpack.Name, Size: ffmpegpack.Size})
-		for _, name := range ffmpegpack.SourceArchives() {
-			r.Assets = append(r.Assets, admin.HostAsset{Name: name, Size: 1})
+		for _, archive := range ffmpegpack.SourceArchives() {
+			r.Assets = append(r.Assets, admin.HostAsset{Name: archive.Name, Size: archive.Size})
 		}
 	}
 	return r, nil
