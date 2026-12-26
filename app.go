@@ -345,6 +345,10 @@ func (a *App) Backup() (bool, error) {
 	return true, a.service.CreateBackup(path)
 }
 
+// TakeStartupNotice is what the program has to say once about its start (the
+// copy before an update that could not be made), or "".
+func (a *App) TakeStartupNotice() string { return a.service.TakeStartupNotice() }
+
 // ChooseCustomerFile asks for a renewed customer.dat from the provider.
 func (a *App) ChooseCustomerFile() (string, error) {
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: a.msg("app.dialog.license"), Filters: []runtime.FileFilter{{DisplayName: a.msg("app.filter.license"), Pattern: "*.dat"}}})
