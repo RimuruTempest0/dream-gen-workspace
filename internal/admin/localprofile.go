@@ -6,9 +6,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
+	"imageworkbench/internal/packcheck"
 	"imageworkbench/internal/update"
 )
 
@@ -21,8 +23,8 @@ import (
 
 // localData is the data of every recorded local profile of a source folder.
 type localData struct {
-	records []string // the file names of the records
-	dirs    []string // their data folders, each one once
+	records []string         // the file names of the records
+	dirs    []packcheck.Data // their data folders, each one once
 }
 
 // readLocalData resolves every record of repo. A record whose data cannot be
@@ -45,11 +47,13 @@ func readLocalData(repo string) (localData, error) {
 		}
 		dir, e := profileDataDir(filepath.Join(folder, name))
 		if e != nil {
-			return found, fmt.Errorf("本机配置记录 .local\\%s 无法使用：%w。这份配置里的连接没法检查，所以不构建。请把记录改对（scripts\\remember-profile.ps1），或在确认不再需要后删掉这个记录文件", name, e)
+			return found, fmt.Errorf("本机配置记录 .local\\%s 无法使用：%w。这份配置里的连接没法检查，所以不构建。%s", name, e, repairRecord(name))
 		}
 		found.records = append(found.records, name)
-		if !slices.ContainsFunc(found.dirs, func(other string) bool { return samePath(other, dir) }) {
-			found.dirs = append(found.dirs, dir)
+		if i := slices.IndexFunc(found.dirs, func(other packcheck.Data) bool { return samePath(other.Dir, dir) }); i >= 0 {
+			found.dirs[i].Record += ", " + name
+		} else {
+			found.dirs = append(found.dirs, packcheck.Data{Dir: dir, Record: name})
 		}
 	}
 	return found, nil
@@ -60,8 +64,26 @@ func isProfileRecord(name string) bool {
 	return name == "profile-source.txt" || strings.HasPrefix(name, "profile-source-") && strings.HasSuffix(name, ".txt")
 }
 
+// writtenRecord matches the file names the scripts write (Get-LocalProfileSourceFile).
+var writtenRecord = regexp.MustCompile(`(?i)^profile-source(?:-([a-z0-9]+))?\.txt$`)
+
+// repairRecord is what to do about the record called name. The command names the
+// profile: without -ProfileName the script writes the default record, which
+// would leave a named one broken and lose what the default one held.
+func repairRecord(name string) string {
+	m := writtenRecord.FindStringSubmatch(name)
+	if m == nil {
+		return "这个文件名不是脚本写出的记录，确认不需要后删掉这个文件"
+	}
+	profile := ""
+	if m[1] != "" {
+		profile = "-ProfileName " + m[1] + " "
+	}
+	return "要改对它，在源码目录里运行：powershell -ExecutionPolicy Bypass -File scripts\\remember-profile.ps1 " + profile + "-ApplicationDirectory '<已配置的程序目录>'。确认不再需要这份配置，就删掉这个记录文件"
+}
+
 // profileDataDir follows one record to its data folder, which must still hold a
-// database and the encrypted keys.
+// database that can be read and the encrypted keys.
 func profileDataDir(record string) (string, error) {
 	text := func(path string) (string, error) {
 		b, e := os.ReadFile(path)
@@ -88,6 +110,11 @@ func profileDataDir(record string) (string, error) {
 	secrets, e2 := os.Stat(filepath.Join(dir, "secrets"))
 	if e1 != nil || database.IsDir() || e2 != nil || !secrets.IsDir() {
 		return "", fmt.Errorf("它指向的数据目录 %s 不存在，或里面没有 app.db 和 secrets", dir)
+	}
+	// Read now, as the check after the build will: an empty or damaged database
+	// is better said before the minutes of a build than after.
+	if e := packcheck.Readable(dir); e != nil {
+		return "", fmt.Errorf("读不出 %s 里的数据库（文件是空的或损坏了）：%w", dir, e)
 	}
 	return dir, nil
 }
