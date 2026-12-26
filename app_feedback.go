@@ -10,18 +10,22 @@ import (
 // 问题反馈 on a 套图 and its 反馈包 (#14).
 
 func (a *App) GetSuiteFeedback(runID string) (core.SuiteFeedback, error) {
-	return a.service.GetSuiteFeedback(runID)
+	answer, e := a.service.GetSuiteFeedback(runID)
+	return shown(a, answer), e
 }
 func (a *App) SaveSuiteFeedback(v core.SuiteFeedback) (core.SuiteFeedback, error) {
-	return a.service.SaveSuiteFeedback(v)
+	answer, e := a.service.SaveSuiteFeedback(v)
+	return shown(a, answer), e
 }
 
 // GetFeedbackImages lists the suite's cards and versions for 逐张核验.
 func (a *App) GetFeedbackImages(runID string) ([]core.FeedbackImage, error) {
-	return a.service.GetFeedbackImages(runID)
+	answer, e := a.service.GetFeedbackImages(runID)
+	return shown(a, answer), e
 }
 func (a *App) PreviewFeedbackPackage(runID string) (core.FeedbackPackagePreview, error) {
-	return a.service.PreviewFeedbackPackage(runID)
+	answer, e := a.service.PreviewFeedbackPackage(runID)
+	return shown(a, answer), e
 }
 
 // ChooseFeedbackPath asks where to save the 反馈包: the desktop by default.

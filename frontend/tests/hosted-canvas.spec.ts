@@ -586,3 +586,66 @@ test("托管版有视频线路：视频卡片不说费用，结果未知时请�
   await page.keyboard.press("Escape");
   expect(speechCalls()).toHaveLength(1);
 });
+
+test("托管版一张图失败：生成记录、镜头卡和弹出的提示里读不到线路地址", async () => {
+  // The licence's image line is an address where nothing listens: Go's own
+  // network error quotes all of it.
+  const gone = http.createServer();
+  await new Promise<void>((r) => gone.listen(0, "127.0.0.1", () => r()));
+  const address = `127.0.0.1:${(gone.address() as { port: number }).port}`;
+  await new Promise<void>((r) => gone.close(() => r()));
+
+  const hosted = await go<Hosted>(
+    "StartTestHosted",
+    `http://${address}/v1`,
+    base,
+    5,
+  );
+  await go("ImportCustomerFile", hosted.file);
+  await go("SetOnboardingQA", "off", 0, []);
+  const canvasID = await newCanvas("托管版地址");
+  await open(canvasID, story("", 1));
+  const doc = await go<Doc>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...doc,
+    cards: doc.cards.map((c) =>
+      c.id === "shot-1" ? { ...c, requests: ["qa-image-1"] } : c,
+    ),
+  });
+  await go("GenerateShotImages", canvasID, [
+    { cardID: "shot-1", requestID: "qa-image-1" },
+  ]);
+  await open(canvasID);
+
+  const hidden = async (where: Locator) => {
+    await expect(where).toContainText("[地址已隐藏]", { timeout: 20000 });
+    await expect(where).not.toContainText(address);
+    // (Nor in what a pointer reads there.)
+    const titles = await where
+      .locator("[title]")
+      .evaluateAll((all) => all.map((e) => e.getAttribute("title")).join(" "));
+    expect(titles).not.toContain(address);
+  };
+  await hidden(card("shot-1"));
+  await shot("address-shot-card");
+
+  await page.goto("http://wails.localhost/#/tasks");
+  await page.getByRole("button", { name: "详情" }).first().click();
+  const detail = page.getByRole("dialog");
+  await hidden(detail);
+  await shot("address-task-detail");
+
+  // A refused call, as a toast would say it: through the window's own channel.
+  const lines =
+    await go<{ id: string; kind: string; baseURL: string }[]>(
+      "ListConnections",
+    );
+  expect(JSON.stringify(lines)).not.toContain(address);
+  const image = lines.find((c) => c.kind === "image")!;
+  const refused = await go("ListConnectionModels", image.id).then(
+    () => "",
+    (e) => String(e),
+  );
+  expect(refused).toContain("[地址已隐藏]");
+  expect(refused).not.toContain(address);
+});

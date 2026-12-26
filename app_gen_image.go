@@ -6,7 +6,8 @@ import "imageworkbench/internal/core"
 // states of its requests are CanvasImageStates.
 
 func (a *App) PlanCardImage(canvasID, cardID string) (core.CardImagePlan, error) {
-	return a.service.PlanCardImage(canvasID, cardID)
+	answer, e := a.service.PlanCardImage(canvasID, cardID)
+	return shown(a, answer), e
 }
 
 // GenerateCardImage sends a request that is on the saved card, after the person

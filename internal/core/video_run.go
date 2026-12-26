@@ -875,6 +875,9 @@ func (s *Service) videoLedgerLocked(t VideoTask, accepted bool, note string) {
 		return
 	}
 	defer f.Close()
+	// The file opens in any editor and goes into every backup: a reason that
+	// quotes a line of the provider's is written without its address.
+	note = s.store.providerAddresses(s.Language()).known(note)
 	line, _ := json.Marshal(map[string]any{"at": Now(), "request": t.RequestID, "task": t.ID, "attempt": t.Attempt, "canvas": t.CanvasID, "shot": t.CardID, "model": t.Model, "seconds": t.Seconds, "resolution": t.Resolution, "estimatedYuan": t.EstimateYuan, "accepted": accepted, "status": t.HTTPStatus, "note": note})
 	fmt.Fprintln(f, string(line))
 }

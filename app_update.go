@@ -6,9 +6,10 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-func (a *App) UpdateStatus() core.UpdateStatus { return a.service.UpdateStatus() }
+func (a *App) UpdateStatus() core.UpdateStatus { return shown(a, a.service.UpdateStatus()) }
 func (a *App) CheckForUpdate() (core.UpdateStatus, error) {
-	return a.service.CheckForUpdate()
+	answer, e := a.service.CheckForUpdate()
+	return shown(a, answer), e
 }
 func (a *App) SetUpdateAutoCheck(on bool) error { return a.service.SetUpdateAutoCheck(on) }
 
