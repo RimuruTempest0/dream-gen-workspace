@@ -1,0 +1,22 @@
+{
+  "zh-CN": {
+    "component.err.mismatch": "成片组件文件没有通过校验，没有安装",
+    "component.err.write": "无法把成片组件写入程序目录（{error}）。请确认程序目录可以写入后重试"
+  },
+  "en": {
+    "component.err.mismatch": "The final video component file did not pass verification and was not installed.",
+    "component.err.write": "Could not write the final video component into the program folder ({error}). Make sure the program folder can be written to, then try again."
+  },
+  "vi": {
+    "component.err.mismatch": "Tệp thành phần ghép video không vượt qua kiểm tra nên chưa được cài đặt.",
+    "component.err.write": "Không ghi được thành phần ghép video vào thư mục chương trình ({error}). Hãy bảo đảm thư mục chương trình cho phép ghi rồi thử lại."
+  },
+  "ja": {
+    "component.err.mismatch": "完成動画コンポーネントのファイルが検証に合格しなかったため、インストールしませんでした。",
+    "component.err.write": "完成動画コンポーネントをプログラムフォルダーに書き込めません（{error}）。プログラムフォルダーに書き込めることを確認して、もう一度お試しください。"
+  },
+  "ko": {
+    "component.err.mismatch": "완성 영상 구성 요소 파일이 검증을 통과하지 못해 설치하지 않았습니다.",
+    "component.err.write": "완성 영상 구성 요소를 프로그램 폴더에 쓸 수 없습니다({error}). 프로그램 폴더에 쓸 수 있는지 확인한 뒤 다시 시도해 주세요."
+  }
+}
