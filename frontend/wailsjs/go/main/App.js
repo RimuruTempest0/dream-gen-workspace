@@ -786,6 +786,10 @@ export function SystemAppearance() {
   return window['go']['main']['App']['SystemAppearance']();
 }
 
+export function TakeStartupNotice() {
+  return window['go']['main']['App']['TakeStartupNotice']();
+}
+
 export function TestConnection(arg1) {
   return window['go']['main']['App']['TestConnection'](arg1);
 }
