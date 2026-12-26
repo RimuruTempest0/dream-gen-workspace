@@ -159,8 +159,9 @@ var chineseAllowed = map[string]map[string]string{
 	"video.go": {
 		"clipNegativePrompt": "negative prompt of the video requests (Chinese and English words)",
 	},
-	"update.go":    {"Manuals": "file names of the 使用说明"},
-	"update_qa.go": {"PrepareTestUpdate": "desktop QA update fixture"},
+	"update.go":     {"Manuals": "file names of the 使用说明"},
+	"update_qa.go":  {"PrepareTestUpdate": "desktop QA update fixture"},
+	"ffmpegpack.go": {"names": "file names inside the film component (docs/adr/0007)"},
 }
 
 // TestNoChineseInBackend reads the backend sources: a string literal with
