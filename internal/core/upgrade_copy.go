@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"imageworkbench/internal/i18n"
 	"imageworkbench/internal/update"
 )
 
@@ -29,15 +30,25 @@ const (
 	upgradeCopiesKept     = 3
 )
 
+// upgradeCopyMargin is what has to stay free on the data folder's volume beside
+// the copy: the program's own first writes (the migration, the logs) come after it.
+const upgradeCopyMargin = 200 << 20
+
+// diskFreeSpace is how many bytes are free for this program on dir's volume; ok
+// is false when that cannot be asked. Tests replace it.
+var diskFreeSpace = volumeFreeBytes
+
 // upgradeCopyName is a folder this program made; nothing else in backups\ is touched.
 var upgradeCopyName = regexp.MustCompile(`^before-\d+\.\d+\.\d+-(\d{8}-\d{6})$`)
 
 // copyBeforeUpgrade runs before the data folder is opened. When an older program
 // version used it last (or the version is not known) it copies the database and
-// the keys and returns the folder of the copy, then records this version, also
-// after a copy that failed: a later one would hold what this version has already
-// changed, and a start that keeps failing would push the good copy out. A new or
-// unused folder, and a database too new for this program, are left alone.
+// the keys and returns the folder of the copy. This version is noted here only
+// when the copy was made (so a start that keeps failing does not take it again
+// and push the good one out) or none was needed. A failed copy is noted by
+// NewService once the start has come up and can say so: a start that does not
+// open tries again. A new or unused folder, and a database too new for this
+// program, are left alone.
 func copyBeforeUpgrade(root string, now time.Time) (string, error) {
 	path := filepath.Join(root, "app.db")
 	if _, e := os.Stat(path); os.IsNotExist(e) {
@@ -73,12 +84,14 @@ func copyBeforeUpgrade(root string, now time.Time) (string, error) {
 	}
 	made := ""
 	if update.Compare(last, AppVersion) < 0 {
-		made, e = writeUpgradeCopy(db, root, now)
+		if made, e = writeUpgradeCopy(db, root, now); e != nil {
+			return "", e
+		}
 	}
 	version, _ := json.Marshal(AppVersion)
 	// A record that cannot be written is tried again after the database is open.
 	_, _ = db.Exec(`INSERT INTO objects(kind,id,body,created) VALUES('preferences',?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body`, programVersionPrefKey, string(version), Now())
-	return made, e
+	return made, nil
 }
 
 // databaseHasData says whether any table holds a row, whichever tables the
@@ -118,11 +131,16 @@ func writeUpgradeCopy(db *sql.DB, root string, now time.Time) (string, error) {
 	if e := os.MkdirAll(dir, 0700); e != nil {
 		return "", e
 	}
-	// Left by a copy that was cut short.
-	if cut, e := filepath.Glob(filepath.Join(dir, ".partial-*")); e == nil {
-		for _, path := range cut {
-			_ = os.RemoveAll(path)
+	// Left by a copy that was cut short. (Not a glob: the path of the data folder
+	// may hold characters a pattern reads as its own.)
+	entries, _ := os.ReadDir(dir)
+	for _, d := range entries {
+		if d.IsDir() && strings.HasPrefix(d.Name(), ".partial-") {
+			_ = os.RemoveAll(filepath.Join(dir, d.Name()))
 		}
+	}
+	if e := roomForUpgradeCopy(root, dir); e != nil {
+		return "", e
 	}
 	temp, e := os.MkdirTemp(dir, ".partial-*")
 	if e != nil {
@@ -165,6 +183,27 @@ func writeUpgradeCopy(db *sql.DB, root string, now time.Time) (string, error) {
 	}
 	pruneUpgradeCopies(dir, filepath.Base(final))
 	return final, nil
+}
+
+// roomForUpgradeCopy refuses a copy that would leave the volume nearly full: it
+// comes before the program's own first writes, which would then fail. It counts
+// the database and what is still in its write-ahead log (the copy itself is at
+// most as large). A volume that cannot be asked is copied to.
+func roomForUpgradeCopy(root, dir string) error {
+	free, ok := diskFreeSpace(dir)
+	if !ok {
+		return nil
+	}
+	need := uint64(upgradeCopyMargin)
+	for _, name := range []string{"app.db", "app.db-wal"} {
+		if info, e := os.Stat(filepath.Join(root, name)); e == nil {
+			need += uint64(info.Size())
+		}
+	}
+	if free >= need {
+		return nil
+	}
+	return i18n.Fail("data.upgradeCopy.diskFull", "free", free>>20, "need", (need+1<<20-1)>>20)
 }
 
 // pruneUpgradeCopies keeps the copy just made and the newest of the others, by
