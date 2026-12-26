@@ -576,6 +576,9 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 		if st.LastUnknown != "" {
 			st.LastUnknown = scrub().message(st.LastUnknown)
 		}
+		if st.Problem != "" {
+			st.Problem = scrub().message(st.Problem)
+		}
 		if utf8.RuneCountInString(st.Error) > 600 {
 			st.Error = string([]rune(st.Error)[:600]) + "…"
 		}

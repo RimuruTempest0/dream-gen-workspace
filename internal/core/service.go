@@ -45,6 +45,9 @@ type Service struct {
 	rewording map[string]bool
 	// sampleChecks marks samples the LLM is checking.
 	sampleChecks map[string]bool
+	// upgradeCopyFailed is why the copy before an update was not made, until the
+	// program has said so (upgrade_copy.go); guarded by mu.
+	upgradeCopyFailed error
 	// lic is the customer licence (empty in developer mode).
 	lic licenseState
 	// programDir is the program folder that holds customer.dat (set by LoadLicense).
@@ -163,6 +166,8 @@ func (s *Service) StopAllQueued() {
 }
 func NewService(root string) (*Service, error) {
 	started := Now()
+	// Before the data folder is opened: nothing is migrated or written yet.
+	copied, copyError := copyBeforeUpgrade(root, time.Now())
 	st, e := Open(root)
 	if e != nil {
 		return nil, e
@@ -189,6 +194,9 @@ func NewService(root string) (*Service, error) {
 	s.lang.Store(lang)
 	s.appearance.Store(appearance)
 	st.lang = s.Language
+	// Only now: a note written earlier would make a new folder look used.
+	recordProgramVersion(st)
+	s.reportUpgradeCopy(copied, copyError)
 	tasks, e := List[Task](st, "task")
 	if e != nil {
 		st.Close()
