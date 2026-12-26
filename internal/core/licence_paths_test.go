@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -324,5 +326,277 @@ func TestTheHostedRefusalOfAnotherVideoLineIsTrue(t *testing.T) {
 		if e == nil || strings.Contains(e.Error(), words[0]) || !strings.Contains(e.Error(), words[1]) {
 			t.Fatal(lang, e)
 		}
+	}
+}
+
+// recordingLLM is a language model that counts what it is asked and answers
+// with the given text; then, when set, runs while the request is being answered.
+func recordingLLM(t *testing.T, reply string, then func()) (*atomic.Int32, *httptest.Server) {
+	t.Helper()
+	hits := &atomic.Int32{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		hits.Add(1)
+		if then != nil {
+			then()
+		}
+		json.NewEncoder(w).Encode(map[string]any{"content": []map[string]any{{"type": "text", "text": reply}}, "usage": map[string]any{"input_tokens": 3, "output_tokens": 8}})
+	}))
+	t.Cleanup(server.Close)
+	return hits, server
+}
+
+// The check at the request itself: a job that asks more than once stops asking
+// when the licence becomes blocked between two of its requests.
+func TestABlockedLicenceStopsAJobBetweenItsRequests(t *testing.T) {
+	for name, state := range blockedLicences() {
+		t.Run(name, func(t *testing.T) {
+			isolateLicenseState(t)
+			s := testService(t)
+			var block atomic.Bool
+			// A reply the split cannot use, so it asks again.
+			hits, server := recordingLLM(t, "not the shots", func() {
+				if block.Load() {
+					s.mu.Lock()
+					s.lic = state
+					s.mu.Unlock()
+				}
+			})
+			saveLLM(t, s, server.URL)
+			c := newCanvas(t, s, "拆分")
+			c.Cards = []CanvasCard{scriptCard("s1", "清晨的海边。")}
+			if _, e := s.SaveCanvas(c); e != nil {
+				t.Fatal(e)
+			}
+			split := func() CanvasSplit {
+				t.Helper()
+				job, e := s.StartSplit(c.ID, "s1", "清晨的海边。", paceModerate, 0)
+				if e != nil {
+					t.Fatal(e)
+				}
+				s.workers.Wait()
+				if e = s.store.Get("canvas_split", job.ID, &job); e != nil {
+					t.Fatal(e)
+				}
+				return job
+			}
+			// Without a licence it asks again as before.
+			if job := split(); job.State != "failed" || hits.Load() < 2 {
+				t.Fatal("without a licence:", job.State, hits.Load())
+			}
+			hits.Store(0)
+			block.Store(true)
+			job := split()
+			s.mu.Lock()
+			message := s.licenseBlockMessageLocked()
+			s.mu.Unlock()
+			if job.State != "failed" || hits.Load() != 1 || !strings.Contains(job.Error, message) {
+				t.Fatal("asked:", hits.Load(), job.State, job.Error)
+			}
+		})
+	}
+}
+
+// The detail sample of a set is checked by the language model, also when the
+// check is taken up again at start.
+func TestABlockedLicenceChecksNoSample(t *testing.T) {
+	for name, state := range blockedLicences() {
+		t.Run(name, func(t *testing.T) {
+			isolateLicenseState(t)
+			s := testService(t)
+			hits, server := recordingLLM(t, `{"pass":true,"problems":[]}`, nil)
+			saveLLM(t, s, server.URL)
+			picture := importPNG(t, s, "sample.png", tinyPNG())
+			sample := Task{ID: NewID(), BatchID: "b", AgentRunID: "run", CreatedAt: Now(), UpdatedAt: Now(), Status: "succeeded", Sample: true, SampleCheck: "checking", Prompt: "p", References: []string{}, AssetIDs: []string{picture.ID}}
+			put := func() {
+				t.Helper()
+				if e := s.store.Put("task", sample.ID, sample); e != nil {
+					t.Fatal(e)
+				}
+			}
+			// The queue takes the unfinished check up, as after a start.
+			pass := func() Task {
+				t.Helper()
+				s.claimTask(false)
+				s.workers.Wait()
+				var x Task
+				if e := s.store.Get("task", sample.ID, &x); e != nil {
+					t.Fatal(e)
+				}
+				return x
+			}
+			message, free := blockLicence(t, s, state)
+			put()
+			got := pass()
+			if hits.Load() != 0 || got.SampleCheck != "skipped" || !strings.Contains(got.SampleProblems, strings.TrimRight(message, "。")) || got.Status != "succeeded" || !slices.Equal(got.AssetIDs, sample.AssetIDs) {
+				t.Fatal("asked:", hits.Load(), got.SampleCheck, got.SampleProblems, got.Status)
+			}
+			// Not tried over and over.
+			if again := pass(); hits.Load() != 0 || again.UpdatedAt != got.UpdatedAt {
+				t.Fatal("tried again:", hits.Load(), again.UpdatedAt, got.UpdatedAt)
+			}
+			free()
+			put()
+			if got := pass(); hits.Load() != 1 || got.SampleCheck != "passed" {
+				t.Fatal("not checked without a licence:", hits.Load(), got.SampleCheck, got.SampleProblems)
+			}
+		})
+	}
+}
+
+// A clip still being prepared when the licence becomes blocked ends with the
+// licence's reason, like one refused at submit; no prompt is asked for.
+func TestABlockedLicenceWritesNoClipPrompt(t *testing.T) {
+	for name, state := range blockedLicences() {
+		t.Run(name, func(t *testing.T) {
+			isolateLicenseState(t)
+			s := testService(t)
+			video, server := newVideoFake(t)
+			conn := saveVideoService(t, s, server.URL+"/v1")
+			c, requests := clipCanvas(t, s, 2, conn)
+			model := useClipLLM(t, s)
+			asked := func() int {
+				model.mu.Lock()
+				defer model.mu.Unlock()
+				return len(model.texts)
+			}
+			// Confirmed, not yet prepared (the queue does not run here).
+			confirmAndGenerate(t, s, c, []string{"h1", "h2"}, requests)
+			task := func(id string) VideoTask {
+				t.Helper()
+				var x VideoTask
+				if e := s.store.Get("video_task", id, &x); e != nil {
+					t.Fatal(e)
+				}
+				return x
+			}
+			message, free := blockLicence(t, s, state)
+			s.clipPrepare(requests[0])
+			if got := task(requests[0]); asked() != 0 || got.Status != "failed" || got.Error != message || got.Prompt != "" || got.PromptInput != nil {
+				t.Fatal("asked:", asked(), got.Status, got.Error)
+			}
+			if st := clipState(t, s, requests[0]); st.State != "failed" || st.Watching || video.postCount() != 0 {
+				t.Fatal(st, video.postCount())
+			}
+			free()
+			s.clipPrepare(requests[1])
+			if got := task(requests[1]); asked() != 1 || got.Status != "queued" || got.Prompt == "" {
+				t.Fatal("not prepared without a licence:", asked(), got.Status, got.Error)
+			}
+		})
+	}
+}
+
+// An automatic run that ends without a plan continues by itself; not once the
+// licence is blocked.
+func TestABlockedLicenceDoesNotContinueAnAutomaticRun(t *testing.T) {
+	for name, state := range blockedLicences() {
+		t.Run(name, func(t *testing.T) {
+			isolateLicenseState(t)
+			s := testService(t)
+			llm := saveLLM(t, s, "https://example.com/v1")
+			images := saveConnection(t, s, "https://example.com/v1")
+			runs := &atomic.Int32{}
+			var block atomic.Bool
+			s.agentRunner = func(context.Context, agentInvocation) error {
+				runs.Add(1)
+				if block.Load() {
+					s.mu.Lock()
+					s.lic = state
+					s.mu.Unlock()
+				}
+				return errors.New("stand-in")
+			}
+			run := func(request string) AgentRun {
+				t.Helper()
+				in := agentInput(llm, images)
+				in.AutoMode = true
+				id, e := s.StartSmartGeneration(in, request)
+				if e != nil {
+					t.Fatal(e)
+				}
+				s.waitAgent()
+				r, e := s.GetAgentRun(id)
+				if e != nil {
+					t.Fatal(e)
+				}
+				return r
+			}
+			// Without a licence it goes on by itself.
+			if r := run("auto-1"); runs.Load() != 1+maxAutoContinues || r.Status != "failed" {
+				t.Fatal("without a licence:", runs.Load(), r.Status)
+			}
+			runs.Store(0)
+			block.Store(true)
+			r := run("auto-2")
+			s.mu.Lock()
+			message := s.licenseBlockMessageLocked()
+			s.mu.Unlock()
+			if runs.Load() != 1 || r.Status != "failed" || r.Error != message {
+				t.Fatal("continued:", runs.Load(), r.Status, r.Error)
+			}
+		})
+	}
+}
+
+// Every request of a run under way passes the bridge: none goes out once the
+// licence is blocked.
+func TestABlockedLicenceForwardsNothingOfARunUnderWay(t *testing.T) {
+	for name, state := range blockedLicences() {
+		t.Run(name, func(t *testing.T) {
+			isolateLicenseState(t)
+			s := testService(t)
+			hits, server := recordingLLM(t, "OK", nil)
+			llm := saveLLM(t, s, server.URL)
+			var line Connection
+			if e := s.store.Get("connection", llm.ID, &line); e != nil {
+				t.Fatal(e)
+			}
+			r := AgentRun{ID: NewID(), CreatedAt: Now(), UpdatedAt: Now(), Status: "analyzing", LLMConnection: line, Input: AgentInput{LLMConnectionID: llm.ID}}
+			if e := s.store.Put("agent_run", r.ID, r); e != nil {
+				t.Fatal(e)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			base, token, stop, e := startAgentBridge(ctx, s, r, "llm-secret-456")
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer stop()
+			ask := func(method, path string) (int, string) {
+				t.Helper()
+				req, e := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(`{"messages":[]}`))
+				if e != nil {
+					t.Fatal(e)
+				}
+				req.Header.Set("Authorization", "Bearer "+token)
+				resp, e := http.DefaultClient.Do(req)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer resp.Body.Close()
+				b, _ := io.ReadAll(resp.Body)
+				return resp.StatusCode, string(b)
+			}
+			// Without a licence it is passed on.
+			if status, body := ask("POST", "/v1/messages"); status != 200 || hits.Load() != 1 {
+				t.Fatal("not passed on:", status, body, hits.Load())
+			}
+			hits.Store(0)
+			message, _ := blockLicence(t, s, state)
+			for _, call := range [][2]string{{"POST", "/v1/messages"}, {"POST", "/v1/messages/count_tokens"}, {"GET", "/v1/models"}} {
+				// 403: Claude Code does not send such a request again.
+				status, body := ask(call[0], call[1])
+				var reply struct {
+					Error struct{ Type, Message string }
+				}
+				if status != 403 || json.Unmarshal([]byte(body), &reply) != nil || reply.Error.Message != message || reply.Error.Type != "permission_error" {
+					t.Fatal(call, status, body)
+				}
+			}
+			if hits.Load() != 0 {
+				t.Fatal("forwarded:", hits.Load())
+			}
+		})
 	}
 }
