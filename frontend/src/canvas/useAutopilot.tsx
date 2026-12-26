@@ -86,6 +86,7 @@ import {
   type AutoVideoLine,
 } from "./autopilot";
 import { focusAutoControl } from "./AutopilotBar";
+import type { ComponentStatus } from "./component";
 import {
   AutoConfirm,
   type ConfirmClips,
@@ -124,6 +125,8 @@ export type AutopilotDeps = {
   cards: CanvasCard[];
   models: ModelsReady;
   hasFFmpeg: boolean;
+  /** How the 成片组件 stands now (asked of the program). */
+  lookComponent: () => Promise<ComponentStatus>;
   imageStates: Map<string, ShotImageState>;
   clipStates: Map<string, ClipState>;
   filmStates: Map<string, FilmState>;
@@ -177,6 +180,9 @@ export function useAutopilot(deps: AutopilotDeps) {
   // The scripts an action of a run is being sent for (with the run's token): nothing else is acted on meanwhile.
   const busy = useRef(new Map<string, string>());
   const [tick, setTick] = useState(0);
+  // The scripts whose 一键做成视频 was pressed with no 成片组件 (how often): their
+  // cards say so and offer it. In memory, like the runs.
+  const [wanting, setWanting] = useState(new Map<string, number>());
   const asking = useRef(false);
   const views = useRef(new Map<string, AutoView | null>());
   // Where each run was last announced to be (a screen reader hears the step change, not every count).
@@ -673,6 +679,17 @@ export function useAutopilot(deps: AutopilotDeps) {
           notice.current.info({ message: tt("canvas.auto.nothing") });
           return;
         }
+        // The way ends by joining the film: with nothing to join it with, nothing
+        // is asked and nothing is sent, so that no run gets there to find out.
+        const found = (await L.lookComponent()).present;
+        setWanting((old) => {
+          if (found && !old.has(scriptID)) return old;
+          const next = new Map(old);
+          if (found) next.delete(scriptID);
+          else next.set(scriptID, (next.get(scriptID) ?? 0) + 1);
+          return next;
+        });
+        if (!found) return;
         const print = fingerprint(script.text ?? "");
         // The program reads the saved canvas for the lines and the plans.
         if ((await L.flush()) !== "saved") {
@@ -846,7 +863,12 @@ export function useAutopilot(deps: AutopilotDeps) {
       ? inFlightAt(seen, run.stop.at, alsoOf(script.id, next))
       : 0;
     const checking = run?.stop?.at === "clips" ? checkingAt(seen) : 0;
-    const v = autoViewOf(next, deps.models, run, inFlight, checking);
+    const seenAs = autoViewOf(next, deps.models, run, inFlight, checking);
+    const wants = wanting.get(script.id);
+    const v: AutoView | null =
+      wants && seenAs && seenAs.state !== "running"
+        ? { ...seenAs, needsComponent: wants }
+        : seenAs;
     const old = views.current.get(script.id);
     if (old !== undefined && JSON.stringify(old) === JSON.stringify(v))
       return old;

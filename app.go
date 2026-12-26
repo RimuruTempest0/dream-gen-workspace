@@ -491,7 +491,6 @@ func (a *App) ClipPromptDetail(requestID string) (core.ClipPromptDetail, error) 
 // 成片 on the canvas (0.9.3; see internal/core/film.go). The page saves the canvas,
 // asks StartFilm, writes the film's id on the 成片 card and watches it with
 // CanvasFilmStates. Exporting asks for a place with ChooseExportPath first.
-func (a *App) HasFFmpeg() bool { return a.service.HasFFmpeg() }
 func (a *App) PlanFilm(canvasID, cardID string) (core.FilmPlan, error) {
 	return a.service.PlanFilm(canvasID, cardID)
 }

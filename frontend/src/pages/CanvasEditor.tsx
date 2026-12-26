@@ -289,6 +289,7 @@ import {
 } from "../canvas/GenerateImageDialog";
 import { GenerationSlot } from "../canvas/GenerationSlot";
 import { useArrange } from "../canvas/useArrange";
+import { useFilmComponent } from "../canvas/useComponent";
 import {
   MAX_GENERATIONS,
   addMade,
@@ -898,7 +899,6 @@ function Editor({
   const filmStatesRef = useRef(filmStates);
   filmStatesRef.current = filmStates;
   const filmStarting = useRef(new Set<string>());
-  const [hasFFmpeg, setHasFFmpeg] = useState(true);
   // Which "unsent" answers can be believed (see UnsentTracker), and the order of
   // the answers to the look-ups of images (one that was overtaken is dropped).
   const tracker = useRef(new UnsentTracker());
@@ -916,6 +916,10 @@ function Editor({
   const toDismiss = useRef(new Set<string>());
   const [announcement, setWords] = useState("");
   const { say: setAnnouncement, again: sayAgain } = useAnnouncer(setWords);
+  // The ffmpeg the film is joined with, and its download where the program has none.
+  const component = useFilmComponent(setAnnouncement);
+  // Until the program has said, nothing is held back.
+  const hasFFmpeg = component.status?.present !== false;
   // 一键做成视频 (0.9.15): what the split result handler tells the driver.
   const autoRef = useRef<AutopilotApi | null>(null);
   // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
@@ -3015,6 +3019,8 @@ function Editor({
     filmExport: (filmID, kind) => void filmExport(filmID, kind),
     filmReveal,
     filmDismiss,
+    componentDownload: component.download,
+    componentCancel: component.cancel,
     autoStart: (id) => void autoDrive.current?.ask(id),
     autoStop: (id) => autoDrive.current?.stop(id),
     pickLink,
@@ -3057,6 +3063,8 @@ function Editor({
       filmExport: (...a) => handlers.current.filmExport(...a),
       filmReveal: (...a) => handlers.current.filmReveal(...a),
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
+      componentDownload: () => handlers.current.componentDownload(),
+      componentCancel: () => handlers.current.componentCancel(),
       autoStart: (...a) => handlers.current.autoStart(...a),
       autoStop: (...a) => handlers.current.autoStop(...a),
       pickLink: (...a) => handlers.current.pickLink(...a),
@@ -3623,18 +3631,10 @@ function Editor({
     [cards],
   );
   const hasFilmCard = filmScripts.size > 0;
+  const lookForComponent = component.again;
   useEffect(() => {
-    if (!hasFilmCard) return;
-    let alive = true;
-    call<boolean>("HasFFmpeg")
-      .then((ok) => {
-        if (alive) setHasFFmpeg(ok);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [hasFilmCard]);
+    if (hasFilmCard) lookForComponent();
+  }, [hasFilmCard, lookForComponent]);
   // The place of each script among the scripts (for the accessible names).
   const scriptNo = useMemo(() => {
     const m = new Map<string, number>();
@@ -3739,6 +3739,7 @@ function Editor({
     cards,
     models,
     hasFFmpeg,
+    lookComponent: component.look,
     imageStates,
     clipStates,
     filmStates,
@@ -3794,9 +3795,15 @@ function Editor({
     } else if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
       const next = nextOf(c);
+      const view = auto.viewOf(c, next);
       script = keep(infos.current.script, c.id, {
         next,
-        auto: auto.viewOf(c, next),
+        auto: view,
+        // Only a card that asked for it is drawn again as the download goes on.
+        component:
+          view && view.state !== "running" && view.needsComponent
+            ? component.status
+            : undefined,
         no: scriptNo.get(c.id) ?? n,
         slot: slotInfo(c.id),
         canvasID: initial.id,
@@ -3865,7 +3872,7 @@ function Editor({
           filmStates,
         ),
         splitting: splits.has(c.scriptID),
-        hasFFmpeg,
+        component: component.status,
         poster: faces ? filmPoster(shotsOf(cards, c.scriptID)) : "",
       });
     }

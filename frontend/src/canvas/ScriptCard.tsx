@@ -63,6 +63,7 @@ import { modelTabPath } from "../modelConnections";
 import { motion } from "../tokens";
 import { EnterScope, Entering } from "./Entering";
 import { AutopilotBar, NoVideoLine } from "./AutopilotBar";
+import type { ComponentStatus } from "./component";
 import type { AutoView } from "./autopilot";
 import { useHosted } from "../License";
 
@@ -84,6 +85,8 @@ export type ScriptProps = {
   slot: SlotInfo;
   /** 一键做成视频 (0.9.15): what the card shows of it, or null (see autopilot.ts). */
   auto?: AutoView | null;
+  /** The 成片组件, while the run was asked for without it. */
+  component?: ComponentStatus;
   /** The canvas it is on, and whether a 语言模型 can write for 帮我写旁白 (draft). */
   canvasID: string;
   llm: boolean;
@@ -196,6 +199,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   next,
   slot,
   auto,
+  component,
   canvasID,
   llm,
   ops,
@@ -240,6 +244,14 @@ export const ScriptDoc = memo(function ScriptDoc({
   // same pictures or clips would be billed twice), and where it is offered the step's
   // own button is the quieter one.
   const autoRuns = auto?.state === "running";
+  // Pressed without the 成片组件: the step the way is at opens, where the card says so.
+  const wanted =
+    auto && auto.state !== "running" ? (auto.needsComponent ?? 0) : 0;
+  const [answered, setAnswered] = useState(wanted);
+  if (wanted !== answered) {
+    setAnswered(wanted);
+    if (wanted) setChoice(null);
+  }
   // What a button that rests meanwhile points at: the running line says why.
   const autoLineID = useId();
   const autoWhy = autoRuns ? autoLineID : undefined;
@@ -459,6 +471,9 @@ export const ScriptDoc = memo(function ScriptDoc({
               linkShown={autoLink}
               onStart={ops.autoStart}
               onStop={ops.autoStop}
+              component={component}
+              onDownload={ops.componentDownload}
+              onCancel={ops.componentCancel}
             />
           )}
           {main.kind === "action" && action && (
@@ -528,6 +543,9 @@ export const ScriptDoc = memo(function ScriptDoc({
           lineID={autoLineID}
           onStart={ops.autoStart}
           onStop={ops.autoStop}
+          component={component}
+          onDownload={ops.componentDownload}
+          onCancel={ops.componentCancel}
         />
       )}
     </div>
@@ -887,6 +905,9 @@ export const ScriptDoc = memo(function ScriptDoc({
                 linkShown={autoLink}
                 onStart={ops.autoStart}
                 onStop={ops.autoStop}
+                component={component}
+                onDownload={ops.componentDownload}
+                onCancel={ops.componentCancel}
               />
             </div>
           )}

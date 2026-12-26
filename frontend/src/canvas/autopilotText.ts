@@ -117,7 +117,7 @@ export function autoStopText(
       why = withError(t("canvas.auto.why.film"));
       break;
     case "ffmpeg":
-      why = t("canvas.film.noFFmpeg");
+      why = t("component.auto.why");
       break;
     case "stuck":
       why = t("canvas.auto.why.stuck", { n: list(t, stop.shots) });
