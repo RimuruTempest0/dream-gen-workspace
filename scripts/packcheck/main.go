@@ -17,7 +17,7 @@ func main() {
 	flag.Parse()
 	o := packcheck.Options{CustomerFile: *customer}
 	if *data != "" {
-		o.DataDirs = []string{*data}
+		o.DataDirs = []packcheck.Data{{Dir: *data}}
 	}
 	findings, e := packcheck.Check(*archive, o)
 	if e != nil {

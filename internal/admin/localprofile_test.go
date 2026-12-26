@@ -137,6 +137,18 @@ func TestABrokenLocalProfileRecordStopsTheBuild(t *testing.T) {
 			put(t, filepath.Join(app, "data", "app.db"), "")
 			return app
 		},
+		"an empty database": func(t *testing.T) string {
+			app := t.TempDir()
+			os.MkdirAll(filepath.Join(app, "data", "secrets"), 0o755)
+			put(t, filepath.Join(app, "data", "app.db"), "")
+			return app
+		},
+		"a database that cannot be read": func(t *testing.T) string {
+			app := t.TempDir()
+			os.MkdirAll(filepath.Join(app, "data", "secrets"), 0o755)
+			put(t, filepath.Join(app, "data", "app.db"), strings.Repeat("not a database ", 200))
+			return app
+		},
 		"an empty record":      func(*testing.T) string { return "\r\n" },
 		"not an absolute path": func(*testing.T) string { return `release\ImageWorkbench-0.9.19` },
 	}
@@ -165,5 +177,74 @@ func TestABrokenLocalProfileRecordStopsTheBuild(t *testing.T) {
 				t.Fatal("a delivery was recorded")
 			}
 		})
+	}
+}
+
+// The refusal gives the whole command that writes the record again, for the
+// record it is about: without -ProfileName the script would overwrite the
+// default record and leave the named one broken.
+func TestABrokenRecordIsRefusedWithTheCommandThatWritesIt(t *testing.T) {
+	const script = `powershell -ExecutionPolicy Bypass -File scripts\remember-profile.ps1`
+	const directory = `-ApplicationDirectory '<已配置的程序目录>'`
+	for name, command := range map[string]string{
+		"profile-source.txt":        script + " " + directory,
+		"profile-source-canvas.txt": script + " -ProfileName canvas " + directory,
+		"profile-source-Old2.txt":   script + " -ProfileName Old2 " + directory,
+		// Not a name the script can write: only deleting it is left.
+		"profile-source-canvas - 副本.txt": "",
+	} {
+		a := open(t)
+		repo := creativeRepo(t, a, "0.9.20")
+		record(t, repo, name, filepath.Join(t.TempDir(), "removed"))
+		_, e := a.BuildCreative(context.Background(), "0.9.20", "说明", "Notes", fakeBuilder{update: true}, func(string) {})
+		if e == nil || !strings.Contains(e.Error(), name) {
+			t.Fatal(name, e)
+		}
+		if command != "" && !strings.Contains(e.Error(), command) {
+			t.Errorf("%s: %q lacks %q", name, e, command)
+		}
+		if command == "" && (strings.Contains(e.Error(), "remember-profile") || !strings.Contains(e.Error(), "删掉")) {
+			t.Errorf("%s: %q", name, e)
+		}
+	}
+}
+
+// A finding says which record's connection it is and what kind of connection:
+// the values themselves are never printed.
+func TestAFindingNamesItsRecordAndTheKindOfConnection(t *testing.T) {
+	a := open(t)
+	repo := creativeRepo(t, a, "0.9.20")
+	twoProfiles(t, repo)
+	app := t.TempDir()
+	st, e := core.Open(filepath.Join(app, "data"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for id, c := range map[string]core.Connection{
+		"v": {ID: "v", Kind: "video", Name: "Fixture video line", BaseURL: "https://video.fixture-line.test/v1", Model: "m"},
+		"l": {ID: "l", Kind: "llm", Name: "Fixture language line", BaseURL: "https://llm.fixture-line.test/v1", Model: "m"},
+	} {
+		if e = st.Put("connection", id, c); e != nil {
+			t.Fatal(e)
+		}
+	}
+	st.Close()
+	record(t, repo, "profile-source-third.txt", app)
+	leak := "video.fixture-line.test llm.fixture-line.test relay.canvas-profile.test"
+	_, e = a.BuildCreative(context.Background(), "0.9.20", "说明", "Notes", fakeBuilder{update: true, leak: leak}, func(string) {})
+	if e == nil {
+		t.Fatal("accepted")
+	}
+	for _, want := range []string{
+		"video connection host found in ImageWorkbench.exe (from profile-source-third.txt)",
+		"LLM connection host found in ImageWorkbench.exe (from profile-source-third.txt)",
+		"image relay connection host found in ImageWorkbench.exe (from profile-source-canvas.txt)",
+	} {
+		if !strings.Contains(e.Error(), want) {
+			t.Errorf("%q lacks %q", e, want)
+		}
+	}
+	if strings.Contains(e.Error(), "fixture-line") || strings.Contains(e.Error(), "profile-source.txt") {
+		t.Error("a value or a record with no finding is in the message:", e)
 	}
 }
