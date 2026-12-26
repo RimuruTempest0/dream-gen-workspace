@@ -4,9 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"imageworkbench/internal/license"
 )
@@ -16,7 +21,12 @@ import (
 // lines are tried one by one in app_hosted_lines_test.go.
 func TestHostedPageIsServedNoAddressOfARunOrAStoredTask(t *testing.T) {
 	const domain, other = "provider.example", "upstream.example"
-	reason := `API Error: Post "https://llm.` + domain + `/v1/messages": tls: failed to verify certificate: x509: certificate is valid for gw.` + other + `, api.` + other + `, not llm.` + domain + `。请检查网络`
+	// Numbers a connection dialled (documentation addresses), and a proxy on this
+	// computer, which is the person's own.
+	const dialled, dialled6, proxy = "203.0.113.9:443", "[2001:db8::9]:443", "127.0.0.1:7890"
+	// named is a number a gateway names in its own words.
+	const named = "203.0.113.7:8443"
+	reason := `API Error: Post "https://llm.` + domain + `/v1/messages": dial tcp ` + dialled + `: i/o timeout; dial tcp ` + dialled6 + `; proxyconnect tcp: dial tcp ` + proxy + `; tls: failed to verify certificate: x509: certificate is valid for *.` + other + `, api.` + other + `, not llm.` + domain + `; gateway ` + named + ` did not answer。请检查网络`
 	for _, mode := range []string{"trial", "active"} {
 		t.Run(mode, func(t *testing.T) {
 			isolateLicenseState(t)
@@ -27,7 +37,8 @@ func TestHostedPageIsServedNoAddressOfARunOrAStoredTask(t *testing.T) {
 			changeConnection(t, s, image.ID, func(c *Connection) { c.Managed = "image-1" })
 			old := Task{ID: "old", BatchID: "old", Status: "failed", CreatedAt: Now(), Connection: image,
 				Error:      `Post "https://image.` + domain + `:8443/v1/images/generations": EOF`,
-				Diagnostic: GenerationDiagnostic{RequestURL: "https://image." + domain + ":8443/v1/images/generations", NetworkError: "lookup image." + domain + ": no such host"}}
+				Prompt:     "机房在 " + dialled,
+				Diagnostic: GenerationDiagnostic{RequestURL: "https://image." + domain + ":8443/v1/images/generations", NetworkError: "lookup image." + domain + ": no such host; dial tcp " + dialled}}
 			if e := s.store.Put("task", old.ID, old); e != nil {
 				t.Fatal(e)
 			}
@@ -60,8 +71,10 @@ func TestHostedPageIsServedNoAddressOfARunOrAStoredTask(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				if strings.Contains(string(b), domain) || strings.Contains(string(b), other) {
-					t.Errorf("%s names a line: %s", name, b)
+				for _, secret := range []string{domain, other, named, "dial tcp " + dialled, dialled6} {
+					if strings.Contains(string(b), secret) {
+						t.Errorf("%s names %s: %s", name, secret, b)
+					}
 				}
 				if !strings.Contains(string(b), "[地址已隐藏]") {
 					t.Errorf("%s says nothing was there: %s", name, b)
@@ -98,8 +111,82 @@ func TestHostedPageIsServedNoAddressOfARunOrAStoredTask(t *testing.T) {
 				t.Error("the record the program keeps was changed:", task.Connection.BaseURL, task.Error)
 			}
 			text := s.OnPageText(reason)
-			if strings.Contains(text, domain) || strings.Contains(text, other) || !strings.HasSuffix(text, "。请检查网络") {
+			for _, secret := range []string{domain, other, named, dialled, dialled6} {
+				if strings.Contains(text, secret) {
+					t.Error(secret, "in", text)
+				}
+			}
+			if !strings.Contains(text, proxy) || !strings.HasSuffix(text, "。请检查网络") {
 				t.Error(text)
+			}
+			// What the person wrote is served as written.
+			if got.Prompt != task.Prompt {
+				t.Error(got.Prompt)
+			}
+		})
+	}
+}
+
+// The agent program keeps what the bridge answers it in its conversation
+// records, in the data folder: in the hosted edition with no line's address.
+func TestHostedAgentRecordsAreToldNoLineAddress(t *testing.T) {
+	const dialled = "203.0.113.9:443"
+	for _, way := range []string{"refused", "502", "stream"} {
+		t.Run(way, func(t *testing.T) {
+			var server *httptest.Server
+			server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				said := fmt.Sprintf(`{"type":"error","error":{"message":"upstream %s at %s: dial tcp %s: i/o timeout"}}`, server.URL, server.Listener.Addr(), dialled)
+				if way == "stream" {
+					// The reply has begun, and ends in an error of the line.
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprintf(w, "event: error\ndata: %s\n\n", said)
+					return
+				}
+				w.WriteHeader(502)
+				io.WriteString(w, said)
+			}))
+			defer server.Close()
+			base := server.URL
+			host := strings.TrimPrefix(base, "http://")
+			if way == "refused" {
+				server.Close()
+			}
+			s := testService(t)
+			llm := saveLLM(t, s, base+"/v1")
+			changeConnection(t, s, llm.ID, func(c *Connection) { c.Managed, c.BaseURL = "llm-1", base+"/v1" })
+			if e := s.store.Get("connection", llm.ID, &llm); e != nil {
+				t.Fatal(e)
+			}
+			run := AgentRun{ID: NewID(), Status: "analyzing", CreatedAt: Now(), LLMConnection: llm}
+			if e := s.store.Put("agent_run", run.ID, run); e != nil {
+				t.Fatal(e)
+			}
+			ask := func() string {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				bridge, token, stop, e := startAgentBridge(ctx, s, run, "llm-secret-456")
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer stop()
+				req, _ := http.NewRequestWithContext(ctx, "POST", bridge+"/v1/messages", strings.NewReader(`{"model":"mock-model"}`))
+				req.Header.Set("Authorization", "Bearer "+token)
+				resp, e := http.DefaultClient.Do(req)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer resp.Body.Close()
+				body, _ := io.ReadAll(resp.Body)
+				return string(body)
+			}
+			if said := ask(); !strings.Contains(said, host) {
+				t.Fatal("another edition lost the address:", said)
+			}
+			massMarket(t)
+			said := ask()
+			if strings.Contains(said, host) || strings.Contains(said, dialled) || !strings.Contains(said, "[地址已隐藏]") {
+				t.Error(said)
 			}
 		})
 	}

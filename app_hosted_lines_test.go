@@ -25,6 +25,13 @@ import (
 	"imageworkbench/internal/core"
 )
 
+// dialled is the number a connection to a provider goes to (a documentation
+// address), and typed one the person wrote on a card of their own.
+const dialled, typed = "203.0.113.9", "198.51.100.7:8080"
+
+// named is a number a gateway names in its own words.
+const named = "203.0.113.7:8443"
+
 // failing is a line that fails in one way, and what of it nobody may read in the
 // hosted edition.
 type failing struct {
@@ -64,10 +71,10 @@ func standIn(t *testing.T, kind string) failing {
 			return
 		}
 		_, _ = io.Copy(io.Discard, r.Body)
-		status := map[string]int{"502": 502, "504": 504}[kind]
+		status := map[string]int{"400": 400, "502": 502, "504": 504}[kind]
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		fmt.Fprintf(w, `{"error":{"message":"upstream %s/chat at %s did not answer"}}`, server.URL, server.Listener.Addr())
+		fmt.Fprintf(w, `{"error":{"message":"upstream %s/chat at %s did not answer (gateway %s): dial tcp %s:443: i/o timeout"}}`, server.URL, server.Listener.Addr(), named, dialled)
 	}))
 	t.Cleanup(server.Close)
 	return of(server.URL)
@@ -117,6 +124,7 @@ func use(t *testing.T, a *App) served {
 	}
 	canvas.Cards = []core.CanvasCard{
 		{ID: "s1", Kind: "script", W: 360, H: 448, Text: "清晨的海边。渔船出港。"},
+		{ID: "s2", Kind: "script", Y: 1200, W: 360, H: 448, Text: "服务器在 " + typed},
 		{ID: "h1", Kind: "shot", ScriptID: "s1", Order: 1, X: 500, W: 280, H: 440, Narration: "清晨的海边。", Visual: "海边日出", Seconds: 4, Candidates: []string{picture.ID}, Chosen: picture.ID},
 		{ID: "h2", Kind: "shot", ScriptID: "s1", Order: 2, X: 800, W: 280, H: 440, Narration: "渔船出港。", Visual: "渔船", Seconds: 4},
 		{ID: "g1", Kind: "imagegen", Y: 600, W: 320, H: 300, Prompt: "一艘船"},
@@ -273,6 +281,34 @@ func (got served) naming(secrets []string) []string {
 	return out
 }
 
+// dataFiles is every file of the data folder but the database and the keys,
+// which hold the lines themselves (as the licence file does).
+func dataFiles(t *testing.T, a *App) served {
+	t.Helper()
+	root := a.service.Root()
+	got := served{}
+	e := filepath.Walk(root, func(path string, info os.FileInfo, e error) error {
+		if e != nil || info.IsDir() {
+			return e
+		}
+		name, _ := filepath.Rel(root, path)
+		if strings.HasPrefix(name, "app.db") || strings.HasPrefix(name, "secrets") {
+			return nil
+		}
+		b, e := os.ReadFile(path)
+		got[filepath.ToSlash(name)] = string(b)
+		return e
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	// The clips that were sent are in the ledger, whatever became of them.
+	if got["videos/video-ledger.jsonl"] == "" {
+		t.Error("no ledger to read:", got)
+	}
+	return got
+}
+
 // program is a running App of the given edition on lines that fail in one way:
 // "trial" and "active" are the hosted edition, "open" the open one with the
 // same lines as the person's own, "self-use" the personal build.
@@ -342,16 +378,27 @@ func program(t *testing.T, edition, way string) (*App, []string) {
 	return a, secrets
 }
 
-var ways = []string{"refused", "502", "504", "dropped", "tls"}
+var ways = []string{"refused", "400", "502", "504", "dropped", "tls"}
 
 func TestHostedPageIsServedNoLineAddress(t *testing.T) {
 	for _, edition := range []string{"trial", "active"} {
 		for _, way := range ways {
 			t.Run(edition+" "+way, func(t *testing.T) {
 				a, secrets := program(t, edition, way)
+				if way == "400" || way == "502" || way == "504" {
+					secrets = append(secrets, dialled, named)
+				}
 				got := use(t, a)
 				if named := got.naming(secrets); len(named) > 0 {
 					t.Errorf("%d calls name a line:\n%s", len(named), strings.Join(named, "\n"))
+				}
+				// What the person wrote is theirs, numbers and all.
+				if !strings.Contains(got["GetCanvas"], typed) {
+					t.Error("the card lost what was typed:", got["GetCanvas"])
+				}
+				// Nor does a file the program writes in the data folder name one.
+				if named := dataFiles(t, a).naming(secrets); len(named) > 0 {
+					t.Errorf("files name a line:\n%s", strings.Join(named, "\n"))
 				}
 				// The calls answered: the failures are there to be read.
 				for _, name := range []string{"ListTasks", "GetTask", "CanvasImageStates", "CanvasClipStates", "ListLogs", "LLMMonitor"} {
