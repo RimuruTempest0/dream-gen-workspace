@@ -47,7 +47,7 @@
 This version adds the Canvas: split a text into shots, make pictures and video clips, and join them into a final video. Your pictures and settings are kept.
 
 - The left navigation has a new "Canvas" entry.
-- For video, add a video model first. In the hosted edition, ask your provider for a new licence file.
+- For video, add a video model first. In the hosted edition, ask your provider for a new license file.
 - On your first final video, download the final video component when asked (about 53 MB).
 - "AI model" is now language model and "image service" is image model. Connections stay.
 - "Recent" in Pro mode shows this session's pictures only. Older ones: "All history".
