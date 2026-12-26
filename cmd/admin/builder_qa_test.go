@@ -93,7 +93,7 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 	if e = a.SetRepoRoot(repo); e != nil {
 		t.Fatal(e)
 	}
-	rel, e := a.BuildCreative(context.Background(), "0.9.4", "QA notes", "QA notes EN", qaBuilder{}, "", func(string) {})
+	rel, e := a.BuildCreative(context.Background(), "0.9.4", "QA notes", "QA notes EN", qaBuilder{}, func(string) {})
 	if e != nil {
 		t.Fatalf("BuildCreative: %v", e)
 	}
@@ -142,7 +142,7 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 	if _, e = a.AutoAssignVideo(cust.ID); e != nil {
 		t.Fatal(e)
 	}
-	deliv, e := a.BuildPackage(context.Background(), cust.ID, "0.9.4", "", func(string) {})
+	deliv, e := a.BuildPackage(context.Background(), cust.ID, "0.9.4", func(string) {})
 	if e != nil {
 		t.Fatalf("BuildPackage: %v", e)
 	}

@@ -21,10 +21,12 @@ const (
 	canvasUploadBlockedMsg = "画布线仅本机测试，未合并 main 前不可上传公开更新发布位"
 )
 
-// CreativeBranch is the branch the mass-market line is built from.
-// Per ADR 0006/0008, the canvas line builds from "canvas" for local testing
-// only; restore to "main" when merging canvas into main.
-var CreativeBranch = "canvas"
+// CreativeBranch is the branch the mass-market line is built from. It was
+// "canvas" from 2026-11-27 (admin 1.13.0) while the 0.9.x line was local only
+// (docs/adr/0006, 0008), which also locked the public upload. On 2026-12-26 the
+// provider decided that all customers move to 0.9.x and merged the line into
+// main. The upload stays locked in a build that takes any other branch.
+var CreativeBranch = "main"
 
 // lineBranch is the branch a product line is built from. The e-commerce line
 // was retired in admin 1.12.0 (docs/adr/0005-retire-ecommerce-line.md): the

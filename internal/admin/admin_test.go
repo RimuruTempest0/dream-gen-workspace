@@ -250,11 +250,11 @@ func sourceAt(a *Admin, version string, changed ...string) {
 func buildPackage(a *Admin, customerID, version string, log func(string)) (Delivery, error) {
 	if !slices.ContainsFunc(a.State().Creative, func(r CreativeRelease) bool { return r.Version == version }) {
 		sourceAt(a, version)
-		if _, e := a.BuildCreative(context.Background(), version, "说明", "Notes", fakeBuilder{update: true}, "", log); e != nil {
+		if _, e := a.BuildCreative(context.Background(), version, "说明", "Notes", fakeBuilder{update: true}, log); e != nil {
 			return Delivery{}, e
 		}
 	}
-	return a.BuildPackage(context.Background(), customerID, version, "", log)
+	return a.BuildPackage(context.Background(), customerID, version, log)
 }
 
 func TestPackageRefusesIncompleteOrUnverifiedLines(t *testing.T) {
@@ -547,11 +547,11 @@ func TestBuildPackageZipsChecksAndRecords(t *testing.T) {
 	a.mu.Unlock()
 	// The leak sits in the built program the package is assembled from.
 	sourceAt(a, "0.8.3")
-	if _, e = a.BuildCreative(context.Background(), "0.8.3", "说明", "Notes", fakeBuilder{update: true}, "", func(string) {}); e != nil {
+	if _, e = a.BuildCreative(context.Background(), "0.8.3", "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e != nil {
 		t.Fatal(e)
 	}
 	os.WriteFile(filepath.Join(dir, "release", "creative", "build", "0.8.3", "使用说明.txt"), []byte("help "+string(leak)), 0o644)
-	_, e = a.BuildPackage(context.Background(), c.ID, "0.8.3", "", func(string) {})
+	_, e = a.BuildPackage(context.Background(), c.ID, "0.8.3", func(string) {})
 	if e == nil || !strings.Contains(e.Error(), "LLM 线路 1 Key found in 使用说明.txt") || strings.Contains(e.Error(), string(leak)) {
 		t.Fatal(e)
 	}

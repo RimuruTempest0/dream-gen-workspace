@@ -43,7 +43,7 @@ func TestCreativeReleaseIsBuiltSignedAndLaidOutForUpload(t *testing.T) {
 		t.Fatalf("notes from the changelog: %q", notes)
 	}
 	var req BuildRequest
-	r, e := a.BuildCreative(context.Background(), "0.7.32", "可以一键更新了", "One-click updates are here", fakeBuilder{update: true, seen: &req}, "", func(string) {})
+	r, e := a.BuildCreative(context.Background(), "0.7.32", "可以一键更新了", "One-click updates are here", fakeBuilder{update: true, seen: &req}, func(string) {})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -80,13 +80,13 @@ func TestCreativeReleaseIsBuiltSignedAndLaidOutForUpload(t *testing.T) {
 func TestCreativeReleaseRefusesOtherVersionAndMissingNotes(t *testing.T) {
 	a := open(t)
 	creativeRepo(t, a, "0.7.32")
-	if _, e := a.BuildCreative(context.Background(), "0.7.33", "说明", "Notes", fakeBuilder{update: true}, "", func(string) {}); e == nil || !strings.Contains(e.Error(), "0.7.32") {
+	if _, e := a.BuildCreative(context.Background(), "0.7.33", "说明", "Notes", fakeBuilder{update: true}, func(string) {}); e == nil || !strings.Contains(e.Error(), "0.7.32") {
 		t.Fatal("version differs from the source:", e)
 	}
-	if _, e := a.BuildCreative(context.Background(), "0.7.32", "  ", "Notes", fakeBuilder{update: true}, "", func(string) {}); e == nil {
+	if _, e := a.BuildCreative(context.Background(), "0.7.32", "  ", "Notes", fakeBuilder{update: true}, func(string) {}); e == nil {
 		t.Fatal("released without notes")
 	}
-	if _, e := a.BuildCreative(context.Background(), "0.7.32", "说明", " ", fakeBuilder{update: true}, "", func(string) {}); e == nil || !strings.Contains(e.Error(), "英文") {
+	if _, e := a.BuildCreative(context.Background(), "0.7.32", "说明", " ", fakeBuilder{update: true}, func(string) {}); e == nil || !strings.Contains(e.Error(), "英文") {
 		t.Fatal("released without English notes:", e)
 	}
 }
@@ -114,7 +114,7 @@ func TestBuildsTakeTheirLinesCommitAndIgnoreTheSourceFolder(t *testing.T) {
 	var req BuildRequest
 	var logs []string
 	log := func(s string) { logs = append(logs, s) }
-	if _, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, seen: &req}, "", log); e != nil {
+	if _, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, seen: &req}, log); e != nil {
 		t.Fatal(e)
 	}
 	if req.RepoRoot != dir || req.BuildDir != filepath.Join(dir, "build-creative") || strings.Join(prepared, " ") != "creative@bbbb" {
@@ -124,14 +124,15 @@ func TestBuildsTakeTheirLinesCommitAndIgnoreTheSourceFolder(t *testing.T) {
 		t.Fatal("build log lacks the commit or the notice", logs)
 	}
 	// A build cannot be labelled with another version than its code.
-	if _, e := a.BuildCreative(context.Background(), "0.7.40", "说明", "Notes", fakeBuilder{update: true}, "", log); e == nil || !strings.Contains(e.Error(), "0.7.32") {
+	if _, e := a.BuildCreative(context.Background(), "0.7.40", "说明", "Notes", fakeBuilder{update: true}, log); e == nil || !strings.Contains(e.Error(), "0.7.32") {
 		t.Fatal("0.7.32 code labelled 0.7.40:", e)
 	}
 	// What the page shows before building; the retired e-commerce line is gone.
-	if CreativeBranch != "canvas" {
-		t.Fatalf("CreativeBranch = %q, want canvas", CreativeBranch)
+	// The line is built from main, and a build of main may upload.
+	if CreativeBranch != "main" {
+		t.Fatalf("CreativeBranch = %q, want main", CreativeBranch)
 	}
-	if s := a.LineSource(CreativeLine); s.Version != "0.7.32" || s.Uncommitted != 1 || s.ReleasePage == "" || s.Branch != "canvas" || s.UploadBlocked != "画布线仅本机测试，未合并 main 前不可上传公开更新发布位" {
+	if s := a.LineSource(CreativeLine); s.Version != "0.7.32" || s.Uncommitted != 1 || s.ReleasePage == "" || s.Branch != "main" || s.UploadBlocked != "" {
 		t.Fatalf("%+v", s)
 	}
 	if s := a.LineSource("ecommerce"); s.Blocked == "" {
@@ -140,7 +141,7 @@ func TestBuildsTakeTheirLinesCommitAndIgnoreTheSourceFolder(t *testing.T) {
 	// No fallback to building in the source folder when the build folder fails.
 	a.prepare = func(string, string, string) (string, error) { return "", errors.New("磁盘已满") }
 	built := false
-	if _, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", builderFunc(func() { built = true }), "", log); e == nil || !strings.Contains(e.Error(), "磁盘已满") || built {
+	if _, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", builderFunc(func() { built = true }), log); e == nil || !strings.Contains(e.Error(), "磁盘已满") || built {
 		t.Fatal("built without a build folder:", e, built)
 	}
 }
@@ -153,7 +154,7 @@ func (f builderFunc) Build(context.Context, BuildRequest, func(string)) error { 
 func TestCreativeUpdatePackageWithClaudeCodeIsRefused(t *testing.T) {
 	a := open(t)
 	dir := creativeRepo(t, a, "0.7.32")
-	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, agentInUpdate: true}, "", func(string) {})
+	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, agentInUpdate: true}, func(string) {})
 	if e == nil || !strings.Contains(e.Error(), "Claude Code") {
 		t.Fatal("update package with the agent accepted:", e)
 	}
@@ -165,7 +166,7 @@ func TestCreativeUpdatePackageWithClaudeCodeIsRefused(t *testing.T) {
 func TestCreativeUpdatePackageWithFFmpegIsRefused(t *testing.T) {
 	a := open(t)
 	dir := creativeRepo(t, a, "0.7.32")
-	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, ffmpegInUpdate: true}, "", func(string) {})
+	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, ffmpegInUpdate: true}, func(string) {})
 	if e == nil || !strings.Contains(e.Error(), "ffmpeg") {
 		t.Fatal("update package with ffmpeg accepted:", e)
 	}
@@ -181,7 +182,7 @@ func TestCreativeReleaseRefusesPoolKeys(t *testing.T) {
 	a := open(t)
 	dir := creativeRepo(t, a, "0.7.32")
 	stock(t, a, 1, "http://127.0.0.1:1/v1")
-	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, leak: "sk-prim-a-00-secret"}, "", func(string) {})
+	_, e := a.BuildCreative(context.Background(), "0.7.32", "说明", "Notes", fakeBuilder{update: true, leak: "sk-prim-a-00-secret"}, func(string) {})
 	if e == nil || !strings.Contains(e.Error(), "检查未通过") {
 		t.Fatal("package with a pool key accepted:", e)
 	}

@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"imageworkbench/internal/admin"
+	"imageworkbench/internal/ffmpegpack"
 )
 
 // qaBuilder stands in for scripts/build.ps1 in desktop QA: it writes small
@@ -66,7 +67,10 @@ func (qaBuilder) Build(_ context.Context, b admin.BuildRequest, log func(string)
 func builder() admin.Builder { return qaBuilder{} }
 
 // qaHost stands in for the creative release on GitHub in desktop QA: uploads
-// stay in memory and are served back from there. Nothing reaches GitHub.
+// stay in memory and are served back from there. Nothing reaches GitHub. The
+// film component and its source archives, which the provider uploads by hand,
+// are on it once the spec has made release\qa-release-has-component in the
+// stand-in source folder.
 type qaHost struct {
 	mu    sync.Mutex
 	files map[string][]byte
@@ -76,8 +80,14 @@ func (h *qaHost) Release(context.Context) (admin.HostRelease, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r := admin.HostRelease{Prerelease: true}
-	for name := range h.files {
-		r.Assets = append(r.Assets, name)
+	for name, body := range h.files {
+		r.Assets = append(r.Assets, admin.HostAsset{Name: name, Size: int64(len(body))})
+	}
+	if _, e := os.Stat(filepath.Join(os.Getenv("IMAGEWORKBENCH_ADMIN_REPO"), "release", "qa-release-has-component")); e == nil {
+		r.Assets = append(r.Assets, admin.HostAsset{Name: ffmpegpack.Name, Size: ffmpegpack.Size})
+		for _, name := range ffmpegpack.SourceArchives() {
+			r.Assets = append(r.Assets, admin.HostAsset{Name: name, Size: 1})
+		}
 	}
 	return r, nil
 }
