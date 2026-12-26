@@ -35,11 +35,11 @@ GitHub 会把下载地址跳转到它的文件服务器（另一个域名）。�
 | 附件 | 是什么、怎么得到 |
 |---|---|
 | `ImageWorkbench-ffmpeg-n8.1.3-41-r1.zip` | 成片组件，55,758,092 字节，SHA-256 `f5a3bf108cc39ca348620819b822d5e175fbb57395630ab5504b5e991df76773`。在源码目录运行 `powershell -ExecutionPolicy Bypass -File scripts\make-ffmpeg-component.ps1`（要有 `.tools\ffmpeg`），生成在 `.tools\ffmpeg-component\`。脚本打印的大小和指纹要和这里一致；脚本提示“numbers differ”时不要上传 |
-| `ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz` | FFmpeg 提交 `a8029b6528fecbcb5d99b331cfc76e6467b9bc77` 的源码。下载 `https://github.com/FFmpeg/FFmpeg/archive/a8029b6528fecbcb5d99b331cfc76e6467b9bc77.tar.gz`，改成左边的名字 |
-| `FFmpeg-Builds-b9ebe81995-source.tar.gz` | BtbN/FFmpeg-Builds 提交 `b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd` 的构建脚本。下载 `https://github.com/BtbN/FFmpeg-Builds/archive/b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd.tar.gz`，改成左边的名字 |
+| `ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz` | FFmpeg 提交 `a8029b6528fecbcb5d99b331cfc76e6467b9bc77` 的源码，16,924,184 字节，SHA-256 `ce3fa044e0dd97ac7a2e7af710056daa850464ec11bdf804a8033c5eae1ec706`。2026-12-26 已从 `https://github.com/FFmpeg/FFmpeg/archive/a8029b6528fecbcb5d99b331cfc76e6467b9bc77.tar.gz` 取回并改成左边的名字，存在 `.tools\ffmpeg-dl\source\` |
+| `FFmpeg-Builds-b9ebe81995-source.tar.gz` | BtbN/FFmpeg-Builds 提交 `b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd` 的构建脚本，119,514 字节，SHA-256 `2022c4b4be16778f41fbb53beef258a9551a2a9f74d6fd4504947998b386533a`。2026-12-26 已从 `https://github.com/BtbN/FFmpeg-Builds/archive/b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd.tar.gz` 取回并改成左边的名字，存在 `.tools\ffmpeg-dl\source\` |
 
 - 上传组件就是对外分发 ffmpeg：第一次上传前过一遍 ADR 0007 的“对外分发前清单”。
-- 三个文件各在本机另存一份，不要靠以后重新生成或重新下载。`.tools\ffmpeg-dl\` 里的 ffmpeg 原始压缩包网上已经下不到了，也要另存。
+- 三个文件各在本机另存一份，不要靠以后重新生成或重新下载：GitHub 的源码压缩包是下载时现打的，再下一次字节可能不同，上传的就用 `.tools\ffmpeg-dl\source\` 里这两份（旁边的 `checksums.sha256` 记着指纹）。`.tools\ffmpeg-dl\` 里的 ffmpeg 原始压缩包网上已经下不到了，也要另存。
 - 上传：在网页上编辑 `creative` Release 添加附件；或运行 `gh release upload creative <文件> --repo RimuruTempest0/dream-gen-workspace`。保持 Pre-release。
 - 已经上传过的组件附件不删、不覆盖成别的内容：发出去的程序按旧文件名和旧指纹下载。组件里任何一个字节要改，就换文件名并发新版本。
 

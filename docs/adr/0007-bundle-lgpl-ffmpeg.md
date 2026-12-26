@@ -61,5 +61,5 @@
 **来源说明和源代码**
 
 - `scripts/ffmpeg-notice.txt` 改写过（`b384a34`）：组件可能是随完整包附带，也可能是下载来的；BtbN 已经撤下了那个每日构建的发布页面，原始压缩包现在只有提供方 `.tools\ffmpeg-dl\` 里的这一份，不要删，另存一处。
-- 说明里告诉读者：两份源代码压缩包和可下载的组件在同一个发布页面上，名字是 `ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz` 和 `FFmpeg-Builds-b9ebe81995-source.tar.gz`。它们必须和组件一起放在 `creative` Release 上；缺任何一个，管理工具 1.14.0 拒绝上传 0.9.20 起的版本（只核对文件名和组件大小）。写这条修订时这两个压缩包还没有取回来。
+- 说明里告诉读者：两份源代码压缩包和可下载的组件在同一个发布页面上，名字是 `ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz` 和 `FFmpeg-Builds-b9ebe81995-source.tar.gz`。它们必须和组件一起放在 `creative` Release 上；缺任何一个，管理工具 1.14.0 拒绝上传 0.9.20 起的版本（只核对文件名和组件大小）。两个压缩包 2026-12-26 已取回，存在 `.tools\ffmpeg-dl\source\`（FFmpeg 源码 16,924,184 字节，SHA-256 `ce3fa044e0dd97ac7a2e7af710056daa850464ec11bdf804a8033c5eae1ec706`；构建脚本 119,514 字节，SHA-256 `2022c4b4be16778f41fbb53beef258a9551a2a9f74d6fd4504947998b386533a`），“对外分发前清单”的第 2、3 项到此齐备。
 - 上传组件就是对外分发 ffmpeg，上面的“对外分发前清单”在第一次上传之前就要过一遍。取得和上传的步骤见 `docs/release-github.md`。
