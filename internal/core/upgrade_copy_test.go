@@ -15,6 +15,11 @@ import (
 func oldDataFolder(t *testing.T) (root string, conn Connection) {
 	t.Helper()
 	root = filepath.Join(t.TempDir(), "中文 数据")
+	return root, oldDataFolderAt(t, root)
+}
+
+func oldDataFolderAt(t *testing.T, root string) (conn Connection) {
+	t.Helper()
 	s, e := NewService(root)
 	if e != nil {
 		t.Fatal(e)
@@ -30,7 +35,198 @@ func oldDataFolder(t *testing.T) (root string, conn Connection) {
 		t.Fatal(e)
 	}
 	s.Dispose()
-	return root, conn
+	return conn
+}
+
+// noteCount is how many version notes the database holds.
+func noteCount(t *testing.T, root string) int {
+	t.Helper()
+	return queryOne[int](t, filepath.Join(root, "app.db"), markerQuery)
+}
+
+// blockMusic puts a file where Open makes a folder, so the start fails; the
+// returned func takes it away again.
+func blockMusic(t *testing.T, root string) func() {
+	t.Helper()
+	path := filepath.Join(root, musicDir)
+	if e := os.RemoveAll(path); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(path, []byte("x"), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	return func() {
+		if e := os.Remove(path); e != nil {
+			t.Fatal(e)
+		}
+	}
+}
+
+// A copy that failed on a start that did not come up is tried again: nothing
+// was said, so nothing may be forgotten. Whether the start fails while the data
+// folder is opened or after it.
+func TestAFailedCopyIsNotForgottenByAStartThatDoesNotOpen(t *testing.T) {
+	for name, breakStart := range map[string]func(t *testing.T, root string) func(){
+		"while opening": blockMusic,
+		"after opening": func(t *testing.T, root string) func() {
+			// A task record this program cannot read: valid JSON of the wrong shape.
+			execOn(t, root, `INSERT INTO objects(kind,id,body,created) VALUES('task','bad','{"status":5}','x')`)
+			return func() { execOn(t, root, `DELETE FROM objects WHERE id='bad'`) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, _ := oldDataFolder(t)
+			// A file where the folder of the copies goes: the copy fails.
+			copies := filepath.Join(root, "backups")
+			if e := os.WriteFile(copies, []byte("x"), 0o600); e != nil {
+				t.Fatal(e)
+			}
+			mend := breakStart(t, root)
+			if s, e := NewService(root); e == nil {
+				s.Dispose()
+				t.Fatal("the start was meant to fail")
+			}
+			if n := noteCount(t, root); n != 0 {
+				t.Fatal("the version was noted by a start that did not open and had no copy")
+			}
+			mend()
+			if e := os.Remove(copies); e != nil {
+				t.Fatal(e)
+			}
+			if notice := startAndStop(t, root); notice != "" {
+				t.Fatal("notice after a good copy:", notice)
+			}
+			if names := upgradeCopies(t, root); len(names) != 1 {
+				t.Fatal("no copy on the start that opened:", names)
+			}
+			if v := markerOf(t, root); v != `"`+AppVersion+`"` {
+				t.Fatal("recorded version:", v)
+			}
+		})
+	}
+}
+
+// A good copy is noted at once: a start that keeps failing does not copy again
+// and push it out.
+func TestAGoodCopyIsNotTakenAgainAfterAStartThatDoesNotOpen(t *testing.T) {
+	root, _ := oldDataFolder(t)
+	mend := blockMusic(t, root)
+	for range 2 {
+		if s, e := NewService(root); e == nil {
+			s.Dispose()
+			t.Fatal("the start was meant to fail")
+		}
+	}
+	mend()
+	startAndStop(t, root)
+	if names := upgradeCopies(t, root); len(names) != 1 {
+		t.Fatal("copies:", names)
+	}
+}
+
+// The copy comes before the program's own first writes: it is not made where it
+// would fill the disk.
+func TestNoUpgradeCopyOnANearlyFullDisk(t *testing.T) {
+	size := func(t *testing.T, path string) uint64 {
+		t.Helper()
+		info, e := os.Stat(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return uint64(info.Size())
+	}
+	withFree := func(t *testing.T, free uint64, ok bool) {
+		t.Helper()
+		old := diskFreeSpace
+		diskFreeSpace = func(string) (uint64, bool) { return free, ok }
+		t.Cleanup(func() { diskFreeSpace = old })
+	}
+	for _, tc := range []struct {
+		name   string
+		short  uint64 // how much less than the database and the margin is free
+		copies int
+	}{{"one byte short", 1, 0}, {"just enough", 0, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, _ := oldDataFolder(t)
+			withFree(t, size(t, filepath.Join(root, "app.db"))+(200<<20)-tc.short, true)
+			s, e := NewService(root)
+			if e != nil {
+				t.Fatal("the start was stopped:", e)
+			}
+			notice := s.TakeStartupNotice()
+			s.Dispose()
+			if names := upgradeCopies(t, root); len(names) != tc.copies {
+				t.Fatal("copies:", names)
+			}
+			if tc.copies == 0 && (!strings.Contains(notice, "快满") || !strings.Contains(notice, "200 MB")) {
+				t.Fatal("notice:", notice)
+			}
+			if tc.copies == 1 && notice != "" {
+				t.Fatal("notice:", notice)
+			}
+		})
+	}
+	// What is still in the write-ahead log is part of what the copy needs.
+	t.Run("the write-ahead log counts", func(t *testing.T) {
+		source := filepath.Join(t.TempDir(), "source")
+		st, e := Open(source)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer st.Close()
+		if _, e = st.db.Exec(`PRAGMA wal_autocheckpoint=0`); e != nil {
+			t.Fatal(e)
+		}
+		if e = st.Put("project", "p1", Project{ID: "p1", Name: "x"}); e != nil {
+			t.Fatal(e)
+		}
+		root := t.TempDir()
+		for _, name := range []string{"app.db", "app.db-wal"} {
+			if e = copyExclusive(filepath.Join(source, name), filepath.Join(root, name)); e != nil {
+				t.Fatal(e)
+			}
+		}
+		withFree(t, size(t, filepath.Join(root, "app.db"))+(200<<20), true)
+		startAndStop(t, root)
+		if names := upgradeCopies(t, root); len(names) != 0 {
+			t.Fatal("copies:", names)
+		}
+	})
+	// A volume that cannot say how much is free is copied to all the same.
+	t.Run("unknown", func(t *testing.T) {
+		root, _ := oldDataFolder(t)
+		withFree(t, 0, false)
+		startAndStop(t, root)
+		if names := upgradeCopies(t, root); len(names) != 1 {
+			t.Fatal("copies:", names)
+		}
+	})
+}
+
+// The real volume answers, so the check is not silently off.
+func TestTheDataFoldersVolumeSaysWhatIsFree(t *testing.T) {
+	free, ok := diskFreeSpace(t.TempDir())
+	if !ok || free == 0 {
+		t.Fatal(free, ok)
+	}
+}
+
+// A data folder whose path holds [ ] is cleaned of a cut-off copy like any other.
+func TestACutOffCopyIsRemovedWhateverThePathHolds(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "数据 [1]")
+	oldDataFolderAt(t, root)
+	cut := filepath.Join(root, "backups", ".partial-123")
+	if e := os.MkdirAll(cut, 0o700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(cut, "app.db"), []byte("half"), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	startAndStop(t, root)
+	names := upgradeCopies(t, root)
+	if len(names) != 1 || !strings.HasPrefix(names[0], "before-") {
+		t.Fatal("left in backups:", names)
+	}
 }
 
 func upgradeCopies(t *testing.T, root string) []string {
