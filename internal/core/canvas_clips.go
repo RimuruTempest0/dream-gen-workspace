@@ -475,6 +475,7 @@ func (s *Service) CanvasClipStates(requestIDs []string) ([]ClipState, error) {
 	}
 	s.mu.Lock()
 	tasks, e := s.videoTasksOf(requestIDs)
+	s.askProviderLocked(tasks)
 	s.mu.Unlock()
 	if e != nil {
 		return nil, e

@@ -396,6 +396,9 @@ func checkRecording(wav []byte) error {
 // the line of the 协作助手 when usable, else the first usable one. The error says
 // why there is none, in the interface language.
 func (s *Service) speechLineLocked() (Connection, string, error) {
+	if s.hostedLocked() {
+		return Connection{}, "", s.fail("speech.err.hosted")
+	}
 	line, e := s.assistLineLocked()
 	return line.c, line.key, e
 }
