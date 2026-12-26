@@ -16,7 +16,7 @@ import (
 // filmTestDelay is zero except in the desktop QA build (see video_qa.go).
 var filmTestDelay time.Duration
 
-// filmTestNoFFmpeg makes HasFFmpeg report false; only the desktop QA sets it.
+// filmTestNoFFmpeg makes the program behave as if it had no ffmpeg; only the desktop QA sets it.
 var filmTestNoFFmpeg bool
 
 // filmOutput is what a finished film is.
@@ -40,9 +40,14 @@ func filmGeometry(first clipInfo) (int, int, error) {
 func framesOf(seconds float64) int { return max(1, int(math.Round(seconds*filmFPS))) }
 
 func (s *Service) makeFilm(ctx context.Context, f Film, st *Store, root, programDir string) (filmOutput, error) {
-	ff := findFFmpeg(programDir)
+	s.mu.Lock()
+	ff, why := s.ffmpegLocked(programDir), error(nil)
 	if ff == "" {
-		return filmOutput{}, s.fail("film.err.noFFmpeg")
+		why = s.noFFmpegLocked()
+	}
+	s.mu.Unlock()
+	if why != nil {
+		return filmOutput{}, why
 	}
 	// Every clip: where it is, how long, how big, where it speaks.
 	paths := make([]string, len(f.Shots))

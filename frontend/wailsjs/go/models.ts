@@ -1890,6 +1890,30 @@ export namespace core {
 	        this.error = source["error"];
 	    }
 	}
+	export class ComponentStatus {
+	    present: boolean;
+	    offer: boolean;
+	    from?: string;
+	    size?: number;
+	    stage?: string;
+	    downloaded?: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.present = source["present"];
+	        this.offer = source["offer"];
+	        this.from = source["from"];
+	        this.size = source["size"];
+	        this.stage = source["stage"];
+	        this.downloaded = source["downloaded"];
+	        this.error = source["error"];
+	    }
+	}
 	export class Concept {
 	    id: string;
 	    name: string;

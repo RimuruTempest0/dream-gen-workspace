@@ -66,6 +66,10 @@ export function CancelCanvasImage(arg1, arg2) {
   return window['go']['main']['App']['CancelCanvasImage'](arg1, arg2);
 }
 
+export function CancelComponentDownload() {
+  return window['go']['main']['App']['CancelComponentDownload']();
+}
+
 export function CancelConnectionTest(arg1) {
   return window['go']['main']['App']['CancelConnectionTest'](arg1);
 }
@@ -182,6 +186,10 @@ export function ClipPromptDetail(arg1) {
   return window['go']['main']['App']['ClipPromptDetail'](arg1);
 }
 
+export function ComponentStatus() {
+  return window['go']['main']['App']['ComponentStatus']();
+}
+
 export function ComposeConcept(arg1) {
   return window['go']['main']['App']['ComposeConcept'](arg1);
 }
@@ -236,6 +244,10 @@ export function DeveloperMode() {
 
 export function DismissSplit(arg1) {
   return window['go']['main']['App']['DismissSplit'](arg1);
+}
+
+export function DownloadComponent() {
+  return window['go']['main']['App']['DownloadComponent']();
 }
 
 export function DraftNarration(arg1, arg2, arg3, arg4) {
@@ -372,10 +384,6 @@ export function GetSuiteFeedback(arg1) {
 
 export function GetTask(arg1) {
   return window['go']['main']['App']['GetTask'](arg1);
-}
-
-export function HasFFmpeg() {
-  return window['go']['main']['App']['HasFFmpeg']();
 }
 
 export function ImageConcurrency() {
