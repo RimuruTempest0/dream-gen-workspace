@@ -92,6 +92,8 @@ export type HostedSource = {
   version: string;
   at: string;
   blocked: string;
+  /** The newest build never goes into a package: `blocked` says why. */
+  localTest?: boolean;
   videoSince?: string;
   videoBlocked?: string;
 };
@@ -105,8 +107,8 @@ export type LineSource = {
   uncommitted: number;
   blocked: string;
   uploadBlocked?: string;
-  /** Why `version`, once built, is never uploaded. */
-  uploadRefused?: string;
+  /** `version` is never built: `blocked` says why. */
+  localTest?: boolean;
   releasePage?: string;
   releaseURL?: string;
 };

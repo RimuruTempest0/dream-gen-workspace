@@ -42,15 +42,36 @@ const FilmComponentSince = "0.9.20"
 // up to FilmComponentSince and were never meant for customers: such a program
 // has no download of the film component and no copy of the data before the
 // update, its hosted edition spends the provider's keys without a limit, and a
-// customer cannot go back from it.
-const canvasTestSince = "0.9.0"
+// customer cannot go back from it. So this tool does not build one, put one into
+// a hosted package or upload one. (A var so that tests can put a build of an
+// older tool into the ledger.)
+var canvasTestSince = "0.9.0"
+
+func localTestVersion(version string) bool {
+	return !versionLess(version, canvasTestSince) && versionLess(version, FilmComponentSince)
+}
+
+// localTestWhy is the reason every refusal of such a version gives.
+func localTestWhy() string {
+	return fmt.Sprintf("%s 起、%s 之前的版本是画布线的本机测试版本，从来不是给顾客的", canvasTestSince, FilmComponentSince)
+}
 
 // uploadRefusal is why version is never uploaded, or "" when it may be.
 func uploadRefusal(version string) string {
-	if versionLess(version, canvasTestSince) || !versionLess(version, FilmComponentSince) {
+	if !localTestVersion(version) {
 		return ""
 	}
-	return fmt.Sprintf("%s 不能上传：%s 起、%s 之前的版本是画布线的本机测试版本，从来不是给顾客的。请构建 %s 或更高的版本", version, canvasTestSince, FilmComponentSince, FilmComponentSince)
+	return fmt.Sprintf("%s 不能上传：%s。请构建 %s 或更高的版本", version, localTestWhy(), FilmComponentSince)
+}
+
+// buildRefusal and hostedRefusal say the same before a build and before a hosted
+// package; version must be a local test version.
+func buildRefusal(version string) string {
+	return fmt.Sprintf("%s 不能构建：%s。请先把本地 main 更新到 %s 或更高的版本", version, localTestWhy(), FilmComponentSince)
+}
+
+func hostedRefusal(version string) string {
+	return fmt.Sprintf("最新构建的大众版 %s 不能用来组装交付包：%s。请先到“发布大众版”构建 %s 或更高的版本", version, localTestWhy(), FilmComponentSince)
 }
 
 // ErrNotPublished: the release holds no such file yet.

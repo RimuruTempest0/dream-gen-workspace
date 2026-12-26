@@ -808,16 +808,18 @@ export function CustomerDetail() {
               description="请让顾客先更新到这个版本（一键更新，或用整个交付包覆盖原来的程序），旧程序会拒绝带视频线路的授权文件。"
             />
           )}
-          <Space wrap>
-            <Button
-              type="primary"
-              loading={building}
-              disabled={!complete || !version || !!blocked}
-              onClick={confirmPackage}
-            >
-              生成交付包 {version}
-            </Button>
-          </Space>
+          {!program.data?.localTest && (
+            <Space wrap>
+              <Button
+                type="primary"
+                loading={building}
+                disabled={!complete || !version || !!blocked}
+                onClick={confirmPackage}
+              >
+                生成交付包 {version}
+              </Button>
+            </Space>
+          )}
           <p className="hint">
             托管版的包不重新构建：用“发布大众版”里最新构建的那一版程序，加上这位顾客的授权文件，打包为
             ImageWorkbench-{c.name}-{version || "版本"}

@@ -52,6 +52,8 @@ type HostedSource struct {
 	At      string `json:"at"` // when that version was built
 	// Blocked is why no package can be made now, or "".
 	Blocked string `json:"blocked"`
+	// LocalTest marks a newest build that never goes into a package: Blocked says why.
+	LocalTest bool `json:"localTest,omitempty"`
 	// VideoSince is the minimum mass-market version required for video lines.
 	VideoSince string `json:"videoSince,omitempty"`
 	// VideoBlocked is why a customer with video lines cannot be packaged now, or "".
@@ -73,6 +75,10 @@ func (a *Admin) hostedProgramLocked() (CreativeRelease, string, error) {
 	}
 	if newest.Version == "" {
 		return newest, "", errors.New("还没有构建过大众版。请先到“发布大众版”构建一版，托管版的包用它的程序组装")
+	}
+	// A ledger written by an older tool can hold one (this one builds none).
+	if localTestVersion(newest.Version) {
+		return newest, "", errors.New(hostedRefusal(newest.Version))
 	}
 	if versionLess(newest.Version, HostedSince) {
 		return newest, "", fmt.Errorf("最新构建的大众版是 %s，它的程序还不认授权文件。托管版需要 %s 或更高的版本，请先到“发布大众版”构建", newest.Version, HostedSince)
@@ -96,7 +102,7 @@ func (a *Admin) HostedSource() HostedSource {
 		return HostedSource{Blocked: "请先在“设置与签名密钥”中选择软件源码目录", VideoSince: HostedVideoSince}
 	}
 	r, _, e := a.hostedProgramLocked()
-	s := HostedSource{Version: r.Version, At: r.At, VideoSince: HostedVideoSince}
+	s := HostedSource{Version: r.Version, At: r.At, VideoSince: HostedVideoSince, LocalTest: r.Version != "" && localTestVersion(r.Version)}
 	if e != nil {
 		s.Blocked = e.Error()
 	} else if versionLess(r.Version, HostedVideoSince) {

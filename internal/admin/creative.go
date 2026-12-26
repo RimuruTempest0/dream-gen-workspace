@@ -149,6 +149,9 @@ func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn strin
 	if pub == "" {
 		return CreativeRelease{}, errors.New("还没有签名密钥")
 	}
+	if localTestVersion(version) {
+		return CreativeRelease{}, errors.New(buildRefusal(version))
+	}
 	// Before the build, which takes minutes: a broken record stops it at once.
 	local, e := readLocalData(repo)
 	if e != nil {
@@ -250,11 +253,7 @@ func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn strin
 		}
 	}
 	a.d.Creative = append(kept, r)
-	if why := uploadRefusal(version); why != "" {
-		log("完成。" + why)
-	} else {
-		log("完成。要上传的两个文件在：" + upload)
-	}
+	log("完成。要上传的两个文件在：" + upload)
 	return r, a.saveLocked()
 }
 

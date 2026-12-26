@@ -1005,35 +1005,22 @@ test("管理工具：视频上游、视频 Key 池、试用片段数、自动分
   expect(bytes.includes(Buffer.from("sk-qa-video"))).toBe(false);
 });
 
-test("发布大众版：画布线的本机测试版本（0.9.0 到 0.9.19）不能上传", async () => {
-  const reason = /0\.9\.19 不能上传：.*本机测试版本.*0\.9\.20/;
-  // Said before the build, while the source is at such a version.
+test("发布大众版：画布线的本机测试版本（0.9.0 到 0.9.19）不能构建，也不能打进交付包", async () => {
+  const reason = /0\.9\.19 不能构建：.*本机测试版本.*0\.9\.20/;
+  const build = page.getByRole("button", { name: /^构建大众版/ });
   sourceAt("0.9.19");
   await page.getByRole("link", { name: "发布大众版" }).click();
-  const before = page.locator(".ant-alert").filter({ hasText: reason });
-  await expect(before).toBeVisible({ timeout: 15000 });
-  await buildCreative("0.9.19");
-  const row = page.locator(".ant-table-row").filter({ hasText: "0.9.19" });
-  // The reason stands where the upload button and its two files would be.
-  await expect(row).toContainText(reason, { timeout: 15000 });
-  await expect(row.getByRole("button", { name: "上传到 GitHub" })).toHaveCount(
-    0,
+  const blocked = page.locator(".ant-alert").filter({ hasText: reason });
+  await expect(blocked).toBeVisible({ timeout: 15000 });
+  // The reason stands where the build button would be.
+  await expect(build).toHaveCount(0);
+  // Asked anyway, the back end refuses: nothing is built or kept.
+  await app("BuildCreative", "0.9.19", "QA 说明", "QA notes");
+  await expect(page.getByRole("log", { name: "构建记录" })).toContainText(
+    reason,
   );
-  await expect(
-    row.getByRole("button", { name: "要上传的两个文件" }),
-  ).toHaveCount(0);
-  await expect(page.getByText("0.9.19 已准备好，还没有上传")).toHaveCount(0);
-  await expect(app("CreativeUploadPlan", "0.9.19")).rejects.toThrow(
-    /本机测试版本/,
-  );
-  // Versions before the canvas line, and 0.9.20, keep their button.
-  for (const version of ["0.7.34", "0.9.20"])
-    await expect(
-      page
-        .locator(".ant-table-row")
-        .filter({ hasText: version })
-        .getByRole("button", { name: "上传到 GitHub" }),
-    ).toBeEnabled();
+  const versions = await app<{ creative: { version: string }[] }>("State");
+  expect(versions.creative.map((r) => r.version)).not.toContain("0.9.19");
   await settle();
   await shot("admin-canvas-version");
   const a11y = await new AxeBuilder({ page })
@@ -1041,7 +1028,76 @@ test("发布大众版：画布线的本机测试版本（0.9.0 到 0.9.19）不�
     .analyze();
   expect(a11y.violations).toEqual([]);
   sourceAt("0.9.20");
-  await expect(before).toHaveCount(0, { timeout: 15000 });
+  await expect(build).toBeVisible({ timeout: 15000 });
+  await expect(blocked).toHaveCount(0);
+
+  // A ledger written by an older tool can hold such a build. This tool cannot
+  // make one, so the pages are given what the back end answers for it
+  // (internal\admin tests).
+  const upload = "0.9.19 不能上传：画布线的本机测试版本";
+  const pack = "最新构建的大众版 0.9.19 不能用来组装交付包";
+  await page.evaluate(
+    ([upload, pack]) => {
+      const bound = (window as any).go.main.App;
+      const w = window as any;
+      w.qaReal = { State: bound.State, HostedSource: bound.HostedSource };
+      bound.State = async () => {
+        const st = await w.qaReal.State();
+        st.creative.push({
+          version: "0.9.19",
+          at: new Date().toISOString(),
+          uploadRefused: upload,
+        });
+        return st;
+      };
+      bound.HostedSource = async () => ({
+        version: "0.9.19",
+        at: new Date().toISOString(),
+        videoSince: "0.9.4",
+        localTest: true,
+        blocked: pack,
+      });
+    },
+    [upload, pack],
+  );
+  try {
+    await page.getByRole("link", { name: "顾客", exact: true }).click();
+    await page.getByRole("link", { name: "QA 顾客", exact: true }).click();
+    await expect(
+      page.locator(".ant-alert").filter({ hasText: pack }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(page.getByRole("button", { name: /^生成交付包/ })).toHaveCount(
+      0,
+    );
+    // The licence file does not carry a program: still offered.
+    await expect(
+      page.getByRole("button", { name: "只生成授权文件" }),
+    ).toBeEnabled();
+    await settle();
+    await shot("admin-old-ledger-package");
+    await page.getByRole("link", { name: "发布大众版" }).click();
+    const row = page.locator(".ant-table-row").filter({ hasText: "0.9.19" });
+    await expect(row).toContainText(upload, { timeout: 15000 });
+    await expect(
+      row.getByRole("button", { name: "上传到 GitHub" }),
+    ).toHaveCount(0);
+    await expect(
+      row.getByRole("button", { name: "要上传的两个文件" }),
+    ).toHaveCount(0);
+    // Versions before the canvas line, and 0.9.20, keep their button.
+    for (const version of ["0.7.34", "0.9.20"])
+      await expect(
+        page
+          .locator(".ant-table-row")
+          .filter({ hasText: version })
+          .getByRole("button", { name: "上传到 GitHub" }),
+      ).toBeEnabled();
+  } finally {
+    await page.evaluate(() => {
+      const w = window as any;
+      Object.assign(w.go.main.App, w.qaReal);
+    });
+  }
 });
 
 test("顾客：带视频线路时，先问顾客的程序是不是 0.9.4 或更高", async () => {
