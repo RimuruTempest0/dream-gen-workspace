@@ -252,6 +252,15 @@ func (s *Service) llmAsk(ctx context.Context, c Connection, key, kind, stage str
 // llmAskOnce is one attempt of llmAsk; dropped reports a connection that failed
 // before any HTTP answer arrived.
 func (s *Service) llmAskOnce(ctx context.Context, c Connection, key, kind, stage string, content any, check func(string) error) (text string, dropped bool, err error) {
+	// The last check on the way to the model: whatever led here (a job already
+	// started, a second ask, a sample check taken up again at start) sends nothing
+	// with a licence that is expired, invalid or another software's.
+	s.mu.Lock()
+	blocked := s.licenseBlockMessageLocked()
+	s.mu.Unlock()
+	if blocked != "" {
+		return "", false, errors.New(blocked)
+	}
 	ctx = s.langCtx(ctx)
 	req := map[string]any{
 		"model": c.Model,

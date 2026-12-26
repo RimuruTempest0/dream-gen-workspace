@@ -126,6 +126,17 @@ func (b *agentBridge) serve(w http.ResponseWriter, r *http.Request) {
 	// A silent request has sent nothing to Claude Code yet, so it can be sent again:
 	// to the backup line when there is one, otherwise once more on the same line.
 	for attempt := 0; ; attempt++ {
+		// Every request of a run passes here: none goes out once the licence is
+		// blocked. 403, so that Claude Code does not send it again.
+		b.service.mu.Lock()
+		blocked := b.service.licenseBlockMessageLocked()
+		b.service.mu.Unlock()
+		if blocked != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(403)
+			json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "permission_error", "message": blocked}})
+			return
+		}
 		connection, key := b.line()
 		switch b.forward(w, r, suffix, body, connection, key) {
 		case forwardDone:
