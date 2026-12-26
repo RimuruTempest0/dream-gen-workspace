@@ -377,6 +377,10 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   part.finish?.();
+  // The web view keeps an open 协作 panel from one spec to the next.
+  await page
+    ?.evaluate(() => sessionStorage.removeItem("canvas-assist-open"))
+    .catch(() => {});
   await go("StopTestComponent").catch(() => {});
   await go("ResetDesktopQA").catch(() => {});
   await go("SetAppearance", "system").catch(() => {});
@@ -750,6 +754,8 @@ test("the 协作助手 cannot press 下载成片组件, 取消 or 重试: they a
   await tries("重试");
   await page.waitForTimeout(500);
   expect(part.requests).toBe(asked);
+  await page.locator(".canvas-assist-end").click();
+  await expect(box).toHaveCount(0);
 });
 
 test("no errors or warnings were logged while all of this was used", () => {
