@@ -12,7 +12,7 @@
 
 ## 画布线的单独记录（`-ProfileName`）
 
-画布线（本地分支 `canvas`，ADR 0006）的本机构建不能接管 `main` 构建用的 `.local/profile-source.txt`。`scripts/build.ps1`、`scripts/remember-profile.ps1` 和 `scripts/local-profile.ps1` 里的函数都接受可选的 `-ProfileName`（只允许字母和数字）：
+画布线（原来的本地分支 `canvas`，ADR 0006；2026-12-26 起已合并进 `main`，ADR 0012）的本机测试数据另记一份，本机构建不能接管默认的 `.local/profile-source.txt`。`scripts/build.ps1`、`scripts/remember-profile.ps1` 和 `scripts/local-profile.ps1` 里的函数都接受可选的 `-ProfileName`（只允许字母和数字）：
 
 - 不带该参数：行为和原来完全一样，读写 `.local/profile-source.txt`。
 - `-ProfileName canvas`：读写 `.local/profile-source-canvas.txt`，不动 `.local/profile-source.txt`。画布线的数据是 `.local/canvas-data`，本机输出目录（例如 `release\canvas-probe`）的 `data-location.txt` 指向它。
@@ -20,3 +20,11 @@
 - 构建：`scripts/build.ps1 -Version '0.9.0' -ProfileName canvas`。命名的记录不存在时构建报错，不会悄悄做出一个没有数据的版本；要干净包就加 `-NoLocalProfile`。
 - 构建成功后，记录跟着新的本机输出目录走，和默认记录的规则相同。
 - `scripts/test-local-profile.ps1` 覆盖了两种记录互不影响。
+
+## 管理工具检查每一份记录（1.14.0 起）
+
+管理工具打大众版和托管版的包时，对照 `.local\profile-source.txt` 和每一个 `.local\profile-source-<名字>.txt` 指向的连接，不只是默认那份。解析方法和上面的脚本一样（先看 `data-location.txt`，没有就是程序目录的 `data`），数据目录里要有 `app.db` 和 `secrets\`。
+
+- 某份记录指向的程序目录或数据已经不在，构建停止并说出记录文件名。请用 `scripts/remember-profile.ps1` 改对（命名的记录加 `-ProfileName`），或在确认这份配置不再需要后删掉记录文件（只删记录文件，不删数据目录）。
+- 移动、改名或删除本机构建目录之前，先想一下有没有记录指着它。
+- 一份记录也没有时照常构建，构建记录里写明没有检查本机连接。
