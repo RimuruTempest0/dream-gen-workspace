@@ -54,6 +54,8 @@ func (st *Store) providerAddresses(lang string) mcpScrubber {
 		}
 	}
 	c.hosts = addressPatterns(addresses)
+	// A certificate error names the hosts of the certificate: the provider's.
+	c.certs = len(c.hosts) > 0
 	return c
 }
 

@@ -203,7 +203,22 @@ type mcpScrubber struct {
 	secrets []string
 	short   []string         // saved keys so short that they are also ordinary words
 	hosts   []*regexp.Regexp // in any case: addresses are saved as they were typed
+	certs   bool             // hide the hosts a certificate error lists, too
 	lang    string
+}
+
+// certificateNames matches the hosts Go lists in an x509 name error, and no
+// more of the sentence around it (mcpCertHosts takes the rest of the line).
+var certificateNames = regexp.MustCompile(`(certificate is (?:not )?valid for )(?:any names|[*\w-]+(?:\.[\w-]+)*)(?:, (?:not |but wanted to match )?[*\w-]+(?:\.[\w-]+)*)*`)
+
+// finds says whether known would change anything in b.
+func (c mcpScrubber) finds(b []byte) bool {
+	for _, v := range c.hosts {
+		if v.Match(b) {
+			return true
+		}
+	}
+	return c.certs && certificateNames.Match(b)
 }
 
 // mcpScrubberLocked also hides the addresses given: those of tasks whose service
@@ -273,6 +288,9 @@ func (c mcpScrubber) known(text string) string {
 	}
 	for _, v := range c.hosts {
 		text = v.ReplaceAllLiteralString(text, i18n.T(c.lang, "log.addressHidden"))
+	}
+	if c.certs {
+		text = certificateNames.ReplaceAllString(text, "${1}"+i18n.T(c.lang, "log.addressHidden"))
 	}
 	return text
 }
