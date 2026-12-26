@@ -1,10 +1,10 @@
 package core
 
 import (
-	"slices"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,7 +17,7 @@ import (
 type LLMCall struct {
 	ID             string `json:"id"`
 	At             string `json:"at"`
-	Kind           string `json:"kind"` // analysis, test, rewrite (a refused prompt, or a refinement's requirements)
+	Kind           string `json:"kind"` // analysis, test, rewrite (a refused prompt, or a refinement's requirements), check, split, clip (the prompt of a clip), draft (a narration written for a 文字稿), assist (a step of the 协作助手), tts and asr (speech: no tokens)
 	RunID          string `json:"runID,omitempty"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
@@ -88,8 +88,18 @@ func (c *LLMCall) readBodyUsage(raw []byte) {
 // The current wording is recognised in every language (agent.stage.*); the
 // map holds wording saved by earlier versions.
 var legacyWaitingStages = map[string]bool{
-	"AI 模型流中断": true,
-	"等待 LLM 响应": true, "LLM 连接中断，自动重试": true, "LLM 流中断": true,
+	"AI 模型流中断":                                    true,
+	"等待 AI 模型响应":                                  true,
+	"AI 模型连接中断，自动重试":                              true,
+	"Waiting for the AI model":                    true,
+	"AI model connection dropped; retrying":       true,
+	"Đang chờ mô hình AI phản hồi":                true,
+	"Kết nối mô hình AI bị ngắt, đang tự thử lại": true,
+	"AI モデルの応答を待っています":                            true,
+	"AI モデルの接続が切れたため、自動で再試行します":                   true,
+	"AI 모델 응답 대기 중":                               true,
+	"AI 모델 연결이 끊겨 자동으로 다시 시도합니다":                  true,
+	"等待 LLM 响应":                                   true, "LLM 连接中断，自动重试": true, "LLM 流中断": true,
 }
 
 func waitingStage(text string) bool {
@@ -227,7 +237,7 @@ func dropReason(lang, e string) string {
 	low := strings.ToLower(e)
 	key := "monitor.drop.other"
 	switch {
-	case localPeer.MatchString(e):
+	case localPeer.MatchString(e) || strings.HasPrefix(low, "local proxy:"):
 		key = "monitor.drop.localProxy"
 	case strings.Contains(low, "timeout") || strings.Contains(low, "deadline"):
 		key = "monitor.drop.timeout"
@@ -237,6 +247,19 @@ func dropReason(lang, e string) string {
 		key = "monitor.drop.eof"
 	}
 	return i18n.T(lang, key)
+}
+
+// assistKindName is the name of the 协作助手's kinds of request, "" for others.
+func (s *Service) assistKindName(kind string) string {
+	switch kind {
+	case "assist":
+		return s.msg("monitor.llm.kind.assist")
+	case "tts":
+		return s.msg("monitor.llm.kind.tts")
+	case "asr":
+		return s.msg("monitor.llm.kind.asr")
+	}
+	return ""
 }
 
 func runName(r AgentRun) string {
@@ -437,6 +460,12 @@ func (s *Service) LLMMonitor(q MonitorQuery) (LLMMonitorResult, error) {
 		d := LLMDrop{At: c.At, RunID: c.RunID, Stage: c.Stage, WaitedMS: c.TotalMS, Reason: dropReason(s.Language(), c.Error), Detail: c.Error}
 		if c.Kind == "test" {
 			d.RunName, d.Outcome = s.msg("monitor.llm.kind.test"), s.msg("monitor.llm.testFailed")
+		} else if name := s.assistKindName(c.Kind); name != "" {
+			// Only a step that got no answer is sent again, and at once.
+			d.RunName, d.Outcome = name, s.msg("monitor.llm.outcome.notRetried")
+			if i > 0 && calls[i-1].Kind == c.Kind && calls[i-1].Retry && calls[i-1].Status == "completed" {
+				d.Recovered, d.Outcome = true, s.msg("monitor.llm.outcome.recovered")
+			}
 		} else {
 			d.RunName = r.RunNames[c.RunID]
 			for _, later := range calls[:i] {
@@ -510,6 +539,14 @@ func (s *Service) ExportLLMCalls(q MonitorQuery, path string) (int, error) {
 			kind = s.msg("monitor.llm.kind.rewrite")
 		case "check":
 			kind = s.msg("monitor.llm.kind.check")
+		case "split":
+			kind = s.msg("monitor.llm.kind.split")
+		case "clip":
+			kind = s.msg("monitor.llm.kind.clip")
+		case "draft":
+			kind = s.msg("monitor.llm.kind.draft")
+		case "assist", "tts", "asr":
+			kind = s.assistKindName(c.Kind)
 		}
 		status := ""
 		if c.HTTPStatus != 0 {

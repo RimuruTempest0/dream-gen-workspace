@@ -12,30 +12,23 @@ import {
 } from "antd";
 import { SafetyCertificateOutlined } from "@ant-design/icons";
 import { call } from "./api";
-import { dateTime, notImages, useActions, useData, time } from "./ui";
+import {
+  dateTime,
+  markModelListsStale,
+  notImages,
+  useActions,
+  useData,
+  time,
+} from "./ui";
 import { t } from "./i18n";
 import { fill } from "./i18n/fill";
+import {
+  shouldShowLicenseBadgeTooltip,
+  videoTrialPercent,
+  type LicenseStatus,
+} from "./licenseHelpers";
 
-export type LicenseStatus = {
-  mode: "developer" | "trial" | "active" | "expired" | "invalid" | "mismatch";
-  softwareID?: string;
-  customer?: string;
-  trialLimit: number;
-  trialUsed: number;
-  trialPending: number;
-  trialRemaining: number;
-  upstreamRemaining?: string;
-  activatedAt?: string;
-  message?: string;
-  /** When the licence ends (none: never); daysLeft only in its last 7 days. */
-  expiresAt?: string;
-  daysLeft?: number;
-  activated?: boolean;
-  /** The mass-market program running as the hosted edition (托管版). */
-  hosted?: boolean;
-  /** The mass-market program in the open edition: a licence file makes it hosted. */
-  canImport?: boolean;
-};
+export type { LicenseStatus };
 
 export function useLicense() {
   return useData<LicenseStatus>(["license"], "LicenseStatus", [], 5000);
@@ -47,10 +40,15 @@ export function LicenseBadge({ tooltip }: { tooltip?: boolean }) {
   if (!l || l.mode === "developer") return null;
   const text =
     l.mode === "trial"
-      ? t("license.badge.trial", {
-          left: l.trialRemaining,
-          limit: l.trialLimit,
-        })
+      ? l.hasVideoLine
+        ? t("license.badge.trialWithVideo", {
+            left: l.trialRemaining,
+            videoLeft: l.videoTrialRemaining,
+          })
+        : t("license.badge.trial", {
+            left: l.trialRemaining,
+            limit: l.trialLimit,
+          })
       : l.mode === "active"
         ? l.daysLeft
           ? t("license.badge.daysLeft", { days: l.daysLeft })
@@ -58,12 +56,26 @@ export function LicenseBadge({ tooltip }: { tooltip?: boolean }) {
         : l.mode === "expired"
           ? t("license.badge.expired")
           : t("license.state.problem");
+  const fullTooltip =
+    l.mode === "trial" && l.hasVideoLine
+      ? t("license.badge.trialWithVideoTooltip", {
+          left: l.trialRemaining,
+          limit: l.trialLimit,
+          videoLeft: l.videoTrialRemaining,
+          videoLimit: l.videoTrialLimit,
+        })
+      : text;
   return (
-    <Tooltip title={tooltip ? text : undefined} placement="right">
+    <Tooltip
+      title={
+        shouldShowLicenseBadgeTooltip(tooltip, l) ? fullTooltip : undefined
+      }
+      placement="right"
+    >
       <Link
         to="/settings#license"
         className={`license-badge license-${l.mode}`}
-        aria-label={t("license.badge.aria", { status: text })}
+        aria-label={t("license.badge.aria", { status: fullTooltip })}
       >
         <SafetyCertificateOutlined aria-hidden="true" />
         <span className="rail-label">{text}</span>
@@ -146,6 +158,7 @@ export function LicensePanel() {
     if (!path) return;
     await call("ImportCustomerFile", path);
     // New lines or a new expiry: refresh every list, not just the licence.
+    markModelListsStale(qc);
     await qc.invalidateQueries(notImages);
     notification.success({ message: t("license.imported") });
   }
@@ -183,6 +196,7 @@ export function LicensePanel() {
       await call("Activate", code);
       setCode("");
       // Activation adds the backup lines: refresh every list, not just the licence.
+      markModelListsStale(qc);
       await qc.invalidateQueries(notImages);
     } catch (e) {
       setError(String((e as Error)?.message || e));
@@ -267,6 +281,13 @@ export function LicensePanel() {
           {t("license.active.upstream", { amount: l.upstreamRemaining })}
         </p>
       )}
+      {l.mode === "active" && l.videoUpstreamRemaining && (
+        <p className="hint">
+          {t("license.active.videoUpstream", {
+            amount: l.videoUpstreamRemaining,
+          })}
+        </p>
+      )}
       {l.mode === "trial" && (
         <>
           <div className="license-trial">
@@ -300,6 +321,47 @@ export function LicensePanel() {
               </small>
             )}
           </div>
+          {l.hasVideoLine && (
+            <div className="license-trial">
+              {l.videoTrialLimit === 0 ? (
+                <small className="hint">
+                  {t("license.videoTrial.disabled")}
+                </small>
+              ) : (
+                <>
+                  <span>
+                    {fill(
+                      t("license.videoTrial.left", {
+                        limit: l.videoTrialLimit,
+                      }),
+                      { left: <strong>{l.videoTrialRemaining}</strong> },
+                    )}
+                    {l.videoTrialPending
+                      ? t("license.videoTrial.pending", {
+                          count: l.videoTrialPending,
+                        })
+                      : ""}
+                  </span>
+                  <Progress
+                    percent={videoTrialPercent(l)}
+                    showInfo={false}
+                    status={l.videoTrialRemaining ? "active" : "exception"}
+                    aria-label={t("license.videoTrial.used", {
+                      used: l.videoTrialUsed + l.videoTrialPending,
+                      limit: l.videoTrialLimit,
+                    })}
+                  />
+                </>
+              )}
+              {l.videoUpstreamRemaining && (
+                <small className="hint">
+                  {t("license.videoTrial.upstream", {
+                    amount: l.videoUpstreamRemaining,
+                  })}
+                </small>
+              )}
+            </div>
+          )}
           <form
             className="license-form"
             onSubmit={(e) => {

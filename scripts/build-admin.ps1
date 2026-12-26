@@ -5,11 +5,9 @@ $ErrorActionPreference = 'Stop'
 # Without that folder the tool falls back to the system WebView2 runtime.
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
-if (Test-Path '.tools\go\bin\go.exe') { $env:PATH = (Join-Path $projectRoot '.tools\go\bin') + ';' + $env:PATH }
-if (Test-Path '.tools\gopath') { $env:GOPATH = Join-Path $projectRoot '.tools\gopath'; $env:GOCACHE = Join-Path $projectRoot '.tools\gocache' }
+. (Join-Path $PSScriptRoot 'env.ps1')
 Push-Location frontend
-if (Get-Command node -ErrorAction SilentlyContinue) { node node_modules\vite\bin\vite.js build --config vite.admin.config.ts }
-else { & (Join-Path $projectRoot '.tools\node.ps1') node_modules\vite\bin\vite.js build --config vite.admin.config.ts }
+node node_modules\vite\bin\vite.js build --config vite.admin.config.ts
 $uiExit = $LASTEXITCODE
 Pop-Location
 if ($uiExit -ne 0) { throw 'Admin UI build failed' }

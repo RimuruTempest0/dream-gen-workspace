@@ -1,12 +1,12 @@
 package core
 
 import (
-	"imageworkbench/internal/i18n"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"golang.org/x/net/html"
+	"imageworkbench/internal/i18n"
 	"io"
 	"net"
 	"net/http"
@@ -28,8 +28,8 @@ var errProductTooLarge = i18n.Fail("product.tooLarge")
 
 type productTargetError struct{ message i18n.Message }
 
-func (e productTargetError) Error() string           { return e.message.In(i18n.Default) }
-func (e productTargetError) Is(target error) bool { return target == errProductTarget }
+func (e productTargetError) Error() string         { return e.message.In(i18n.Default) }
+func (e productTargetError) Is(target error) bool  { return target == errProductTarget }
 func (e productTargetError) In(lang string) string { return e.message.In(lang) }
 
 // cleanProductURL cuts a pasted link at the first full-width bracket or

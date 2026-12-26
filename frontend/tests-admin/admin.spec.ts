@@ -58,7 +58,11 @@ test.beforeAll(async () => {
     req.on("end", () => {
       if (req.url?.endsWith("/models")) {
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ data: [{ id: "mock-agent" }] }));
+        res.end(
+          JSON.stringify({
+            data: [{ id: "mock-agent" }, { id: "h3-enhanced-fast" }],
+          }),
+        );
         return;
       }
       const body = JSON.parse(raw || "{}");
@@ -581,15 +585,15 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
       .toString()
       .trim();
   const build = page.getByRole("button", { name: /^构建大众版/ });
-  const edited = '{ "info": { "productVersion": "0.7.34" } }\n// edited';
+  const edited = '{ "info": { "productVersion": "0.9.4" } }\n// edited';
   try {
     // The page shows the newest commit of the line's branch; no branch to switch.
     await page.getByRole("link", { name: "发布大众版" }).click();
     await expect(page.getByText("QA creative source")).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByText("main", { exact: true })).toBeVisible();
-    await expect(build).toHaveText(/0\.7\.34/);
+    await expect(page.getByText("canvas", { exact: true })).toBeVisible();
+    await expect(build).toHaveText(/0\.9\.4/);
 
     // The notes come from the changelog of that commit, without its verification part.
     const notes = page.getByRole("textbox", { name: /中文更新说明/ });
@@ -624,7 +628,6 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     await expect(page.getByText("大众版已构建并签名。")).toBeVisible({
       timeout: 60000,
     });
-    await expect(page.getByText("0.7.34 已准备好，还没有上传")).toBeVisible();
 
     // Built from the commit, in the line's build folder; the source folder keeps
     // its branch and its uncommitted work.
@@ -634,17 +637,27 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
         "utf8",
       ),
     ).not.toContain("edited");
-    expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("canvas");
     expect(fs.readFileSync(path.join(repo, "wails.json"), "utf8")).toBe(edited);
 
-    const out = path.join(repo, "release", "creative", "0.7.34");
+    const out = path.join(repo, "release", "creative", "0.9.4");
     expect(fs.readdirSync(path.join(out, "upload")).sort()).toEqual([
-      "ImageWorkbench-update-0.7.34.zip",
+      "ImageWorkbench-update-0.9.4.zip",
       "update.json",
     ]);
-    expect(fs.existsSync(path.join(out, "ImageWorkbench-0.7.34.zip"))).toBe(
-      true,
+    const fullZip = path.join(out, "ImageWorkbench-0.9.4.zip");
+    const updateZip = path.join(
+      out,
+      "upload",
+      "ImageWorkbench-update-0.9.4.zip",
     );
+    expect(fs.existsSync(fullZip)).toBe(true);
+    expect(
+      fs.readFileSync(fullZip).includes(Buffer.from("ffmpeg/ffmpeg.exe")),
+    ).toBe(true);
+    expect(
+      fs.readFileSync(updateZip).includes(Buffer.from("ffmpeg/ffmpeg.exe")),
+    ).toBe(false);
     // Format 2 with the line: delivered e-commerce apps (format 1) refuse it.
     const manifest = JSON.parse(
       fs.readFileSync(path.join(out, "upload", "update.json"), "utf8"),
@@ -656,47 +669,21 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     expect(payload).toMatchObject({
       format: 2,
       line: "creative",
-      version: "0.7.34",
+      version: "0.9.4",
       notes: expect.stringContaining("QA creative notes, first paragraph."),
       notesEn: "QA English notes, translated and checked.",
-      url: "https://github.com/RimuruTempest0/dream-gen-workspace/releases/download/creative/ImageWorkbench-update-0.7.34.zip",
+      url: "https://github.com/RimuruTempest0/dream-gen-workspace/releases/download/creative/ImageWorkbench-update-0.9.4.zip",
     });
-    const row = page.locator(".ant-table-row").filter({ hasText: "0.7.34" });
+    const row = page.locator(".ant-table-row").filter({ hasText: "0.9.4" });
     await expect(row).toBeVisible();
 
-    // Upload (QA: a stand-in release, nothing reaches GitHub). The confirmation
-    // names both files in order and the release; one click sends them.
-    await settle();
-    await row.getByRole("button", { name: "上传到 GitHub" }).click();
-    const confirm = page.getByRole("dialog", {
-      name: "把大众版 0.7.34 上传到 GitHub？",
-    });
-    await expect(confirm).toContainText(
-      /ImageWorkbench-update-0\.7\.34\.zip[\s\S]*update\.json/,
-    );
-    await expect(confirm).toContainText("还没有 update.json");
-    await expect(confirm).toContainText("Pre-release");
-    await page.waitForFunction(() => document.getAnimations().length === 0);
-    const a11yConfirm = await new AxeBuilder({ page })
-      .include(".ant-modal")
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
-      .analyze();
-    expect(a11yConfirm.violations).toEqual([]);
-    await confirm.getByRole("button", { name: "上传" }).click();
+    // On canvas branch, public upload to creative Release is locked in UI and backend.
+    await expect(page.getByText(/画布线仅本机测试/)).toBeVisible();
     await expect(
-      page.getByText(/0\.7\.34 已上传并从公开地址核对过/),
-    ).toBeVisible({ timeout: 30000 });
-    await expect(row).toContainText("已上传");
-    await expect(page.getByText("0.7.34 已准备好，还没有上传")).toHaveCount(0);
-    // Uploading again names the version already there.
-    await row.getByRole("button", { name: "上传到 GitHub" }).click();
-    await expect(
-      page.getByRole("dialog", { name: "把大众版 0.7.34 上传到 GitHub？" }),
-    ).toContainText("Release 上现在已经是 0.7.34");
-    await page
-      .getByRole("dialog", { name: "把大众版 0.7.34 上传到 GitHub？" })
-      .getByRole("button", { name: "取消" })
-      .click();
+      row.getByRole("button", { name: "上传到 GitHub" }),
+    ).toBeDisabled();
+    await expect(app("CreativeUploadPlan", "0.9.4")).rejects.toThrow(/画布线/);
+    await expect(app("UploadCreative", "0.9.4")).rejects.toThrow(/画布线/);
 
     await settle();
     const a11y = await new AxeBuilder({ page })
@@ -748,7 +735,7 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
   // The package is made of the version built on the 发布大众版 page.
   const build = page.getByRole("button", { name: /^生成交付包/ });
   await expect(build).toBeDisabled();
-  await expect(build).toHaveText(/0\.7\.34/);
+  await expect(build).toHaveText(/0\.9\.4/);
   // A hosted user who already has the program needs the licence file only.
   await page.getByRole("button", { name: "自动分配空缺线路" }).click();
   // Fewer keys than lines: the optional lines stay empty, which is said once.
@@ -771,17 +758,18 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
   )!;
   expect(person.line).toBe("creative");
   const out = path.join(repo, "release", "customers", person.softwareID);
-  const zip = path.join(out, "ImageWorkbench-QA 顾客-0.7.34.zip");
+  const zip = path.join(out, "ImageWorkbench-QA 顾客-0.9.4.zip");
   expect(fs.existsSync(zip)).toBe(true);
   // Put together, not built: no program folder for this person, and the
   // licence file is in the package (stored names are plain in a ZIP).
-  expect(fs.existsSync(path.join(out, "0.7.34"))).toBe(false);
+  expect(fs.existsSync(path.join(out, "0.9.4"))).toBe(false);
   const bytes = fs.readFileSync(zip);
   expect(bytes.includes(Buffer.from("customer.dat"))).toBe(true);
+  expect(bytes.includes(Buffer.from("ffmpeg/ffmpeg.exe"))).toBe(true);
   expect(bytes.includes(Buffer.from("sk-qa-hosted"))).toBe(false);
   expect(
     fs.existsSync(
-      path.join(repo, "release", "creative", "build", "0.7.34", "customer.dat"),
+      path.join(repo, "release", "creative", "build", "0.9.4", "customer.dat"),
     ),
   ).toBe(false);
 
@@ -790,7 +778,9 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
   await expect(
     page.locator(".ant-table-row").filter({ hasText: "QA 顾客" }),
   ).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "产品线" })).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "产品线" })).toHaveCount(
+    0,
+  );
   await settle();
   const a11y = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -800,4 +790,104 @@ test("大众版托管版：新建顾客，用已构建的大众版程序加授�
     path: "../docs/admin-hosted-1.8.0.png",
     fullPage: true,
   });
+});
+
+test("管理工具：视频上游、视频 Key 池、试用片段数、自动分配视频线路与含视频线路顾客包组装", async () => {
+  type St = {
+    upstreams: { id: string; name: string; kind: string; baseURL: string }[];
+    keys: { id: string; upstreamID: string; verified: boolean }[];
+    customers: {
+      id: string;
+      name: string;
+      softwareID: string;
+      trialVideoClips?: number;
+      slots?: Record<string, string>;
+    }[];
+  };
+  const app = <T>(name: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([n, a]) => (window as any).go.main.App[n as string](...(a as [])),
+      [name, args] as const,
+    ) as Promise<T>;
+
+  const beforeSt = await app<St>("State");
+  const relay = beforeSt.upstreams.find((u) => u.name === "QA 幻灵")!.id;
+  const llm = beforeSt.upstreams.find((u) => u.name === "QA LLM")!.id;
+  await app(
+    "ImportKeys",
+    relay,
+    "primary",
+    "sk-qa-vidcust-img1-0123456789",
+    "",
+  );
+  await app("ImportKeys", relay, "backup", "sk-qa-vidcust-img2-0123456789", "");
+  await app("ImportKeys", llm, "primary", "sk-qa-vidcust-llm1-0123456789", "");
+  for (const k of (await app<St>("State")).keys) {
+    if (k.upstreamID === llm && !k.verified) await app("VerifyLLM", k.id);
+  }
+
+  const videoUp = await app<{ id: string; baseURL: string }>("SaveUpstream", {
+    kind: "video",
+    name: "QA 视频",
+    baseURL: `${base}/videos`,
+    model: "h3-enhanced-fast",
+    resolution: "768p",
+  });
+  expect(videoUp.baseURL).toBe(base);
+  const testRes = await app<{ ids: string[] }>(
+    "TestVideoUpstream",
+    `${base}/videos`,
+    "sk-qa-video-1-0123456789",
+  );
+  expect(testRes.ids).toContain("h3-enhanced-fast");
+
+  await app(
+    "ImportKeys",
+    videoUp.id,
+    "primary",
+    "sk-qa-video-1-0123456789",
+    "",
+  );
+  await app("ImportKeys", videoUp.id, "backup", "sk-qa-video-2-0123456789", "");
+
+  const cust = await app<{ id: string; softwareID: string }>(
+    "CreateCustomer",
+    "QA 视频顾客",
+    10,
+    2,
+  );
+  await app("AutoAssign", cust.id);
+  let st = await app<St>("State");
+  let updated = st.customers.find((c) => c.id === cust.id)!;
+  expect(updated.slots?.["video-1"]).toBeFalsy();
+  expect(updated.slots?.["video-2"]).toBeFalsy();
+
+  await app("AutoAssignVideo", cust.id);
+  st = await app<St>("State");
+  updated = st.customers.find((c) => c.id === cust.id)!;
+  expect(updated.trialVideoClips).toBe(2);
+  expect(updated.slots?.["video-1"]).toBeTruthy();
+  expect(updated.slots?.["video-2"]).toBeTruthy();
+
+  await page.goto(`http://wails.localhost/#/customer/${cust.id}`);
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  const buildBtn = page.getByRole("button", { name: /^生成交付包 0\.9\.4/ });
+  await expect(buildBtn).toBeEnabled();
+  await buildBtn.click();
+  await expect(page.getByText("交付包已生成。")).toBeVisible({
+    timeout: 60000,
+  });
+
+  const zip = path.join(
+    repo,
+    "release",
+    "customers",
+    cust.softwareID,
+    "ImageWorkbench-QA 视频顾客-0.9.4.zip",
+  );
+  expect(fs.existsSync(zip)).toBe(true);
+  const bytes = fs.readFileSync(zip);
+  expect(bytes.includes(Buffer.from("customer.dat"))).toBe(true);
+  expect(bytes.includes(Buffer.from("ffmpeg/ffmpeg.exe"))).toBe(true);
+  expect(bytes.includes(Buffer.from("sk-qa-video"))).toBe(false);
 });

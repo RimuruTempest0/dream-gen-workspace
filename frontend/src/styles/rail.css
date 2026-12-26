@@ -23,6 +23,11 @@ h1 {
   min-width: 0;
   transition: margin-left var(--motion-base) var(--ease-out);
 }
+/* In the canvas editor every step of that glide would be the stage's size anew:
+   it takes its new size once, and the rail glides over it. */
+.shell-main:has(> .page-bleed) {
+  transition: none;
+}
 .rail {
   position: fixed;
   inset: 0 auto 0 0;
@@ -183,6 +188,7 @@ h1 {
 }
 .rail-item > .anticon,
 .rail-item > .nav-progress-visual,
+.rail-item > .rail-canvas-icon,
 .rail .license-badge > .anticon,
 .rail .update-badge > .anticon {
   flex: none;
@@ -250,6 +256,75 @@ h1 {
 .rail-progress {
   color: var(--warning);
   font-size: 12px;
+}
+/* The 画布 item while a round of 出图, 片段 or 成片 is under way: a ring turns
+   around the icon, and a tick replaces the icon for a moment when it is over. */
+.rail-canvas-icon {
+  position: relative;
+  align-items: center;
+}
+.rail-canvas-icon .anticon {
+  font-size: 14px;
+}
+.rail-canvas-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  overflow: visible;
+  pointer-events: none;
+}
+.rail-canvas-track,
+.rail-canvas-arc {
+  fill: none;
+  stroke-width: 2;
+}
+.rail-canvas-track {
+  stroke: var(--border);
+}
+.rail-canvas-arc {
+  stroke: var(--text);
+  stroke-linecap: round;
+  transform-origin: 13px 13px;
+  transform: rotate(-90deg);
+}
+.rail-canvas-icon.is-running .rail-canvas-ring {
+  animation: rail-canvas-turn 1.6s linear infinite;
+}
+.rail-canvas-icon.is-done {
+  color: var(--success);
+}
+.rail-canvas-icon.is-done .rail-canvas-arc {
+  stroke: var(--success);
+}
+@keyframes rail-canvas-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* The arc's length says how far it is; without the turning it still does. */
+@media (prefers-reduced-motion: reduce) {
+  .rail-canvas-icon.is-running .rail-canvas-ring {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .rail-canvas-track {
+    stroke: GrayText;
+  }
+  .rail-canvas-arc {
+    stroke: Highlight;
+  }
+}
+.rail-canvas-tip > div + div,
+.rail-canvas-tip > strong + div {
+  margin-top: 2px;
+}
+.rail-canvas-tip > strong {
+  display: block;
+  font-weight: 600;
 }
 .rail .license-badge,
 .rail .update-badge {

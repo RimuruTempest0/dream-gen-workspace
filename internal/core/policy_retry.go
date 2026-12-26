@@ -42,12 +42,12 @@ func (s *Service) policyRetryLocked(t *Task) string {
 	if s.store.Get("connection", t.Connection.ID, &live) != nil {
 		return s.taskMsg(*t, "generation.retry.serviceDeleted")
 	}
-	next, e := s.queueAttemptLocked(*t, normalizeConnection(live), "", triggerAutoResend)
+	// One commit: were the app to exit between two, a paid resend would be queued
+	// that nothing connects to the refused image.
+	next, e := s.queueAttemptLocked(*t, normalizeConnection(live), "", triggerAutoResend, func(next *Task) {
+		next.PolicyRetryOf, next.PolicyStep, next.Rewording = t.ID, t.PolicyStep+1, reword
+	})
 	if e != nil {
-		return s.taskMsg(*t, "generation.policy.notQueued", "error", e.Error())
-	}
-	next.PolicyRetryOf, next.PolicyStep, next.Rewording = t.ID, t.PolicyStep+1, reword
-	if e = s.store.Put("task", next.ID, next); e != nil {
 		return s.taskMsg(*t, "generation.policy.notQueued", "error", e.Error())
 	}
 	t.PolicyRetriedAs = next.ID
@@ -94,6 +94,17 @@ func (s *Service) rewordLLMLocked(t Task) (Connection, string, bool) {
 	return Connection{}, "", false
 }
 
+// usableLLMLocked is rewordLLMLocked under the licence rule of the concept
+// stage, the mood rewrite and the split of a script: an expired or invalid
+// licence is refused elsewhere, and a trial only uses the main line.
+func (s *Service) usableLLMLocked(t Task) (Connection, string, bool) {
+	c, key, ok := s.rewordLLMLocked(t)
+	if ok && s.trialLocked() && !mainLine(c) {
+		return Connection{}, "", false
+	}
+	return c, key, ok
+}
+
 // startRewordLocked rewrites the prompt of a held attempt in the background. It
 // also resumes an attempt left held when the app last exited.
 func (s *Service) startRewordLocked(id string) {
@@ -123,7 +134,7 @@ func (s *Service) reword(id string) {
 	}
 	c, key, ok := s.rewordLLMLocked(t)
 	if t.RewordFor == rewordMood {
-		c, key, ok = s.moodLLMLocked(t)
+		c, key, ok = s.usableLLMLocked(t)
 	}
 	s.mu.Unlock()
 	prompt, mode, e := "", "", s.fail("generation.noLLM")

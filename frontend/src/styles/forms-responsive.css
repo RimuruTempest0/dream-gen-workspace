@@ -110,7 +110,7 @@
     padding: 16px;
   }
   .parameter-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .recent-results {
     grid-template-columns: 1fr;

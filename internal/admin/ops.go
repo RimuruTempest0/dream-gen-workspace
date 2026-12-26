@@ -1,10 +1,15 @@
 package admin
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
+	"sort"
 	"strings"
+	"time"
 
 	"imageworkbench/internal/core"
 	"imageworkbench/internal/license"
@@ -19,8 +24,23 @@ func (a *Admin) SaveUpstream(u Upstream) (Upstream, error) {
 	if e != nil {
 		return u, e
 	}
+	if u.Kind == "video" {
+		base = core.VideoBase(base)
+	}
 	u.BaseURL, u.Name, u.Model = base, strings.TrimSpace(u.Name), strings.TrimSpace(u.Model)
-	if u.Name == "" || u.Model == "" || (u.Kind != "image" && u.Kind != "llm") {
+	if u.Kind == "video" {
+		if u.Model == "" {
+			u.Model = "h3-enhanced-fast"
+		}
+		u.Resolution = strings.TrimSpace(u.Resolution)
+		if u.Resolution == "" {
+			u.Resolution = "768p"
+		}
+		if !license.ValidVideoResolution(u.Resolution) {
+			return u, errors.New("清晰度格式无效，例如 768p、608p、480p")
+		}
+	}
+	if u.Name == "" || u.Model == "" || (u.Kind != "image" && u.Kind != "llm" && u.Kind != "video") {
 		return u, errors.New("请填写上游名称、类型和模型")
 	}
 	if u.ConsoleURL = strings.TrimSpace(u.ConsoleURL); u.ConsoleURL != "" {
@@ -35,16 +55,19 @@ func (a *Admin) SaveUpstream(u Upstream) (Upstream, error) {
 	if u.UsageURL != "" && !strings.HasPrefix(u.UsageURL, "https://") && !strings.HasPrefix(u.UsageURL, "http://") {
 		return u, errors.New("额度查询地址应以 https:// 开头")
 	}
-	if u.Kind == "llm" {
+	switch u.Kind {
+	case "llm":
 		if u.Mode == "" {
 			u.Mode = "compatible"
 		}
 		if u.AuthMode == "" {
 			u.AuthMode = "api-key"
 		}
-		u.Protocol = ""
-	} else {
-		u.Mode, u.AuthMode, u.MaxOutputTokens = "", "", 0
+		u.Protocol, u.Resolution = "", ""
+	case "video":
+		u.Mode, u.AuthMode, u.MaxOutputTokens, u.Protocol = "", "", 0, ""
+	default:
+		u.Mode, u.AuthMode, u.MaxOutputTokens, u.Resolution = "", "", 0, ""
 		switch u.Protocol {
 		case "", "openai-images":
 			u.Protocol = ""
@@ -344,7 +367,7 @@ func (a *Admin) EnableKey(id string) error {
 // CreateCustomer creates a hosted user of the mass-market line (托管版顾客).
 // Since the e-commerce line was retired (admin 1.12.0) it is the only kind of
 // person the admin tool keeps.
-func (a *Admin) CreateCustomer(name string, trialImages int) (Customer, error) {
+func (a *Admin) CreateCustomer(name string, trialImages, trialVideoClips int) (Customer, error) {
 	line := CreativeLine
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -360,6 +383,9 @@ func (a *Admin) CreateCustomer(name string, trialImages int) (Customer, error) {
 	if trialImages <= 0 {
 		trialImages = 20
 	}
+	if trialVideoClips < 0 {
+		trialVideoClips = 2
+	}
 	id, e := license.NewSoftwareID()
 	if e != nil {
 		return Customer{}, e
@@ -372,7 +398,7 @@ func (a *Admin) CreateCustomer(name string, trialImages int) (Customer, error) {
 	if e != nil {
 		return Customer{}, e
 	}
-	c := Customer{ID: newID(), Name: name, Line: line, SoftwareID: id, CodeRef: ref, CreatedAt: now(), TrialImages: trialImages, Slots: map[string]string{}, ImageBackups: slices.Clone(defaultOrder), Deliveries: []Delivery{}, Events: []Event{}, Changed: true}
+	c := Customer{ID: newID(), Name: name, Line: line, SoftwareID: id, CodeRef: ref, CreatedAt: now(), TrialImages: trialImages, TrialVideoClips: trialVideoClips, Slots: map[string]string{}, ImageBackups: slices.Clone(defaultOrder), Deliveries: []Delivery{}, Events: []Event{}, Changed: true}
 	c.log("created", "创建托管版顾客，软件标识 "+id)
 	a.d.Customers = append(a.d.Customers, c)
 	return c, a.saveLocked()
@@ -390,7 +416,7 @@ func (a *Admin) RevealCode(customerID string) (string, error) {
 	return string(b), e
 }
 
-func (a *Admin) SetCustomerNotes(customerID, plan, quota string, trialImages int) error {
+func (a *Admin) SetCustomerNotes(customerID, plan, quota string, trialImages, trialVideoClips int) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c, e := a.customerLocked(customerID)
@@ -400,6 +426,9 @@ func (a *Admin) SetCustomerNotes(customerID, plan, quota string, trialImages int
 	c.PlanNote, c.QuotaNote = strings.TrimSpace(plan), strings.TrimSpace(quota)
 	if trialImages > 0 && trialImages != c.TrialImages {
 		c.TrialImages, c.Changed = trialImages, true
+	}
+	if trialVideoClips >= 0 && trialVideoClips != c.TrialVideoClips {
+		c.TrialVideoClips, c.Changed = trialVideoClips, true
 	}
 	return a.saveLocked()
 }
@@ -456,8 +485,10 @@ func (a *Admin) releaseLocked(c *Customer, slot, reason string) {
 	c.Changed = true
 }
 
-// AutoAssign fills every empty slot from available keys of the right kind and
-// use; image primaries come from different upstreams where possible.
+// AutoAssign fills every empty image and LLM slot from available keys of the
+// right kind and use; image primaries come from different upstreams where
+// possible. Video slots are left alone so non-video customers do not consume
+// video keys.
 func (a *Admin) AutoAssign(customerID string) ([]string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -465,15 +496,35 @@ func (a *Admin) AutoAssign(customerID string) ([]string, error) {
 	if e != nil {
 		return nil, e
 	}
+	return a.autoAssignSlotsLocked(c, slices.Concat(ImageSlots, LLMSlots), false)
+}
+
+// AutoAssignVideo fills empty video-1 and video-2 slots from available video
+// keys matching each slot's use (primary/backup), preferring distinct upstreams
+// across all assigned video slots of that customer.
+func (a *Admin) AutoAssignVideo(customerID string) ([]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c, e := a.customerLocked(customerID)
+	if e != nil {
+		return nil, e
+	}
+	return a.autoAssignSlotsLocked(c, VideoSlots, true)
+}
+
+func (a *Admin) autoAssignSlotsLocked(c *Customer, slots []string, crossUseDedup bool) ([]string, error) {
 	missing := []string{}
-	for _, slot := range AllSlots {
+	for _, slot := range slots {
 		if c.Slots[slot] != "" {
 			continue
 		}
 		kind, use := SlotNeeds(slot)
 		taken := map[string]bool{}
-		for _, s := range c.Slots {
-			if k, e := a.keyLocked(s); e == nil && k.Kind == kind && k.Use == use {
+		for _, id := range c.Slots {
+			if id == "" {
+				continue
+			}
+			if k, e := a.keyLocked(id); e == nil && k.Kind == kind && (crossUseDedup || k.Use == use) {
 				taken[k.UpstreamID] = true
 			}
 		}
@@ -491,7 +542,7 @@ func (a *Admin) AutoAssign(customerID string) ([]string, error) {
 			missing = append(missing, SlotName(slot))
 			continue
 		}
-		if e = a.assignLocked(c, slot, pick); e != nil {
+		if e := a.assignLocked(c, slot, pick); e != nil {
 			return nil, e
 		}
 		c.log("assigned", fmt.Sprintf("%s 分配 Key …%s", SlotName(slot), pick.Tail))
@@ -593,8 +644,67 @@ func (a *Admin) SetImageBackups(customerID string, order []string) error {
 	return a.saveLocked()
 }
 
+// TestVideoUpstream checks a video upstream by calling GET <base>/models with
+// Bearer auth. It never calls paid video generation.
+func (a *Admin) TestVideoUpstream(baseURL, key string) (core.TestResult, error) {
+	base, e := core.NormalizeURL(baseURL, "zh-CN")
+	if e != nil {
+		return core.TestResult{}, e
+	}
+	base = core.VideoBase(base)
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return core.TestResult{}, errors.New("请填写测试用的 Key")
+	}
+	req, e := http.NewRequest(http.MethodGet, base+"/models", nil)
+	if e != nil {
+		return core.TestResult{}, e
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, e := client.Do(req)
+	if e != nil {
+		return core.TestResult{}, e
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	r := core.TestResult{
+		Auth:       "认证通过",
+		Generation: "未调用（免费测试，不产生费用）",
+		IDs:        []string{},
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		r.Auth = "认证未通过"
+		r.Models = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		return r, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		r.Auth = "认证未知"
+		r.Models = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		return r, nil
+	}
+	var parsed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if e := json.Unmarshal(body, &parsed); e != nil {
+		r.Auth = "认证通过"
+		r.Models = "模型列表格式无法解析"
+		return r, nil
+	}
+	for _, m := range parsed.Data {
+		if id := strings.TrimSpace(m.ID); id != "" {
+			r.IDs = append(r.IDs, id)
+		}
+	}
+	sort.Strings(r.IDs)
+	r.Models = fmt.Sprintf("读取到 %d 个模型", len(r.IDs))
+	return r, nil
+}
+
 func kindLabel(kind string) string {
-	return map[string]string{"image": "图片", "llm": "LLM"}[kind]
+	return map[string]string{"image": "图片", "llm": "LLM", "video": "视频"}[kind]
 }
 
 // ---- views (never include secrets) -------------------------------------------

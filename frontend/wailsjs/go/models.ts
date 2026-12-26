@@ -432,6 +432,8 @@ export namespace core {
 	    protocol: string;
 	    credential?: string;
 	    hasKey: boolean;
+	    resolution?: string;
+	    perSecond?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Connection(source);
@@ -452,6 +454,8 @@ export namespace core {
 	        this.protocol = source["protocol"];
 	        this.credential = source["credential"];
 	        this.hasKey = source["hasKey"];
+	        this.resolution = source["resolution"];
+	        this.perSecond = source["perSecond"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -635,6 +639,7 @@ export namespace core {
 	    width: number;
 	    height: number;
 	    hidden: boolean;
+	    origin?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Asset(source);
@@ -653,6 +658,7 @@ export namespace core {
 	        this.width = source["width"];
 	        this.height = source["height"];
 	        this.hidden = source["hidden"];
+	        this.origin = source["origin"];
 	    }
 	}
 	export class AssetPage {
@@ -686,6 +692,1203 @@ export namespace core {
 		    }
 		    return a;
 		}
+	}
+	export class AssistCall {
+	    id: string;
+	    name: string;
+	    input: Record<string, any>;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistCall(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.input = source["input"];
+	    }
+	}
+	export class AssistLine {
+	    id: string;
+	    name: string;
+	    model: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	    }
+	}
+	export class AssistPrefs {
+	    lineID: string;
+	    voice: string;
+	    speak: boolean;
+	    consent: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistPrefs(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.lineID = source["lineID"];
+	        this.voice = source["voice"];
+	        this.speak = source["speak"];
+	        this.consent = source["consent"];
+	    }
+	}
+	export class AssistReply {
+	    blocks: any[];
+	    text: string;
+	    calls: AssistCall[];
+	    stopReason: string;
+	    inputTokens: number;
+	    outputTokens: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistReply(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.blocks = source["blocks"];
+	        this.text = source["text"];
+	        this.calls = this.convertValues(source["calls"], AssistCall);
+	        this.stopReason = source["stopReason"];
+	        this.inputTokens = source["inputTokens"];
+	        this.outputTokens = source["outputTokens"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssistSettings {
+	    available: boolean;
+	    blocked: string;
+	    lines: AssistLine[];
+	    lineID: string;
+	    speech: string;
+	    voice: string;
+	    speak: boolean;
+	    consent: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.blocked = source["blocked"];
+	        this.lines = this.convertValues(source["lines"], AssistLine);
+	        this.lineID = source["lineID"];
+	        this.speech = source["speech"];
+	        this.voice = source["voice"];
+	        this.speak = source["speak"];
+	        this.consent = source["consent"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssistSound {
+	    wav: string;
+	    seconds: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistSound(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.wav = source["wav"];
+	        this.seconds = source["seconds"];
+	    }
+	}
+	export class AssistToolResult {
+	    id: string;
+	    content: string;
+	    image?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistToolResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.content = source["content"];
+	        this.image = source["image"];
+	    }
+	}
+	export class AssistTurn {
+	    role: string;
+	    text?: string;
+	    blocks?: any[];
+	    results?: AssistToolResult[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistTurn(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.role = source["role"];
+	        this.text = source["text"];
+	        this.blocks = source["blocks"];
+	        this.results = this.convertValues(source["results"], AssistToolResult);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class AssistStepInput {
+	    requestID: string;
+	    canvasID: string;
+	    turns: AssistTurn[];
+	    observation: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistStepInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.canvasID = source["canvasID"];
+	        this.turns = this.convertValues(source["turns"], AssistTurn);
+	        this.observation = source["observation"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class CanvasSlot {
+	    x: number;
+	    y: number;
+	    w: number;
+	    h: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasSlot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.w = source["w"];
+	        this.h = source["h"];
+	    }
+	}
+	export class CanvasGeneration {
+	    id: string;
+	    prompt: string;
+	    count: number;
+	    ratio: string;
+	    references?: string[];
+	    slots: CanvasSlot[];
+	    placed?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasGeneration(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.prompt = source["prompt"];
+	        this.count = source["count"];
+	        this.ratio = source["ratio"];
+	        this.references = source["references"];
+	        this.slots = this.convertValues(source["slots"], CanvasSlot);
+	        this.placed = source["placed"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CanvasLink {
+	    id: string;
+	    from: string;
+	    to: string;
+	    role: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasLink(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.from = source["from"];
+	        this.to = source["to"];
+	        this.role = source["role"];
+	    }
+	}
+	export class CanvasCard {
+	    id: string;
+	    kind: string;
+	    x: number;
+	    y: number;
+	    w: number;
+	    h: number;
+	    assetID?: string;
+	    text?: string;
+	    look?: string;
+	    splitAt?: string;
+	    splitJob?: string;
+	    pace?: string;
+	    shotCount?: number;
+	    shotGot?: number;
+	    scriptID?: string;
+	    order?: number;
+	    narration?: string;
+	    visual?: string;
+	    seconds?: number;
+	    check?: boolean;
+	    candidates?: string[];
+	    chosen?: string;
+	    requests?: string[];
+	    missed?: number;
+	    clips?: string[];
+	    chosenClip?: string;
+	    clipRequests?: string[];
+	    title?: string;
+	    transition?: string;
+	    subtitles?: string;
+	    musicID?: string;
+	    musicName?: string;
+	    musicVolume?: number;
+	    films?: string[];
+	    chosenFilm?: string;
+	    prompt?: string;
+	    count?: number;
+	    ratio?: string;
+	    voice?: string;
+	    audios?: string[];
+	    chosenAudio?: string;
+	    audioRequests?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasCard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.w = source["w"];
+	        this.h = source["h"];
+	        this.assetID = source["assetID"];
+	        this.text = source["text"];
+	        this.look = source["look"];
+	        this.splitAt = source["splitAt"];
+	        this.splitJob = source["splitJob"];
+	        this.pace = source["pace"];
+	        this.shotCount = source["shotCount"];
+	        this.shotGot = source["shotGot"];
+	        this.scriptID = source["scriptID"];
+	        this.order = source["order"];
+	        this.narration = source["narration"];
+	        this.visual = source["visual"];
+	        this.seconds = source["seconds"];
+	        this.check = source["check"];
+	        this.candidates = source["candidates"];
+	        this.chosen = source["chosen"];
+	        this.requests = source["requests"];
+	        this.missed = source["missed"];
+	        this.clips = source["clips"];
+	        this.chosenClip = source["chosenClip"];
+	        this.clipRequests = source["clipRequests"];
+	        this.title = source["title"];
+	        this.transition = source["transition"];
+	        this.subtitles = source["subtitles"];
+	        this.musicID = source["musicID"];
+	        this.musicName = source["musicName"];
+	        this.musicVolume = source["musicVolume"];
+	        this.films = source["films"];
+	        this.chosenFilm = source["chosenFilm"];
+	        this.prompt = source["prompt"];
+	        this.count = source["count"];
+	        this.ratio = source["ratio"];
+	        this.voice = source["voice"];
+	        this.audios = source["audios"];
+	        this.chosenAudio = source["chosenAudio"];
+	        this.audioRequests = source["audioRequests"];
+	    }
+	}
+	export class CanvasViewport {
+	    x: number;
+	    y: number;
+	    k: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasViewport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.x = source["x"];
+	        this.y = source["y"];
+	        this.k = source["k"];
+	    }
+	}
+	export class Canvas {
+	    id: string;
+	    name: string;
+	    projectID: string;
+	    ratio: string;
+	    viewport: CanvasViewport;
+	    cards: CanvasCard[];
+	    links: CanvasLink[];
+	    imageConnectionID?: string;
+	    imageModel?: string;
+	    videoConnectionID?: string;
+	    videoModel?: string;
+	    videoResolution?: string;
+	    voice?: string;
+	    generations?: CanvasGeneration[];
+	    revision: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Canvas(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.projectID = source["projectID"];
+	        this.ratio = source["ratio"];
+	        this.viewport = this.convertValues(source["viewport"], CanvasViewport);
+	        this.cards = this.convertValues(source["cards"], CanvasCard);
+	        this.links = this.convertValues(source["links"], CanvasLink);
+	        this.imageConnectionID = source["imageConnectionID"];
+	        this.imageModel = source["imageModel"];
+	        this.videoConnectionID = source["videoConnectionID"];
+	        this.videoModel = source["videoModel"];
+	        this.videoResolution = source["videoResolution"];
+	        this.voice = source["voice"];
+	        this.generations = this.convertValues(source["generations"], CanvasGeneration);
+	        this.revision = source["revision"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class CanvasImageInput {
+	    count: number;
+	    ratio: string;
+	    references: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasImageInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.count = source["count"];
+	        this.ratio = source["ratio"];
+	        this.references = source["references"];
+	    }
+	}
+	export class CanvasImageLine {
+	    ready: boolean;
+	    connectionID: string;
+	    connectionName: string;
+	    model: string;
+	    size: string;
+	    fromSettings: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasImageLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ready = source["ready"];
+	        this.connectionID = source["connectionID"];
+	        this.connectionName = source["connectionName"];
+	        this.model = source["model"];
+	        this.size = source["size"];
+	        this.fromSettings = source["fromSettings"];
+	    }
+	}
+	export class SuiteEstimate {
+	    images: number;
+	    medianMS?: number;
+	    durationSamples?: number;
+	    llmTokens?: number;
+	    llmRuns?: number;
+	    costPerImage?: number;
+	    cost?: number;
+	    costUnit?: string;
+	    costSamples?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SuiteEstimate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.images = source["images"];
+	        this.medianMS = source["medianMS"];
+	        this.durationSamples = source["durationSamples"];
+	        this.llmTokens = source["llmTokens"];
+	        this.llmRuns = source["llmRuns"];
+	        this.costPerImage = source["costPerImage"];
+	        this.cost = source["cost"];
+	        this.costUnit = source["costUnit"];
+	        this.costSamples = source["costSamples"];
+	    }
+	}
+	export class CanvasImagePlan {
+	    line: CanvasImageLine;
+	    size: string;
+	    images: number;
+	    references: number;
+	    estimate: SuiteEstimate;
+	    blocked?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasImagePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasImageLine);
+	        this.size = source["size"];
+	        this.images = source["images"];
+	        this.references = source["references"];
+	        this.estimate = this.convertValues(source["estimate"], SuiteEstimate);
+	        this.blocked = source["blocked"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class CanvasModels {
+	    llm: boolean;
+	    image: boolean;
+	    video: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasModels(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.llm = source["llm"];
+	        this.image = source["image"];
+	        this.video = source["video"];
+	    }
+	}
+	export class ScriptProgress {
+	    images: ProgressCount;
+	    clips: ProgressCount;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScriptProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.images = this.convertValues(source["images"], ProgressCount);
+	        this.clips = this.convertValues(source["clips"], ProgressCount);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class FilmsProgress {
+	    done: number;
+	    total: number;
+	    fraction: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmsProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.fraction = source["fraction"];
+	    }
+	}
+	export class ProgressCount {
+	    done: number;
+	    total: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProgressCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.done = source["done"];
+	        this.total = source["total"];
+	    }
+	}
+	export class CanvasProgress {
+	    state: string;
+	    round?: string;
+	    images: ProgressCount;
+	    clips: ProgressCount;
+	    films: FilmsProgress;
+	    scripts?: Record<string, ScriptProgress>;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.round = source["round"];
+	        this.images = this.convertValues(source["images"], ProgressCount);
+	        this.clips = this.convertValues(source["clips"], ProgressCount);
+	        this.films = this.convertValues(source["films"], FilmsProgress);
+	        this.scripts = this.convertValues(source["scripts"], ScriptProgress, true);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class SplitShot {
+	    narration: string;
+	    visual: string;
+	    seconds: number;
+	    check?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SplitShot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.narration = source["narration"];
+	        this.visual = source["visual"];
+	        this.seconds = source["seconds"];
+	        this.check = source["check"];
+	    }
+	}
+	export class CanvasSplit {
+	    id: string;
+	    canvasID: string;
+	    cardID: string;
+	    state: string;
+	    startedAt: string;
+	    finishedAt?: string;
+	    splitAt: string;
+	    wanted?: number;
+	    pace?: string;
+	    look?: string;
+	    shots?: SplitShot[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasSplit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.canvasID = source["canvasID"];
+	        this.cardID = source["cardID"];
+	        this.state = source["state"];
+	        this.startedAt = source["startedAt"];
+	        this.finishedAt = source["finishedAt"];
+	        this.splitAt = source["splitAt"];
+	        this.wanted = source["wanted"];
+	        this.pace = source["pace"];
+	        this.look = source["look"];
+	        this.shots = this.convertValues(source["shots"], SplitShot);
+	        this.error = source["error"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CanvasSummary {
+	    id: string;
+	    name: string;
+	    projectID: string;
+	    ratio: string;
+	    cardCount: number;
+	    coverAssetID: string;
+	    revision: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.projectID = source["projectID"];
+	        this.ratio = source["ratio"];
+	        this.cardCount = source["cardCount"];
+	        this.coverAssetID = source["coverAssetID"];
+	        this.revision = source["revision"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class CanvasVideoLine {
+	    ready: boolean;
+	    hosted: boolean;
+	    connectionID: string;
+	    connectionName: string;
+	    model: string;
+	    resolution: string;
+	    voice: string;
+	    perSecond: number;
+	    priced: boolean;
+	    fromSettings: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanvasVideoLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ready = source["ready"];
+	        this.hosted = source["hosted"];
+	        this.connectionID = source["connectionID"];
+	        this.connectionName = source["connectionName"];
+	        this.model = source["model"];
+	        this.resolution = source["resolution"];
+	        this.voice = source["voice"];
+	        this.perSecond = source["perSecond"];
+	        this.priced = source["priced"];
+	        this.fromSettings = source["fromSettings"];
+	    }
+	}
+	
+	export class CardAudioLine {
+	    id: string;
+	    name: string;
+	    model: string;
+	    managed: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardAudioLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	        this.managed = source["managed"];
+	    }
+	}
+	export class CardAudioPlan {
+	    line: CardAudioLine;
+	    characters: number;
+	    billed: number;
+	    voice: string;
+	    blocked: string;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardAudioPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CardAudioLine);
+	        this.characters = source["characters"];
+	        this.billed = source["billed"];
+	        this.voice = source["voice"];
+	        this.blocked = source["blocked"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CardAudioState {
+	    requestID: string;
+	    state: string;
+	    audioID?: string;
+	    seconds?: number;
+	    error?: string;
+	    startedAt?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardAudioState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.state = source["state"];
+	        this.audioID = source["audioID"];
+	        this.seconds = source["seconds"];
+	        this.error = source["error"];
+	        this.startedAt = source["startedAt"];
+	    }
+	}
+	export class CardClipPlan {
+	    line: CanvasVideoLine;
+	    seconds: number;
+	    ratio: string;
+	    refs: string[];
+	    texts: number;
+	    estimateYuan: number;
+	    priced: boolean;
+	    resends: number;
+	    trial: boolean;
+	    trialLeft: number;
+	    blocked: string;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardClipPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasVideoLine);
+	        this.seconds = source["seconds"];
+	        this.ratio = source["ratio"];
+	        this.refs = source["refs"];
+	        this.texts = source["texts"];
+	        this.estimateYuan = source["estimateYuan"];
+	        this.priced = source["priced"];
+	        this.resends = source["resends"];
+	        this.trial = source["trial"];
+	        this.trialLeft = source["trialLeft"];
+	        this.blocked = source["blocked"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class CardImageRef {
+	    cardID: string;
+	    assetID: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardImageRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.assetID = source["assetID"];
+	    }
+	}
+	export class CardImagePlan {
+	    line: CanvasImageLine;
+	    size: string;
+	    images: number;
+	    references: CardImageRef[];
+	    texts: string[];
+	    estimate: SuiteEstimate;
+	    blocked?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CardImagePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasImageLine);
+	        this.size = source["size"];
+	        this.images = source["images"];
+	        this.references = this.convertValues(source["references"], CardImageRef);
+	        this.texts = source["texts"];
+	        this.estimate = this.convertValues(source["estimate"], SuiteEstimate);
+	        this.blocked = source["blocked"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ClipPlanItem {
+	    cardID: string;
+	    order: number;
+	    seconds: number;
+	    refs: number;
+	    cut: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipPlanItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.order = source["order"];
+	        this.seconds = source["seconds"];
+	        this.refs = source["refs"];
+	        this.cut = source["cut"];
+	    }
+	}
+	export class ClipPlan {
+	    line: CanvasVideoLine;
+	    clips: number;
+	    seconds: number;
+	    estimateYuan: number;
+	    priced: boolean;
+	    items: ClipPlanItem[];
+	    skipped: ClipPlanItem[];
+	    resends: number;
+	    cutShots: number;
+	    token: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasVideoLine);
+	        this.clips = source["clips"];
+	        this.seconds = source["seconds"];
+	        this.estimateYuan = source["estimateYuan"];
+	        this.priced = source["priced"];
+	        this.items = this.convertValues(source["items"], ClipPlanItem);
+	        this.skipped = this.convertValues(source["skipped"], ClipPlanItem);
+	        this.resends = source["resends"];
+	        this.cutShots = source["cutShots"];
+	        this.token = source["token"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class ClipPromptDetail {
+	    requestID: string;
+	    status: string;
+	    prompt: string;
+	    negativePrompt: string;
+	    connection: string;
+	    model: string;
+	    reused: boolean;
+	    version: string;
+	    legacy: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipPromptDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.status = source["status"];
+	        this.prompt = source["prompt"];
+	        this.negativePrompt = source["negativePrompt"];
+	        this.connection = source["connection"];
+	        this.model = source["model"];
+	        this.reused = source["reused"];
+	        this.version = source["version"];
+	        this.legacy = source["legacy"];
+	    }
+	}
+	export class ClipRequest {
+	    cardID: string;
+	    requestID: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	    }
+	}
+	export class ClipState {
+	    requestID: string;
+	    state: string;
+	    stage?: string;
+	    startedAt?: string;
+	    clipID?: string;
+	    clipIDs?: string[];
+	    watching: boolean;
+	    seconds?: number;
+	    resends: number;
+	    error?: string;
+	    lastUnknown?: string;
+	    problem?: string;
+	    estimateYuan?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.state = source["state"];
+	        this.stage = source["stage"];
+	        this.startedAt = source["startedAt"];
+	        this.clipID = source["clipID"];
+	        this.clipIDs = source["clipIDs"];
+	        this.watching = source["watching"];
+	        this.seconds = source["seconds"];
+	        this.resends = source["resends"];
+	        this.error = source["error"];
+	        this.lastUnknown = source["lastUnknown"];
+	        this.problem = source["problem"];
+	        this.estimateYuan = source["estimateYuan"];
+	    }
+	}
+	export class ClipSubmitted {
+	    cardID: string;
+	    requestID: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ClipSubmitted(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	        this.error = source["error"];
+	    }
 	}
 	export class Concept {
 	    id: string;
@@ -824,6 +2027,8 @@ export namespace core {
 	    clearKey: boolean;
 	    protocol?: string;
 	    testRequestID?: string;
+	    resolution?: string;
+	    perSecond?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ConnectionInput(source);
@@ -843,6 +2048,8 @@ export namespace core {
 	        this.clearKey = source["clearKey"];
 	        this.protocol = source["protocol"];
 	        this.testRequestID = source["testRequestID"];
+	        this.resolution = source["resolution"];
+	        this.perSecond = source["perSecond"];
 	    }
 	}
 	export class DayCount {
@@ -857,6 +2064,32 @@ export namespace core {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.day = source["day"];
 	        this.counts = source["counts"];
+	    }
+	}
+	export class DeveloperModeState {
+	    on: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DeveloperModeState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.on = source["on"];
+	    }
+	}
+	export class DraftResult {
+	    text: string;
+	    trimmed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DraftResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.trimmed = source["trimmed"];
 	    }
 	}
 	export class FeedbackImage {
@@ -967,6 +2200,75 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class FilmPlan {
+	    ffmpeg: boolean;
+	    shots: number;
+	    withClip: number;
+	    missing: number[];
+	    seconds: number;
+	    musicMissing: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ffmpeg = source["ffmpeg"];
+	        this.shots = source["shots"];
+	        this.withClip = source["withClip"];
+	        this.missing = source["missing"];
+	        this.seconds = source["seconds"];
+	        this.musicMissing = source["musicMissing"];
+	    }
+	}
+	export class FilmState {
+	    id: string;
+	    state: string;
+	    progress: number;
+	    stage?: string;
+	    position: number;
+	    error?: string;
+	    seconds?: number;
+	    bytes?: number;
+	    width?: number;
+	    height?: number;
+	    shots: number;
+	    captions: number;
+	    title?: string;
+	    fade: boolean;
+	    subtitles: boolean;
+	    music?: string;
+	    cardID: string;
+	    createdAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FilmState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.state = source["state"];
+	        this.progress = source["progress"];
+	        this.stage = source["stage"];
+	        this.position = source["position"];
+	        this.error = source["error"];
+	        this.seconds = source["seconds"];
+	        this.bytes = source["bytes"];
+	        this.width = source["width"];
+	        this.height = source["height"];
+	        this.shots = source["shots"];
+	        this.captions = source["captions"];
+	        this.title = source["title"];
+	        this.fade = source["fade"];
+	        this.subtitles = source["subtitles"];
+	        this.music = source["music"];
+	        this.cardID = source["cardID"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	
 	export class GatewayCall {
 	    taskID: string;
 	    at: string;
@@ -1278,6 +2580,20 @@ export namespace core {
 	        this.downloadMS = source["downloadMS"];
 	    }
 	}
+	export class ImageTiming {
+	    medianMS?: number;
+	    samples?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImageTiming(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.medianMS = source["medianMS"];
+	        this.samples = source["samples"];
+	    }
+	}
 	export class LLMCall {
 	    id: string;
 	    at: string;
@@ -1500,6 +2816,12 @@ export namespace core {
 	    trialPending: number;
 	    trialRemaining: number;
 	    upstreamRemaining?: string;
+	    hasVideoLine?: boolean;
+	    videoTrialLimit: number;
+	    videoTrialUsed: number;
+	    videoTrialPending: number;
+	    videoTrialRemaining: number;
+	    videoUpstreamRemaining?: string;
 	    activatedAt?: string;
 	    message?: string;
 	    expiresAt?: string;
@@ -1522,6 +2844,12 @@ export namespace core {
 	        this.trialPending = source["trialPending"];
 	        this.trialRemaining = source["trialRemaining"];
 	        this.upstreamRemaining = source["upstreamRemaining"];
+	        this.hasVideoLine = source["hasVideoLine"];
+	        this.videoTrialLimit = source["videoTrialLimit"];
+	        this.videoTrialUsed = source["videoTrialUsed"];
+	        this.videoTrialPending = source["videoTrialPending"];
+	        this.videoTrialRemaining = source["videoTrialRemaining"];
+	        this.videoUpstreamRemaining = source["videoUpstreamRemaining"];
 	        this.activatedAt = source["activatedAt"];
 	        this.message = source["message"];
 	        this.expiresAt = source["expiresAt"];
@@ -1584,6 +2912,90 @@ export namespace core {
 		    }
 		    return a;
 		}
+	}
+	export class MCPPendingRequest {
+	    requestID: string;
+	    rev: string;
+	    createdAt: string;
+	    resume: boolean;
+	    retry: boolean;
+	    mayChargeTwice: boolean;
+	    prompts: string[];
+	    countPerPrompt: number;
+	    images: number;
+	    serviceName: string;
+	    model: string;
+	    size: string;
+	    quality: string;
+	    referenceIDs: string[];
+	    projectName: string;
+	    secondsPerImage?: number;
+	    cost?: number;
+	    costUnit: string;
+	    usedToday: number;
+	    dailyLimit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPPendingRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.rev = source["rev"];
+	        this.createdAt = source["createdAt"];
+	        this.resume = source["resume"];
+	        this.retry = source["retry"];
+	        this.mayChargeTwice = source["mayChargeTwice"];
+	        this.prompts = source["prompts"];
+	        this.countPerPrompt = source["countPerPrompt"];
+	        this.images = source["images"];
+	        this.serviceName = source["serviceName"];
+	        this.model = source["model"];
+	        this.size = source["size"];
+	        this.quality = source["quality"];
+	        this.referenceIDs = source["referenceIDs"];
+	        this.projectName = source["projectName"];
+	        this.secondsPerImage = source["secondsPerImage"];
+	        this.cost = source["cost"];
+	        this.costUnit = source["costUnit"];
+	        this.usedToday = source["usedToday"];
+	        this.dailyLimit = source["dailyLimit"];
+	    }
+	}
+	export class MCPSettings {
+	    available: boolean;
+	    enabled: boolean;
+	    state: string;
+	    error?: string;
+	    port: number;
+	    hasToken: boolean;
+	    tokenRev: string;
+	    folders: string[];
+	    maxImagesPerRequest: number;
+	    dailyLimit: number;
+	    usedToday: number;
+	    confirm: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MCPSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.enabled = source["enabled"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.port = source["port"];
+	        this.hasToken = source["hasToken"];
+	        this.tokenRev = source["tokenRev"];
+	        this.folders = source["folders"];
+	        this.maxImagesPerRequest = source["maxImagesPerRequest"];
+	        this.dailyLimit = source["dailyLimit"];
+	        this.usedToday = source["usedToday"];
+	        this.confirm = source["confirm"];
+	    }
 	}
 	export class MonitorQuery {
 	    days: number;
@@ -1669,6 +3081,26 @@ export namespace core {
 		}
 	}
 	
+	export class MusicFile {
+	    id: string;
+	    name: string;
+	    file: string;
+	    bytes: number;
+	    createdAt?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.file = source["file"];
+	        this.bytes = source["bytes"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
 	export class NudgeInput {
 	    requestID: string;
 	    taskID: string;
@@ -1685,6 +3117,24 @@ export namespace core {
 	        this.taskID = source["taskID"];
 	        this.assetID = source["assetID"];
 	        this.direction = source["direction"];
+	    }
+	}
+	export class OnboardingState {
+	    mode: string;
+	    starts: number;
+	    show: boolean;
+	    pendingTips: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new OnboardingState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.starts = source["starts"];
+	        this.show = source["show"];
+	        this.pendingTips = source["pendingTips"];
 	    }
 	}
 	export class Output {
@@ -1730,6 +3180,8 @@ export namespace core {
 	    nudge?: string;
 	    language?: string;
 	    agentRunID?: string;
+	    origin?: string;
+	    scriptID?: string;
 	    planItemID?: string;
 	    refinedFrom?: string;
 	    refineInstruction?: string;
@@ -1794,6 +3246,8 @@ export namespace core {
 	        this.nudge = source["nudge"];
 	        this.language = source["language"];
 	        this.agentRunID = source["agentRunID"];
+	        this.origin = source["origin"];
+	        this.scriptID = source["scriptID"];
 	        this.planItemID = source["planItemID"];
 	        this.refinedFrom = source["refinedFrom"];
 	        this.refineInstruction = source["refineInstruction"];
@@ -1894,6 +3348,7 @@ export namespace core {
 		}
 	}
 	
+	
 	export class Project {
 	    id: string;
 	    name: string;
@@ -1910,28 +3365,26 @@ export namespace core {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
-	export class RecentBatch {
-	    id: string;
-	    createdAt: string;
+	export class RecentSession {
+	    items: Task[];
 	    total: number;
 	    completed: number;
 	    active: number;
 	    imageCount: number;
-	    tasks: Task[];
+	    downloadable: number;
 	
 	    static createFrom(source: any = {}) {
-	        return new RecentBatch(source);
+	        return new RecentSession(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.createdAt = source["createdAt"];
+	        this.items = this.convertValues(source["items"], Task);
 	        this.total = source["total"];
 	        this.completed = source["completed"];
 	        this.active = source["active"];
 	        this.imageCount = source["imageCount"];
-	        this.tasks = this.convertValues(source["tasks"], Task);
+	        this.downloadable = source["downloadable"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1973,6 +3426,107 @@ export namespace core {
 	
 	
 	
+	export class ShotImagePlan {
+	    line: CanvasImageLine;
+	    shots: number;
+	    images: number;
+	    cut: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImagePlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.line = this.convertValues(source["line"], CanvasImageLine);
+	        this.shots = source["shots"];
+	        this.images = source["images"];
+	        this.cut = source["cut"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ShotImageRequest {
+	    cardID: string;
+	    requestID: string;
+	    replaces?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImageRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	        this.replaces = source["replaces"];
+	    }
+	}
+	export class ShotImageState {
+	    requestID: string;
+	    state: string;
+	    startedAt?: string;
+	    assetIDs: string[];
+	    failed: number;
+	    error?: string;
+	    paused?: string;
+	    unknown?: number;
+	    undownloaded?: number;
+	    reason?: string;
+	    resend?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImageState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.requestID = source["requestID"];
+	        this.state = source["state"];
+	        this.startedAt = source["startedAt"];
+	        this.assetIDs = source["assetIDs"];
+	        this.failed = source["failed"];
+	        this.error = source["error"];
+	        this.paused = source["paused"];
+	        this.unknown = source["unknown"];
+	        this.undownloaded = source["undownloaded"];
+	        this.reason = source["reason"];
+	        this.resend = source["resend"];
+	    }
+	}
+	export class ShotImageSubmitted {
+	    cardID: string;
+	    requestID: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ShotImageSubmitted(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cardID = source["cardID"];
+	        this.requestID = source["requestID"];
+	        this.error = source["error"];
+	    }
+	}
+	
 	
 	export class SmartProgress {
 	    runID: string;
@@ -1994,34 +3548,8 @@ export namespace core {
 	        this.step = source["step"];
 	    }
 	}
-	export class SuiteEstimate {
-	    images: number;
-	    medianMS?: number;
-	    durationSamples?: number;
-	    llmTokens?: number;
-	    llmRuns?: number;
-	    costPerImage?: number;
-	    cost?: number;
-	    costUnit?: string;
-	    costSamples?: number;
 	
-	    static createFrom(source: any = {}) {
-	        return new SuiteEstimate(source);
-	    }
 	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.images = source["images"];
-	        this.medianMS = source["medianMS"];
-	        this.durationSamples = source["durationSamples"];
-	        this.llmTokens = source["llmTokens"];
-	        this.llmRuns = source["llmRuns"];
-	        this.costPerImage = source["costPerImage"];
-	        this.cost = source["cost"];
-	        this.costUnit = source["costUnit"];
-	        this.costSamples = source["costSamples"];
-	    }
-	}
 	export class SuiteFeedback {
 	    runID: string;
 	    verdict: string;

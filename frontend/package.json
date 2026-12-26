@@ -1,18 +1,20 @@
 {
   "name": "image-workbench-ui",
   "private": true,
-  "version": "0.8.3",
+  "version": "0.9.19",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "typecheck": "tsc -b",
+    "typecheck": "tsc -b && tsc -p tsconfig.unit.json",
+    "test:unit": "playwright test --config playwright.unit.config.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
     "@tanstack/react-query": "^5.90.2",
     "antd": "^5.27.4",
+    "lucide-react": "^1.87.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.9.3"

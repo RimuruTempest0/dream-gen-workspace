@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"imageworkbench/internal/core"
 	"imageworkbench/internal/i18n"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,19 @@ const productBrowserExe = "product-browser.exe"
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+// returnToApp is a script that goes back to the program's pages from any other.
+// Files and links dropped on the window are read or refused by the pages
+// themselves (frontend/src/canvas/fileDrop.ts); this is the second line. port is
+// the one the pages are served on: none, except under "wails dev". The error
+// page is left alone, or a failing app page would be loaded again and again.
+func returnToApp(port string) string {
+	home := "http://wails.localhost/"
+	if port != "" {
+		home = "http://wails.localhost:" + port + "/"
+	}
+	return fmt.Sprintf(`if (location.protocol !== "about:" && location.protocol !== "chrome-error:" && !(location.protocol === "http:" && location.hostname === "wails.localhost" && location.port === %q)) location.replace(%q)`, port, home)
+}
 
 // bootLang is the interface language of messages shown before the data
 // directory is open (the Windows UI language, as on a first start); it follows
@@ -106,11 +120,12 @@ func launch(root, data string) {
 	}
 	bootLang = s.Language()
 	app := &App{service: s, configRoot: root}
+	app.mcp = core.NewMCPServer(func() *core.Service { return app.service })
 	s.SetAgentExecutable(filepath.Join(root, "agent", "claude-code", "claude.exe"))
 	s.SetProductBrowser(filepath.Join(root, productBrowserExe), runtimePath)
 	// A customer package carries customer.dat beside the program; none = developer mode.
 	s.LoadLicense(root)
-	e = wails.Run(&options.App{Title: i18n.AppName(s.Language()), Width: 1440, Height: 920, MinWidth: 800, MinHeight: 600, BackgroundColour: windowBackground(s.Appearance()), AssetServer: &assetserver.Options{Assets: assets},
+	e = wails.Run(&options.App{Title: i18n.AppName(s.Language()), Width: 1440, Height: 920, MinWidth: 800, MinHeight: 600, BackgroundColour: windowBackground(s.Appearance()), AssetServer: &assetserver.Options{Assets: assets, Handler: mediaHandler(app)},
 		OnStartup: func(ctx context.Context) {
 			if needDirectory {
 				path, err := runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: bootMsg("app.boot.chooseData")})
@@ -134,17 +149,14 @@ func launch(root, data string) {
 			}
 			app.startup(ctx)
 			app.watchAppearance(ctx)
-			runtime.OnFileDrop(ctx, func(x, y int, paths []string) {
-				items, err := app.importPaths(paths)
-				if err != nil {
-					runtime.EventsEmit(ctx, "files:error", err.Error())
-				}
-				if len(items) > 0 {
-					runtime.EventsEmit(ctx, "files:imported", items)
-				}
-			})
 		},
-		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{EnableFileDrop: true, DisableWebViewDrop: true}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
+		// Runs after every page load: a window that was taken elsewhere (a link
+		// the page's guard did not stop) comes back to the app.
+		OnDomReady: func(ctx context.Context) {
+			port, _ := ctx.Value("assetserverport").(string)
+			runtime.WindowExecJS(ctx, returnToApp(port))
+		},
+		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
 	if e != nil {
 		fatal(bootMsg("app.boot.failed", "error", e))
 	}
@@ -188,4 +200,18 @@ func saveDataPath(root, path string) error {
 		return e
 	}
 	return os.Rename(name, filepath.Join(root, "data-location.txt"))
+}
+
+// mediaHandler serves saved images by address (/media/<assetID>?size=...) for
+// everything the built pages do not answer. It reads app.service on every
+// request, so it follows the service replaced at the first start and the data
+// folder moved in the program.
+func mediaHandler(app *App) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, core.MediaPrefix) {
+			app.service.ServeMedia(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
 }

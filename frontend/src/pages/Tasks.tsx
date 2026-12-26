@@ -26,6 +26,8 @@ import {
   time,
 } from "../ui";
 import { t as tr } from "../i18n";
+import { isExternal } from "../externalToolsHelpers";
+import { ExternalTag } from "../ExternalTools";
 
 export function Tasks() {
   const [status, setStatus] = useState("");
@@ -111,7 +113,12 @@ export function Tasks() {
                 dataIndex: "prompt",
                 ellipsis: { showTitle: false },
                 width: 290,
-                render: (_, t) => <span title={t.prompt}>{taskTitle(t)}</span>,
+                render: (_, t) => (
+                  <span title={t.prompt}>
+                    {isExternal(t) && <ExternalTag />}
+                    {taskTitle(t)}
+                  </span>
+                ),
               },
               { title: tr("tasks.col.model"), dataIndex: "model", width: 130 },
               {
@@ -210,6 +217,7 @@ export function Tasks() {
         {detail && (
           <>
             <Status state={detail.status} task={detail} />
+            {isExternal(detail) && <ExternalTag />}
             <TaskTiming task={detail} />
             <dl className="details">
               <dt>{tr("tasks.detail.connection")}</dt>

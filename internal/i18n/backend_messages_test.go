@@ -15,7 +15,9 @@ import (
 
 // TestBackendCatalogComplete checks the backend message catalogs with the same
 // rules as the frontend text tables (five languages, same keys and
-// placeholders, no leftover Chinese, glossary terms).
+// placeholders, no leftover Chinese, glossary terms, avoided terms).
+// Note: when renaming agent.stage.waitingLLM or agent.stage.reconnecting,
+// keep old wording in internal/core/llm_monitor.go (legacyWaitingStages).
 func TestBackendCatalogComplete(t *testing.T) {
 	paths, e := filepath.Glob("messages/*.json")
 	if e != nil || len(paths) == 0 {
@@ -30,6 +32,9 @@ func TestBackendCatalogComplete(t *testing.T) {
 		files[filepath.Base(p)] = b
 	}
 	for _, p := range checkTables(files, Glossary()) {
+		t.Error(p)
+	}
+	for _, p := range checkAvoidedTerms(files, AvoidTerms()) {
 		t.Error(p)
 	}
 }

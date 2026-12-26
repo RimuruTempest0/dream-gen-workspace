@@ -6,6 +6,10 @@ export function Activate(arg1) {
   return window['go']['main']['App']['Activate'](arg1);
 }
 
+export function AddMCPFolder(arg1) {
+  return window['go']['main']['App']['AddMCPFolder'](arg1);
+}
+
 export function AddShopRuleFiles(arg1) {
   return window['go']['main']['App']['AddShopRuleFiles'](arg1);
 }
@@ -18,8 +22,32 @@ export function AgentRuntime() {
   return window['go']['main']['App']['AgentRuntime']();
 }
 
+export function AnswerMCPRequest(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AnswerMCPRequest'](arg1, arg2, arg3);
+}
+
 export function Appearance() {
   return window['go']['main']['App']['Appearance']();
+}
+
+export function AssistSettings() {
+  return window['go']['main']['App']['AssistSettings']();
+}
+
+export function AssistSpeak(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AssistSpeak'](arg1, arg2, arg3);
+}
+
+export function AssistStep(arg1) {
+  return window['go']['main']['App']['AssistStep'](arg1);
+}
+
+export function AssistToolNames() {
+  return window['go']['main']['App']['AssistToolNames']();
+}
+
+export function AssistTranscribe(arg1, arg2) {
+  return window['go']['main']['App']['AssistTranscribe'](arg1, arg2);
 }
 
 export function Backup() {
@@ -30,8 +58,24 @@ export function CancelAgentAnalysis(arg1) {
   return window['go']['main']['App']['CancelAgentAnalysis'](arg1);
 }
 
+export function CancelAssist(arg1) {
+  return window['go']['main']['App']['CancelAssist'](arg1);
+}
+
+export function CancelCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['CancelCanvasImage'](arg1, arg2);
+}
+
 export function CancelConnectionTest(arg1) {
   return window['go']['main']['App']['CancelConnectionTest'](arg1);
+}
+
+export function CancelDraftNarration(arg1) {
+  return window['go']['main']['App']['CancelDraftNarration'](arg1);
+}
+
+export function CancelFilm(arg1) {
+  return window['go']['main']['App']['CancelFilm'](arg1);
 }
 
 export function CancelTask(arg1) {
@@ -40,6 +84,42 @@ export function CancelTask(arg1) {
 
 export function CancelUpdateWait() {
   return window['go']['main']['App']['CancelUpdateWait']();
+}
+
+export function CanvasAudioStates(arg1) {
+  return window['go']['main']['App']['CanvasAudioStates'](arg1);
+}
+
+export function CanvasClipStates(arg1) {
+  return window['go']['main']['App']['CanvasClipStates'](arg1);
+}
+
+export function CanvasCloseHeld() {
+  return window['go']['main']['App']['CanvasCloseHeld']();
+}
+
+export function CanvasFilmStates(arg1) {
+  return window['go']['main']['App']['CanvasFilmStates'](arg1);
+}
+
+export function CanvasFlushed() {
+  return window['go']['main']['App']['CanvasFlushed']();
+}
+
+export function CanvasImageStates(arg1) {
+  return window['go']['main']['App']['CanvasImageStates'](arg1);
+}
+
+export function CanvasImageTiming(arg1) {
+  return window['go']['main']['App']['CanvasImageTiming'](arg1);
+}
+
+export function CanvasModelsReady() {
+  return window['go']['main']['App']['CanvasModelsReady']();
+}
+
+export function CanvasProgress() {
+  return window['go']['main']['App']['CanvasProgress']();
 }
 
 export function ChangeDataDirectory(arg1) {
@@ -56,6 +136,10 @@ export function CheckGateways() {
 
 export function CheckStaleGateways() {
   return window['go']['main']['App']['CheckStaleGateways']();
+}
+
+export function ChooseClipPath(arg1) {
+  return window['go']['main']['App']['ChooseClipPath'](arg1);
 }
 
 export function ChooseCustomerFile() {
@@ -78,12 +162,24 @@ export function ChooseFeedbackPath() {
   return window['go']['main']['App']['ChooseFeedbackPath']();
 }
 
+export function ChooseMCPFolder() {
+  return window['go']['main']['App']['ChooseMCPFolder']();
+}
+
+export function ChooseMusicFile() {
+  return window['go']['main']['App']['ChooseMusicFile']();
+}
+
 export function ChooseSkillSource(arg1) {
   return window['go']['main']['App']['ChooseSkillSource'](arg1);
 }
 
 export function ClearProductBrowserData() {
   return window['go']['main']['App']['ClearProductBrowserData']();
+}
+
+export function ClipPromptDetail(arg1) {
+  return window['go']['main']['App']['ClipPromptDetail'](arg1);
 }
 
 export function ComposeConcept(arg1) {
@@ -98,12 +194,20 @@ export function ContinueSmartGeneration(arg1, arg2) {
   return window['go']['main']['App']['ContinueSmartGeneration'](arg1, arg2);
 }
 
+export function CreateCanvas(arg1) {
+  return window['go']['main']['App']['CreateCanvas'](arg1);
+}
+
 export function CurrentSmartProgress() {
   return window['go']['main']['App']['CurrentSmartProgress']();
 }
 
 export function Dashboard() {
   return window['go']['main']['App']['Dashboard']();
+}
+
+export function DeleteCanvas(arg1) {
+  return window['go']['main']['App']['DeleteCanvas'](arg1);
 }
 
 export function DeleteConnection(arg1) {
@@ -126,6 +230,18 @@ export function DeleteTemplate(arg1) {
   return window['go']['main']['App']['DeleteTemplate'](arg1);
 }
 
+export function DeveloperMode() {
+  return window['go']['main']['App']['DeveloperMode']();
+}
+
+export function DismissSplit(arg1) {
+  return window['go']['main']['App']['DismissSplit'](arg1);
+}
+
+export function DraftNarration(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['DraftNarration'](arg1, arg2, arg3, arg4);
+}
+
 export function EstimateSuite(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['EstimateSuite'](arg1, arg2, arg3, arg4);
 }
@@ -142,8 +258,16 @@ export function ExportAssetsToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportAssetsToPath'](arg1, arg2);
 }
 
+export function ExportAudioToPath(arg1, arg2) {
+  return window['go']['main']['App']['ExportAudioToPath'](arg1, arg2);
+}
+
 export function ExportBatchToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportBatchToPath'](arg1, arg2);
+}
+
+export function ExportClipToPath(arg1, arg2) {
+  return window['go']['main']['App']['ExportClipToPath'](arg1, arg2);
 }
 
 export function ExportDiagnosticsToPath(arg1) {
@@ -154,12 +278,20 @@ export function ExportFeedbackPackageToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportFeedbackPackageToPath'](arg1, arg2);
 }
 
+export function ExportFilmToPath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ExportFilmToPath'](arg1, arg2, arg3);
+}
+
 export function ExportGatewayCallsToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportGatewayCallsToPath'](arg1, arg2);
 }
 
 export function ExportLLMCallsToPath(arg1, arg2) {
   return window['go']['main']['App']['ExportLLMCallsToPath'](arg1, arg2);
+}
+
+export function ExportRecentToPath(arg1) {
+  return window['go']['main']['App']['ExportRecentToPath'](arg1);
 }
 
 export function ForceQuit() {
@@ -174,6 +306,30 @@ export function GatewayMonitor(arg1) {
   return window['go']['main']['App']['GatewayMonitor'](arg1);
 }
 
+export function GenerateCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['GenerateCanvasImage'](arg1, arg2);
+}
+
+export function GenerateCardAudio(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['GenerateCardAudio'](arg1, arg2, arg3, arg4);
+}
+
+export function GenerateCardClip(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['GenerateCardClip'](arg1, arg2, arg3, arg4);
+}
+
+export function GenerateCardImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GenerateCardImage'](arg1, arg2, arg3);
+}
+
+export function GenerateClips(arg1, arg2, arg3) {
+  return window['go']['main']['App']['GenerateClips'](arg1, arg2, arg3);
+}
+
+export function GenerateShotImages(arg1, arg2) {
+  return window['go']['main']['App']['GenerateShotImages'](arg1, arg2);
+}
+
 export function GetAgentDraft() {
   return window['go']['main']['App']['GetAgentDraft']();
 }
@@ -184,6 +340,10 @@ export function GetAgentRun(arg1) {
 
 export function GetAgentTasks(arg1) {
   return window['go']['main']['App']['GetAgentTasks'](arg1);
+}
+
+export function GetCanvas(arg1) {
+  return window['go']['main']['App']['GetCanvas'](arg1);
 }
 
 export function GetDraft() {
@@ -214,12 +374,20 @@ export function GetTask(arg1) {
   return window['go']['main']['App']['GetTask'](arg1);
 }
 
+export function HasFFmpeg() {
+  return window['go']['main']['App']['HasFFmpeg']();
+}
+
 export function ImageConcurrency() {
   return window['go']['main']['App']['ImageConcurrency']();
 }
 
 export function ImportAgentFiles() {
   return window['go']['main']['App']['ImportAgentFiles']();
+}
+
+export function ImportCanvasImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ImportCanvasImage'](arg1, arg2, arg3);
 }
 
 export function ImportCustomerFile(arg1) {
@@ -232,6 +400,10 @@ export function ImportFiles() {
 
 export function ImportImage(arg1, arg2) {
   return window['go']['main']['App']['ImportImage'](arg1, arg2);
+}
+
+export function ImportMusic(arg1) {
+  return window['go']['main']['App']['ImportMusic'](arg1);
 }
 
 export function ImportSkill(arg1, arg2) {
@@ -262,6 +434,10 @@ export function ListAssets(arg1, arg2, arg3) {
   return window['go']['main']['App']['ListAssets'](arg1, arg2, arg3);
 }
 
+export function ListCanvases() {
+  return window['go']['main']['App']['ListCanvases']();
+}
+
 export function ListConcepts() {
   return window['go']['main']['App']['ListConcepts']();
 }
@@ -286,8 +462,8 @@ export function ListProjects() {
   return window['go']['main']['App']['ListProjects']();
 }
 
-export function ListRecentBatches(arg1) {
-  return window['go']['main']['App']['ListRecentBatches'](arg1);
+export function ListRecentSession(arg1, arg2) {
+  return window['go']['main']['App']['ListRecentSession'](arg1, arg2);
 }
 
 export function ListShopRules() {
@@ -298,6 +474,10 @@ export function ListSkills() {
   return window['go']['main']['App']['ListSkills']();
 }
 
+export function ListSplits(arg1) {
+  return window['go']['main']['App']['ListSplits'](arg1);
+}
+
 export function ListTasks(arg1, arg2, arg3) {
   return window['go']['main']['App']['ListTasks'](arg1, arg2, arg3);
 }
@@ -306,12 +486,60 @@ export function ListTemplates() {
   return window['go']['main']['App']['ListTemplates']();
 }
 
+export function MCPPending() {
+  return window['go']['main']['App']['MCPPending']();
+}
+
+export function MCPSettings() {
+  return window['go']['main']['App']['MCPSettings']();
+}
+
+export function MCPToken() {
+  return window['go']['main']['App']['MCPToken']();
+}
+
+export function MarkOnboardingTip(arg1) {
+  return window['go']['main']['App']['MarkOnboardingTip'](arg1);
+}
+
 export function NudgeMoodImage(arg1) {
   return window['go']['main']['App']['NudgeMoodImage'](arg1);
 }
 
+export function OnboardingState() {
+  return window['go']['main']['App']['OnboardingState']();
+}
+
 export function OpenDataDirectory() {
   return window['go']['main']['App']['OpenDataDirectory']();
+}
+
+export function PlanCanvasImage(arg1, arg2) {
+  return window['go']['main']['App']['PlanCanvasImage'](arg1, arg2);
+}
+
+export function PlanCardAudio(arg1, arg2) {
+  return window['go']['main']['App']['PlanCardAudio'](arg1, arg2);
+}
+
+export function PlanCardClip(arg1, arg2) {
+  return window['go']['main']['App']['PlanCardClip'](arg1, arg2);
+}
+
+export function PlanCardImage(arg1, arg2) {
+  return window['go']['main']['App']['PlanCardImage'](arg1, arg2);
+}
+
+export function PlanClips(arg1, arg2) {
+  return window['go']['main']['App']['PlanClips'](arg1, arg2);
+}
+
+export function PlanFilm(arg1, arg2) {
+  return window['go']['main']['App']['PlanFilm'](arg1, arg2);
+}
+
+export function PlanShotImages(arg1, arg2) {
+  return window['go']['main']['App']['PlanShotImages'](arg1, arg2);
 }
 
 export function PreviewFeedbackPackage(arg1) {
@@ -326,12 +554,48 @@ export function ReadAsset(arg1, arg2) {
   return window['go']['main']['App']['ReadAsset'](arg1, arg2);
 }
 
+export function RecordOnboardingDone() {
+  return window['go']['main']['App']['RecordOnboardingDone']();
+}
+
+export function RecordOnboardingStart() {
+  return window['go']['main']['App']['RecordOnboardingStart']();
+}
+
+export function RecoverCardImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RecoverCardImage'](arg1, arg2, arg3);
+}
+
 export function RefineAgentImage(arg1) {
   return window['go']['main']['App']['RefineAgentImage'](arg1);
 }
 
+export function RegenerateMCPToken() {
+  return window['go']['main']['App']['RegenerateMCPToken']();
+}
+
+export function ReleaseCardImage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ReleaseCardImage'](arg1, arg2, arg3);
+}
+
+export function RemoveMCPFolder(arg1) {
+  return window['go']['main']['App']['RemoveMCPFolder'](arg1);
+}
+
 export function RemoveShopRuleFile(arg1, arg2) {
   return window['go']['main']['App']['RemoveShopRuleFile'](arg1, arg2);
+}
+
+export function RenameCanvas(arg1, arg2) {
+  return window['go']['main']['App']['RenameCanvas'](arg1, arg2);
+}
+
+export function ResolveCanvasImageLine(arg1) {
+  return window['go']['main']['App']['ResolveCanvasImageLine'](arg1);
+}
+
+export function ResolveCanvasVideoLine(arg1) {
+  return window['go']['main']['App']['ResolveCanvasVideoLine'](arg1);
 }
 
 export function Restore() {
@@ -346,12 +610,28 @@ export function Retry(arg1) {
   return window['go']['main']['App']['Retry'](arg1);
 }
 
+export function RetryClipDownload(arg1) {
+  return window['go']['main']['App']['RetryClipDownload'](arg1);
+}
+
 export function RetryDownload(arg1) {
   return window['go']['main']['App']['RetryDownload'](arg1);
 }
 
 export function RetryFailedAgentImages(arg1) {
   return window['go']['main']['App']['RetryFailedAgentImages'](arg1);
+}
+
+export function RevealFilm(arg1) {
+  return window['go']['main']['App']['RevealFilm'](arg1);
+}
+
+export function SaveCanvas(arg1) {
+  return window['go']['main']['App']['SaveCanvas'](arg1);
+}
+
+export function SaveClipFrame(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SaveClipFrame'](arg1, arg2, arg3, arg4);
 }
 
 export function SaveConnection(arg1) {
@@ -382,12 +662,28 @@ export function SaveTemplate(arg1) {
   return window['go']['main']['App']['SaveTemplate'](arg1);
 }
 
+export function ScriptFingerprint(arg1) {
+  return window['go']['main']['App']['ScriptFingerprint'](arg1);
+}
+
 export function SetAgentDraft(arg1) {
   return window['go']['main']['App']['SetAgentDraft'](arg1);
 }
 
 export function SetAppearance(arg1) {
   return window['go']['main']['App']['SetAppearance'](arg1);
+}
+
+export function SetAssistSettings(arg1) {
+  return window['go']['main']['App']['SetAssistSettings'](arg1);
+}
+
+export function SetCanvasPending(arg1, arg2) {
+  return window['go']['main']['App']['SetCanvasPending'](arg1, arg2);
+}
+
+export function SetDeveloperMode(arg1) {
+  return window['go']['main']['App']['SetDeveloperMode'](arg1);
 }
 
 export function SetDraft(arg1) {
@@ -408,6 +704,26 @@ export function SetImageConcurrency(arg1) {
 
 export function SetInterfaceLanguage(arg1) {
   return window['go']['main']['App']['SetInterfaceLanguage'](arg1);
+}
+
+export function SetMCPConfirm(arg1) {
+  return window['go']['main']['App']['SetMCPConfirm'](arg1);
+}
+
+export function SetMCPEnabled(arg1) {
+  return window['go']['main']['App']['SetMCPEnabled'](arg1);
+}
+
+export function SetMCPLimits(arg1, arg2) {
+  return window['go']['main']['App']['SetMCPLimits'](arg1, arg2);
+}
+
+export function SetMCPPort(arg1) {
+  return window['go']['main']['App']['SetMCPPort'](arg1);
+}
+
+export function SetOnboardingEnabled(arg1) {
+  return window['go']['main']['App']['SetOnboardingEnabled'](arg1);
 }
 
 export function SetShopRuleEnabled(arg1, arg2) {
@@ -442,8 +758,16 @@ export function StartAgentAnalysis(arg1) {
   return window['go']['main']['App']['StartAgentAnalysis'](arg1);
 }
 
+export function StartFilm(arg1, arg2) {
+  return window['go']['main']['App']['StartFilm'](arg1, arg2);
+}
+
 export function StartSmartGeneration(arg1, arg2) {
   return window['go']['main']['App']['StartSmartGeneration'](arg1, arg2);
+}
+
+export function StartSplit(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['StartSplit'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function StopBatch(arg1) {

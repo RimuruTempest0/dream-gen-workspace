@@ -1,0 +1,1373 @@
+// The assistant's conversation loop (0.9.18) with a scripted language model and
+// canvas: the order of events and states, the tools one after another, steering,
+// pause and stop, the limits, questions and approvals, speech in and out. Every
+// history the loop sends is checked against the rules the Go side applies.
+import { expect, test } from "@playwright/test";
+import {
+  ASSIST_LIMITS,
+  type AssistCall,
+  type AssistItem,
+  type AssistOutcome,
+  type AssistReply,
+  type AssistRunContext,
+  type AssistSettings,
+  type AssistSound,
+  type AssistStepInput,
+  type AssistTurn,
+  type AssistVoice,
+} from "../src/assist/contract";
+import {
+  createAssistSession,
+  type AssistSessionOptions,
+} from "../src/assist/session";
+import { historyProblem } from "../src/assist/turns";
+
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((a, b) => ((resolve = a), (reject = b)));
+  return { promise, resolve, reject };
+}
+
+const base = { inputTokens: 1, outputTokens: 1 };
+const says = (text: string, stopReason = "end_turn"): AssistReply => ({
+  ...base,
+  blocks: [{ type: "text", text }],
+  text,
+  calls: [],
+  stopReason,
+});
+const uses = (
+  text: string,
+  ...calls: [name: string, input?: Record<string, unknown>][]
+): AssistReply => {
+  const made = calls.map(([name, input], i) => ({
+    id: `call_${++callCount}_${i}`,
+    name,
+    input: input ?? {},
+  }));
+  return {
+    ...base,
+    blocks: [
+      ...(text ? [{ type: "text", text }] : []),
+      ...made.map((c) => ({ type: "tool_use", ...c })),
+    ],
+    text,
+    calls: made,
+    stopReason: "tool_use",
+  };
+};
+let callCount = 0;
+const silentEnd: AssistReply = {
+  ...base,
+  blocks: [],
+  text: "",
+  calls: [],
+  stopReason: "end_turn",
+};
+
+type Step = {
+  input: AssistStepInput;
+  delta(text: string): void;
+  reply(reply: AssistReply): Promise<void>;
+  fail(message: string): Promise<void>;
+};
+
+function harness(
+  over: Partial<AssistSessionOptions> & {
+    settings?: () => AssistSettings;
+    run?: (
+      call: AssistCall,
+      context: AssistRunContext,
+    ) => Promise<AssistOutcome>;
+  } = {},
+) {
+  const steps: Step[] = [];
+  const cancelled: string[] = [];
+  const problems: string[] = [];
+  const spoken: { id: string; text: string }[] = [];
+  const played: string[] = [];
+  const phases: string[] = [];
+  const ran: AssistCall[] = [];
+  const transcripts: {
+    id: string;
+    wav: string;
+    resolve(text: string): void;
+    reject(error: unknown): void;
+  }[] = [];
+  const sleeps: { ms: number; done(): void }[] = [];
+  const settings: AssistSettings = {
+    available: true,
+    blocked: "",
+    lines: [],
+    lineID: "l1",
+    speech: "unknown",
+    voice: "tide",
+    speak: false,
+    consent: true,
+  };
+  let signature = "s0";
+  let looks = 0;
+  let takeover: (() => void) | undefined;
+  let handlers: Parameters<AssistVoice["listen"]>[0] | undefined;
+  let ids = 0;
+  const voice = {
+    listening: false,
+    unlocked: 0,
+    silenced: 0,
+    disposed: false,
+    listenError: "",
+    async listen(next: Parameters<AssistVoice["listen"]>[0]) {
+      if (voice.listenError) throw new Error(voice.listenError);
+      handlers = next;
+      voice.listening = true;
+    },
+    mute() {
+      voice.listening = false;
+    },
+    async play(sound: AssistSound) {
+      played.push(sound.wav);
+    },
+    silence() {
+      voice.silenced++;
+    },
+    unlock() {
+      voice.unlocked++;
+    },
+    dispose() {
+      voice.disposed = true;
+    },
+  };
+  const session = createAssistSession({
+    canvasID: "c1",
+    backend: {
+      step(input, onDelta) {
+        const wrong = historyProblem(input.turns);
+        if (wrong) problems.push(wrong);
+        const answer = deferred<AssistReply>();
+        steps.push({
+          input,
+          delta: onDelta,
+          reply: (r) => (answer.resolve(r), settle()),
+          fail: (m) => (answer.reject(new Error(m)), settle()),
+        });
+        return answer.promise;
+      },
+      cancel: (id) => void cancelled.push(id),
+      async speak(id, text) {
+        spoken.push({ id, text });
+        return { wav: text, seconds: 1 };
+      },
+      transcribe(id, wav) {
+        const answer = deferred<string>();
+        transcripts.push({
+          id,
+          wav,
+          resolve: answer.resolve,
+          reject: answer.reject,
+        });
+        return answer.promise;
+      },
+    },
+    world: {
+      observe: () => `{"look":${++looks}}`,
+      signature: () => signature,
+      run: async (call, context) => {
+        ran.push(call);
+        return over.run
+          ? over.run(call, context)
+          : {
+              ok: true,
+              content: `{"ok":true,"n":${ran.length}}`,
+              label: `did ${call.name}`,
+              cards: ["k1"],
+            };
+      },
+      setPhase: (phase) => void phases.push(phase),
+      onTakeover(listener) {
+        takeover = listener;
+        return () => (takeover = undefined);
+      },
+    },
+    voice,
+    t: (key, params) =>
+      params ? `${key} ${JSON.stringify(params)}` : String(key),
+    settings: over.settings ?? (() => settings),
+    newID: () => `id${++ids}`,
+    sleep: (ms, signal) =>
+      new Promise<void>((done) => {
+        sleeps.push({ ms, done });
+        signal.addEventListener("abort", () => done(), { once: true });
+      }),
+    graceMs: over.graceMs ?? 5000,
+    ...(over.voice !== undefined ? { voice: over.voice } : {}),
+  });
+  const items = () => session.getState().items;
+  const of = <K extends AssistItem["kind"]>(kind: K) =>
+    items().filter((i) => i.kind === kind) as Extract<
+      AssistItem,
+      { kind: K }
+    >[];
+  return {
+    session,
+    steps,
+    cancelled,
+    problems,
+    spoken,
+    played,
+    phases,
+    ran,
+    transcripts,
+    sleeps,
+    settings,
+    voice,
+    items,
+    of,
+    notes: () => of("note").map((n) => n.text),
+    state: () => session.getState(),
+    setSignature: (s: string) => (signature = s),
+    takeover: () => takeover?.(),
+    heard: () => handlers!,
+    async send(text: string) {
+      session.send(text);
+      await settle();
+    },
+    /** The last step asked for. */
+    step: () => steps[steps.length - 1],
+  };
+}
+
+const results = (turns: AssistTurn[]) =>
+  turns.flatMap((t) => (t.role === "tool" ? t.results : []));
+const roles = (turns: AssistTurn[]) => turns.map((t) => t.role).join(" ");
+
+test("a message, the reply as it streams, its tool, the next step, the end", async () => {
+  const h = harness();
+  let changes = 0;
+  const off = h.session.subscribe(() => changes++);
+  const before = h.state();
+  expect(h.state()).toBe(before);
+  await h.send("  add a text card ");
+  expect(h.steps).toHaveLength(1);
+  expect(h.step().input).toEqual({
+    requestID: "id1",
+    canvasID: "c1",
+    turns: [{ role: "user", text: "add a text card" }],
+    observation: '{"look":1}',
+  });
+  expect(h.state()).toMatchObject({
+    phase: "thinking",
+    busy: true,
+    steps: 1,
+  });
+  h.step().delta("I will ");
+  h.step().delta("add");
+  expect(h.of("assistant")).toMatchObject([
+    { text: "I will add", streaming: true },
+  ]);
+  const first = uses("I will add one.", ["add_card", { kind: "script" }]);
+  await h.step().reply(first);
+  // The reply's text counts, not the pieces.
+  expect(h.of("assistant")).toMatchObject([
+    { text: "I will add one.", streaming: false },
+  ]);
+  expect(h.ran).toEqual(first.calls);
+  expect(h.of("action")).toMatchObject([
+    { tool: "add_card", label: "did add_card", state: "done", cards: ["k1"] },
+  ]);
+  expect(h.steps).toHaveLength(2);
+  expect(h.step().input.observation).toBe('{"look":2}');
+  expect(roles(h.step().input.turns)).toBe("user assistant tool");
+  expect(h.step().input.turns[1]).toEqual({
+    role: "assistant",
+    blocks: first.blocks,
+  });
+  expect(results(h.step().input.turns)).toEqual([
+    { id: first.calls[0].id, content: '{"ok":true,"n":1}' },
+  ]);
+  await h.step().reply(says("Done."));
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false, steps: 2 });
+  expect(h.phases).toEqual(["thinking", "acting", "thinking", "ready"]);
+  expect(h.items().map((i) => i.kind)).toEqual([
+    "user",
+    "assistant",
+    "action",
+    "assistant",
+  ]);
+  expect(h.problems).toEqual([]);
+  expect(changes).toBeGreaterThan(4);
+  off();
+});
+
+test("tools run one after another, with their pictures, refusals and errors", async () => {
+  const waits: ReturnType<typeof deferred<AssistOutcome>>[] = [];
+  const h = harness({
+    run: () => {
+      const d = deferred<AssistOutcome>();
+      waits.push(d);
+      return d.promise;
+    },
+  });
+  await h.send("look and press");
+  await h
+    .step()
+    .reply(uses("", ["look_at_image"], ["press"], ["connect"], ["arrange"]));
+  expect(h.ran).toHaveLength(1);
+  expect(h.of("action")).toMatchObject([
+    { state: "running", label: "assistSession.tool.look_at_image" },
+  ]);
+  expect(h.state().phase).toBe("acting");
+  waits[0].resolve({ ok: true, content: "seen", label: "a", image: "as1" });
+  await settle();
+  expect(h.ran).toHaveLength(2);
+  waits[1].resolve({ ok: false, content: "refused", label: "", refused: true });
+  await settle();
+  waits[2].resolve({ ok: false, content: "no such card", label: "c" });
+  await settle();
+  waits[3].reject(new Error("broke"));
+  await settle();
+  expect(h.of("action").map((a) => a.state)).toEqual([
+    "done",
+    "refused",
+    "failed",
+    "failed",
+  ]);
+  // An outcome without words keeps the tool's own name.
+  expect(h.of("action")[1].label).toBe("assistSession.tool.press");
+  const sent = results(h.step().input.turns);
+  expect(sent.map((r) => r.content)).toEqual([
+    "seen",
+    "refused",
+    "no such card",
+    '{"ok":false,"error":"broke"}',
+  ]);
+  expect(sent[0].image).toBe("as1");
+  expect(sent[1]).not.toHaveProperty("image");
+  expect(h.problems).toEqual([]);
+});
+
+test("a result longer than the limit is cut", async () => {
+  const h = harness({
+    run: async () => ({ ok: true, content: "x".repeat(9000), label: "" }),
+  });
+  await h.send("go");
+  await h.step().reply(uses("", ["arrange"]));
+  expect([...results(h.step().input.turns)[0].content]).toHaveLength(8000);
+  expect(h.problems).toEqual([]);
+});
+
+test("an empty end after tool results finishes the turn quietly", async () => {
+  const h = harness();
+  await h.send("tidy");
+  await h.step().reply(uses("", ["arrange"]));
+  h.step().delta("");
+  await h.step().reply(silentEnd);
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  expect(h.items().map((i) => i.kind)).toEqual(["user", "action"]);
+  await h.send("again");
+  expect(roles(h.step().input.turns)).toBe("user assistant tool user");
+  expect(h.problems).toEqual([]);
+});
+
+test("a reply cut at max_tokens without a call ends with a note", async () => {
+  const h = harness();
+  await h.send("write a lot");
+  await h.step().reply({ ...says("Once upon", "max_tokens") });
+  expect(h.notes()).toEqual(["assistSession.note.maxTokens"]);
+  expect(h.state().phase).toBe("ready");
+  // With a call it goes on.
+  await h.send("go on writing");
+  await h.step().reply({ ...uses("", ["arrange"]), stopReason: "max_tokens" });
+  expect(h.steps).toHaveLength(3);
+});
+
+test("a failed step is not tried again; the next message goes on", async () => {
+  const h = harness();
+  await h.send("hello");
+  h.step().delta("Half");
+  await h.step().fail("no connection");
+  await settle();
+  expect(h.steps).toHaveLength(1);
+  expect(h.of("note")).toMatchObject([
+    { text: "no connection", tone: "error" },
+  ]);
+  expect(h.of("assistant")).toMatchObject([{ text: "Half", streaming: false }]);
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  await h.send("again");
+  expect(roles(h.step().input.turns)).toBe("user user");
+  expect(h.problems).toEqual([]);
+});
+
+test("at most 16 steps a message; 继续 takes another 16", async () => {
+  const h = harness();
+  await h.send("keep going");
+  for (let i = 0; i < ASSIST_LIMITS.steps; i++)
+    await h.step().reply(uses("", ["press", { control: `c${i}` }]));
+  expect(h.steps).toHaveLength(16);
+  expect(h.ran).toHaveLength(16);
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  expect(h.notes()).toEqual(["assistSession.note.maxSteps"]);
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(17);
+  expect(h.state().steps).toBe(1);
+  expect(h.problems).toEqual([]);
+});
+
+test("a long task is trimmed to 40 turns and stays well formed", async () => {
+  const h = harness();
+  for (let task = 0; task < 2; task++) {
+    await h.send(`task ${task}`);
+    for (let i = 0; i < 14; i++)
+      await h.step().reply(uses("", ["press", { control: `c${i}` }]));
+    await h.step().reply(says("ok"));
+  }
+  expect(Math.max(...h.steps.map((s) => s.input.turns.length))).toBeLessThan(
+    41,
+  );
+  expect(h.step().input.turns[0]).toEqual({ role: "user", text: "task 1" });
+  expect(h.problems).toEqual([]);
+});
+
+test("the same call with the same outcome three times ends the turn", async () => {
+  const h = harness({
+    run: async () => ({ ok: false, content: "switched off", label: "x" }),
+  });
+  await h.send("press it");
+  const again = () => h.step().reply(uses("", ["press", { control: "c1" }]));
+  await again();
+  await again();
+  await again();
+  expect(h.ran).toHaveLength(3);
+  expect(h.steps).toHaveLength(3);
+  expect(h.notes()).toEqual(["assistSession.note.repeat"]);
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  await h.send("why?");
+  expect(results(h.step().input.turns)).toHaveLength(3);
+  expect(h.problems).toEqual([]);
+});
+
+test("a canvas that changes is not a repetition", async () => {
+  const h = harness({
+    run: async () => ({ ok: true, content: "ok", label: "x" }),
+  });
+  await h.send("press it");
+  for (let i = 0; i < 4; i++) {
+    h.setSignature(`s${i}`);
+    await h.step().reply(uses("", ["press", { control: "c1" }]));
+  }
+  expect(h.steps).toHaveLength(5);
+  expect(h.notes()).toEqual([]);
+});
+
+test("calls after the repeated one in the same reply are not run", async () => {
+  const h = harness({
+    run: async () => ({ ok: false, content: "no", label: "x" }),
+  });
+  await h.send("go");
+  await h.step().reply(uses("", ["press"], ["press"], ["press"], ["arrange"]));
+  expect(h.ran).toHaveLength(3);
+  await h.send("next");
+  expect(results(h.step().input.turns)[3].content).toContain("not run");
+  expect(h.problems).toEqual([]);
+});
+
+test("a new message while the model thinks cancels the step", async () => {
+  const h = harness();
+  await h.send("make a video");
+  const first = h.step();
+  first.delta("Sure");
+  await h.send("no, a picture");
+  expect(h.cancelled).toEqual(["id1"]);
+  expect(h.steps).toHaveLength(2);
+  expect(h.step().input.turns).toEqual([
+    { role: "user", text: "make a video" },
+    { role: "user", text: "no, a picture" },
+  ]);
+  // What still comes from the old step is dropped.
+  first.delta(" thing");
+  await first.reply(uses("late", ["arrange"]));
+  expect(h.ran).toEqual([]);
+  expect(h.of("assistant")).toMatchObject([{ text: "Sure", streaming: false }]);
+  expect(h.phases).not.toContain("ready");
+  expect(h.state().busy).toBe(true);
+  expect(h.problems).toEqual([]);
+});
+
+test("a new message while a tool runs: its result is kept, the rest is not run", async () => {
+  const running = deferred<AssistOutcome>();
+  let aborted = false;
+  const h = harness({
+    run: (_, context) => {
+      context.signal.addEventListener("abort", () => (aborted = true));
+      return running.promise;
+    },
+  });
+  await h.send("build it");
+  await h.step().reply(uses("", ["add_card"], ["connect"]));
+  await h.send("stop that, do this");
+  expect(aborted).toBe(true);
+  // The next step waits for the running tool to say how it went.
+  expect(h.steps).toHaveLength(1);
+  running.resolve({ ok: true, content: '{"card":"g1"}', label: "added" });
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(roles(h.step().input.turns)).toBe("user assistant tool user");
+  expect(results(h.step().input.turns).map((r) => r.content)).toEqual([
+    '{"card":"g1"}',
+    "not run: the person sent a new message",
+  ]);
+  expect(h.ran).toHaveLength(1);
+  expect(h.of("action")).toMatchObject([{ state: "done", label: "added" }]);
+  expect(h.problems).toEqual([]);
+});
+
+test("a tool that does not answer when interrupted is given up on", async () => {
+  const running = deferred<AssistOutcome>();
+  const h = harness({ run: () => running.promise, graceMs: 150 });
+  await h.send("generate");
+  await h.step().reply(uses("", ["request_generation"]));
+  await h.send("wait");
+  h.session.send("never mind");
+  await new Promise((r) => setTimeout(r, 400));
+  await settle();
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "never mind",
+  });
+  expect(results(h.step().input.turns)[0].content).toContain("interrupted");
+  expect(h.of("action")[0].state).toBe("failed");
+  running.resolve({ ok: true, content: "confirmed", label: "asked" });
+  await settle();
+  // The row still learns how it ended.
+  expect(h.of("action")[0]).toMatchObject({ state: "done", label: "asked" });
+  expect(h.problems).toEqual([]);
+});
+
+test("stop ends the turn and leaves a history the next message can use", async () => {
+  const running = deferred<AssistOutcome>();
+  const h = harness({ run: () => running.promise });
+  await h.send("do two things");
+  await h.step().reply(uses("", ["arrange"], ["arrange"]));
+  h.session.stop();
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  running.resolve({ ok: true, content: "tidied", label: "tidied" });
+  await settle();
+  expect(h.steps).toHaveLength(1);
+  expect(h.notes()).toEqual(["assistSession.note.stopped"]);
+  await h.send("and now?");
+  expect(results(h.step().input.turns).map((r) => r.content)).toEqual([
+    "tidied",
+    "not run: the person pressed stop",
+  ]);
+  expect(h.problems).toEqual([]);
+});
+
+test("pause and resume look at the canvas again and replay nothing", async () => {
+  const running = deferred<AssistOutcome>();
+  const h = harness({ run: () => running.promise });
+  await h.send("do two things");
+  await h.step().reply(uses("", ["arrange"], ["add_card"]));
+  h.session.pause();
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  expect(h.phases.at(-1)).toBe("paused");
+  running.resolve({ ok: true, content: "tidied", label: "tidied" });
+  await settle();
+  expect(h.steps).toHaveLength(1);
+  h.session.resume();
+  await settle();
+  expect(h.ran).toHaveLength(1);
+  expect(h.steps).toHaveLength(2);
+  expect(h.step().input.observation).toBe('{"look":2}');
+  expect(roles(h.step().input.turns)).toBe("user assistant tool");
+  expect(results(h.step().input.turns)[1].content).toBe(
+    "not run: the person paused",
+  );
+  expect(h.problems).toEqual([]);
+});
+
+test("paused before the reply: resume asks again; resume is nothing otherwise", async () => {
+  const h = harness();
+  h.session.resume();
+  h.session.pause();
+  expect(h.steps).toHaveLength(0);
+  expect(h.state().phase).toBe("ready");
+  // Paused before the message even reached the history.
+  h.session.send("hello");
+  h.session.pause();
+  await settle();
+  expect(h.steps).toHaveLength(0);
+  h.session.resume();
+  await settle();
+  expect(h.step().input.turns).toEqual([{ role: "user", text: "hello" }]);
+  expect(h.problems).toEqual([]);
+});
+
+test("taking over pauses a running turn and nothing else", async () => {
+  const h = harness();
+  h.takeover();
+  expect(h.items()).toEqual([]);
+  await h.send("go");
+  h.takeover();
+  expect(h.state().phase).toBe("paused");
+  expect(h.notes()).toEqual(["assistSession.note.takeover"]);
+  expect(h.cancelled).toEqual(["id1"]);
+  h.takeover();
+  expect(h.notes()).toHaveLength(1);
+});
+
+test("ask_user waits, and a typed message answers it", async () => {
+  const h = harness();
+  await h.send("make pictures");
+  const reply = uses("One question.", [
+    "ask_user",
+    { question: "Which ratio?", options: ["9:16", "16:9", 7] },
+  ]);
+  await h.step().reply(reply);
+  expect(h.state()).toMatchObject({ phase: "asking", busy: true });
+  expect(h.of("question")).toMatchObject([
+    {
+      question: "Which ratio?",
+      options: ["9:16", "16:9"],
+      purpose: "ask",
+      state: "open",
+    },
+  ]);
+  expect(h.of("action")).toEqual([]);
+  await h.send("the tall one");
+  expect(h.of("question")).toMatchObject([
+    { state: "answered", answer: "the tall one" },
+  ]);
+  expect(h.of("user").map((u) => u.text)).toEqual([
+    "make pictures",
+    "the tall one",
+  ]);
+  expect(roles(h.step().input.turns)).toBe("user assistant tool");
+  expect(results(h.step().input.turns)[0].content).toBe(
+    '{"answer":"the tall one"}',
+  );
+  expect(h.cancelled).toEqual([]);
+  expect(h.problems).toEqual([]);
+});
+
+test("an option answers a question, an empty answer skips it", async () => {
+  const h = harness();
+  await h.send("go");
+  await h
+    .step()
+    .reply(
+      uses(
+        "",
+        ["ask_user", { question: "a?" }],
+        ["ask_user", { question: "b?" }],
+      ),
+    );
+  h.session.answer("nonsense", "x");
+  h.session.answer(h.of("question")[0].id, "yes please");
+  await settle();
+  h.session.answer(h.of("question")[1].id, "");
+  await settle();
+  expect(h.of("question").map((q) => q.state)).toEqual(["answered", "dropped"]);
+  expect(results(h.step().input.turns).map((r) => r.content)).toEqual([
+    '{"answer":"yes please"}',
+    "skipped",
+  ]);
+  // A question without words is the model's mistake.
+  await h.step().reply(uses("", ["ask_user", {}]));
+  expect(results(h.step().input.turns).at(-1)!.content).toContain('"ok":false');
+  expect(h.problems).toEqual([]);
+});
+
+test("an approval: yes, no, the word typed, and a message that is neither", async () => {
+  const answers: boolean[] = [];
+  const h = harness({
+    run: async (_, context) => {
+      const yes = await context.approve("Delete 2 cards?");
+      answers.push(yes);
+      return { ok: yes, content: yes ? "ok" : "declined", label: "x" };
+    },
+  });
+  await h.send("delete them");
+  const open = () => h.of("question").at(-1)!;
+  const ask = () => h.step().reply(uses("", ["delete_cards", { n: ++asked }]));
+  let asked = 0;
+  await ask();
+  expect(open()).toMatchObject({
+    purpose: "approve",
+    options: ["assistSession.allow", "assistSession.deny"],
+  });
+  expect(h.state().phase).toBe("asking");
+  h.session.answer(open().id, "assistSession.allow");
+  await settle();
+  await ask();
+  h.session.answer(open().id, "assistSession.deny");
+  await settle();
+  await ask();
+  h.session.answer(open().id, "yes");
+  await settle();
+  await ask();
+  await h.send("assistSession.allow");
+  await ask();
+  // Anything else is a new message: the answer is no.
+  await h.send("delete only one");
+  expect(answers).toEqual([true, false, true, true, false]);
+  expect(open().state).toBe("dropped");
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "delete only one",
+  });
+  expect(h.problems).toEqual([]);
+});
+
+test("wait waits for the seconds asked and can be cut short", async () => {
+  const h = harness();
+  await h.send("generate and watch");
+  await h.step().reply(uses("", ["wait", { seconds: 7, reason: "pictures" }]));
+  expect(h.state().phase).toBe("waiting");
+  expect(h.sleeps.map((s) => s.ms)).toEqual([7000]);
+  expect(h.of("action")).toMatchObject([
+    {
+      tool: "wait",
+      state: "running",
+      label: 'assistSession.tool.wait {"reason":"pictures"}',
+    },
+  ]);
+  h.sleeps[0].done();
+  await settle();
+  expect(results(h.step().input.turns)[0].content).toBe('{"waited":7}');
+  await h.step().reply(uses("", ["wait", { seconds: 21 }]));
+  expect(h.sleeps).toHaveLength(1);
+  expect(results(h.step().input.turns)[1].content).toContain('"ok":false');
+  await h.step().reply(uses("", ["wait", { seconds: 2 }]));
+  await h.send("enough");
+  expect(results(h.step().input.turns)[2].content).toBe(
+    "interrupted: the person sent a new message",
+  );
+  expect(h.ran).toEqual([]);
+  expect(h.problems).toEqual([]);
+});
+
+test("stop, pause and resume words in five languages ask the model nothing", async () => {
+  for (const [pause, resume, stop] of [
+    ["暂停。", "继续！", "停止"],
+    ["Pause.", " continue ", "Stop!"],
+    ["Tạm dừng", "Tiếp tục.", "Dừng lại"],
+    ["ちょっと待って", "続けて。", "ストップ！"],
+    ["잠깐", "계속해", "멈춰."],
+  ]) {
+    const h = harness();
+    await h.send("do something");
+    await h.send(pause);
+    expect(h.state().phase, pause).toBe("paused");
+    expect(h.steps, pause).toHaveLength(1);
+    await h.send(resume);
+    expect(h.state().phase, resume).toBe("thinking");
+    expect(h.steps, resume).toHaveLength(2);
+    expect(h.step().input.turns, resume).toHaveLength(1);
+    await h.send(stop);
+    expect(h.state().phase, stop).toBe("ready");
+    expect(h.steps, stop).toHaveLength(2);
+    expect(h.of("user")).toHaveLength(4);
+    // With nothing under way they ask nothing either, except 继续.
+    await h.send(stop);
+    await h.send(pause);
+    expect(h.steps).toHaveLength(2);
+    await h.send(resume);
+    expect(h.steps).toHaveLength(3);
+  }
+});
+
+test("a suggestion is never a command, and too long a message is refused", async () => {
+  const h = harness();
+  await h.send("a");
+  h.session.send("stop", "suggestion");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  h.session.send("x".repeat(2001));
+  expect(h.of("note")).toMatchObject([
+    { text: 'assistSession.note.tooLong {"max":2000}', tone: "error" },
+  ]);
+  expect(h.steps).toHaveLength(2);
+  expect(h.cancelled).toHaveLength(1);
+});
+
+test("reset forgets everything, also what a running turn would still write", async () => {
+  const running = deferred<AssistOutcome>();
+  const h = harness({ run: () => running.promise });
+  await h.send("go");
+  await h.step().reply(uses("Going.", ["arrange"]));
+  h.session.reset();
+  expect(h.state()).toMatchObject({
+    phase: "ready",
+    busy: false,
+    items: [],
+    steps: 0,
+  });
+  running.resolve({ ok: true, content: "late", label: "late" });
+  await settle();
+  expect(h.items()).toEqual([]);
+  expect(h.steps).toHaveLength(1);
+  await h.send("new talk");
+  expect(h.step().input.turns).toEqual([{ role: "user", text: "new talk" }]);
+});
+
+test("dispose ends everything and releases the voice", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("go");
+  h.session.dispose();
+  expect(h.cancelled).toEqual(["id1"]);
+  expect(h.voice.disposed).toBe(true);
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false, mic: false });
+  h.takeover();
+  await h.send("more");
+  expect(h.steps).toHaveLength(1);
+});
+
+// ---- speech -----------------------------------------------------------------------
+
+test("reading aloud follows the stream, sentence by sentence", async () => {
+  const h = harness();
+  h.settings.speak = true;
+  expect(h.state().speak).toBe(true);
+  await h.send("hi");
+  h.step().delta("Hello. I will");
+  await settle();
+  expect(h.spoken.map((s) => s.text)).toEqual(["Hello."]);
+  h.step().delta(" look.");
+  await h.step().reply(uses("Hello. I will look.", ["arrange"]));
+  await h.step().reply(says("好的。画布整理好了。"));
+  expect(h.played).toEqual([
+    "Hello.",
+    "I will look.",
+    "好的。",
+    "画布整理好了。",
+  ]);
+  expect(h.state().speechError).toBe("");
+});
+
+test("nothing is read when switched off or when the line has no speech", async () => {
+  const h = harness();
+  await h.send("hi");
+  await h.step().reply(says("Hello."));
+  h.settings.speak = true;
+  h.settings.speech = "no";
+  await h.send("hi");
+  await h.step().reply(says("Hello."));
+  expect(h.spoken).toEqual([]);
+  h.settings.speech = "yes";
+  h.session.setSpeak(false);
+  expect(h.state().speak).toBe(false);
+  await h.send("hi");
+  await h.step().reply(says("Hello."));
+  expect(h.spoken).toEqual([]);
+  h.session.setSpeak(true);
+  await h.send("hi");
+  await h.step().reply(says("Hello."));
+  expect(h.spoken.map((s) => s.text)).toEqual(["Hello."]);
+  // Without a voice at all the session only types.
+  const mute = harness({ voice: null });
+  mute.settings.speak = true;
+  await mute.send("hi");
+  await mute.session.setMic(true);
+  expect(mute.state().mic).toBe(false);
+});
+
+test("a closed panel is silent: what waits is dropped, and nothing more is read", async () => {
+  const h = harness();
+  h.settings.speak = true;
+  h.voice.play = () => new Promise<void>(() => {});
+  await h.send("hi");
+  h.step().delta("One. Two. Three. ");
+  await settle();
+  // One is being read and the next is fetched meanwhile.
+  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two."]);
+  h.session.setPanelOpen(false);
+  expect(h.cancelled).toEqual([]);
+  expect(h.voice.silenced).toBeGreaterThan(0);
+  h.step().delta("Four. ");
+  await h.step().reply(uses("One. Two. Three. Four.", ["arrange"]));
+  await h.step().reply(says("Five. Six."));
+  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two."]);
+  // The choice to read aloud is the person's and stays.
+  expect(h.state().speak).toBe(true);
+  h.session.setPanelOpen(true);
+  await h.send("again");
+  await h.step().reply(says("Seven."));
+  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two.", "Seven."]);
+});
+
+test("a speech failure is one line and the task goes on", async () => {
+  let fail = 0;
+  const h = harness();
+  h.settings.speak = true;
+  h.voice.play = async () => {
+    fail++;
+    throw new Error("no sound here");
+  };
+  await h.send("hi");
+  await h.step().reply(uses("One. Two. Three.", ["arrange"]));
+  await h.step().reply(says("Four. Five."));
+  expect(fail).toBe(1);
+  // The panel shows speechError; nothing is added to the list as well.
+  expect(h.notes()).toEqual([]);
+  expect(h.state()).toMatchObject({
+    phase: "ready",
+    speechError: "no sound here",
+  });
+  expect(h.ran).toHaveLength(1);
+  // The next turn tries again.
+  await h.send("again");
+  expect(h.state().speechError).toBe("");
+  await h.step().reply(says("Six."));
+  expect(fail).toBe(2);
+});
+
+test("the microphone: what is said is sent like a typed message", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  expect(h.state()).toMatchObject({ mic: true, phase: "ready" });
+  expect(h.voice.unlocked).toBeGreaterThan(0);
+  h.heard().onLevel(0.52);
+  h.heard().onLevel(0.54);
+  expect(h.state().micLevel).toBe(0.5);
+  h.heard().onStart();
+  expect(h.state().phase).toBe("listening");
+  h.heard().onUtterance("wav1");
+  expect(h.state()).toMatchObject({ phase: "listening", transcribing: true });
+  h.transcripts[0].resolve("  add a card ");
+  await settle();
+  expect(h.of("user")).toMatchObject([{ text: "add a card", spoken: true }]);
+  expect(h.state()).toMatchObject({ phase: "thinking", transcribing: false });
+  await h.step().reply(says("ok"));
+  // Nothing said, nothing happens.
+  h.heard().onStart();
+  h.heard().onUtterance("wav2");
+  h.transcripts[1].resolve("");
+  await settle();
+  expect(h.steps).toHaveLength(1);
+  expect(h.state()).toMatchObject({ phase: "ready", mic: true });
+  await h.session.setMic(false);
+  expect(h.state()).toMatchObject({ mic: false, micLevel: 0 });
+  expect(h.voice.listening).toBe(false);
+});
+
+test("speaking stops the reading and the step, and the words steer", async () => {
+  const h = harness();
+  h.settings.speak = true;
+  await h.session.setMic(true);
+  await h.send("make a video");
+  const silenced = h.voice.silenced;
+  h.heard().onStart();
+  expect(h.voice.silenced).toBeGreaterThan(silenced);
+  expect(h.cancelled).toContain("id1");
+  expect(h.state()).toMatchObject({ phase: "listening", busy: true });
+  h.heard().onUtterance("a");
+  // A second sentence before the first is written down: one message.
+  h.heard().onStart();
+  h.heard().onUtterance("b");
+  h.transcripts[1].resolve("and short.");
+  await settle();
+  expect(h.steps).toHaveLength(1);
+  h.transcripts[0].resolve("A picture,");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "A picture, and short.",
+  });
+  expect(h.problems).toEqual([]);
+});
+
+test("a noise that is no words lets the turn go on; words lost pause it", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("do it");
+  h.heard().onStart();
+  h.heard().onUtterance("noise");
+  h.transcripts[0].resolve("");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.state().phase).toBe("thinking");
+  h.heard().onStart();
+  h.heard().onUtterance("words");
+  h.transcripts[1].reject(new Error("cannot hear"));
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.state()).toMatchObject({
+    phase: "paused",
+    speechError: "cannot hear",
+    mic: true,
+  });
+  expect(h.notes()).toEqual([]);
+  expect(h.problems).toEqual([]);
+});
+
+test("spoken stop and continue", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  const speak = async (text: string) => {
+    h.heard().onStart();
+    h.heard().onUtterance("w");
+    h.transcripts.at(-1)!.resolve(text);
+    await settle();
+  };
+  await h.send("do it");
+  await speak("暂停。");
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  await speak("继续");
+  expect(h.state().phase).toBe("thinking");
+  await speak("停止");
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  expect(h.steps).toHaveLength(2);
+});
+
+test("a spoken answer closes the question without ending the turn", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("go");
+  await h.step().reply(uses("", ["ask_user", { question: "Which?" }]));
+  h.heard().onStart();
+  expect(h.state().phase).toBe("asking");
+  h.heard().onUtterance("w");
+  h.transcripts[0].resolve("the first");
+  await settle();
+  expect(h.of("question")[0]).toMatchObject({
+    state: "answered",
+    answer: "the first",
+  });
+  expect(h.cancelled).toEqual([]);
+  expect(h.steps).toHaveLength(2);
+  expect(h.problems).toEqual([]);
+});
+
+test("typed words win over an utterance still being written down", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  h.heard().onStart();
+  h.heard().onUtterance("w");
+  await h.send("typed");
+  h.transcripts[0].resolve("spoken late");
+  await settle();
+  expect(h.of("user").map((u) => u.text)).toEqual(["typed"]);
+  expect(h.steps).toHaveLength(1);
+  expect(h.state().transcribing).toBe(false);
+});
+
+test("a microphone that cannot open or goes away is one line", async () => {
+  const h = harness();
+  h.voice.listenError = "no microphone";
+  await h.session.setMic(true);
+  expect(h.state()).toMatchObject({
+    mic: false,
+    speechError: "no microphone",
+  });
+  h.voice.listenError = "";
+  await h.session.setMic(true);
+  expect(h.state().speechError).toBe("");
+  await h.send("go");
+  h.heard().onStart();
+  h.heard().onError("unplugged");
+  await settle();
+  // The words are lost, so the turn that waited for them does not go on by
+  // itself: the person decides.
+  expect(h.state()).toMatchObject({ mic: false, phase: "paused" });
+  expect(h.state().speechError).toBe("unplugged");
+  expect(h.notes()).toEqual(["assistSession.note.micOff"]);
+  expect(h.steps).toHaveLength(1);
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.problems).toEqual([]);
+});
+
+test("a turn that breaks among its tools leaves the history usable", async () => {
+  const h = harness();
+  await h.send("go");
+  h.setSignature({
+    toString: () => {
+      throw new Error("broken canvas");
+    },
+  } as unknown as string);
+  await h.step().reply(uses("", ["arrange"], ["arrange"]));
+  expect(h.notes()).toEqual(["broken canvas"]);
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  h.setSignature("s1");
+  await h.send("again");
+  expect(roles(h.step().input.turns)).toBe("user assistant tool user");
+  expect(h.problems).toEqual([]);
+});
+
+test("answering a question stops the reading of it", async () => {
+  const h = harness();
+  h.settings.speak = true;
+  await h.send("go");
+  await h.step().reply(uses("", ["ask_user", { question: "Which one?" }]));
+  expect(h.spoken.map((s) => s.text)).toEqual(["Which one?"]);
+  const silenced = h.voice.silenced;
+  h.session.answer(h.of("question")[0].id, "the first");
+  expect(h.voice.silenced).toBeGreaterThan(silenced);
+});
+
+// ---- words and the question they were spoken for ----------------------------------
+
+/** A tool that asks before it deletes; what the person answered is kept. */
+function approving() {
+  const answers: boolean[] = [];
+  const h = harness({
+    run: async (_, context) => {
+      const yes = await context.approve("Delete?");
+      answers.push(yes);
+      return { ok: yes, content: yes ? "ok" : "declined", label: "x" };
+    },
+  });
+  return { h, answers };
+}
+
+/** One utterance handed over to be written down; not written down yet. */
+function speakInto(h: ReturnType<typeof harness>) {
+  h.heard().onStart();
+  h.heard().onUtterance("w");
+  return h.transcripts.at(-1)!;
+}
+
+test("words spoken for one approval never answer the next one", async () => {
+  for (const settleBy of ["click", "typed"]) {
+    const { h, answers } = approving();
+    await h.session.setMic(true);
+    await h.send("delete two");
+    await h
+      .step()
+      .reply(uses("", ["delete_cards", { n: 1 }], ["delete_cards", { n: 2 }]));
+    const words = speakInto(h);
+    // Recognition is slow: the person answers by hand meanwhile.
+    if (settleBy === "click")
+      h.session.answer(h.of("question")[0].id, "assistSession.allow");
+    else h.session.send("assistSession.allow");
+    await settle();
+    expect(h.of("question"), settleBy).toHaveLength(2);
+    words.resolve("assistSession.allow");
+    await settle();
+    expect(answers, settleBy).toEqual([true]);
+    expect(h.of("question")[1].state, settleBy).toBe("open");
+    expect(h.cancelled, settleBy).toContain(words.id);
+    expect(h.state(), settleBy).toMatchObject({
+      phase: "asking",
+      transcribing: false,
+    });
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("words begun with no question open never allow one that opens later", async () => {
+  const { h, answers } = approving();
+  await h.session.setMic(true);
+  await h.send("delete them");
+  h.session.pause();
+  await settle();
+  const words = speakInto(h);
+  h.session.resume();
+  await settle();
+  await h.step().reply(uses("", ["delete_cards"]));
+  expect(h.of("question")).toMatchObject([{ state: "open" }]);
+  words.resolve("assistSession.allow");
+  await settle();
+  // The person had not seen it: it is declined, and the words are a message.
+  expect(answers).toEqual([false]);
+  expect(h.of("question")).toMatchObject([{ state: "dropped" }]);
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "assistSession.allow",
+  });
+  expect(h.problems).toEqual([]);
+});
+
+test("a spoken answer that arrives after a clicked one is dropped", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("go");
+  await h.step().reply(uses("", ["ask_user", { question: "Which?" }]));
+  const words = speakInto(h);
+  h.session.answer(h.of("question")[0].id, "A");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  words.resolve("A");
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.cancelled).toEqual([words.id]);
+  expect(h.of("user").map((u) => u.text)).toEqual(["go"]);
+  expect(h.state()).toMatchObject({ phase: "thinking", transcribing: false });
+  expect(h.problems).toEqual([]);
+});
+
+test("a recognition that no longer counts is cancelled", async () => {
+  const ways: [string, (h: ReturnType<typeof harness>) => unknown][] = [
+    ["reset", (h) => h.session.reset()],
+    ["dispose", (h) => h.session.dispose()],
+    ["stop", (h) => h.session.stop()],
+    ["pause", (h) => h.session.pause()],
+    ["mic off", (h) => h.session.setMic(false)],
+    ["typed", (h) => h.session.send("something else")],
+    ["typed stop", (h) => h.session.send("stop")],
+    ["suggestion", (h) => h.session.send("an idea", "suggestion")],
+    ["takeover", (h) => h.takeover()],
+  ];
+  for (const [name, way] of ways) {
+    const h = harness();
+    await h.session.setMic(true);
+    await h.send("go");
+    const words = speakInto(h);
+    way(h);
+    await settle();
+    expect(h.cancelled, name).toContain(words.id);
+    expect(h.state().transcribing, name).toBe(false);
+    const steps = h.steps.length;
+    words.resolve("too late");
+    await settle();
+    expect(h.steps, name).toHaveLength(steps);
+    expect(
+      h.of("user").map((u) => u.text),
+      name,
+    ).not.toContain("too late");
+    expect(h.problems).toEqual([]);
+  }
+  // One that has been written down is not cancelled.
+  const h = harness();
+  await h.session.setMic(true);
+  const first = speakInto(h);
+  h.heard().onStart();
+  first.resolve("done");
+  await settle();
+  h.session.reset();
+  expect(h.cancelled).toEqual([]);
+});
+
+test("stop and pause with no turn running drop what is being written down", async () => {
+  for (const act of ["stop", "pause"] as const) {
+    const h = harness();
+    await h.session.setMic(true);
+    const words = speakInto(h);
+    expect(h.state().phase).toBe("listening");
+    h.session[act]();
+    expect(h.state(), act).toMatchObject({
+      phase: "ready",
+      transcribing: false,
+    });
+    words.resolve("make a picture");
+    await settle();
+    expect(h.steps, act).toHaveLength(0);
+    expect(h.items(), act).toEqual([]);
+    // Also while the person is still speaking.
+    h.heard().onStart();
+    h.session[act]();
+    expect(h.state().phase, act).toBe("ready");
+    h.heard().onUtterance("w");
+    await settle();
+    expect(h.transcripts, act).toHaveLength(1);
+  }
+});
+
+test("noises do not give a turn more than its 16 steps", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("keep going");
+  const noise = async () => {
+    speakInto(h).resolve("");
+    await settle();
+  };
+  for (let i = 1; i <= 40 && h.state().busy; i++) {
+    // Every fifth step is cut short by a noise, the rest run their tool.
+    if (i % 5 === 0) await noise();
+    else await h.step().reply(uses("", ["press", { control: `c${i}` }]));
+  }
+  expect(h.steps).toHaveLength(ASSIST_LIMITS.steps);
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  expect(h.notes()).toEqual(["assistSession.note.maxSteps"]);
+  // The person's own 继续 gives 16 new ones.
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(ASSIST_LIMITS.steps + 1);
+  expect(h.state().steps).toBe(1);
+  expect(h.problems).toEqual([]);
+});
+
+test("noises do not start the count of repeated actions again", async () => {
+  const h = harness({
+    run: async () => ({ ok: false, content: "switched off", label: "x" }),
+  });
+  await h.session.setMic(true);
+  await h.send("press it");
+  const again = () => h.step().reply(uses("", ["press", { control: "c1" }]));
+  await again();
+  await again();
+  speakInto(h).resolve("");
+  await settle();
+  expect(h.state().steps).toBe(4);
+  await again();
+  expect(h.ran).toHaveLength(3);
+  expect(h.notes()).toEqual(["assistSession.note.repeat"]);
+  expect(h.state().busy).toBe(false);
+  expect(h.problems).toEqual([]);
+});
+
+test("waiting and pointing again and again are not a repetition", async () => {
+  const h = harness({
+    run: async () => ({ ok: true, content: "there", label: "x" }),
+  });
+  await h.send("generate and watch");
+  for (let i = 0; i < 4; i++) {
+    await h.step().reply(uses("", ["wait", { seconds: 20, reason: "video" }]));
+    h.sleeps.at(-1)!.done();
+    await settle();
+    await h.step().reply(uses("", ["point_at", { cards: ["g1"] }]));
+  }
+  expect(h.steps).toHaveLength(9);
+  expect(h.notes()).toEqual([]);
+  expect(h.state().busy).toBe(true);
+  expect(h.problems).toEqual([]);
+});
+
+test("the microphone off while words are written down does not go on by itself", async () => {
+  for (const when of ["speaking", "writing down"]) {
+    const h = harness();
+    await h.session.setMic(true);
+    await h.send("do it");
+    h.heard().onStart();
+    if (when === "writing down") h.heard().onUtterance("w");
+    await h.session.setMic(false);
+    await settle();
+    expect(h.state(), when).toMatchObject({
+      mic: false,
+      phase: "paused",
+      busy: false,
+      transcribing: false,
+    });
+    expect(h.steps, when).toHaveLength(1);
+    expect(h.notes(), when).toEqual(["assistSession.note.micOff"]);
+    expect(h.problems).toEqual([]);
+  }
+  // With no turn waiting the person is told too, and nothing is paused.
+  const h = harness();
+  await h.session.setMic(true);
+  speakInto(h);
+  await h.session.setMic(false);
+  expect(h.state()).toMatchObject({ phase: "ready", mic: false });
+  expect(h.notes()).toEqual(["assistSession.note.micOff"]);
+});
+
+test("half of what was said could not be written down: the rest goes, and it says so", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  const first = speakInto(h);
+  const second = speakInto(h);
+  first.reject(new Error("cannot hear"));
+  await settle();
+  second.resolve("in red");
+  await settle();
+  expect(h.step().input.turns).toEqual([{ role: "user", text: "in red" }]);
+  expect(h.state().speechError).toBe("cannot hear");
+});

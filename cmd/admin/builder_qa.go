@@ -23,7 +23,19 @@ type qaBuilder struct{}
 func (qaBuilder) Build(_ context.Context, b admin.BuildRequest, log func(string)) error {
 	dir := filepath.Join(b.RepoRoot, b.ReleaseDir)
 	version := `{"version":"` + b.Version + `","productLine":"` + b.ProductLine + `"}`
-	for name, body := range map[string]string{"ImageWorkbench.exe": "qa", "product-browser.exe": "qa", "runtime/msedgewebview2.exe": "qa", "agent/claude-code/claude.exe": "qa", "使用说明.txt": "qa", "version.json": version} {
+	for name, body := range map[string]string{
+		"ImageWorkbench.exe":           "qa",
+		"product-browser.exe":          "qa",
+		"runtime/msedgewebview2.exe":   "qa",
+		"agent/claude-code/claude.exe": "qa",
+		"ffmpeg/ffmpeg.exe":            "qa",
+		"ffmpeg/LICENSE.txt":           "qa",
+		"ffmpeg/COPYING.GPLv3.txt":     "qa",
+		"ffmpeg/THIRD-PARTY.txt":       "qa",
+		"ffmpeg/来源说明.txt":              "qa",
+		"使用说明.txt":                     "qa",
+		"version.json":                 version,
+	} {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		if e := os.WriteFile(p, []byte(body), 0o644); e != nil {

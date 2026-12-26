@@ -48,16 +48,22 @@ function filled(c: Customer) {
 function hasBackupImage(c: Customer) {
   return backupImageSlots.some((s) => c.slots[s]);
 }
-// A package needs image line 1, LLM line 1 and at least one backup image line.
+// A package needs image line 1, LLM line 1 and at least one backup image line;
+// video-2 cannot be packaged without video-1.
 function ready(c: Customer) {
-  return requiredSlots.every((s) => c.slots[s]) && hasBackupImage(c);
+  return (
+    requiredSlots.every((s) => c.slots[s]) &&
+    hasBackupImage(c) &&
+    !(c.slots["video-2"] && !c.slots["video-1"])
+  );
 }
 // Image line 1 and LLM line 1 are the main lines; image lines 2–6 are backups of
-// which at least one needs a key; LLM line 2 is optional.
+// which at least one needs a key; LLM line 2 and video lines are optional.
 function slotNeed(slot: string) {
   const kind = kindLabel[slotNeeds(slot)[0]];
   if (requiredSlots.includes(slot)) return `${kind} · 主线路 · 必需`;
   if (backupImageSlots.includes(slot)) return `${kind} · 备用 · 至少一条`;
+  if (slot === "video-1") return `${kind} · 主线路 · 可选`;
   return `${kind} · 备用 · 可选`;
 }
 
@@ -148,7 +154,13 @@ export function Customers() {
         onOk={async () => {
           const v = await form.validateFields();
           const c = await actions.run(
-            () => call<Customer>("CreateCustomer", v.name, v.trialImages || 20),
+            () =>
+              call<Customer>(
+                "CreateCustomer",
+                v.name,
+                v.trialImages ?? 20,
+                v.trialVideoClips ?? 2,
+              ),
             "已创建，已生成软件标识和激活码",
           );
           if (c) {
@@ -157,7 +169,11 @@ export function Customers() {
           }
         }}
       >
-        <Form form={form} layout="vertical" initialValues={{ trialImages: 20 }}>
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{ trialImages: 20, trialVideoClips: 2 }}
+        >
           <Form.Item
             name="name"
             label="名称"
@@ -167,6 +183,9 @@ export function Customers() {
           </Form.Item>
           <Form.Item name="trialImages" label="试用张数">
             <InputNumber min={1} max={200} style={{ width: 140 }} />
+          </Form.Item>
+          <Form.Item name="trialVideoClips" label="试用片段数">
+            <InputNumber min={0} max={50} style={{ width: 140 }} />
           </Form.Item>
         </Form>
       </Modal>
@@ -225,9 +244,10 @@ export function CustomerDetail() {
     5000,
   );
   const version = program.data?.version || "";
+  const hasVideo = !!(c?.slots["video-1"] || c?.slots["video-2"]);
   const blocked = retired
     ? "这条记录属于已停用的电商版，不能再生成交付包或授权文件。"
-    : program.data?.blocked;
+    : program.data?.blocked || (hasVideo ? program.data?.videoBlocked : "");
   const [log, setLog] = useState<string[]>([]);
   const [building, setBuilding] = useState(false);
   const [notes] = Form.useForm();
@@ -260,6 +280,7 @@ export function CustomerDetail() {
         planNote: c.planNote,
         quotaNote: c.quotaNote,
         trialImages: c.trialImages,
+        trialVideoClips: c.trialVideoClips,
         expiresOn: dateInput(c.expiresAt),
       });
   }, [c?.id]);
@@ -409,34 +430,68 @@ export function CustomerDetail() {
       <section className="panel" aria-labelledby="lines-title">
         <div className="panel-heading">
           <h2 id="lines-title">线路与 Key</h2>
-          <Button
-            onClick={() =>
-              actions.run(async () => {
-                const missing = await call<string[]>("AutoAssign", c.id);
-                const required = missing.filter((m) =>
-                  requiredSlots.some((s) => slotName(s) === m),
-                );
-                // Every backup image line still empty: none has a key.
-                if (
-                  backupImageSlots.every((s) => missing.includes(slotName(s)))
-                )
-                  required.push("至少一条备用图片线路（2–6）");
-                if (required.length)
-                  modal.warning({
-                    title: "必需线路没有可用的 Key",
-                    content: `请先在 Key 池导入：${required.join("、")}`,
-                  });
-                else if (missing.length)
-                  modal.info({
-                    title: "部分可选线路没有可用的 Key",
-                    content: `${missing.join("、")}留空，不影响生成交付包；以后导入 Key 后可以再分配并重新打包。`,
-                  });
-              })
-            }
-          >
-            自动分配空缺线路
-          </Button>
+          <Space wrap>
+            <Button
+              onClick={() =>
+                actions.run(async () => {
+                  const missing = await call<string[]>("AutoAssign", c.id);
+                  const required = missing.filter((m) =>
+                    requiredSlots.some((s) => slotName(s) === m),
+                  );
+                  // Every backup image line still empty: none has a key.
+                  if (
+                    backupImageSlots.every((s) => missing.includes(slotName(s)))
+                  )
+                    required.push("至少一条备用图片线路（2–6）");
+                  if (required.length)
+                    modal.warning({
+                      title: "必需线路没有可用的 Key",
+                      content: `请先在 Key 池导入：${required.join("、")}`,
+                    });
+                  else if (missing.length)
+                    modal.info({
+                      title: "部分可选线路没有可用的 Key",
+                      content: `${missing.join("、")}留空，不影响生成交付包；以后导入 Key 后可以再分配并重新打包。`,
+                    });
+                })
+              }
+            >
+              自动分配空缺线路
+            </Button>
+            <Button
+              onClick={() =>
+                actions.run(async () => {
+                  const missing = await call<string[]>("AutoAssignVideo", c.id);
+                  if (missing.length)
+                    modal.info({
+                      title: "部分视频线路没有可用的 Key",
+                      content: `${missing.join("、")}留空；可先在 Key 池导入视频 Key 后再分配。`,
+                    });
+                }, "已分配可用视频线路")
+              }
+            >
+              自动分配视频线路
+            </Button>
+          </Space>
         </div>
+        {c.slots["video-1"] && !c.slots["video-2"] && (
+          <Alert
+            type="warning"
+            showIcon
+            className="license-notice"
+            message="已分配视频线路 1，建议同时配齐视频线路 2（备用）"
+            description="未配齐备用视频线路不阻断生成交付包，但视频线路 1 遇到明确未扣费故障时将无法自动切换备用线路。"
+          />
+        )}
+        {c.slots["video-2"] && !c.slots["video-1"] && (
+          <Alert
+            type="error"
+            showIcon
+            className="license-notice"
+            message="已分配视频线路 2（备用），但缺少视频线路 1（主线路）"
+            description="请先分配视频线路 1 或撤下视频线路 2，否则无法生成交付包。"
+          />
+        )}
         {uncappedUpstreams.map((u) => (
           <Alert
             key={u.id}
@@ -599,6 +654,7 @@ export function CustomerDetail() {
                 v.planNote || "",
                 v.quotaNote || "",
                 v.trialImages || 0,
+                v.trialVideoClips ?? 0,
               );
               await call("SetCustomerExpiry", c.id, endOfDay(v.expiresOn));
             }, "已保存")
@@ -619,6 +675,12 @@ export function CustomerDetail() {
           </Form.Item>
           <Form.Item name="trialImages" label="试用张数（改动后需重新打包）">
             <InputNumber min={1} max={200} style={{ width: 140 }} />
+          </Form.Item>
+          <Form.Item
+            name="trialVideoClips"
+            label="试用片段数（改动后需重新打包；0 表示试用期不可生成视频）"
+          >
+            <InputNumber min={0} max={50} style={{ width: 140 }} />
           </Form.Item>
           <Button htmlType="submit">保存</Button>
         </Form>

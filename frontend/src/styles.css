@@ -8,6 +8,9 @@
 @import "./styles/mood.css";
 @import "./styles/create.css";
 @import "./styles/works.css";
+@import "./styles/canvas.css";
+@import "./styles/gen-audio.css";
+@import "./styles/assist.css";
 @import "./styles/forms-responsive.css";
 @import "./styles/monitor-license.css";
 @import "./styles/logs-admin.css";

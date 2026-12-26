@@ -1,0 +1,289 @@
+// The microphone and the loudspeaker of the assistant (port of the reference's
+// createVoice; what is heard is written down and what is said is synthesized
+// elsewhere, by the session). The microphone is off until listen() and released
+// by mute() and dispose(). The only part of assist/ that touches the window.
+//
+// Desktop QA (a program with the ResetDesktopQA binding) opens no microphone and
+// plays no sound: a spec speaks with window.__assistQA.utter and reads what
+// would have been played from window.__assistQA.sounds.
+import type { AssistSound, AssistText, AssistVoice } from "./contract";
+import { fromBase64, segmentSpeech, toBase64 } from "./vad";
+
+/** public/assist-recorder.js, next to index.html. */
+export const RECORDER_URL = "./assist-recorder.js";
+
+export type AssistQASound = {
+  seconds: number;
+  /** Bytes of the WAV file. */
+  bytes: number;
+  /** Stopped before it was over (barge-in, stop, mute). */
+  stopped: boolean;
+};
+
+export type AssistQA = {
+  /** One utterance: a 16 kHz mono WAV as base64, or samples at 16 kHz between
+   * -1 and 1 that go through the voice detector. False while the microphone is
+   * off. */
+  utter(input: number[] | string): boolean;
+  /** What play() was given, oldest first. */
+  sounds: AssistQASound[];
+};
+
+declare global {
+  interface Window {
+    __assistQA?: AssistQA;
+  }
+}
+
+type Handlers = Parameters<AssistVoice["listen"]>[0];
+
+export type AssistVoiceOptions = {
+  /** Words for what goes wrong; without it the text keys are given. */
+  t?: AssistText;
+  /** For tests. */
+  window?: Window;
+};
+
+const CHUNK = 512;
+/** How long a QA "sound" lasts at most. */
+const QA_PLAY_MS = 300;
+
+export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
+  const win = options.window ?? window;
+  const t: AssistText = options.t ?? ((key) => key);
+  let context: AudioContext | undefined;
+  let loaded: Promise<void> | undefined;
+  let input: MediaStream | undefined;
+  let source: MediaStreamAudioSourceNode | undefined;
+  let recorder: AudioWorkletNode | undefined;
+  // Every mute() starts a new generation: a permission granted late, a chunk or
+  // a track that ends after it belongs to nobody.
+  let generation = 0;
+  let handlers: Handlers | undefined;
+  // Ends the sound that is playing (and lets its play() resolve).
+  let stopPlaying: (() => void) | undefined;
+  let playing = false;
+  // Every silence() starts a new one, for a sound still being decoded.
+  let playRun = 0;
+  let disposed = false;
+
+  const qa: AssistQA | undefined = win.go?.main?.App?.ResetDesktopQA
+    ? { sounds: [], utter: utterQA }
+    : undefined;
+  if (qa) win.__assistQA = qa;
+
+  function utterQA(spoken: number[] | string): boolean {
+    const now = handlers;
+    if (!now) return false;
+    if (typeof spoken === "string") {
+      now.onStart();
+      now.onUtterance(spoken);
+      return true;
+    }
+    let finished = false;
+    const feed = segmentSpeech(
+      16000,
+      () => now.onStart(),
+      (wav) => {
+        finished = true;
+        now.onUtterance(toBase64(wav));
+      },
+      (level) => now.onLevel(level),
+    );
+    for (let at = 0; at < spoken.length && !finished; at += CHUNK) {
+      const chunk = new Float32Array(CHUNK);
+      chunk.set(spoken.slice(at, at + CHUNK));
+      feed(chunk, false);
+    }
+    // The silence that ends the utterance.
+    for (let i = 0; i < 30 && !finished; i++)
+      feed(new Float32Array(CHUNK), false);
+    return true;
+  }
+
+  const audio = () =>
+    (context ??= new (
+      win as unknown as typeof globalThis
+    ).AudioContext()) as AudioContext;
+
+  function unlock() {
+    if (disposed || !(win as unknown as typeof globalThis).AudioContext) return;
+    void audio()
+      .resume()
+      .catch(() => {});
+  }
+
+  function mute() {
+    generation++;
+    handlers = undefined;
+    if (recorder) recorder.port.onmessage = null;
+    recorder?.port.close();
+    recorder?.disconnect();
+    source?.disconnect();
+    input?.getTracks().forEach((track) => track.stop());
+    source = recorder = input = undefined;
+  }
+
+  function micError(error: unknown): Error {
+    const name = (error as { name?: string } | null)?.name;
+    if (name === "NotAllowedError" || name === "SecurityError")
+      return new Error(t("assistSession.voice.denied"));
+    if (name === "NotFoundError")
+      return new Error(t("assistSession.voice.none"));
+    return new Error(t("assistSession.voice.failed"));
+  }
+
+  async function listen(next: Handlers) {
+    mute();
+    if (disposed) return;
+    handlers = next;
+    if (qa) return;
+    const run = generation;
+    const current = () => run === generation;
+    const media = win.navigator.mediaDevices;
+    try {
+      const can = typeof media?.getUserMedia === "function";
+      const ctx = can ? audio() : undefined;
+      if (!ctx?.audioWorklet)
+        throw new Error(t("assistSession.voice.noSupport"));
+      await ctx.resume();
+      if (!current()) return;
+      let stream: MediaStream;
+      try {
+        stream = await media.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        });
+      } catch (error) {
+        throw micError(error);
+      }
+      if (!current()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      input = stream;
+      try {
+        await (loaded ??= ctx.audioWorklet.addModule(RECORDER_URL));
+      } catch {
+        loaded = undefined;
+        throw new Error(t("assistSession.voice.failed"));
+      }
+      if (!current()) return;
+      const feed = segmentSpeech(
+        ctx.sampleRate,
+        () => next.onStart(),
+        (wav) => next.onUtterance(toBase64(wav)),
+        (level) => next.onLevel(level),
+      );
+      recorder = new AudioWorkletNode(ctx, "assist-recorder", {
+        numberOfOutputs: 0,
+      });
+      recorder.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
+        if (current()) feed(data, playing);
+      };
+      source = ctx.createMediaStreamSource(stream);
+      source.connect(recorder);
+      stream.getAudioTracks()[0].onended = () => {
+        if (!current()) return;
+        mute();
+        next.onError(t("assistSession.voice.lost"));
+      };
+    } catch (error) {
+      // Muted meanwhile: nobody is waiting to hear of it.
+      if (!current()) return;
+      mute();
+      throw error;
+    }
+  }
+
+  function silence() {
+    playRun++;
+    playing = false;
+    stopPlaying?.();
+    stopPlaying = undefined;
+  }
+
+  async function play(sound: AssistSound, signal: AbortSignal) {
+    silence();
+    if (disposed || signal.aborted) return;
+    const run = playRun;
+    const stale = () => run !== playRun || signal.aborted;
+    if (qa) return playQA(sound, signal);
+    const ctx = audio();
+    const buffer = await ctx.decodeAudioData(fromBase64(sound.wav).buffer);
+    if (stale()) return;
+    if (ctx.state !== "running") await ctx.resume().catch(() => {});
+    if (stale()) return;
+    if (ctx.state !== "running")
+      throw new Error(t("assistSession.voice.blocked"));
+    const node = ctx.createBufferSource();
+    node.buffer = buffer;
+    node.connect(ctx.destination);
+    await new Promise<void>((resolve) => {
+      const end = () => {
+        signal.removeEventListener("abort", stop);
+        node.onended = null;
+        node.disconnect();
+        resolve();
+      };
+      const stop = () => {
+        playing = false;
+        node.stop();
+        end();
+      };
+      node.onended = () => {
+        playing = false;
+        stopPlaying = undefined;
+        end();
+      };
+      signal.addEventListener("abort", stop, { once: true });
+      stopPlaying = stop;
+      playing = true;
+      node.start();
+    });
+  }
+
+  function playQA(sound: AssistSound, signal: AbortSignal) {
+    const heard: AssistQASound = {
+      seconds: sound.seconds,
+      bytes: fromBase64(sound.wav).length,
+      stopped: false,
+    };
+    qa!.sounds.push(heard);
+    return new Promise<void>((resolve) => {
+      const end = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", stop);
+        playing = false;
+        stopPlaying = undefined;
+        resolve();
+      };
+      const stop = () => {
+        heard.stopped = true;
+        end();
+      };
+      const timer = setTimeout(
+        end,
+        Math.min(QA_PLAY_MS, Math.max(0, sound.seconds * 1000)),
+      );
+      signal.addEventListener("abort", stop, { once: true });
+      stopPlaying = stop;
+      playing = true;
+    });
+  }
+
+  function dispose() {
+    mute();
+    silence();
+    disposed = true;
+    void context?.close().catch(() => {});
+    context = loaded = undefined;
+    if (qa && win.__assistQA === qa) delete win.__assistQA;
+  }
+
+  return { listen, mute, play, silence, unlock, dispose };
+}

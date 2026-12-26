@@ -1,0 +1,1077 @@
+// The assistant's world (0.9.18) over a fake canvas page and pointer: every tool
+// end to end, what is the person's stays theirs, the view rule, stop and
+// takeover at any moment, and one whole task run by the real session.
+import { expect, test } from "@playwright/test";
+import type { CanvasCard, CanvasLink } from "../src/api";
+import type {
+  AssistOutcome,
+  AssistReply,
+  AssistSettings,
+  AssistStepInput,
+} from "../src/assist/contract";
+import type { PageControl } from "../src/assist/page";
+import { createAssistSession } from "../src/assist/session";
+import { historyProblem } from "../src/assist/turns";
+import { createWorld, WORLD_TIMES } from "../src/assist/world";
+import {
+  deferred,
+  fakePage,
+  fakePointer,
+  fakeSleep,
+  gen,
+  image,
+  link,
+  script,
+  settle,
+  words,
+} from "./assist-fake-page";
+
+const NOW = 1_000_000;
+
+const SETTINGS: AssistSettings = {
+  available: true,
+  blocked: "",
+  lines: [],
+  lineID: "l",
+  speech: "no",
+  voice: "",
+  speak: false,
+  consent: true,
+};
+const reply = (text: string): AssistReply => ({
+  blocks: text ? [{ type: "text", text }] : [],
+  text,
+  calls: [],
+  stopReason: "end_turn",
+  inputTokens: 1,
+  outputTokens: 1,
+});
+
+function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
+  const f = fakePage(cards, links);
+  const p = fakePointer();
+  const s = fakeSleep();
+  const world = createWorld({
+    page: f.page,
+    pointer: p.pointer,
+    t: words,
+    now: () => NOW,
+    sleep: s.sleep,
+  });
+  // The refs are made at the first look, as in a turn.
+  world.observe();
+  let takeovers = 0;
+  world.onTakeover(() => void takeovers++);
+  let calls = 0;
+  const approvals: { question: string; answer(yes: boolean): void }[] = [];
+  const start = (name: string, input: Record<string, unknown> = {}) => {
+    const abort = new AbortController();
+    const state: { out?: AssistOutcome } = {};
+    const promise = world
+      .run(
+        { id: `call${++calls}`, name, input },
+        {
+          signal: abort.signal,
+          approve: (question) => {
+            const answer = deferred<boolean>();
+            approvals.push({ question, answer: answer.resolve });
+            abort.signal.addEventListener("abort", () => answer.resolve(false));
+            return answer.promise;
+          },
+        },
+      )
+      .then((out) => (state.out = out));
+    return { abort, state, promise };
+  };
+  return {
+    ...f,
+    p,
+    s,
+    world,
+    start,
+    approvals,
+    takeovers: () => takeovers,
+    run: (name: string, input: Record<string, unknown> = {}) =>
+      start(name, input).promise,
+  };
+}
+
+const card = (h: ReturnType<typeof harness>, id: string) =>
+  h.doc().cards.find((c) => c.id === id) as Record<string, any>;
+
+// ---- the tools --------------------------------------------------------------
+
+test("add_card: written, linked and placed in one undo step; nothing selected", async () => {
+  const h = harness([image("i"), script("s", 300, 0, "words")]);
+  h.state.selected.add("i");
+  const out = await h.run("add_card", {
+    kind: "image_gen",
+    text: "a cat",
+    near: "s1",
+    link_from: ["i1", "s1"],
+  });
+  expect(out).toMatchObject({ ok: true, cards: ["new1"] });
+  expect(out.content).toBe('{"card":"g1"}');
+  expect(out.label).toBe(
+    'assistWorld.label.add {"name":"assistWorld.name.imagegen {\\"n\\":1}"}',
+  );
+  expect(h.named("addCard")[0][1]).toEqual({
+    kind: "imagegen",
+    near: "s",
+    text: "a cat",
+    links: ["i", "s"],
+  });
+  expect(h.steps()).toBe(1);
+  expect([...h.state.selected]).toEqual(["i"]);
+  expect(h.p.moves[0].intent).toBe("assistWorld.intent.add");
+  expect(h.p.acts).toContain("press");
+  // The next look lists it under the ref the model was told.
+  expect(h.world.observe()).toContain('"ref":"g1"');
+});
+
+test("add_card: a link the page refuses is reported, a refused card too", async () => {
+  const h = harness([script("s", 0, 0, "w")]);
+  const out = await h.run("add_card", {
+    kind: "audio_gen",
+    link_from: ["s1"],
+  });
+  expect(JSON.parse(out.content)).toEqual({ card: "a1" });
+  const refused = await h.run("add_card", {
+    kind: "audio_gen",
+    link_from: ["a1"],
+  });
+  expect(JSON.parse(refused.content)).toEqual({
+    card: "a2",
+    not_linked: [{ card: "a1", reason: "no: cantTake" }],
+  });
+  h.state.refuse.addCard = "the canvas is full";
+  expect(await h.run("add_card", { kind: "script" })).toMatchObject({
+    ok: false,
+    content: "the canvas is full",
+  });
+});
+
+test("write_text: typed in a few pieces within 1.2 s, one undo step; append", async () => {
+  const h = harness([gen("imagegen", "g", 0, 0, { prompt: "old" })]);
+  const text = "长".repeat(500);
+  const out = await h.run("write_text", { card: "g1", text });
+  expect(out).toMatchObject({ ok: true, content: '{"ok":true}', cards: ["g"] });
+  const writes = h.named("writeText");
+  expect(writes).toHaveLength(8);
+  expect((writes[0][2] as string).length).toBeLessThan(500);
+  expect(new Set(writes.map((w) => w[3])).size).toBe(1);
+  expect(h.s.asked.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1200);
+  expect(card(h, "g").prompt).toBe(text);
+  expect(h.steps()).toBe(1);
+  expect(h.p.acts).toContain("type");
+  await h.run("write_text", { card: "g1", text: "more", mode: "append" });
+  expect(card(h, "g").prompt).toBe(`${text}\nmore`);
+  expect(h.steps()).toBe(2);
+});
+
+test("write_text stops when the person changes the card under it", async () => {
+  const h = harness([script("s")]);
+  h.s.state.hold = true;
+  const run = h.start("write_text", { card: "s1", text: "x".repeat(100) });
+  await settle();
+  h.change({
+    ...h.doc(),
+    cards: [{ ...script("s"), text: "mine" } as CanvasCard],
+  });
+  h.s.wake();
+  await run.promise;
+  expect(run.state.out!.ok).toBe(false);
+  expect(run.state.out!.content).toContain(
+    "the person changed the card after 20 of 100",
+  );
+  expect(card(h, "s").text).toBe("mine");
+});
+
+test("set_options, connect and disconnect, with the page's reasons", async () => {
+  const h = harness([
+    image("i"),
+    gen("videogen", "v", 300, 0),
+    script("s", 700, 0),
+  ]);
+  expect((await h.run("set_options", { card: "v1", seconds: 9 })).ok).toBe(
+    true,
+  );
+  expect(card(h, "v").seconds).toBe(9);
+  const made = await h.run("connect", { from: "i1", to: "v1" });
+  expect(made).toMatchObject({ ok: true, cards: ["i", "v"] });
+  expect(h.doc().links).toEqual([link("i", "v")]);
+  expect(h.p.acts).toContain("drag");
+  const again = await h.run("connect", { from: "i1", to: "v1" });
+  expect(again).toMatchObject({ ok: false, content: "no: linked" });
+  // A picture and a 文字稿: the link goes from the picture, asked either way.
+  await h.run("connect", { from: "s1", to: "i1" });
+  expect(h.doc().links[1]).toMatchObject({ from: "i", to: "s" });
+  expect((await h.run("disconnect", { from: "s1", to: "i1" })).ok).toBe(true);
+  expect(h.doc().links).toEqual([link("i", "v")]);
+  const none = await h.run("disconnect", { from: "v1", to: "i1" });
+  expect(none).toMatchObject({
+    ok: false,
+    content: "there is no link from v1 to i1",
+  });
+});
+
+test("move_cards and arrange: one step each, not under the person's hands", async () => {
+  const group: CanvasCard = {
+    id: "b",
+    kind: "group",
+    x: 0,
+    y: 0,
+    w: 480,
+    h: 360,
+  };
+  const h = harness([group, image("i", 10, 10), image("j", 700, 0)]);
+  h.state.inUse.add("i");
+  // A group takes its members along, so a member in use holds the group.
+  for (const [name, input] of [
+    ["move_cards", { moves: [{ card: "b1", x: 900, y: 0 }] }],
+    [
+      "move_cards",
+      {
+        moves: [
+          { card: "i2", x: 0, y: 0 },
+          { card: "i1", x: 1, y: 1 },
+        ],
+      },
+    ],
+    ["arrange", {}],
+  ] as const) {
+    const out = await h.run(name, input);
+    expect(out.ok, name).toBe(false);
+    expect(out.content).toContain("the person is using");
+  }
+  expect(h.steps()).toBe(0);
+  h.state.inUse.clear();
+  const moved = await h.run("move_cards", {
+    moves: [{ card: "i2", x: 50, y: 60 }],
+  });
+  expect(moved).toMatchObject({ ok: true, cards: ["j"] });
+  expect(card(h, "j")).toMatchObject({ x: 50, y: 60 });
+  expect(h.p.acts).toContain("drag");
+  expect(h.steps()).toBe(1);
+  expect((await h.run("arrange")).ok).toBe(true);
+  expect(h.steps()).toBe(2);
+  h.state.refuse.arrange = "a card is being edited";
+  expect(await h.run("arrange")).toMatchObject({
+    ok: false,
+    content: "a card is being edited",
+  });
+  // Arranging is no reason to move the view.
+  expect(h.named("reveal")).toHaveLength(0);
+});
+
+test("delete_cards asks first; declined deletes nothing", async () => {
+  const h = harness([image("i"), image("j", 300, 0)]);
+  const no = h.start("delete_cards", { cards: ["i1"] });
+  await settle();
+  expect(h.approvals[0].question).toContain('"count":1');
+  expect(h.approvals[0].question).toContain("assistWorld.name.image");
+  expect(h.named("remove")).toHaveLength(0);
+  h.approvals[0].answer(false);
+  await no.promise;
+  expect(no.state.out).toMatchObject({ ok: true, content: "declined" });
+  expect(h.doc().cards).toHaveLength(2);
+
+  const yes = h.start("delete_cards", { cards: ["i1", "i2"] });
+  await settle();
+  h.approvals[1].answer(true);
+  await yes.promise;
+  expect(JSON.parse(yes.state.out!.content)).toEqual({
+    ok: true,
+    deleted: ["i1", "i2"],
+  });
+  expect(h.doc().cards).toEqual([]);
+  expect(h.steps()).toBe(1);
+});
+
+test("delete_cards: dependents are named in the question, a refusal asks nothing", async () => {
+  const shot: CanvasCard = {
+    id: "h",
+    kind: "shot",
+    scriptID: "s",
+    order: 1,
+    narration: "",
+    visual: "",
+    seconds: 5,
+    x: 500,
+    y: 0,
+    w: 340,
+    h: 600,
+  };
+  const h = harness([script("s"), shot]);
+  h.state.refuse.remove = "a video is still being made";
+  expect(await h.run("delete_cards", { cards: ["s1"] })).toMatchObject({
+    ok: false,
+    content: "a video is still being made",
+  });
+  expect(h.approvals).toHaveLength(0);
+  h.state.refuse = {};
+  const run = h.start("delete_cards", { cards: ["s1"] });
+  await settle();
+  expect(h.approvals[0].question).toContain('"count":2');
+  // The canvas changed while they were deciding: not what they allowed.
+  h.change({
+    ...h.doc(),
+    cards: [...h.doc().cards, { ...shot, id: "h2", order: 2 }],
+  });
+  h.approvals[0].answer(true);
+  await run.promise;
+  expect(run.state.out!.ok).toBe(false);
+  expect(h.named("remove")).toHaveLength(0);
+});
+
+test("request_generation opens the person's confirmation and reports what they chose", async () => {
+  const h = harness(
+    [
+      script("s", 0, 0, "w"),
+      gen("imagegen", "g", 400, 0, { prompt: "a cat", count: 2 }),
+    ],
+    [link("s", "g")],
+  );
+  const ask = async (
+    answer: "confirmed" | "declined" | { blocked: string },
+  ) => {
+    const run = h.start("request_generation", { card: "g1" });
+    await settle();
+    // Nothing is decided until the person does.
+    expect(run.state.out).toBeUndefined();
+    h.state.generation!.resolve(answer);
+    return run.promise;
+  };
+  const yes = await ask("confirmed");
+  expect(yes.ok).toBe(true);
+  expect(yes.content.startsWith("confirmed: ")).toBe(true);
+  expect(JSON.parse(yes.content.slice("confirmed: ".length))).toEqual({
+    card: "g1",
+    kind: "image_gen",
+    prompt: "a cat",
+    options: { ratio: "9:16", count: 2 },
+    inputs: ["s1"],
+  });
+  expect(yes.label).toContain("assistWorld.label.confirmed");
+  const no = await ask("declined");
+  expect(no).toMatchObject({ ok: true, content: "declined" });
+  const blocked = await ask({ blocked: "no image model" });
+  expect(blocked).toMatchObject({
+    ok: false,
+    content: "blocked: no image model",
+  });
+  expect(h.p.moves.some((m) => m.intent === "assistWorld.intent.decide")).toBe(
+    true,
+  );
+});
+
+test("request_generation: stopped while the window is open, it returns at once and leaves it", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  const run = h.start("request_generation", { card: "g1" });
+  await settle();
+  // Escape or a press in the person's own window is their answer, no takeover.
+  h.input({ kind: "escape" });
+  h.input({ kind: "press", cardID: "g" });
+  expect(h.takeovers()).toBe(0);
+  run.abort.abort();
+  await run.promise;
+  expect(run.state.out!.ok).toBe(false);
+  expect(run.state.out!.content).toContain(
+    "nothing is sent unless they confirm",
+  );
+  expect(h.named("requestGeneration")).toHaveLength(1);
+  // A late answer is nobody's concern any more.
+  h.state.generation!.reject(new Error("closed"));
+  await settle();
+});
+
+test("press, type_text and press_key over the page's controls", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  const controls: PageControl[] = [
+    { id: "c1", role: "button", name: "Tidy", where: "toolbar" },
+    {
+      id: "c2",
+      role: "textbox",
+      name: "Search",
+      where: "dialog",
+      fillable: true,
+    },
+    {
+      id: "c3",
+      role: "button",
+      name: "Send",
+      where: "composer",
+      cardID: "g",
+      off: true,
+      state: "no prompt",
+    },
+  ];
+  h.state.controls = controls;
+  expect(await h.run("press", { control: "c1" })).toMatchObject({
+    ok: true,
+    content: '{"ok":true}',
+    label: 'assistWorld.label.press {"control":"Tidy"}',
+  });
+  expect(h.p.acts).toContain("press");
+  expect((await h.run("press", { control: "c9" })).content).toContain(
+    "no control c9",
+  );
+  expect((await h.run("press", { control: "c3" })).content).toBe(
+    "this control is switched off: no prompt",
+  );
+  expect((await h.run("type_text", { control: "c2", text: "cat" })).ok).toBe(
+    true,
+  );
+  expect(h.named("typeInto")).toEqual([["typeInto", "c2", "cat"]]);
+  expect((await h.run("type_text", { control: "c1", text: "a" })).content).toBe(
+    "this control is not a text field",
+  );
+  expect((await h.run("press_key", { key: "Escape" })).ok).toBe(true);
+
+  // A press that opens an app confirmation waits for the person.
+  const decision = deferred<"confirmed" | "declined">();
+  h.state.press = { ok: true, decision: decision.promise };
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  expect(run.state.out).toBeUndefined();
+  decision.resolve("declined");
+  await run.promise;
+  expect(JSON.parse(run.state.out!.content)).toEqual({
+    ok: true,
+    person: "declined",
+  });
+  h.state.press = { ok: false, reason: "you are typing" };
+  expect(await h.run("press_key", { key: "Enter" })).toMatchObject({
+    ok: false,
+    content: "you are typing",
+  });
+});
+
+test("what only the person may press is refused, in any way", async () => {
+  const h = harness();
+  h.state.controls = [
+    {
+      id: "c1",
+      role: "button",
+      name: "Confirm",
+      where: "dialog",
+      personOnly: true,
+    },
+    {
+      id: "c2",
+      role: "textbox",
+      name: "Key",
+      where: "dialog",
+      secret: true,
+      fillable: true,
+    },
+    { id: "c3", role: "button", name: "Cancel", where: "dialog" },
+  ];
+  h.state.dialog = { title: "Generate?", personOnly: true };
+  for (const [name, input] of [
+    ["press", { control: "c1" }],
+    ["press", { control: "c2" }],
+    ["type_text", { control: "c2", text: "sk" }],
+  ] as const) {
+    const out = await h.run(name, input);
+    expect(out).toMatchObject({
+      ok: false,
+      refused: true,
+      content: "refused: only the person can press this",
+    });
+  }
+  // Nor may their window be answered another way.
+  for (const [name, input] of [
+    ["press", { control: "c3" }],
+    ["press_key", { key: "Enter" }],
+    ["press_key", { key: "Escape" }],
+  ] as const)
+    expect((await h.run(name, input)).content).toBe(
+      "the person has a dialog open: Generate?",
+    );
+  expect(h.state.calls).toEqual([]);
+});
+
+test("look_at_image attaches the picture's asset", async () => {
+  const h = harness([
+    image("i"),
+    gen("imagegen", "g", 300, 0, { candidates: ["p1", "p2"], chosen: "p1" }),
+    gen("imagegen", "g2", 700, 0),
+  ]);
+  expect(await h.run("look_at_image", { card: "i1" })).toMatchObject({
+    ok: true,
+    image: "asset-i",
+    content: "the picture of i1 is attached",
+  });
+  expect((await h.run("look_at_image", { card: "g1" })).image).toBe("p1");
+  const none = await h.run("look_at_image", { card: "g2" });
+  expect(none).toMatchObject({
+    ok: false,
+    content: "this card has no picture yet",
+  });
+  expect(none.image).toBeUndefined();
+});
+
+test("a card the person is using is left alone", async () => {
+  const h = harness([image("i"), gen("imagegen", "g", 300, 0)]);
+  h.state.inUse.add("g");
+  for (const [name, input] of [
+    ["write_text", { card: "g1", text: "a" }],
+    ["set_options", { card: "g1", count: 2 }],
+    ["connect", { from: "i1", to: "g1" }],
+    ["delete_cards", { cards: ["g1"] }],
+    ["request_generation", { card: "g1" }],
+  ] as const) {
+    const out = await h.run(name, input);
+    expect(out.ok, name).toBe(false);
+    expect(out.content).toBe("the person is using this card (g1)");
+  }
+  expect(h.state.calls).toEqual([]);
+  expect(h.approvals).toHaveLength(0);
+  // Looking and pointing change nothing.
+  expect((await h.run("point_at", { cards: ["g1"] })).ok).toBe(true);
+});
+
+test("under a window that needs the person, nothing is changed", async () => {
+  const h = harness([image("i"), gen("imagegen", "g", 300, 0)]);
+  h.state.dialog = { title: "Delete?", personOnly: true };
+  for (const [name, input] of [
+    ["add_card", { kind: "script" }],
+    ["write_text", { card: "g1", text: "a" }],
+    ["set_options", { card: "g1", count: 2 }],
+    ["connect", { from: "i1", to: "g1" }],
+    ["move_cards", { moves: [{ card: "i1", x: 0, y: 0 }] }],
+    ["arrange", {}],
+    ["delete_cards", { cards: ["g1"] }],
+    ["request_generation", { card: "g1" }],
+  ] as const)
+    expect((await h.run(name, input)).content, name).toBe(
+      "the person has a dialog open: Delete?",
+    );
+  expect(h.state.calls).toEqual([]);
+  // A plain window of the app holds nothing up.
+  h.state.dialog = { title: "Settings", personOnly: false };
+  expect((await h.run("set_options", { card: "g1", count: 2 })).ok).toBe(true);
+});
+
+test("a model's mistake and a page that throws are outcomes, never throws", async () => {
+  const h = harness([image("i")]);
+  expect(await h.run("write_text", { card: "z9", text: "a" })).toMatchObject({
+    ok: false,
+    label: "",
+  });
+  expect((await h.run("zoom")).content).toContain('no tool "zoom"');
+  h.page.move = () => {
+    throw new Error("boom");
+  };
+  expect(
+    await h.run("move_cards", { moves: [{ card: "i1", x: 0, y: 0 }] }),
+  ).toMatchObject({ ok: false, content: "the canvas could not do that: boom" });
+  expect(h.listening()).toBe(0);
+});
+
+test("request_generation: stopped or taken over while the cost is worked out, no window", async () => {
+  for (const how of ["stop", "escape", "press"] as const) {
+    const h = harness([gen("imagegen", "g")]);
+    h.state.planning = true;
+    const run = h.start("request_generation", { card: "g1" });
+    await settle();
+    expect(h.named("requestGeneration")).toHaveLength(1);
+    // Nothing to decide yet: the pointer does not say there is.
+    expect(h.p.moves.map((m) => m.intent)).not.toContain(
+      "assistWorld.intent.decide",
+    );
+    if (how === "stop") run.abort.abort();
+    else if (how === "escape") h.input({ kind: "escape" });
+    else h.input({ kind: "press", cardID: "g" });
+    await run.promise;
+    expect(run.state.out!.content, how).toBe(
+      `${how === "stop" ? "stopped" : "the person took over"}: no confirmation was opened and nothing was sent`,
+    );
+    expect(h.takeovers(), how).toBe(how === "stop" ? 0 : 1);
+    // The page is told the same: it opens nothing when the plan arrives.
+    expect(h.state.turn!.signal.aborted, how).toBe(true);
+  }
+});
+
+test("what the person did is told again until a reply shows the model had it", async () => {
+  const h = harness([image("i")]);
+  const person = () => JSON.parse(h.world.observe()).person;
+  h.state.acts.push({ act: "moved", cardID: "i" });
+  expect(person()).toEqual(["moved i1"]);
+  // The step was stopped or failed: the next one carries it, and what is new.
+  h.state.acts.push({ act: "undid" });
+  expect(person()).toEqual(["moved i1", "undid a change"]);
+  h.world.heard!();
+  expect(person()).toEqual([]);
+});
+
+test("the session: a steered step tells the person's acts again, an answered one does not", async () => {
+  const f = fakePage([image("i")]);
+  const world = createWorld({
+    page: f.page,
+    pointer: fakePointer().pointer,
+    t: words,
+  });
+  const told: string[][] = [];
+  let answer = false;
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => SETTINGS,
+    backend: {
+      async step(input) {
+        told.push(JSON.parse(input.observation).person);
+        // The first reply never comes.
+        if (!answer) return new Promise<AssistReply>(() => {});
+        return reply(`ok`);
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  f.state.acts.push({ act: "moved", cardID: "i" });
+  session.send("first");
+  await settle();
+  answer = true;
+  session.send("second");
+  await settle();
+  session.send("third");
+  await settle();
+  expect(told).toEqual([["moved i1"], ["moved i1"], []]);
+  session.dispose();
+});
+
+test("presses that change the view or a window do not count as nothing happening", async () => {
+  const f = fakePage([image("i")]);
+  const world = createWorld({
+    page: f.page,
+    pointer: fakePointer().pointer,
+    t: words,
+  });
+  // (The same button each time: the next picture of a window.)
+  f.state.controls = [
+    { id: "c1", role: "button", name: "Next", where: "dialog" },
+  ];
+  let picture = 0;
+  f.state.dialog = { title: "Pictures", personOnly: false, content: "0" };
+  f.page.pressControl = () => {
+    f.state.dialog = { ...f.state.dialog!, content: String(++picture) };
+    return { ok: true };
+  };
+  let steps = 0;
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => SETTINGS,
+    backend: {
+      async step() {
+        if (++steps > 4) return reply("done");
+        const call = {
+          id: `p${steps}`,
+          name: "press",
+          input: { control: "c1" },
+        };
+        return {
+          ...reply(""),
+          blocks: [{ type: "tool_use", ...call }],
+          calls: [call],
+          stopReason: "tool_use",
+        };
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  session.send("next, four times");
+  for (let i = 0; i < 6; i++) await settle();
+  expect(steps).toBe(5);
+  expect(picture).toBe(4);
+  session.dispose();
+});
+
+test("type_text that opens a confirmation tells what the person chose", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    { id: "c1", role: "textbox", name: "Count", where: "card", fillable: true },
+  ];
+  const decision = deferred<"confirmed" | "declined">();
+  h.page.typeInto = () => ({ ok: true, decision: decision.promise });
+  const run = h.start("type_text", { control: "c1", text: "8" });
+  await settle();
+  expect(run.state.out).toBeUndefined();
+  decision.resolve("declined");
+  await run.promise;
+  expect(JSON.parse(run.state.out!.content)).toEqual({
+    ok: true,
+    person: "declined",
+  });
+});
+
+test("the signal a press keeps still follows the turn after the tool has returned", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    { id: "c1", role: "button", name: "Send", where: "composer" },
+    { id: "c2", role: "textbox", name: "Count", where: "card", fillable: true },
+  ];
+  const kept: AbortSignal[] = [];
+  h.page.pressControl = (_id, signal) => (kept.push(signal!), { ok: true });
+  h.page.typeInto = (_id, _text, signal) => (kept.push(signal!), { ok: true });
+  h.page.pressKey = (_key, signal) => (kept.push(signal!), { ok: true });
+  for (const [name, input] of [
+    ["press", { control: "c1" }],
+    ["type_text", { control: "c2", text: "8" }],
+    ["press_key", { key: "Enter" }],
+  ] as const) {
+    const run = h.start(name, input);
+    await run.promise;
+    expect(run.state.out!.ok, name).toBe(true);
+    // Its confirmation may still be on the way; 停止 comes later.
+    run.abort.abort();
+  }
+  expect(kept.map((s) => s.aborted)).toEqual([true, true, true]);
+});
+
+// ---- the view ---------------------------------------------------------------
+
+test("the view moves to a card out of sight only when the person has left the canvas alone", async () => {
+  const h = harness([image("i", 5000, 0)]);
+  h.state.touched = NOW - WORLD_TIMES.quiet + 1;
+  await h.run("set_options", { card: "i1" });
+  await h.run("look_at_image", { card: "i1" });
+  expect(h.named("reveal")).toHaveLength(0);
+  // It waits at the edge: the point is off the stage and the pointer clamps it.
+  expect(h.p.moves[0].x).toBeGreaterThan(
+    h.state.area.left + h.state.area.width,
+  );
+  // No ring on what cannot be seen.
+  expect(h.p.rings.filter(Boolean)).toHaveLength(0);
+  h.state.touched = NOW - WORLD_TIMES.quiet;
+  await h.run("look_at_image", { card: "i1" });
+  expect(h.named("reveal")).toEqual([["reveal", ["i"]]]);
+  expect(h.p.moves.at(-1)!.x).toBeLessThan(
+    h.state.area.left + h.state.area.width,
+  );
+  expect(h.p.rings.filter(Boolean)).toHaveLength(1);
+});
+
+test("point_at always brings the cards into view, rings them and says the note", async () => {
+  const h = harness([image("i", 5000, 0), image("j", 5300, 0)]);
+  h.state.touched = NOW;
+  const out = await h.run("point_at", {
+    cards: ["i1", "i2"],
+    note: "these two",
+  });
+  expect(out).toMatchObject({
+    ok: true,
+    content: '{"ok":true}',
+    cards: ["i", "j"],
+  });
+  expect(h.named("reveal")).toHaveLength(1);
+  // The note is said once, on the ring.
+  expect(h.p.moves[0].intent).toBe("assistWorld.intent.point");
+  expect(h.p.rings.at(-1)).toMatchObject({ width: 500, label: "these two" });
+  expect(h.steps()).toBe(0);
+});
+
+// ---- stop and takeover --------------------------------------------------------
+
+test("stopped during a glide: at once, nothing changed", async () => {
+  const h = harness([image("i"), gen("imagegen", "g", 300, 0)]);
+  h.p.state.hold = true;
+  for (const [name, input] of [
+    ["add_card", { kind: "script", near: "i1" }],
+    ["write_text", { card: "g1", text: "a" }],
+    ["connect", { from: "i1", to: "g1" }],
+    ["arrange", {}],
+  ] as const) {
+    const run = h.start(name, input);
+    await settle();
+    expect(run.state.out, name).toBeUndefined();
+    run.abort.abort();
+    await settle();
+    expect(run.state.out!.content, name).toBe("stopped: nothing was changed");
+  }
+  expect(h.state.calls).toEqual([]);
+});
+
+test("stopped while typing or while waiting: at once, with what happened", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.s.state.hold = true;
+  const typing = h.start("write_text", { card: "g1", text: "x".repeat(100) });
+  await settle();
+  typing.abort.abort();
+  await settle();
+  expect(typing.state.out!.content).toBe(
+    "stopped after 20 of 100 characters were written; the card holds only that part",
+  );
+  expect(card(h, "g").prompt).toBe("x".repeat(20));
+
+  const asking = h.start("delete_cards", { cards: ["g1"] });
+  await settle();
+  asking.abort.abort();
+  await settle();
+  expect(asking.state.out!.content).toBe("stopped: nothing was deleted");
+  expect(h.doc().cards).toHaveLength(1);
+
+  h.state.controls = [
+    { id: "c1", role: "button", name: "Go", where: "toolbar" },
+  ];
+  h.state.press = deferred<{ ok: true }>().promise;
+  const pressing = h.start("press", { control: "c1" });
+  await settle();
+  pressing.abort.abort();
+  await settle();
+  expect(pressing.state.out!.content).toContain(
+    "stopped: while it was being pressed",
+  );
+
+  const before = h.start("arrange");
+  before.abort.abort();
+  await before.promise;
+  const late = new AbortController();
+  late.abort();
+  expect(
+    await h.world.run(
+      { id: "x", name: "arrange", input: {} },
+      { signal: late.signal, approve: async () => true },
+    ),
+  ).toMatchObject({ ok: false, content: "stopped: nothing was changed" });
+});
+
+test("a press on the card being worked on, or Escape, takes over", async () => {
+  for (const input of [
+    { kind: "press", cardID: "g" },
+    { kind: "escape" },
+  ] as const) {
+    const h = harness([gen("imagegen", "g"), image("i", 400, 0)]);
+    h.p.state.hold = true;
+    const run = h.start("write_text", { card: "g1", text: "a" });
+    await settle();
+    // Working elsewhere is not a takeover.
+    h.input({ kind: "press", cardID: "i" });
+    h.input({ kind: "press", controlID: "c9" });
+    h.input({ kind: "press" });
+    await settle();
+    expect(run.state.out).toBeUndefined();
+    h.input(input);
+    await run.promise;
+    expect(run.state.out!.content).toBe(
+      "the person took over: nothing was changed",
+    );
+    expect(h.takeovers()).toBe(1);
+    expect(h.p.state.takeovers).toBe(1);
+    expect(h.named("writeText")).toHaveLength(0);
+    // Once the tool is over nothing is listened to.
+    expect(h.listening()).toBe(0);
+    h.input(input);
+    expect(h.takeovers()).toBe(1);
+  }
+});
+
+test("a press on the control being pressed takes over", async () => {
+  const h = harness();
+  h.state.controls = [
+    { id: "c1", role: "button", name: "Go", where: "toolbar" },
+  ];
+  h.p.state.hold = true;
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  h.input({ kind: "press", controlID: "c1" });
+  await run.promise;
+  expect(run.state.out!.content).toContain("the person took over");
+  expect(h.named("pressControl")).toHaveLength(0);
+});
+
+test("the phase goes to the pointer; with no pointer yet the tools still work", async () => {
+  const h = harness();
+  h.world.setPhase("thinking");
+  expect(h.p.phases).toEqual(["thinking"]);
+  const f = fakePage([image("i")]);
+  const world = createWorld({ page: f.page, pointer: () => null, t: words });
+  world.observe();
+  world.setPhase("ready");
+  const out = await world.run(
+    { id: "1", name: "look_at_image", input: { card: "i1" } },
+    { signal: new AbortController().signal, approve: async () => true },
+  );
+  expect(out.image).toBe("asset-i");
+});
+
+// ---- with the real session ----------------------------------------------------
+
+test("a whole task: the session, this world and a scripted model", async () => {
+  const f = fakePage([image("i")]);
+  const p = fakePointer();
+  const world = createWorld({
+    page: f.page,
+    pointer: p.pointer,
+    t: words,
+    sleep: fakeSleep().sleep,
+  });
+  const inputs: AssistStepInput[] = [];
+  let n = 0;
+  const call = (name: string, input: Record<string, unknown>) => ({
+    id: `t${++n}`,
+    name,
+    input,
+  });
+  const uses = (...calls: ReturnType<typeof call>[]): AssistReply => ({
+    blocks: calls.map((c) => ({ type: "tool_use", ...c })),
+    text: "",
+    calls,
+    stopReason: "tool_use",
+    inputTokens: 1,
+    outputTokens: 1,
+  });
+  const script_ = [
+    uses(call("add_card", { kind: "script", text: "A day at the sea" })),
+    uses(
+      call("add_card", { kind: "image_gen", near: "s1" }),
+      call("write_text", { card: "g1", text: "waves at dawn" }),
+      call("connect", { from: "s1", to: "g1" }),
+      call("connect", { from: "i1", to: "g1" }),
+      call("set_options", { card: "g1", count: 2 }),
+    ),
+    uses(call("request_generation", { card: "g1" })),
+    uses(call("delete_cards", { cards: ["i1"] })),
+    {
+      ...uses(),
+      text: "done",
+      blocks: [{ type: "text", text: "done" }],
+      stopReason: "end_turn",
+    },
+  ];
+  const settings: AssistSettings = {
+    available: true,
+    blocked: "",
+    lines: [],
+    lineID: "l",
+    speech: "no",
+    voice: "",
+    speak: false,
+    consent: true,
+  };
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => settings,
+    backend: {
+      async step(input) {
+        expect(historyProblem(input.turns)).toBe("");
+        inputs.push(input);
+        return script_[inputs.length - 1];
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  session.send("make a picture of the sea");
+  await settle();
+  // The person's window is open: the turn waits for them.
+  expect(session.getState().busy).toBe(true);
+  expect(inputs).toHaveLength(3);
+  f.state.generation!.resolve("confirmed");
+  await settle();
+  const question = session.getState().items.find((i) => i.kind === "question")!;
+  expect(question).toMatchObject({ purpose: "approve", state: "open" });
+  session.answer(question.id, "assistSession.allow");
+  await settle();
+  expect(session.getState()).toMatchObject({ busy: false, phase: "ready" });
+  expect(inputs).toHaveLength(5);
+  expect(f.doc().cards.map((c) => c.kind)).toEqual(["script", "imagegen"]);
+  const made = f.doc().cards[1] as Record<string, any>;
+  expect(made).toMatchObject({ prompt: "waves at dawn", count: 2 });
+  expect(f.doc().links).toHaveLength(1);
+  // add, add, write, connect, connect, options, delete: one step each.
+  expect(f.steps()).toBe(7);
+  const results = inputs[4].turns.flatMap((turn) =>
+    turn.role === "tool" ? turn.results : [],
+  );
+  expect(results.map((r) => r.content).slice(0, 2)).toEqual([
+    '{"card":"s1"}',
+    '{"card":"g1"}',
+  ]);
+  expect(results.at(-2)!.content.startsWith("confirmed: ")).toBe(true);
+  expect(results.at(-1)!.content).toBe('{"ok":true,"deleted":["i1"]}');
+  expect(
+    session
+      .getState()
+      .items.flatMap((i) => (i.kind === "action" ? [i.state] : [])),
+  ).toEqual(Array(8).fill("done"));
+  // Every step was told the canvas as it was then.
+  expect(JSON.parse(inputs[4].observation).cards).toHaveLength(2);
+  expect(p.phases).toContain("acting");
+  session.dispose();
+});
+
+test("the session is paused by the world's takeover, and the history stays whole", async () => {
+  const f = fakePage([gen("imagegen", "g")]);
+  const p = fakePointer();
+  p.state.hold = true;
+  const world = createWorld({ page: f.page, pointer: p.pointer, t: words });
+  const inputs: AssistStepInput[] = [];
+  const calls = [
+    { id: "a", name: "write_text", input: { card: "g1", text: "a" } },
+  ];
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => ({
+      available: true,
+      blocked: "",
+      lines: [],
+      lineID: "l",
+      speech: "no",
+      voice: "",
+      speak: false,
+      consent: true,
+    }),
+    backend: {
+      async step(input) {
+        expect(historyProblem(input.turns)).toBe("");
+        inputs.push(input);
+        return {
+          blocks:
+            inputs.length === 1
+              ? calls.map((c) => ({ type: "tool_use", ...c }))
+              : [{ type: "text", text: "ok" }],
+          text: "",
+          calls: inputs.length === 1 ? calls : [],
+          stopReason: inputs.length === 1 ? "tool_use" : "end_turn",
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  session.send("write it");
+  await settle();
+  f.input({ kind: "press", cardID: "g" });
+  await settle();
+  expect(session.getState()).toMatchObject({ phase: "paused", busy: false });
+  p.state.hold = false;
+  session.resume();
+  await settle();
+  const result = inputs[1].turns.flatMap((turn) =>
+    turn.role === "tool" ? turn.results : [],
+  );
+  expect(result).toEqual([
+    { id: "a", content: "the person took over: nothing was changed" },
+  ]);
+  session.dispose();
+});

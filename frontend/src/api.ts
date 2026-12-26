@@ -3,7 +3,7 @@ import { t, type MessageKey } from "./i18n";
 export type Connection = {
   // Set on lines provided by the customer licence; they cannot be edited.
   managed?: string;
-  kind: "image" | "llm";
+  kind: "image" | "llm" | "video";
   maxOutputTokens?: number;
   mode?: "claude" | "compatible";
   authMode?: "api-key" | "bearer";
@@ -14,9 +14,12 @@ export type Connection = {
   model: string;
   protocol: string;
   hasKey: boolean;
+  // A 视频服务 (0.9.2): the default 清晰度 and the price of a second (yuan; 0 or missing: built-in list).
+  resolution?: string;
+  perSecond?: number;
 };
 export type ConnectionInput = {
-  kind?: "image" | "llm";
+  kind?: "image" | "llm" | "video";
   maxOutputTokens?: number;
   mode?: "claude" | "compatible";
   authMode?: "api-key" | "bearer";
@@ -27,6 +30,8 @@ export type ConnectionInput = {
   key: string;
   clearKey?: boolean;
   protocol?: "openai-images" | "async-jobs";
+  resolution?: string;
+  perSecond?: number;
 };
 export type GenerateInput = {
   requestID: string;
@@ -126,6 +131,8 @@ export type Task = {
   projectID: string;
   connection: Connection;
   assetIDs: string[];
+  /** "canvas", "mcp" (an external tool) or missing. */
+  origin?: string;
   routedFrom?: string;
   routedFromName?: string;
   routeReason?: string;
@@ -155,14 +162,15 @@ export type Task = {
     downloadMS?: number;
   };
 };
-export type RecentBatch = {
-  id: string;
-  createdAt: string;
+// 最近生成: a page of the images of this run (newest first) and the numbers of
+// the whole run.
+export type RecentSession = {
+  items: Task[];
   total: number;
   completed: number;
   active: number;
   imageCount: number;
-  tasks: Task[];
+  downloadable: number;
 };
 export type Asset = {
   id: string;
@@ -175,8 +183,383 @@ export type Asset = {
   width: number;
   height: number;
   createdAt: string;
+  /** "mcp" for an image an external tool imported or asked for. */
+  origin?: string;
 };
 export type Project = { id: string; name: string; createdAt: string };
+// Canvas documents (0.9.0; internal/core/canvas.go). SaveCanvas sends the whole
+// document with the revision it was loaded at.
+type CanvasCardBase = {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+export type CanvasImageCard = CanvasCardBase & {
+  kind: "image";
+  assetID: string;
+};
+// 文字稿 (0.9.1). The backend leaves out empty fields, so they may be missing.
+export type CanvasScriptCard = CanvasCardBase & {
+  kind: "script";
+  text?: string;
+  look?: string;
+  // Fingerprint of the text the shots were last split from (see canvas/script.ts).
+  splitAt?: string;
+  // The split job whose shots are on the canvas: a job found again is not put on twice.
+  splitJob?: string;
+  // 镜头节奏 (0.9.8): the pace this script is split at; none means 适中.
+  pace?: "compact" | "moderate" | "relaxed";
+  // 镜头数 (0.9.8): how many shots the script was asked to be split into (none:
+  // the pace decides), and how many came out when that was not the number asked.
+  shotCount?: number;
+  shotGot?: number;
+};
+// 镜头 (0.9.1): the 旁白 is read only; candidates are asset ids, chosen is one
+// of them ("" means the first), requests are image request ids not yet merged.
+export type CanvasShotCard = CanvasCardBase & {
+  kind: "shot";
+  scriptID: string;
+  order: number;
+  narration: string;
+  visual: string;
+  seconds: number;
+  check?: boolean;
+  candidates?: string[];
+  chosen?: string;
+  requests?: string[];
+  // Images of finished requests that failed (none of them is a candidate).
+  missed?: number;
+  // 片段 (0.9.2): finished clips (video task ids), the chosen one ("" means the
+  // newest) and the clip requests not yet merged.
+  clips?: string[];
+  chosenClip?: string;
+  clipRequests?: string[];
+};
+// 成片 (0.9.3): the card of the final video of one script. The settings are the ones the
+// next film is made with; films are film ids (at most 3, oldest first).
+export type CanvasFilmCard = CanvasCardBase & {
+  kind: "film";
+  scriptID: string;
+  title?: string;
+  // "" means fade (through black).
+  transition?: "fade" | "cut";
+  // "" means on.
+  subtitles?: "on" | "off";
+  musicID?: string;
+  musicName?: string;
+  // Percent; missing means 30.
+  musicVolume?: number;
+  films?: string[];
+  chosenFilm?: string;
+};
+// 分组 (0.9.11): a named region on the canvas that moves non-group cards whose
+// centers lie inside it.
+export type CanvasGroupCard = CanvasCardBase & {
+  kind: "group";
+  title?: string;
+};
+// The cards that generate (0.9.18): 出图卡片, 视频卡片 and 音频卡片. A field left
+// out is its default; the lists and request ids work like a shot's.
+export type CanvasImageGenCard = CanvasCardBase & {
+  kind: "imagegen";
+  // At most 2000 characters.
+  prompt?: string;
+  // Pictures one request asks for, 1..4; missing means 1.
+  count?: number;
+  // Missing means the canvas's ratio.
+  ratio?: string;
+  // Asset ids, newest last (at most 24); chosen "" or missing means the newest.
+  candidates?: string[];
+  chosen?: string;
+  // Image request ids not yet merged (at most 8).
+  requests?: string[];
+  missed?: number;
+};
+export type CanvasVideoGenCard = CanvasCardBase & {
+  kind: "videogen";
+  // At most 2000 characters.
+  prompt?: string;
+  // 3..15; missing means 5.
+  seconds?: number;
+  ratio?: string;
+  // Video task ids (at most 6); chosenClip "" or missing means the newest.
+  clips?: string[];
+  chosenClip?: string;
+  clipRequests?: string[];
+};
+export type CanvasAudioGenCard = CanvasCardBase & {
+  kind: "audiogen";
+  // The text to read, at most 3000 characters.
+  prompt?: string;
+  // Missing means the service's own voice.
+  voice?: "stella" | "tide";
+  // Audio ids, oldest first (at most 12); chosenAudio "" or missing means the newest.
+  audios?: string[];
+  chosenAudio?: string;
+  audioRequests?: string[];
+};
+export type CanvasCard =
+  | CanvasImageCard
+  | CanvasScriptCard
+  | CanvasShotCard
+  | CanvasFilmCard
+  | CanvasGroupCard
+  | CanvasImageGenCard
+  | CanvasVideoGenCard
+  | CanvasAudioGenCard;
+// The result of cutting a script into shots (internal/core/canvas_script.go).
+export type SplitShot = {
+  narration: string;
+  visual: string;
+  seconds: number;
+  check?: boolean;
+};
+export type CanvasSplit = {
+  id: string;
+  canvasID: string;
+  cardID: string;
+  state: "running" | "done" | "failed";
+  startedAt: string;
+  finishedAt?: string;
+  splitAt: string;
+  // The 镜头数 the script was asked to be split into (none: not asked).
+  wanted?: number;
+  // The 镜头节奏 it was cut at (none: a job from before 0.9.8).
+  pace?: "compact" | "moderate" | "relaxed";
+  look?: string;
+  shots?: SplitShot[];
+  error?: string;
+};
+export type CanvasImageLine = {
+  ready: boolean;
+  connectionID: string;
+  connectionName: string;
+  model: string;
+  size: string;
+  fromSettings: boolean;
+};
+/**
+ * How long one image usually takes on the canvas's current image model and size,
+ * from this data folder's own records (0.9.13). Both are left out when there is no
+ * image model or no record. Ask with `call<ImageTiming>("CanvasImageTiming", canvasID)`.
+ */
+export type ImageTiming = { medianMS?: number; samples?: number };
+/** Which kinds of model the canvas can work with now (语言模型, 图片模型, 视频模型). */
+export type CanvasModels = { llm: boolean; image: boolean; video: boolean };
+export type ShotImagePlan = {
+  line: CanvasImageLine;
+  shots: number;
+  images: number;
+  cut: number;
+};
+/** A place kept on the canvas for one picture that is being made (canvas units). */
+export type CanvasSlot = { x: number; y: number; w: number; h: number };
+/**
+ * 生成图片 (0.9.8; internal/core/canvas_generate.go): pictures drawn from words,
+ * written on the canvas before they are sent. `id` is the request id, `placed`
+ * the images that became cards already.
+ */
+export type CanvasGeneration = {
+  id: string;
+  prompt: string;
+  count: number;
+  ratio: string;
+  references?: string[];
+  slots: CanvasSlot[];
+  placed?: string[];
+};
+export type CanvasImageInput = {
+  count: number;
+  ratio: string;
+  references: string[];
+};
+export type CanvasImagePlan = {
+  line: CanvasImageLine;
+  size: string;
+  images: number;
+  references: number;
+  estimate: {
+    images: number;
+    medianMS?: number;
+    durationSamples?: number;
+    costPerImage?: number;
+    cost?: number;
+    costUnit?: string;
+    costSamples?: number;
+  };
+  /** Why the licence or quota would refuse the request (hosted edition). */
+  blocked?: string;
+};
+export type ShotImageRequest = {
+  cardID: string;
+  requestID: string;
+  replaces?: string;
+};
+export type ShotImageSubmitted = {
+  cardID: string;
+  requestID: string;
+  error?: string;
+};
+export type ShotImageState = {
+  requestID: string;
+  state: "waiting" | "done" | "failed" | "unsent";
+  startedAt?: string;
+  assetIDs: string[];
+  failed: number;
+  error?: string;
+  /** Why the images still to come are held back, when none is being made. */
+  paused?: string;
+};
+// 片段 (0.9.2; internal/core/canvas_clips.go).
+export type CanvasVideoLine = {
+  ready: boolean;
+  hosted: boolean;
+  connectionID: string;
+  connectionName: string;
+  model: string;
+  resolution: string;
+  voice: "female" | "male";
+  perSecond: number;
+  priced: boolean;
+  fromSettings: boolean;
+};
+export type ClipPlanItem = {
+  cardID: string;
+  order: number;
+  seconds: number;
+  refs: number;
+  cut: number;
+};
+export type ClipPlan = {
+  line: CanvasVideoLine;
+  clips: number;
+  seconds: number;
+  estimateYuan: number;
+  priced: boolean;
+  items: ClipPlanItem[];
+  skipped: ClipPlanItem[];
+  resends: number;
+  cutShots: number;
+  token: string;
+};
+export type ClipRequest = { cardID: string; requestID: string };
+export type ClipSubmitted = {
+  cardID: string;
+  requestID: string;
+  error?: string;
+};
+export type ClipState = {
+  requestID: string;
+  state: "waiting" | "done" | "failed" | "unknown" | "unsent";
+  stage?:
+    | "preparing"
+    | "queued"
+    | "sending"
+    | "making"
+    | "downloading"
+    | "downloadFailed";
+  startedAt?: string;
+  clipID?: string;
+  // Every finished clip of the request (a resend may have come through too).
+  clipIDs?: string[];
+  // Some attempt is still being worked on or asked about: the request stays on its card.
+  watching?: boolean;
+  seconds?: number;
+  resends: number;
+  error?: string;
+  lastUnknown?: string;
+  problem?: string;
+  estimateYuan?: number;
+};
+// 成片 (0.9.3; internal/core/film.go).
+export type FilmPlan = {
+  ffmpeg: boolean;
+  shots: number;
+  withClip: number;
+  missing: number[];
+  seconds: number;
+  musicMissing: boolean;
+};
+export type FilmState = {
+  id: string;
+  state: "queued" | "running" | "done" | "failed" | "canceled" | "gone";
+  progress: number;
+  stage?: "probing" | "encoding";
+  position: number;
+  error?: string;
+  seconds?: number;
+  bytes?: number;
+  width?: number;
+  height?: number;
+  shots: number;
+  captions: number;
+  title?: string;
+  fade: boolean;
+  subtitles: boolean;
+  music?: string;
+  cardID: string;
+  createdAt: string;
+};
+export type MusicFile = {
+  id: string;
+  name: string;
+  file: string;
+  bytes: number;
+};
+export type CanvasLink = {
+  id: string;
+  from: string;
+  to: string;
+  // "reference" (image to shot), "character" (image to script) or "input" (a
+  // picture or a text into a card that generates). The order of the links is the
+  // order of a card's references.
+  role: string;
+};
+export type Canvas = {
+  id: string;
+  name: string;
+  projectID: string;
+  ratio: string;
+  viewport: { x: number; y: number; k: number };
+  cards: CanvasCard[];
+  links: CanvasLink[];
+  // Pictures being drawn from words (0.9.8); not part of the undo history.
+  generations?: CanvasGeneration[];
+  // 出图设置 (0.9.1): the image service and model for 候选图; empty means the
+  // line last used in 专业模式.
+  imageConnectionID?: string;
+  imageModel?: string;
+  // 生成设置 for the 片段 (0.9.2); empty means the video service last used.
+  videoConnectionID?: string;
+  videoModel?: string;
+  videoResolution?: string;
+  voice?: "female" | "male";
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type CanvasSummary = {
+  id: string;
+  name: string;
+  projectID: string;
+  ratio: string;
+  cardCount: number;
+  coverAssetID: string;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export {
+  canvasConflictMarker,
+  canvasMissingMarker,
+  canvasNeedsLLMMarker,
+  isCanvasConflict,
+  isCanvasMissing,
+  isNeedsLLM,
+  canvasErrorText,
+} from "./canvas/errors";
 export type Template = {
   id: string;
   name: string;

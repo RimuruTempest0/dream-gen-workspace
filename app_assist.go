@@ -1,0 +1,40 @@
+package main
+
+import (
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"imageworkbench/internal/core"
+)
+
+// The 协作助手 on the canvas and speech (0.9.18; internal/core/assist.go,
+// speech.go). The text of a reply also arrives as assist:delta events while it
+// is being written (attached in startup).
+
+func (a *App) AssistSettings() core.AssistSettings { return a.service.AssistSettings() }
+
+// SetAssistSettings also tells the page: the line chosen here reads the
+// 音频卡片 too, so an open composer asks again.
+func (a *App) SetAssistSettings(prefs core.AssistPrefs) (core.AssistSettings, error) {
+	settings, e := a.service.SetAssistSettings(prefs)
+	if e == nil && a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "assist:settings")
+	}
+	return settings, e
+}
+
+// AssistStep is one request to the language model; CancelAssist stops it, and a
+// reading or a recognition, by the request id the page made.
+func (a *App) AssistStep(in core.AssistStepInput) (core.AssistReply, error) {
+	return a.service.AssistStep(in)
+}
+func (a *App) CancelAssist(requestID string) { a.service.CancelAssist(requestID) }
+
+func (a *App) AssistSpeak(requestID, text, voice string) (core.AssistSound, error) {
+	return a.service.AssistSpeak(requestID, text, voice)
+}
+func (a *App) AssistTranscribe(requestID, wavBase64 string) (string, error) {
+	return a.service.AssistTranscribe(requestID, wavBase64)
+}
+
+// AssistToolNames lets a test compare the model's tools with the page's.
+func (a *App) AssistToolNames() []string { return a.service.AssistToolNames() }

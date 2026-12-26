@@ -46,7 +46,10 @@ func readOwned(root, path string) ([]byte, error) {
 	}
 	return b, e
 }
-func atomicWrite(path string, data []byte) error {
+func atomicWrite(path string, data []byte) error { return writeThenRename(path, data, os.Rename) }
+
+// writeThenRename writes data to a temporary file beside path and puts it in place with rename.
+func writeThenRename(path string, data []byte, rename func(from, to string) error) error {
 	f, e := os.CreateTemp(filepath.Dir(path), ".partial-*")
 	if e != nil {
 		return e
@@ -64,27 +67,94 @@ func atomicWrite(path string, data []byte) error {
 	if e = f.Close(); e != nil {
 		return e
 	}
-	return os.Rename(name, path)
+	return rename(name, path)
 }
-func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id string) (Asset, error) {
+
+// preparedImage is what saveImage works out about an image before anything is
+// written; origin is set by a caller that marks the asset (Asset.Origin).
+type preparedImage struct {
+	ext           string
+	width, height int
+	thumbnail     []byte
+	origin        string
+}
+
+// prepareImage checks the image and makes its thumbnail. It needs no lock.
+func (s *Service) prepareImage(data []byte) (preparedImage, error) {
 	if len(data) > MaxImageBytes {
-		return Asset{}, s.fail("app.image.tooLarge")
+		return preparedImage{}, s.fail("app.image.tooLarge")
 	}
 	config, format, e := image.DecodeConfig(bytes.NewReader(data))
 	if e != nil {
-		return Asset{}, s.fail("data.image.format")
+		return preparedImage{}, s.fail("data.image.format")
 	}
 	if config.Width*config.Height > 64_000_000 {
-		return Asset{}, s.fail("data.image.pixels")
+		return preparedImage{}, s.fail("data.image.pixels")
 	}
 	img, _, e := image.Decode(bytes.NewReader(data))
 	if e != nil {
-		return Asset{}, s.fail("data.image.damaged")
+		return preparedImage{}, s.fail("data.image.damaged")
 	}
 	ext := format
 	if ext == "jpeg" {
 		ext = "jpg"
 	}
+	// The thumbnail is turned the way a JPEG's EXIF orientation says, as browsers
+	// turn the original; its size is worked out for the picture as it is seen.
+	orientation := 1
+	if format == "jpeg" {
+		orientation = jpegOrientation(data)
+	}
+	seenW, seenH := orientedSize(config.Width, config.Height, orientation)
+	width := 320
+	height := int(float64(seenH) * float64(width) / float64(seenW))
+	if height < 1 {
+		height = 1
+	}
+	if height > 640 {
+		height = 640
+		width = int(float64(seenW) * float64(height) / float64(seenH))
+		if width < 1 {
+			width = 1
+		}
+	}
+	// Scaled before turning, so the sides swap back for orientations 5-8.
+	scaledW, scaledH := orientedSize(width, height, orientation)
+	thumb := image.NewNRGBA(image.Rect(0, 0, scaledW, scaledH))
+	draw.CatmullRom.Scale(thumb, thumb.Bounds(), img, img.Bounds(), draw.Over, nil)
+	thumb = orientNRGBA(thumb, orientation)
+	var b bytes.Buffer
+	if e = png.Encode(&b, thumb); e != nil {
+		return preparedImage{}, e
+	}
+	return preparedImage{ext: ext, width: config.Width, height: config.Height, thumbnail: b.Bytes()}, nil
+}
+
+func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id string) (Asset, error) {
+	prepared, e := s.prepareImage(data)
+	if e != nil {
+		return Asset{}, e
+	}
+	return s.storeImage(data, prepared, name, kind, taskID, project, id)
+}
+
+// storeImage writes a prepared image into the data folder and records it. The
+// caller holds s.mu.
+func (s *Service) storeImage(data []byte, prepared preparedImage, name, kind, taskID, project, id string) (Asset, error) {
+	a, e := s.writeImage(data, prepared, name, kind, taskID, project, id)
+	if e != nil {
+		return Asset{}, e
+	}
+	if e = s.store.Put("asset", a.ID, a); e != nil {
+		return Asset{}, e
+	}
+	return a, nil
+}
+
+// writeImage writes the original and the thumbnail of an asset whose record is
+// not saved yet. With an error the record still names them, so they can be removed.
+func (s *Service) writeImage(data []byte, prepared preparedImage, name, kind, taskID, project, id string) (Asset, error) {
+	ext := prepared.ext
 	dir := "images"
 	if kind == "reference" {
 		dir = "references"
@@ -95,49 +165,57 @@ func (s *Service) saveImage(data []byte, name, kind, taskID, project string, id 
 	if kind == "generated" {
 		name = id + "." + ext
 	}
-	a := Asset{ID: id, Name: filepath.Base(name), Path: dir + "/" + id + "." + ext, Thumbnail: "thumbnails/" + id + ".png", Kind: kind, TaskID: taskID, ProjectID: project, CreatedAt: Now(), Width: config.Width, Height: config.Height}
-	width := 320
-	height := int(float64(config.Height) * float64(width) / float64(config.Width))
-	if height < 1 {
-		height = 1
-	}
-	if height > 640 {
-		height = 640
-		width = int(float64(config.Width) * float64(height) / float64(config.Height))
-		if width < 1 {
-			width = 1
-		}
-	}
-	thumb := image.NewNRGBA(image.Rect(0, 0, width, height))
-	draw.CatmullRom.Scale(thumb, thumb.Bounds(), img, img.Bounds(), draw.Over, nil)
-	var b bytes.Buffer
-	if e = png.Encode(&b, thumb); e != nil {
-		return Asset{}, e
-	}
+	a := Asset{ID: id, Name: filepath.Base(name), Path: dir + "/" + id + "." + ext, Thumbnail: "thumbnails/" + id + ".png", Kind: kind, TaskID: taskID, ProjectID: project, CreatedAt: Now(), Width: prepared.width, Height: prepared.height, Origin: prepared.origin}
 	p, _ := owned(s.store.Root, a.Path)
 	tp, _ := owned(s.store.Root, a.Thumbnail)
-	if e = atomicWrite(p, data); e != nil {
-		return Asset{}, e
+	if e := atomicWrite(p, data); e != nil {
+		return a, e
 	}
-	if e = atomicWrite(tp, b.Bytes()); e != nil {
-		return Asset{}, e
-	}
-	if e = s.store.Put("asset", id, a); e != nil {
-		return Asset{}, e
-	}
-	return a, nil
+	return a, atomicWrite(tp, prepared.thumbnail)
 }
-func (s *Service) ImportImage(name, data string) (Asset, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Service) decodeBase64Image(data string) ([]byte, error) {
+	if i := strings.Index(data, ","); strings.HasPrefix(data, "data:") && i > 0 {
+		data = data[i+1:]
+	}
 	if len(data) > MaxImageBytes*4/3+16 {
-		return Asset{}, s.fail("app.image.tooLarge")
+		return nil, s.fail("app.image.tooLarge")
 	}
 	b, e := base64.StdEncoding.DecodeString(data)
 	if e != nil {
-		return Asset{}, s.fail("data.image.unreadable")
+		return nil, s.fail("data.image.unreadable")
 	}
+	return b, nil
+}
+
+func (s *Service) ImportImage(name, data string) (Asset, error) {
+	b, e := s.decodeBase64Image(data)
+	if e != nil {
+		return Asset{}, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.saveImage(b, name, "reference", "", "", "")
+}
+
+// ImportCanvasImage decodes a clipboard or dropped image and stores it as a
+// reference asset under the canvas's own project, returning [canvas-missing]
+// when the canvas no longer exists.
+func (s *Service) ImportCanvasImage(canvasID, name, data string) (Asset, error) {
+	b, e := s.decodeBase64Image(data)
+	if e != nil {
+		return Asset{}, e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, e := s.loadCanvas(canvasID)
+	if e != nil {
+		return Asset{}, e
+	}
+	base := strings.TrimSpace(filepath.Base(name))
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		base = "clipboard.png"
+	}
+	return s.saveImage(b, base, "reference", "", c.ProjectID, "")
 }
 func (s *Service) ReadAsset(id string, thumbnail bool) (string, error) {
 	s.mu.Lock()

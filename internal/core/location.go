@@ -16,20 +16,23 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 	}
 	tasks, e := List[Task](s.store, "task")
 	if e != nil {
-		return e
+		return s.fail("data.location.failed", "error", e)
 	}
 	for _, t := range tasks {
 		if active(t.Status) {
 			return s.fail("data.location.busy")
 		}
 	}
+	if s.videoBusyLocked() || s.filmBusyLocked() || s.audioBusyLocked() {
+		return s.fail("data.location.busy")
+	}
 	source, e := filepath.Abs(s.store.Root)
 	if e != nil {
-		return e
+		return s.fail("data.location.failed", "error", e)
 	}
 	source, e = filepath.EvalSymlinks(source)
 	if e != nil {
-		return e
+		return s.fail("data.location.failed", "error", e)
 	}
 	target, e := filepath.Abs(strings.TrimSpace(destination))
 	if e != nil || strings.TrimSpace(destination) == "" {
@@ -43,14 +46,14 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 	} else if os.IsNotExist(err) {
 		parent, err := filepath.EvalSymlinks(filepath.Dir(target))
 		if err != nil {
-			return err
+			return s.fail("data.location.failed", "error", err)
 		}
 		target = filepath.Join(parent, filepath.Base(target))
 	} else {
-		return err
+		return s.fail("data.location.failed", "error", err)
 	}
 	if e != nil {
-		return e
+		return s.fail("data.location.failed", "error", e)
 	}
 	a, b := strings.ToLower(filepath.Clean(source)), strings.ToLower(filepath.Clean(target))
 	sep := string(filepath.Separator)
@@ -65,7 +68,7 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 			return s.fail("data.location.notEmpty")
 		}
 	} else if !os.IsNotExist(err) {
-		return err
+		return s.fail("data.location.failed", "error", err)
 	}
 	if e = os.MkdirAll(target, 0700); e != nil {
 		return s.fail("data.location.unwritable", "error", e)
@@ -73,7 +76,7 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 	if e = s.store.Snapshot(filepath.Join(target, "app.db")); e != nil {
 		return s.fail("data.location.copyDatabase", "error", e)
 	}
-	for _, dir := range []string{"images", "references", "thumbnails", "secrets", "skills"} {
+	for _, dir := range []string{"images", "references", "thumbnails", "secrets", "skills", videoDir, filmDir, musicDir, audioDir} {
 		if e = os.Mkdir(filepath.Join(target, dir), 0700); e != nil {
 			return s.fail("data.location.incomplete", "error", e)
 		}
@@ -87,7 +90,7 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 			if path == filepath.Join(source, dir) {
 				return nil
 			}
-			if strings.HasPrefix(d.Name(), ".partial-") {
+			if strings.HasPrefix(d.Name(), ".partial-") || strings.HasPrefix(d.Name(), ".tmp-") {
 				return nil
 			}
 			rel, err := filepath.Rel(source, path)
@@ -119,7 +122,7 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 	assets, e := List[Asset](next, "asset")
 	if e != nil {
 		next.Close()
-		return e
+		return s.fail("data.location.failed", "error", e)
 	}
 	for _, asset := range assets {
 		if _, e = readOwned(target, asset.Path); e != nil {
@@ -131,9 +134,13 @@ func (s *Service) ChangeDataDirectory(destination string, persist func(string) e
 		next.Close()
 		return s.fail("data.location.savePreference", "error", e)
 	}
+	// Requests and preview jobs hold the media lock while they use files in the
+	// current folder: wait for them, and make them start over in the new one.
+	unlockMedia := s.media.lockForSwap()
 	old := s.store
 	s.store = next
 	old.Close()
+	unlockMedia()
 	s.signal()
 	return nil
 }

@@ -210,7 +210,7 @@ export function ConnectionFields({
   );
 }
 
-export function LLMConnections() {
+export function LLMConnections({ embedded = false }: { embedded?: boolean }) {
   const q = useData<Connection[]>(["connections"], "ListConnections");
   const actions = useActions();
   const qc = useQueryClient();
@@ -360,8 +360,9 @@ export function LLMConnections() {
     );
   }
   const llms = q.data?.filter((c) => c.kind === "llm") || [];
+  const Container = embedded ? "div" : "section";
   return (
-    <section className="panel">
+    <Container className={embedded ? "model-tab-pane" : "panel"}>
       <div className="panel-heading">
         <h2>
           <ApiOutlined aria-hidden="true" /> {t("agentSettings.llm.title")}
@@ -577,7 +578,7 @@ export function LLMConnections() {
           )}
         </UIForm>
       </Modal>
-    </section>
+    </Container>
   );
 }
 

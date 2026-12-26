@@ -45,7 +45,7 @@ type BuildRequest struct {
 }
 
 // Program entries of a package, as in scripts/build.ps1.
-var programEntries = []string{"ImageWorkbench.exe", "product-browser.exe", "runtime", "agent", "使用说明.txt", "version.json"}
+var programEntries = []string{"ImageWorkbench.exe", "product-browser.exe", "runtime", "agent", "ffmpeg", "使用说明.txt", "version.json"}
 
 // CustomerProfile assembles and signs customer.dat for a customer: image line 1,
 // LLM line 1 and whichever optional lines have a key (keys obfuscated; each
@@ -104,7 +104,7 @@ func (a *Admin) profileLocked(customerID string) ([]byte, int, error) {
 		if u.Kind == "llm" {
 			maxOutput = core.LLMOutputLimit(maxOutput)
 		}
-		conns = append(conns, license.Connection{Slot: slot, Kind: u.Kind, Name: SlotName(slot), BaseURL: u.BaseURL, Model: u.Model, Mode: u.Mode, AuthMode: u.AuthMode, MaxOutputTokens: maxOutput, UsageURL: usage, Verified: k.Verified, KeyObf: obf, Protocol: u.Protocol})
+		conns = append(conns, license.Connection{Slot: slot, Kind: u.Kind, Name: SlotName(slot), BaseURL: u.BaseURL, Model: u.Model, Mode: u.Mode, AuthMode: u.AuthMode, MaxOutputTokens: maxOutput, UsageURL: usage, Verified: k.Verified, KeyObf: obf, Protocol: u.Protocol, Resolution: u.Resolution})
 	}
 	// Only assigned backup lines are switched to; the saved order keeps the rest.
 	backups, order := []string{}, c.ImageBackups
@@ -130,7 +130,18 @@ func (a *Admin) profileLocked(customerID string) ([]byte, int, error) {
 	if c.Changed || revision == 0 {
 		revision++
 	}
-	data, e := license.Sign(license.Profile{SoftwareID: c.SoftwareID, Customer: c.Name, IssuedAt: now(), TrialImages: c.TrialImages, Connections: conns, ImageBackups: backups, LinesRevision: revision, CodeCheck: check, ExpiresAt: c.ExpiresAt, Skills: c.Skills}, priv)
+	hasVideo := false
+	for _, slot := range VideoSlots {
+		if c.Slots[slot] != "" {
+			hasVideo = true
+			break
+		}
+	}
+	trialVideoClips := 0
+	if hasVideo {
+		trialVideoClips = c.TrialVideoClips
+	}
+	data, e := license.Sign(license.Profile{SoftwareID: c.SoftwareID, Customer: c.Name, IssuedAt: now(), TrialImages: c.TrialImages, TrialVideoClips: trialVideoClips, Connections: conns, ImageBackups: backups, LinesRevision: revision, CodeCheck: check, ExpiresAt: c.ExpiresAt, Skills: c.Skills}, priv)
 	return data, revision, e
 }
 

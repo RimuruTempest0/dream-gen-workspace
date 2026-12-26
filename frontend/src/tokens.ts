@@ -38,6 +38,17 @@ export const colors = {
   moonShade: "transparent",
   // Floating buttons over an image (works wall, previews).
   overlay: "rgb(22 19 15 / 82%)",
+  // Canvas group frames: neutral, restrained, below cards.
+  groupFill: "rgb(239 232 218 / 4%)",
+  groupBorder: "rgb(239 232 218 / 18%)",
+  // The bottom toolbar of the canvas: a frosted pill, icon-only buttons.
+  toolbarPanel: "rgb(31 29 26 / 96%)",
+  toolbarBorder: "#44403C",
+  toolbarItem: "#D6D3D1",
+  toolbarHover: "#292524",
+  toolbarActiveBg: "#3A3631",
+  toolbarActiveText: "#F5F5F4",
+  toolbarShadow: "0 18px 45px rgb(0 0 0 / 32%)",
 };
 export type Palette = typeof colors;
 // 0.8.3: 明, paper and ink. The mirror of the dark wall: ink is the text and
@@ -70,6 +81,15 @@ export const lightColors: Palette = {
   moonLit: "#FFFDF8",
   moonShade: "#1F1B16",
   overlay: "rgb(250 247 241 / 86%)",
+  groupFill: "rgb(31 27 22 / 4%)",
+  groupBorder: "rgb(31 27 22 / 18%)",
+  toolbarPanel: "rgb(251 250 247 / 96%)",
+  toolbarBorder: "#D6D3CA",
+  toolbarItem: "#57534E",
+  toolbarHover: "#E7E5DF",
+  toolbarActiveBg: "#E7E5DF",
+  toolbarActiveText: "#292524",
+  toolbarShadow: "0 16px 40px rgb(28 25 23 / 12%)",
 };
 export type Mode = "light" | "dark";
 export const palettes: Record<Mode, Palette> = {
@@ -90,9 +110,19 @@ export const motion = {
   layout: "360ms",
   // Only for a newly generated image coming up on the wall.
   arrive: "640ms",
+  // Only for the ring that says where something just landed, then fades: colour
+  // alone, nothing moves, so reduced motion does not shorten it (the cue would
+  // be a flash for the people it should still serve).
+  mark: "900ms",
   // Only for the moon in the top-left corner changing phase (明 / 暗).
   phase: "640ms",
   ease: "cubic-bezier(0.16, 1, 0.3, 1)",
+  // Only for the 协作助手's drawn pointer travelling: it starts and stops
+  // gently, where `ease` leaps off.
+  glide: "cubic-bezier(0.45, 0, 0.2, 1)",
+  // Only for one breath of the collaboration frame round the stage. Reduced
+  // motion does not shorten it: the breath is not run at all.
+  breath: "4000ms",
 };
 export function installTokens(mode: Mode = "dark") {
   const root = document.documentElement.style;
@@ -103,8 +133,11 @@ export function installTokens(mode: Mode = "dark") {
   root.setProperty("--motion-base", motion.base);
   root.setProperty("--motion-layout", motion.layout);
   root.setProperty("--motion-arrive", motion.arrive);
+  root.setProperty("--motion-mark", motion.mark);
   root.setProperty("--motion-phase", motion.phase);
   root.setProperty("--ease-out", motion.ease);
+  root.setProperty("--ease-glide", motion.glide);
+  root.setProperty("--motion-breath", motion.breath);
   root.setProperty("color-scheme", mode);
   document.documentElement.dataset.mode = mode;
 }

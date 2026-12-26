@@ -38,6 +38,7 @@ func NormalizeURL(raw, lang string) (string, error) {
 	}
 	return strings.TrimRight(u.String(), "/"), nil
 }
+
 // redactIn hides key in text with the hidden marker in lang and caps the length.
 func redactIn(lang, text, key string) string {
 	if key != "" {
@@ -254,6 +255,7 @@ func (r *responseReader) Read(b []byte) (int, error) {
 	}
 	return n, e
 }
+
 // networkProblem names what went wrong with a request, in the language of ctx;
 // fallback is the message key used when it was neither a timeout nor an abort.
 func networkProblem(ctx context.Context, e error, fallback string) string {

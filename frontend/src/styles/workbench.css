@@ -40,8 +40,13 @@
 }
 .parameter-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, ...): a long selected value (a relay's default model name) is
+     cut with an ellipsis instead of widening its column into the right-hand one. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 17px 16px;
+}
+.parameter-grid > div {
+  min-width: 0;
 }
 .parameter-grid .ant-select,
 .parameter-grid .ant-input-number {
@@ -84,15 +89,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
-.recent-batches {
-  display: grid;
-  gap: 24px;
+.recent-title .hint {
+  margin: 4px 0 0;
 }
-.recent-batch + .recent-batch {
-  border-top: 1px solid var(--border);
-  padding-top: 20px;
-}
-.batch-heading {
+.recent-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -100,8 +100,19 @@
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
-.batch-heading .hint {
-  margin: 4px 0 0;
+.recent-summary .hint {
+  margin: 0;
+}
+.recent-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.recent-more .hint {
+  margin: 0;
 }
 .image-download {
   margin: 8px 12px;
@@ -112,6 +123,7 @@
   overflow: hidden;
 }
 .image-frame {
+  position: relative;
   aspect-ratio: 4/3;
   background: var(--background);
   display: flex;
@@ -126,6 +138,27 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+/* A saved image that could not be read: the message and a button to try again. */
+.image-frame .image-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  text-align: center;
+}
+.image-frame .image-retry {
+  height: auto;
+  padding: 0 4px;
+  font-size: 12px;
+}
+/* 0.9.0: images load by address. One that is still loading stays in place but
+   invisible (a lazy image needs a box to start loading) under the spinner. */
+.image-frame img.image-loading {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
 }
 /* 0.7.30: an image that was already in memory is simply there; one that had
    to be read fades in. */

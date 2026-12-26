@@ -1,0 +1,1244 @@
+/* 协作助手 (0.9.18): the panel beside the canvas, its drawn pointer, ring, note
+   and stage frame (frontend/src/assist). Colours and motion from tokens only. */
+
+/* ---- beside the canvas ---- */
+.canvas-work {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* The panel slides in and out past the right edge. (clip, not hidden: it
+     cannot be scrolled to, and the other direction stays open.) */
+  overflow-x: clip;
+}
+.canvas-work > .canvas-body {
+  min-width: 0;
+}
+/* A narrow window: the panel lies over the right edge, and what the canvas
+   keeps on the stage steps aside. */
+.canvas-work.is-assist-aside .canvas-zoom,
+.canvas-work.is-assist-aside .canvas-minimap {
+  right: 356px;
+}
+.canvas-work.is-assist-aside .canvas-offscreen,
+.canvas-work.is-assist-aside .canvas-drop,
+.canvas-work.is-assist-aside:not(.is-assist-tight) .canvas-blank {
+  right: 340px;
+}
+/* Too little is left for the zoom controls beside the toolbar: they and the
+   minimap go to the top, and the toolbar has the whole bottom. */
+.canvas-work.is-assist-tight .canvas-zoom {
+  top: 12px;
+  /* 14 px from the panel and from the stage's left edge: the collaboration
+     frame runs 6 to 8 px from each. */
+  right: 354px;
+  bottom: auto;
+  max-width: calc(100% - 368px);
+  gap: 1px;
+}
+.canvas-work.is-assist-tight .canvas-zoom .ant-btn {
+  min-width: 30px;
+  padding-inline: 4px;
+}
+.canvas-work.is-assist-tight .canvas-zoom .ant-btn.ant-btn-icon-only {
+  width: 30px;
+}
+.canvas-work.is-assist-tight .canvas-zoom-sep {
+  margin-inline: 2px;
+}
+.canvas-work.is-assist-tight .canvas-minimap {
+  top: 60px;
+  right: 354px;
+  bottom: auto;
+}
+/* The pointer's ground: the stage, never the panel over it. */
+.assist-host {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+}
+.canvas-work.is-assist-over .assist-host {
+  right: 340px;
+}
+/* Docked in a window as wide as the program opens (1440), the stage is a little
+   too narrow for the whole toolbar beside the zoom controls: its buttons stand
+   closer (still 28 x 32) instead of scrolling the last ones out of sight. */
+@media (max-width: 1499.98px) {
+  .canvas-work.is-assist-docked .canvas-toolbar-track {
+    gap: 1px;
+    padding: 0 4px;
+  }
+  .canvas-work.is-assist-docked .canvas-toolbar-btn {
+    min-width: 28px;
+    padding: 0 6px;
+  }
+  .canvas-work.is-assist-docked .canvas-toolbar-sep {
+    margin: 0 3px;
+  }
+}
+/* ---- the switch in the editor's header ---- */
+/* A quiet outlined pill, never a filled primary button: it is always there. */
+.canvas-assist-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.canvas-assist-mode [data-assist-toggle] {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+/* Never narrower than it is off (the unseen words): on, it covers all of the
+   place it was pressed at, in every language, and 结束协作 stands clear. */
+.canvas-assist-face,
+.canvas-assist-mode [data-assist-toggle]::after {
+  grid-area: 1 / 1;
+}
+.canvas-assist-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.canvas-assist-mode [data-assist-toggle]::after {
+  content: attr(data-off);
+  height: 0;
+  /* The icon and the gap before them. */
+  padding-left: 22px;
+  visibility: hidden;
+}
+/* The panel it shows is out. */
+.canvas-assist-mode [data-assist-toggle][aria-expanded="true"] {
+  background: var(--soft);
+}
+/* Collaboration is on: the outline takes up the frame's colour. */
+.canvas-assist-mode [data-assist-toggle].is-live {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--border));
+}
+@media (hover: hover) {
+  /* (Off and on alike, as the panel's 暂停 answers; after .is-live, whose
+     outline it must not weaken.) */
+  .canvas-assist-mode [data-assist-toggle]:hover {
+    border-color: var(--primary);
+    background: var(--soft);
+  }
+  .canvas-assist-mode [data-assist-toggle][aria-expanded="true"]:hover {
+    background: color-mix(in srgb, var(--soft), var(--text) 6%);
+  }
+}
+.canvas-assist-mode [data-assist-toggle][aria-expanded]:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 14%);
+}
+.canvas-bar.is-narrow .canvas-assist-mode {
+  gap: 4px;
+}
+.canvas-bar.is-narrow .canvas-assist-mode [data-assist-toggle] {
+  padding: 0 10px 0 8px;
+}
+.canvas-assist-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+/* Collaboration is on: a still dot (only the stage's frame breathes). With the
+   panel hidden it also marks a question that waits (a halo) and a paused turn;
+   the words say the same. */
+.canvas-assist-live {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+.canvas-assist-live[data-held="asking"] {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+.canvas-assist-live[data-held="paused"] {
+  border-radius: 1px;
+  background: var(--warning);
+}
+/* 结束协作, before it: quieter than the switch. */
+.canvas-assist-end {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: fade-in var(--motion-base) var(--ease-out);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-assist-end:hover {
+    background: var(--soft);
+    color: var(--text);
+  }
+}
+.canvas-assist-end:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 14%);
+  color: var(--text);
+}
+.canvas-bar.is-narrow .canvas-assist-end {
+  width: 32px;
+  padding: 0;
+}
+
+/* ---- the panel ---- */
+.assist-panel {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 380px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+.assist-panel.is-over {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 340px;
+  box-shadow: var(--toolbarShadow);
+}
+/* It slides, and the layout changes once: opening, the stage makes room at the
+   press and the panel comes into it; leaving, it is out of the layout at once
+   and goes over the full stage. Only one opened by a press slides in: a
+   remembered one is just there. */
+.assist-panel {
+  transition:
+    translate var(--motion-layout) var(--ease-out),
+    opacity var(--motion-layout) var(--ease-out);
+}
+@starting-style {
+  .assist-panel.slides {
+    translate: 100%;
+  }
+}
+.assist-panel.is-leaving {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  /* Above the stage's drawings (.assist-host, 45): it goes off and uncovers
+     the frame, which is not drawn across it. */
+  z-index: 46;
+  pointer-events: none;
+  translate: 100%;
+  transition-duration: var(--motion-base);
+}
+/* Without movement it fades. */
+@media (prefers-reduced-motion: reduce) {
+  @starting-style {
+    .assist-panel.slides {
+      translate: none;
+      opacity: 0;
+    }
+  }
+  .assist-panel.is-leaving {
+    translate: none;
+    opacity: 0;
+  }
+}
+/* Where the keyboard lands when the button it was on has gone. */
+.assist-panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+/* One row in every language and state, so the list never moves under a turn:
+   the name with its state below, and the buttons. */
+.assist-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  box-sizing: border-box;
+  padding: 5px 10px 5px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.assist-head h2 {
+  margin: 0;
+  font: 400 17px/22px var(--serif);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.assist-phase {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.assist-phase::before {
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+  content: "";
+}
+.assist-phase[data-phase="thinking"],
+.assist-phase[data-phase="acting"],
+.assist-phase[data-phase="listening"],
+.assist-phase[data-phase="asking"] {
+  color: var(--text);
+}
+.assist-phase[data-phase="thinking"]::before,
+.assist-phase[data-phase="acting"]::before,
+.assist-phase[data-phase="listening"]::before,
+.assist-phase[data-phase="asking"]::before {
+  background: currentcolor;
+}
+.assist-phase[data-phase="paused"] {
+  color: var(--warning);
+}
+.assist-phase[data-phase="paused"]::before {
+  border-radius: 1px;
+  background: currentcolor;
+}
+.assist-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+/* Over a narrow canvas there is no room for its word: 暂停 is an icon there. */
+.assist-panel.is-over .assist-pause {
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+}
+.assist-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+.assist-icon[aria-pressed="true"],
+.assist-icon[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--text);
+}
+.assist-icon:disabled,
+.assist-icon[aria-disabled="true"] {
+  background: transparent;
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.assist-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-right: 4px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.assist-panel button:focus-visible,
+.assist-panel a:focus-visible,
+.assist-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.assist-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---- the list and what comes before it ---- */
+.assist-main {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.assist-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+.assist-log {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.assist-item {
+  min-width: 0;
+}
+.assist-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.assist-user {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-end;
+  align-items: flex-end;
+  gap: 3px;
+  max-width: 88%;
+}
+.assist-bubble {
+  padding: 8px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--soft);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.assist-spoken {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.assist-words p {
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.assist-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  background: var(--primary);
+  vertical-align: -2px;
+  animation: assist-blink 1s steps(2, start) infinite;
+}
+.assist-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.assist-action + .assist-action {
+  margin-top: -6px;
+}
+.assist-action > svg {
+  flex: none;
+}
+.assist-action.is-running > svg {
+  color: var(--text);
+  animation: assist-spin 1s linear infinite;
+}
+.assist-action.is-running {
+  color: var(--text);
+}
+.assist-action.is-done > svg {
+  color: var(--success);
+}
+.assist-action.is-failed > svg,
+.assist-action.is-failed .assist-action-state {
+  color: var(--danger);
+}
+.assist-action.is-refused > svg,
+.assist-action.is-refused .assist-action-state {
+  color: var(--warning);
+}
+.assist-action-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.assist-action-state:not(.sr-only) {
+  margin-left: 2px;
+}
+.assist-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.assist-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background);
+}
+.assist-card.is-open {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+}
+.assist-card-head {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assist-card-q {
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.assist-card-said {
+  color: var(--muted);
+  font-size: 13px;
+}
+.assist-card-row,
+.assist-card-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assist-card .ant-btn {
+  height: auto;
+  min-height: 32px;
+  max-width: 100%;
+  padding-block: 4px;
+  text-align: left;
+  white-space: normal;
+}
+.assist-card-own {
+  display: flex;
+  gap: 8px;
+}
+.assist-card-own .ant-input {
+  flex: 1;
+  min-width: 0;
+}
+.assist-skip {
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.assist-note {
+  display: flex;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.assist-note > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.assist-note.is-error {
+  color: var(--danger);
+}
+.assist-latest {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 999px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: fade-in var(--motion-instant) var(--ease-out);
+}
+/* The model has the words and has not answered: the dot is still (only the
+   stage's frame breathes). No taller than an action's row or a reply's first
+   line, so that nothing above moves back when either takes its place. */
+.assist-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.assist-thinking i {
+  width: 6px;
+  height: 6px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+/* Words being written down: an outline where their bubble will be. */
+.assist-transcribing {
+  width: fit-content;
+  margin: 12px 0 0 auto;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px 12px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+/* What comes while the panel is there; what was already said does not move
+   when it is opened. */
+.assist-item.is-new {
+  animation: assist-item-in var(--motion-base) var(--ease-out);
+}
+.assist-card-said.is-new {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.assist-action > svg.is-changed {
+  animation: fade-in var(--motion-instant) var(--ease-out);
+}
+@keyframes assist-item-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-item.is-new {
+    animation-name: fade-in;
+  }
+}
+
+/* ---- before the conversation ---- */
+.assist-intro {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+}
+.assist-intro h3 {
+  margin: 0;
+  font: 400 20px/1.45 var(--serif);
+  letter-spacing: 0.02em;
+}
+.assist-unavailable {
+  align-items: center;
+  padding: 48px 8px;
+  text-align: center;
+}
+.assist-unavailable > svg {
+  color: var(--muted);
+}
+.assist-unavailable p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.assist-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}
+.assist-link:hover {
+  color: var(--text);
+}
+.assist-disclosure dl {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+}
+.assist-disclosure dt {
+  font-size: 13px;
+  font-weight: 600;
+}
+.assist-disclosure dd {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.assist-welcome {
+  gap: 10px;
+  padding-top: 20px;
+}
+.assist-hello {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.assist-welcome .assist-welcome-title {
+  margin-bottom: 8px;
+  font-size: 24px;
+  line-height: 1.35;
+}
+.assist-ideas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assist-idea {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 2px 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.assist-idea > svg {
+  grid-row: 1 / span 2;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.assist-idea strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+.assist-idea span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.assist-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* ---- the box to type in ---- */
+.assist-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px 12px;
+}
+.assist-line-note {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.assist-line-note.is-error {
+  color: var(--danger);
+}
+.assist-box {
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--background);
+  transition: border-color var(--motion-instant) var(--ease-out);
+}
+/* The box's border is the focus mark of the borderless field in it. */
+.assist-box:has(.assist-input:focus) {
+  border-color: var(--primary);
+}
+.assist-input.ant-input {
+  padding: 4px 8px;
+  resize: none;
+  line-height: 1.6;
+}
+.assist-count {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+.assist-box-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 4px;
+}
+.assist-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 170px;
+  margin-right: auto;
+}
+.assist-line .ant-select-selection-item {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assist-tip {
+  display: inline-flex;
+  flex: none;
+}
+.assist-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  min-width: 30px;
+  /* The icon is 7px from the right edge with the level bars and without. */
+  padding: 0 7px;
+}
+.assist-levels {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+/* Scaled, not resized: the level changes many times a second. */
+.assist-levels i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--text);
+  transition: transform var(--motion-instant) var(--ease-out);
+}
+.assist-stop {
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.assist-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--background);
+  cursor: pointer;
+}
+.assist-send[aria-disabled="true"] {
+  background: var(--soft);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* ---- the panel's own buttons answer the pointer ----
+   Colours ease; a press is a step past hover. */
+.assist-icon,
+.assist-pause,
+.assist-chip,
+.assist-link,
+.assist-skip,
+.assist-latest,
+.assist-idea,
+.assist-send {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .assist-icon:hover:not(:disabled, [aria-disabled="true"]) {
+    background: var(--soft);
+    color: var(--text);
+  }
+  /* One that is on stands on the hover's ground already: a step further.
+     (:where, so that the press below still wins.) */
+  .assist-icon:where([aria-pressed="true"], [aria-expanded="true"]):hover:not(
+      :disabled,
+      [aria-disabled="true"]
+    ) {
+    background: color-mix(in srgb, var(--soft), var(--text) 6%);
+  }
+  .assist-pause:hover,
+  .assist-chip:hover,
+  .assist-link:hover {
+    border-color: var(--primary);
+  }
+  .assist-pause:hover,
+  .assist-chip:hover,
+  .assist-link:hover {
+    background: var(--soft);
+  }
+  /* (It floats on the raised ground, which in 暗 is --soft itself.) */
+  .assist-latest:hover {
+    border-color: color-mix(in srgb, var(--muted) 60%, var(--toolbarBorder));
+    background: color-mix(in srgb, var(--elevated), var(--text) 7%);
+  }
+  .assist-skip:hover {
+    color: var(--text);
+  }
+  .assist-idea:hover {
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+    background: var(--soft);
+  }
+  /* On the soft ground of a pointed-at card the muted words would be faint. */
+  .assist-idea:hover span,
+  .assist-idea:hover > svg {
+    color: var(--text);
+  }
+  .assist-send:not([aria-disabled="true"]):hover {
+    background: var(--primaryHover);
+  }
+}
+.assist-icon:active:not(:disabled, [aria-disabled="true"]),
+.assist-pause:active,
+.assist-chip:active,
+.assist-link:active,
+.assist-idea:active,
+.assist-latest:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 14%);
+  color: var(--text);
+}
+.assist-idea:active span,
+.assist-idea:active > svg {
+  color: var(--text);
+}
+.assist-skip:active {
+  opacity: 0.6;
+}
+.assist-send:not([aria-disabled="true"]):active {
+  background: color-mix(in srgb, var(--primary), var(--background) 24%);
+}
+/* Where an icon is the whole button it gives a little under the press. */
+@media (prefers-reduced-motion: no-preference) {
+  .assist-icon:active:not(:disabled, [aria-disabled="true"]) > svg,
+  .assist-send:not([aria-disabled="true"]):active > svg {
+    scale: 0.9;
+  }
+}
+
+/* ---- the settings window ---- */
+.assist-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 232px;
+}
+.assist-settings label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assist-settings .ant-select {
+  width: 100%;
+  margin-bottom: 4px;
+}
+.assist-settings-speak {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+/* ---- the drawn pointer, the ring, the note and the stage frame ----
+   Only drawings: nothing here can be pressed. */
+.assist-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.assist-layer * {
+  pointer-events: none;
+}
+/* The collaboration frame: on while the mode is live, inside the stage and
+   round, so that it is not taken for the stage's square focus ring. The
+   element's brightness says the state (calm while it waits for the person, full
+   while it works, dim while paused); its child is what breathes
+   (AssistPointer.ts). */
+.assist-frame {
+  position: absolute;
+  inset: 6px;
+  border-radius: var(--radius);
+  opacity: 0;
+  transition: opacity var(--motion-layout) var(--ease-out);
+}
+.assist-frame > i {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, var(--primary) 88%, transparent);
+  border-radius: inherit;
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+/* An ink glow on paper looks like dirt, and the line alone reads as one more
+   border: a flat, faint band beside it makes it a frame. */
+[data-mode="light"] .assist-frame > i {
+  box-shadow: inset 0 0 0 4px
+    color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.assist-frame.is-live {
+  opacity: 0.65;
+}
+.assist-frame.is-live.is-on {
+  opacity: 1;
+}
+.assist-layer[data-phase="paused"] .assist-frame.is-live {
+  opacity: 0.3;
+}
+.assist-frame:not(.is-live) {
+  transition-duration: var(--motion-base);
+}
+.assist-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--primary);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 6px color-mix(in srgb, var(--primary) 20%, transparent);
+}
+/* The words at the pointer and on the ring: up to three lines, so that a note
+   of 40 characters is read whole. */
+.assist-ring-label,
+.assist-intent {
+  position: absolute;
+  display: -webkit-box;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 3px 10px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.assist-ring-label[hidden],
+.assist-intent[hidden] {
+  display: none;
+}
+.assist-ring-label {
+  bottom: calc(100% + 8px);
+  left: 0;
+}
+.assist-ring.is-below .assist-ring-label {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+.assist-pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 24px;
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+.assist-pointer.is-paused {
+  opacity: 0.56;
+}
+.assist-pointer.is-leaving {
+  opacity: 0;
+}
+/* The tip of the arrow is the pointer's own place. */
+.assist-pointer-body {
+  position: relative;
+  top: -2px;
+  left: -2px;
+  width: 22px;
+  height: 24px;
+  transform-origin: 2px 2px;
+}
+.assist-pointer-body svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 35%));
+}
+.assist-pointer-body path {
+  fill: var(--primary);
+  stroke: var(--background);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+.assist-pointer-badge {
+  position: absolute;
+  top: 19px;
+  left: 17px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--primary);
+  box-shadow: 0 0 0 1px var(--background);
+  color: var(--background);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+}
+.assist-intent {
+  top: 17px;
+  left: 44px;
+  font-style: normal;
+}
+.assist-pointer.is-left .assist-intent {
+  right: 30px;
+  left: auto;
+}
+.assist-pointer.is-up .assist-intent {
+  top: auto;
+  bottom: 26px;
+}
+/* Neither side holds them: under (or over) the pointer, where it is told to. */
+.assist-pointer.is-slid .assist-intent {
+  right: auto;
+}
+.assist-pointer.is-slid:not(.is-up) .assist-intent {
+  top: 42px;
+}
+.assist-ripple {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--background);
+  opacity: 0;
+}
+.assist-toast {
+  position: absolute;
+  /* Below the banners while some stand at the top (--banners-floor is where
+     they end: CanvasEditor). */
+  top: max(14px, calc(var(--banners-floor, 0px) + 8px));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  padding: 7px 16px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 999px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+.canvas-work.is-assist-tight .assist-toast {
+  top: max(60px, calc(var(--banners-floor, 0px) + 8px));
+}
+.assist-toast.is-on {
+  opacity: 1;
+}
+
+@keyframes assist-blink {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes assist-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-caret,
+  .assist-action.is-running > svg {
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .assist-panel,
+  .assist-card,
+  .assist-idea,
+  .assist-box,
+  .assist-bubble,
+  .assist-chip {
+    border: 1px solid CanvasText;
+  }
+  .assist-send {
+    border: 1px solid ButtonText;
+  }
+  .assist-ring,
+  .assist-frame > i {
+    border-color: Highlight;
+  }
+  .canvas-assist-live {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .assist-pointer-body path {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+}
+/* move_cards and 整理画布 by the assistant: the cards glide to their places. */
+.canvas-card.is-assist-gliding {
+  transition: transform var(--motion-layout) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card.is-assist-gliding {
+    transition: none;
+  }
+}

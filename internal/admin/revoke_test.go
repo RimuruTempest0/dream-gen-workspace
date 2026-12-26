@@ -11,7 +11,7 @@ func TestRevokedKeysStayAsRecordsOnly(t *testing.T) {
 	a := open(t)
 	stock(t, a, 1, "")
 	repo(t, a)
-	c, _ := a.CreateCustomer("客户 F", 0)
+	c, _ := a.CreateCustomer("客户 F", 0, -1)
 	a.AutoAssign(c.ID)
 	if _, e := buildPackage(a, c.ID, "0.8.17", func(string) {}); e != nil {
 		t.Fatal(e)

@@ -1,15 +1,21 @@
 import {
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   type ReactNode,
   type ComponentProps,
 } from "react";
 import { flushSync } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import {
   App as AntApp,
   Button,
+  type ButtonProps,
   Input,
   Alert,
   Empty,
@@ -45,15 +51,16 @@ export function useData<T>(
 }
 
 // The admin tool writes each hosted line's name into the license file as
-// 图片线路 N / LLM 线路 N. Such a default name on a hosted line is shown in the
-// display language; any other name is the provider's or customer's data and is
-// shown as written. These are for display only: never put the result into
-// data that is edited or saved.
-const defaultLineName = /^(?:(图片线路)|LLM 线路) (\d+)$/;
+// 图片线路 N / LLM 线路 N / 视频线路 N. Such a default name on a hosted line is
+// shown in the display language; any other name is the provider's or customer's
+// data and is shown as written. These are for display only: never put the result
+// into data that is edited or saved.
+const defaultLineName = /^(?:(图片线路)|(LLM 线路)|(视频线路)) (\d+)$/;
 function lineName(name: string): string {
   const m = defaultLineName.exec(name);
   if (!m) return name;
-  return t(m[1] ? "ui.line.image" : "ui.line.llm", { n: m[2] });
+  const key = m[1] ? "ui.line.image" : m[2] ? "ui.line.llm" : "ui.line.video";
+  return t(key, { n: m[4] });
 }
 // A connection's name for display: localized only for a hosted line.
 export function hostedLineName(c: { name: string; managed?: string }): string {
@@ -68,10 +75,26 @@ export function useLineNames(): (name: string) => string {
   );
   return (name) => (hosted.has(name) ? lineName(name) : name);
 }
+/** The key of the canvas's usual time per picture: a local record, asked once per canvas and not after an action. */
+export const IMAGE_TIMING_KEY = "canvas-image-timing";
 // A saved image never changes, so refreshing after an action skips the images.
+// It also skips the relays' model lists: each is a GET /models over the network
+// (up to 30 s from a relay busy with images), and an action waits for this refresh
+// before its dialog closes or its button stops spinning. The lists are only marked
+// stale (see markModelListsStale) and load again the next time a picker opens.
+// The canvas's usual time per picture (IMAGE_TIMING_KEY) is skipped too.
 export const notImages = {
-  predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[0] !== "image",
+  predicate: (q: { queryKey: readonly unknown[] }) =>
+    q.queryKey[0] !== "image" &&
+    q.queryKey[0] !== "connection-models" &&
+    q.queryKey[0] !== IMAGE_TIMING_KEY,
 };
+export function markModelListsStale(qc: QueryClient) {
+  void qc.invalidateQueries({
+    queryKey: ["connection-models"],
+    refetchType: "none",
+  });
+}
 
 // Runs at most once per wait, after a burst ends: progress events arrive in bursts
 // while images generate.
@@ -206,16 +229,19 @@ export function useActions() {
   const feedbackKey = useRef("action-" + crypto.randomUUID());
   async function run<T>(
     fn: () => Promise<T>,
-    success?: string,
+    // As a function: what to say may depend on the outcome (nothing: undefined).
+    success?: string | ((out: T) => string | undefined),
   ): Promise<T | undefined> {
     if (working.current) return undefined;
     working.current = true;
     setBusy(true);
     try {
       const out = await fn();
+      markModelListsStale(qc);
       await qc.invalidateQueries(notImages);
       notification.destroy(feedbackKey.current);
-      if (success) notification.success({ message: success });
+      const said = typeof success === "function" ? success(out) : success;
+      if (said) notification.success({ message: said });
       return out;
     } catch (e) {
       notification.error({
@@ -237,22 +263,32 @@ export function useActions() {
     danger = false,
     okText?: string,
     cancelText?: string,
+    okDisabled?: boolean,
+    afterClose?: () => void,
   ) {
-    if (dialogOpen.current) return;
+    // False: another question of this caller is still open, so this one is not asked.
+    if (dialogOpen.current) return false;
     dialogOpen.current = true;
     modal.confirm({
       title,
       content,
       okText: okText || t(danger ? "ui.confirm.danger" : "ui.confirm.ok"),
       cancelText: cancelText || t("ui.confirm.cancel"),
-      okButtonProps: { danger },
+      // Only the person presses it: the 协作助手 is refused by this mark.
+      okButtonProps: {
+        danger,
+        disabled: okDisabled,
+        "data-assist-person": "true",
+      } as ButtonProps,
       autoFocusButton: "cancel",
       afterClose: () => {
         dialogOpen.current = false;
+        afterClose?.();
       },
       onOk: async () => {
         try {
           await fn();
+          markModelListsStale(qc);
           await qc.invalidateQueries(notImages);
           notification.destroy(feedbackKey.current);
         } catch (e) {
@@ -266,6 +302,7 @@ export function useActions() {
         }
       },
     });
+    return true;
   }
   return { run, busy, confirm };
 }
@@ -328,30 +365,59 @@ export function SecretInput(props: ComponentProps<typeof Input>) {
 export function useImageDownloads() {
   const actions = useActions();
   const { notification } = AntApp.useApp();
-  async function downloadAsset(id: string) {
+  /** `name`: what the save dialog offers instead of the file's own name, without its extension. */
+  async function downloadAsset(id: string, name?: string) {
     await actions.run(async () => {
       const asset = await call<Asset>("GetExportAsset", id);
+      const file = asset.path.split("/").pop() ?? "";
       const path = await call<string>(
         "ChooseExportPath",
-        asset.path.split("/").pop(),
+        name ? name + (/\.[^.]+$/.exec(file)?.[0] ?? "") : file,
       );
       if (!path) return;
       await call("ExportAssetToPath", id, path);
       notification.success({ message: t("ui.download.saved") });
     });
   }
-  async function downloadBatch(id: string) {
+  // One ZIP of originals: ask where, let the service write it, say how many.
+  async function downloadZip(
+    name: string,
+    write: (path: string) => Promise<number>,
+    savedKey: "ui.download.zipSaved" | "ui.download.recentSaved",
+  ) {
     await actions.run(async () => {
-      const path = await call<string>(
-        "ChooseExportPath",
-        `ImageWorkbench-${id.slice(0, 8)}.zip`,
-      );
+      const path = await call<string>("ChooseExportPath", name);
       if (!path) return;
-      const count = await call<number>("ExportBatchToPath", id, path);
-      notification.success({ message: t("ui.download.zipSaved", { count }) });
+      const count = await write(path);
+      notification.success({ message: t(savedKey, { count }) });
     });
   }
-  return { downloadAsset, downloadBatch, busy: actions.busy };
+  function downloadBatch(id: string) {
+    return downloadZip(
+      `ImageWorkbench-${id.slice(0, 8)}.zip`,
+      (path) => call<number>("ExportBatchToPath", id, path),
+      "ui.download.zipSaved",
+    );
+  }
+  // Every finished image of this run (最近生成) in one ZIP, named by date and
+  // time so a second download the same day does not reuse the name.
+  function downloadRecent() {
+    const now = new Date();
+    const two = (n: number) => String(n).padStart(2, "0");
+    const stamp =
+      [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+        .map(two)
+        .join("-") +
+      "-" +
+      two(now.getHours()) +
+      two(now.getMinutes());
+    return downloadZip(
+      `ImageWorkbench-${stamp}.zip`,
+      (path) => call<number>("ExportRecentToPath", path),
+      "ui.download.recentSaved",
+    );
+  }
+  return { downloadAsset, downloadBatch, downloadRecent, busy: actions.busy };
 }
 export function DataState({
   query,
@@ -658,8 +724,13 @@ export function TaskFailureAlert({ task }: { task: Task }) {
 }
 // The asset ids that appeared while this page was open: the images that have
 // just arrived, as opposed to the ones that were already there. `scope` is
-// whatever the list belongs to (a run, a page); a new scope starts over.
-export function useArrivals(scope: string, ids: string[] | undefined) {
+// whatever the list belongs to (a run, a page); a new scope starts over. With
+// `quiet` the ids are only noted as seen (older images a list has just loaded).
+export function useArrivals(
+  scope: string,
+  ids: string[] | undefined,
+  quiet = false,
+) {
   const state = useRef({
     scope,
     seen: null as Set<string> | null,
@@ -674,7 +745,7 @@ export function useArrivals(scope: string, ids: string[] | undefined) {
       for (const id of ids)
         if (!s.seen.has(id)) {
           s.seen.add(id);
-          s.fresh.add(id);
+          if (!quiet) s.fresh.add(id);
         }
   }
   return s.fresh;
@@ -688,45 +759,118 @@ export function taskWorking(task: Task) {
     return !(Date.parse(task.downloadRetryAt || "") > Date.now());
   return ["submitting", "running"].includes(task.status);
 }
+/** The three sizes the backend serves a saved image in (internal/core/media.go):
+ *  thumb 320px PNG, preview 1024px JPEG made on first use, full the original. */
+export type MediaSize = "thumb" | "preview" | "full";
+/** Bump together with previewVersion in internal/core/media.go whenever the
+ *  preview tier changes (size, quality, look): the version is part of the
+ *  address, so images cached under the old tier are fetched again. */
+const PREVIEW_VERSION = 1;
+/** The address of a saved image; the browser loads and caches it by itself. */
+export function mediaURL(id: string, size: MediaSize) {
+  const tier = size === "preview" ? `&v=${PREVIEW_VERSION}` : "";
+  return `/media/${encodeURIComponent(id)}?size=${size}${tier}`;
+}
+// An image that fails to load is asked for once more after a moment (the
+// request can fail while the app is busy, e.g. during a restore); a second
+// failure shows the error with a button to try again. The extra parameter keeps
+// the browser from replaying the failed response; the server ignores it.
+const IMAGE_RETRY_DELAY = 1200;
+function useImageRetry(src: string, fail: () => void) {
+  const [attempt, setAttempt] = useState(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return {
+    url: attempt === 0 ? src : `${src}&retry=${attempt}`,
+    // Called when the image fails: retry quietly the first time.
+    failed: () => {
+      if (attempt > 0) return fail();
+      timer.current = window.setTimeout(() => setAttempt(1), IMAGE_RETRY_DELAY);
+    },
+    // The customer asks again.
+    retry: () => setAttempt((n) => n + 1),
+  };
+}
+function ImageError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <span className="image-error">
+      {t("ui.image.unreadable")}
+      <Button
+        type="link"
+        size="small"
+        className="image-retry"
+        onClick={onRetry}
+      >
+        {t("ui.image.retry")}
+      </Button>
+    </span>
+  );
+}
+// Addresses already loaded in this session. A saved image never changes, so one
+// shown before is simply there when its page is opened again, without the
+// loading state and the fade-in.
+const loadedImages = new Set<string>();
 export function AssetImage({
   id,
   thumbnail = true,
+  size,
   arrived = false,
 }: {
   id: string;
+  // Small contexts show the thumbnail, larger ones the 1024px preview. Pass
+  // `size` for anything else.
   thumbnail?: boolean;
+  size?: MediaSize;
   // This image has just been generated: it is revealed once, like a light
   // coming on. Images that were already there appear without animation.
   arrived?: boolean;
 }) {
-  // A saved image never changes: read it once and keep it for a while, so going back
-  // to a page shows its images at once.
-  const q = useQuery<string>({
-    queryKey: ["image", id, thumbnail],
-    queryFn: () => call<string>("ReadAsset", id, thumbnail),
-    staleTime: Infinity,
-    gcTime: 10 * 60 * 1000,
-  });
-  // Only an image the user actually waited for fades in; one that is already
-  // in memory is simply there.
-  const waited = useRef(q.isPending);
+  const src = mediaURL(id, size ?? (thumbnail ? "thumb" : "preview"));
+  // Another address is another image: start over with it.
+  return <LoadedImage key={src} src={src} arrived={arrived} />;
+}
+function LoadedImage({ src, arrived }: { src: string; arrived: boolean }) {
+  const [state, setState] = useState<"loading" | "ready" | "error">(
+    loadedImages.has(src) ? "ready" : "loading",
+  );
+  // Only an image the user actually waited for fades in.
+  const waited = useRef(state === "loading");
+  const { url, failed, retry } = useImageRetry(src, () => setState("error"));
+  const ready = () => {
+    loadedImages.add(src);
+    setState("ready");
+  };
+  // An image the browser had in its cache may be complete before React listens.
+  const ref = (img: HTMLImageElement | null) => {
+    if (img?.complete && img.naturalWidth > 0 && state === "loading") ready();
+  };
   return (
     <div className="image-frame">
-      {q.isPending ? (
-        <Spin />
-      ) : q.error ? (
-        <span>{t("ui.image.unreadable")}</span>
+      {state === "loading" && <Spin />}
+      {state === "error" ? (
+        <ImageError
+          onRetry={() => {
+            setState("loading");
+            retry();
+          }}
+        />
       ) : (
         <img
-          src={q.data}
+          ref={ref}
+          src={url}
           alt={t("ui.image.alt")}
           decoding="async"
+          loading="lazy"
+          onLoad={ready}
+          onError={failed}
           className={
-            arrived
-              ? "image-arrived"
-              : waited.current
-                ? "image-waited"
-                : undefined
+            state === "loading"
+              ? "image-loading"
+              : arrived
+                ? "image-arrived"
+                : waited.current
+                  ? "image-waited"
+                  : undefined
           }
         />
       )}
@@ -782,7 +926,63 @@ export function withViewTransition(update: () => void) {
   }
   doc.startViewTransition(() => flushSync(update));
 }
-export type ViewerItem = { assetID: string; label: string };
+export type ViewerItem = {
+  assetID: string;
+  label: string;
+  /** The picture's own name, when `label` is shared by several. */
+  alt?: string;
+  /** Said with the size line: which of them is shown. */
+  position?: string;
+};
+
+// The original, loaded by address while a spinner shows; it stays out of sight
+// (not removed, or it would never load) until it is complete.
+function ViewerImage({
+  id,
+  alt,
+  title,
+  onClick,
+  onSize,
+}: {
+  id: string;
+  alt: string;
+  title: string;
+  onClick: () => void;
+  /** The real pixel size of the original, once it has loaded. */
+  onSize: (width: number, height: number) => void;
+}) {
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const { url, failed, retry } = useImageRetry(mediaURL(id, "full"), () =>
+    setState("error"),
+  );
+  return (
+    <>
+      {state === "loading" && <Spin />}
+      {state === "error" ? (
+        <ImageError
+          onRetry={() => {
+            setState("loading");
+            retry();
+          }}
+        />
+      ) : (
+        <img
+          src={url}
+          alt={alt}
+          title={title}
+          hidden={state === "loading"}
+          decoding="async"
+          onLoad={(e) => {
+            setState("ready");
+            onSize(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
+          }}
+          onError={failed}
+          onClick={onClick}
+        />
+      )}
+    </>
+  );
+}
 
 // Large view of one original image with previous/next navigation (buttons and
 // arrow keys). Clicking the image toggles fit-to-window and actual size.
@@ -792,32 +992,72 @@ export function ImageViewer({
   onIndex,
   onClose,
   actions,
+  sizeText,
+  getContainer,
+  afterClose,
+  from,
 }: {
   items: ViewerItem[];
   index: number | null;
   onIndex: (index: number) => void;
   onClose: () => void;
   actions?: (item: ViewerItem) => ReactNode;
+  /** When given, the original's pixel size is stated under it. */
+  sizeText?: (width: number, height: number) => string;
+  getContainer?: () => HTMLElement;
+  /** After the window has gone (focus back to what opened it). */
+  afterClose?: () => void;
+  /** The point of the page it grows out of (else where the press was). */
+  from?: { x: number; y: number };
 }) {
   const open = index !== null && index >= 0 && index < items.length;
   const item = open ? items[index] : undefined;
   const [actual, setActual] = useState(false);
-  const q = useQuery({
-    queryKey: ["image", item?.assetID, false],
-    queryFn: () => call<string>("ReadAsset", item!.assetID, false),
-    enabled: !!item,
-  });
   useEffect(() => setActual(false), [item?.assetID]);
+  const [size, setSize] = useState({ id: "", w: 0, h: 0 });
+  // The line under the picture is filled once, so it is not read out twice: when
+  // the size is known, or after a wait if the picture does not load.
+  const [waited, setWaited] = useState("");
+  useEffect(() => {
+    const id = item?.assetID;
+    if (!id) return;
+    const timer = window.setTimeout(() => setWaited(id), 2000);
+    return () => {
+      window.clearTimeout(timer);
+      setWaited("");
+    };
+  }, [item?.assetID]);
+  const measured = !!item && size.id === item.assetID && size.w > 0;
+  // Previous / next going grey at an end would drop the keyboard out of the
+  // window: it moves to the other one.
+  const prev = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (index === 0 && at === prev.current) next.current?.focus();
+    else if (index === items.length - 1 && at === next.current)
+      prev.current?.focus();
+  }, [index, items.length]);
+  // At actual size the picture's area scrolls. With the keyboard in it and more
+  // picture to the sides, ← → are its own; otherwise they still change picture.
+  const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
+      const area = stage.current;
+      if (
+        actual &&
+        area?.contains(document.activeElement) &&
+        area.scrollWidth > area.clientWidth
+      )
+        return;
       if (e.key === "ArrowLeft" && index! > 0) onIndex(index! - 1);
       if (e.key === "ArrowRight" && index! < items.length - 1)
         onIndex(index! + 1);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [open, index, items.length, onIndex]);
+  }, [open, actual, index, items.length, onIndex]);
   return (
     <Modal
       title={
@@ -834,26 +1074,40 @@ export function ImageViewer({
       width="min(1200px, 94vw)"
       centered
       destroyOnHidden
+      getContainer={getContainer}
+      afterClose={afterClose}
+      mousePosition={from}
       footer={
         item && (
           <div className="viewer-footer">
-            {/* Nothing to move between when there is one image. */}
-            {items.length > 1 && (
-              <Space>
-                <Button
-                  disabled={index === 0}
-                  onClick={() => onIndex(index! - 1)}
-                >
-                  {t("ui.viewer.prev")}
-                </Button>
-                <Button
-                  disabled={index === items.length - 1}
-                  onClick={() => onIndex(index! + 1)}
-                >
-                  {t("ui.viewer.next")}
-                </Button>
-              </Space>
-            )}
+            <Space wrap>
+              {/* Nothing to move between when there is one image. */}
+              {items.length > 1 && (
+                <>
+                  <Button
+                    ref={prev}
+                    disabled={index === 0}
+                    onClick={() => onIndex(index! - 1)}
+                  >
+                    {t("ui.viewer.prev")}
+                  </Button>
+                  <Button
+                    ref={next}
+                    disabled={index === items.length - 1}
+                    onClick={() => onIndex(index! + 1)}
+                  >
+                    {t("ui.viewer.next")}
+                  </Button>
+                </>
+              )}
+              <Button
+                className="viewer-actual"
+                aria-pressed={actual}
+                onClick={() => setActual((v) => !v)}
+              >
+                {t("ui.viewer.actualSize")}
+              </Button>
+            </Space>
             <Space wrap className="viewer-actions">
               {actions?.(item)}
             </Space>
@@ -862,21 +1116,36 @@ export function ImageViewer({
       }
       className="image-viewer-modal"
     >
-      <div className={actual ? "image-viewer actual" : "image-viewer"}>
-        {q.isPending ? (
-          <Spin />
-        ) : q.error ? (
-          <span>{t("ui.image.unreadable")}</span>
-        ) : (
-          <img
-            key={item?.assetID}
-            src={q.data}
-            alt={item?.label || t("ui.viewer.image")}
+      <div
+        ref={stage}
+        className={actual ? "image-viewer actual" : "image-viewer"}
+        // Out of the Tab order when it does not scroll, but still able to keep
+        // the keyboard if it had it.
+        tabIndex={actual ? 0 : -1}
+        role={actual ? "region" : undefined}
+        aria-label={actual ? t("ui.viewer.scroll") : undefined}
+      >
+        {item && (
+          <ViewerImage
+            key={item.assetID}
+            id={item.assetID}
+            alt={item.alt || item.label || t("ui.viewer.image")}
             title={t(actual ? "ui.viewer.fit" : "ui.viewer.actual")}
             onClick={() => setActual((v) => !v)}
+            onSize={(w, h) => setSize({ id: item.assetID, w, h })}
           />
         )}
       </div>
+      {sizeText && (
+        // The line keeps its place while the next picture loads.
+        <p className="hint viewer-size" role="status">
+          {(measured || waited === item?.assetID
+            ? [item?.position, measured ? sizeText(size.w, size.h) : ""]
+                .filter(Boolean)
+                .join(" · ")
+            : "") || "\u00a0"}
+        </p>
+      )}
       <p className="hint">
         {t(items.length > 1 ? "ui.viewer.hintMany" : "ui.viewer.hint")}
       </p>

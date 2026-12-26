@@ -3,6 +3,7 @@ import {
   expect,
   chromium,
   type Browser,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -176,7 +177,8 @@ test("desktop connection CRUD, masked key, non-billable model test and prompt dr
     page.getByRole("heading", { name: "专业模式", level: 1 }),
   ).toBeVisible();
   await page.getByRole("link", { name: "系统", exact: true }).click();
-  await page.getByRole("button", { name: "添加连接", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
+  await page.getByRole("button", { name: "添加图片模型", exact: true }).click();
   const modal = page.getByRole("dialog");
   await modal.getByRole("button", { name: "测试连接 / 获取模型" }).click();
   await expect(
@@ -202,7 +204,7 @@ test("desktop connection CRUD, masked key, non-billable model test and prompt dr
   await expect(modal).not.toBeVisible();
   await expect(page.getByText(baseURL, { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "专业模式", exact: true }).click();
-  await page.getByRole("combobox", { name: "图片服务" }).click();
+  await page.getByRole("combobox", { name: "图片模型" }).click();
   await page.getByText("QA 图片服务", { exact: true }).last().click();
   await page.getByLabel("提示词", { exact: true }).fill("桌面测试白底产品图");
   await expect
@@ -281,15 +283,15 @@ test("an image waiting on the relay can be cancelled after confirming", async ()
   // Only the image being worked on breathes; the unknown ones stay still.
   await expect(page.locator(".result-placeholder.is-working")).toHaveCount(1);
   await page.getByRole("link", { name: /生成记录/ }).click();
-  const row = page.getByRole("row").filter({ hasText: "等待图片服务" });
+  const row = page.getByRole("row").filter({ hasText: "等待图片模型" });
   await row.getByRole("button", { name: "取消生成" }).click();
   const dialog = page.getByRole("dialog", { name: "是否确认取消生成？" });
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("图片服务可能仍会生成并计费");
+  await expect(dialog).toContainText("图片模型可能仍会生成并计费");
   // Keeping it is the default choice.
   await dialog.getByRole("button", { name: "继续生成" }).click();
   await expect(dialog).toBeHidden();
-  await expect(row.getByText("等待图片服务")).toBeVisible();
+  await expect(row.getByText("等待图片模型")).toBeVisible();
   await row.getByRole("button", { name: "取消生成" }).click();
   await page
     .getByRole("dialog")
@@ -309,6 +311,36 @@ test("an image waiting on the relay can be cancelled after confirming", async ()
     page.getByRole("row").first().getByRole("button", { name: "取消生成" }),
   ).toHaveCount(0);
   expect(requests).toBe(4);
+});
+test("the confirmation closes once the image is sent, without waiting for the relay's model list", async () => {
+  await page.getByRole("link", { name: "专业模式", exact: true }).click();
+  await page.getByLabel("提示词", { exact: true }).fill("hang while sending");
+  await expect(
+    page.getByRole("combobox", { name: "模型", exact: true }),
+  ).toBeEnabled();
+  const sent = requests;
+  const lists = modelRequests;
+  await page.getByRole("button", { name: "生成图片", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  // A relay busy with images answers GET /models slowly (30 s in the field).
+  modelMode = "slow";
+  try {
+    await dialog.getByRole("button", { name: "继续", exact: true }).click();
+    // The image is sent at once; the dialog must not wait for any other query.
+    await expect(dialog).toBeHidden({ timeout: 1500 });
+    await expect.poll(() => requests).toBe(sent + 1);
+    // Sending an image does not change the relay's models: it is not asked again.
+    expect(modelRequests).toBe(lists);
+  } finally {
+    modelMode = "normal";
+    const id = await page.evaluate(async () => {
+      const r = (await window.go!.main!.App!.ListTasks("", 0, 1)) as {
+        items: { id: string }[];
+      };
+      return r.items[0].id;
+    });
+    await page.evaluate((id) => window.go!.main!.App!.CancelTask(id), id);
+  }
 });
 test("settings no longer offer a detail level for the smart page", async () => {
   await page.getByRole("link", { name: "系统", exact: true }).click();
@@ -356,6 +388,95 @@ test("workbench picks the model from the gateway's list and sizes from options",
   // Projects are gone from every page; existing images stay.
   await expect(page.getByLabel("归属项目")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /项目/ })).toHaveCount(0);
+});
+test("a long default model name stays inside the parameter columns, light and dark, and shows in full on hover", async () => {
+  const go = (name: string, ...args: unknown[]) =>
+    page.evaluate(
+      ([n, a]) => (window.go!.main!.App as any)[n as string](...(a as [])),
+      [name, args] as const,
+    );
+  const longModel = "gpt-image-2.6-sunburst-2k-with-a-very-long-suffix-name";
+  const connections = (await go("ListConnections")) as {
+    id: string;
+    name: string;
+    baseURL: string;
+    model: string;
+  }[];
+  const c = connections.find((x) => x.name === "QA 图片服务")!;
+  const save = (model: string) =>
+    go("SaveConnection", { id: c.id, name: c.name, baseURL: c.baseURL, model });
+  await save(longModel);
+  // The box shows "使用连接默认（<model>）" only while no model is chosen.
+  const draft = (await go("GetDraft")) as Record<string, unknown>;
+  await go("SetDraft", { ...draft, model: "" });
+  try {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await page.getByRole("link", { name: "专业模式", exact: true }).click();
+    const model = page.getByRole("combobox", { name: "模型", exact: true });
+    await expect(model).toBeEnabled();
+    const select = (name: string) =>
+      page
+        .getByRole("combobox", { name, exact: true })
+        .locator("xpath=ancestor::div[contains(@class,'ant-select')][1]");
+    // Both columns stay inside the left panel, never reaching the right column.
+    const inside = async () =>
+      page.evaluate(() => {
+        const edge = (el: Element | null) => el!.getBoundingClientRect().right;
+        const panel = edge(document.querySelector(".composer"));
+        const grid = document.querySelector(".parameter-grid")!;
+        const boxes = [...grid.querySelectorAll(".ant-select")].map(edge);
+        const column = grid.children[1].getBoundingClientRect();
+        const first = grid.children[0].getBoundingClientRect();
+        return {
+          overshoot: Math.max(...boxes) - panel,
+          halves: Math.abs(first.width - column.width),
+        };
+      });
+    for (const mode of ["light", "dark"]) {
+      await go("SetAppearance", mode);
+      await page.reload();
+      await page.waitForFunction(() => !!window.go?.main?.App);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.dataset.mode))
+        .toBe(mode);
+      await expect(model).toBeEnabled();
+      const m = await inside();
+      expect(
+        m.overshoot,
+        `${mode}: select edge past the panel`,
+      ).toBeLessThanOrEqual(0);
+      expect(m.halves, `${mode}: two equal columns`).toBeLessThanOrEqual(1);
+      const a11y = await new AxeBuilder({ page })
+        .include(".parameter-grid")
+        .analyze();
+      expect(a11y.violations).toEqual([]);
+      await page.screenshot({
+        path: path.join(docs, `workbench-long-model-0.9.10-${mode}.png`),
+        fullPage: true,
+      });
+    }
+    // The selected value shows its full name on hover.
+    await expect(
+      select("模型").locator(".ant-select-selection-item"),
+    ).toHaveAttribute(
+      "title",
+      /gpt-image-2\.6-sunburst-2k-with-a-very-long-suffix-name/,
+    );
+    // The long name also fits the narrow one-column layout.
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  } finally {
+    await page.setViewportSize({ width: 1414, height: 1000 });
+    await go("SetAppearance", "system");
+    await save("qa-image");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
 });
 test("prompt templates: saved once, used from both generation pages without losing text", async () => {
   await page.getByRole("link", { name: "模板", exact: true }).click();
@@ -442,6 +563,21 @@ test("prompt templates: saved once, used from both generation pages without losi
   await page.waitForTimeout(250);
   await page.screenshot({ path: path.join(docs, "templates-0.6.22.png") });
 });
+// The image element has really loaded a picture from /media/<id>?size=thumb.
+async function expectLoadedFromMedia(img: Locator) {
+  await expect
+    .poll(() =>
+      img.evaluate((el: HTMLImageElement) => {
+        const url = new URL(el.currentSrc || el.src, location.href);
+        return {
+          decoded: el.complete && el.naturalWidth > 0,
+          path: url.pathname.startsWith("/media/"),
+          size: url.searchParams.get("size"),
+        };
+      }),
+    )
+    .toEqual({ decoded: true, path: true, size: "thumb" });
+}
 test("assets show images at once when coming back and keep readable names", async () => {
   await page.getByRole("link", { name: "作品与素材", exact: true }).click();
   await expect(page.getByRole("button", { name: /预览/ })).toHaveCount(1);
@@ -449,17 +585,16 @@ test("assets show images at once when coming back and keep readable names", asyn
   await expect(page.locator(".asset-card-copy strong").first()).toHaveText(
     /^\d\d\/\d\d \d\d:\d\d$/,
   );
-  await expect(page.locator(".asset-card img").first()).toBeVisible();
-  // Saved images are read once: going away and back reads none again.
-  await page.evaluate(() => {
-    const app = window.go!.main!.App! as any;
-    const read = app.ReadAsset;
-    (window as any).__reads = 0;
-    app.ReadAsset = (...a: unknown[]) => {
-      (window as any).__reads++;
-      return read(...a);
-    };
-  });
+  // Saved images load by address (0.9.0), not as base64 through ReadAsset: the
+  // first card's image really arrived from /media as a thumbnail. (An image
+  // still fading in sits at opacity 0, which Playwright counts as visible, so
+  // ask the browser what it decoded.)
+  const firstImage = page.locator(".asset-card img").first();
+  await expect(firstImage).toHaveAttribute(
+    "src",
+    /^\/media\/[\w-]+\?size=thumb$/,
+  );
+  await expectLoadedFromMedia(firstImage);
   await page.getByRole("link", { name: /生成记录/ }).click();
   await expect(page.locator(".task-thumb img").first()).toBeVisible();
   await page.getByRole("combobox", { name: "任务状态" }).focus();
@@ -467,8 +602,8 @@ test("assets show images at once when coming back and keep readable names", asyn
   await expect(page.locator(".ant-select-dropdown:visible")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "作品与素材", exact: true }).click();
-  await expect(page.locator(".asset-card img").first()).toBeVisible();
-  expect(await page.evaluate(() => (window as any).__reads)).toBe(0);
+  // Coming back, the same image is there again, loaded from /media...
+  await expectLoadedFromMedia(page.locator(".asset-card img").first());
   // ...and an image already in memory does not fade in again.
   await expect(page.locator(".asset-card img").first()).not.toHaveClass(
     /image-/,
@@ -482,6 +617,11 @@ test("accessibility and small viewport layout", async () => {
   await page.getByRole("link", { name: "系统", exact: true }).click();
   // A message fading out reads as low contrast; scan once it has gone.
   await expect(page.locator(".ant-message-notice")).toHaveCount(0, {
+    timeout: 8000,
+  });
+  // So does a notification (模板已保存 from the templates test lasts 4.5
+  // seconds), and the specs before this one can run faster than that.
+  await expect(page.locator(".ant-notification-notice")).toHaveCount(0, {
     timeout: 8000,
   });
   const results = await new AxeBuilder({ page })
@@ -542,7 +682,12 @@ test("保存位置：取消、拒绝非空目录、迁移数据与设置持久�
       )
     ).dataDir,
   ).toBe(original.dataDir);
-  const tools = path.resolve(import.meta.dirname, "../../.tools");
+  // The real folder: in a git worktree `.tools` is a junction, and Go cannot
+  // resolve a path through one (the program asks for the real path of the new
+  // folder), which would answer "cannot find the path" instead of "not empty".
+  const tools = fs.realpathSync(
+    path.resolve(import.meta.dirname, "../../.tools"),
+  );
   const occupied = fs.mkdtempSync(path.join(tools, "qa-occupied-"));
   fs.writeFileSync(path.join(occupied, "keep.txt"), "keep");
   await page.evaluate((folder) => {
@@ -602,6 +747,7 @@ test("保存位置：取消、拒绝非空目录、迁移数据与设置持久�
 
 test("connection test: saved key, complete JSON, auth failure and cancel", async () => {
   await page.getByRole("link", { name: "系统", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   await page.getByRole("button", { name: "编辑 / 测试" }).click();
   const dialog = page.getByRole("dialog");
   const testButton = dialog.getByRole("button", {
@@ -674,6 +820,16 @@ test("recent results: single download, whole ten-image set and cancelled export"
   await page.getByLabel("提示词", { exact: true }).fill("QA ten image set");
   await page.getByRole("spinbutton", { name: "每条生成张数" }).fill("10");
   const before = requests;
+  // 最近生成 is one block of this run; its download button holds every finished
+  // image of the run (the images made by the tests before this one included).
+  const latest = page.locator(".recent-session");
+  const finished = async () =>
+    (
+      (await page.evaluate(() =>
+        window.go!.main!.App!.ListRecentSession(0, 1),
+      )) as { downloadable: number }
+    ).downloadable;
+  const had = await finished();
   await page
     .getByRole("button", { name: "生成 10 张图片", exact: true })
     .click();
@@ -682,13 +838,20 @@ test("recent results: single download, whole ten-image set and cancelled export"
     .getByRole("button", { name: "继续", exact: true })
     .click();
   await expect.poll(() => requests, { timeout: 25000 }).toBe(before + 10);
-  const latest = page.locator(".recent-batch").first();
+  await expect.poll(finished, { timeout: 25000 }).toBe(had + 10);
+  const count = had + 10;
+  const shownImages = (
+    (await page.evaluate(() =>
+      window.go!.main!.App!.ListRecentSession(0, 20),
+    )) as { items: { assetIDs: string[] }[] }
+  ).items.reduce((n, t) => n + t.assetIDs.length, 0);
+  const zipButton = `下载已完成图片（${count} 张）`;
   await expect(
-    latest.getByRole("button", { name: "下载套图（10 张）", exact: true }),
+    latest.getByRole("button", { name: zipButton, exact: true }),
   ).toBeVisible({ timeout: 25000 });
   await expect(
     latest.getByRole("button", { name: "下载图片", exact: true }),
-  ).toHaveCount(6);
+  ).toHaveCount(shownImages);
   const output = fs.mkdtempSync(
     path.resolve(import.meta.dirname, "../../.tools/qa-download-"),
   );
@@ -697,11 +860,9 @@ test("recent results: single download, whole ten-image set and cancelled export"
       window.go!.main!.App!.ChooseExportPath;
     window.go!.main!.App!.ChooseExportPath = async () => "";
   });
-  await latest
-    .getByRole("button", { name: "下载套图（10 张）", exact: true })
-    .click();
+  await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(
-    latest.getByRole("button", { name: "下载套图（10 张）", exact: true }),
+    latest.getByRole("button", { name: zipButton, exact: true }),
   ).toBeEnabled();
   expect(fs.readdirSync(output)).toEqual([]);
   const single = path.join(output, "single.png");
@@ -718,26 +879,22 @@ test("recent results: single download, whole ten-image set and cancelled export"
   await page.evaluate((p) => {
     window.go!.main!.App!.ChooseExportPath = async () => p;
   }, set);
-  await latest
-    .getByRole("button", { name: "下载套图（10 张）", exact: true })
-    .click();
+  await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(
-    page.getByText("已保存套图 ZIP（10 张）", { exact: true }),
+    page.getByText(`已保存图片 ZIP（${count} 张）`, { exact: true }),
   ).toBeVisible();
   const zip = fs.readFileSync(set);
   let entries = 0;
   for (let i = 0; i < zip.length - 4; i++) {
     if (zip.readUInt32LE(i) === 0x02014b50) entries++;
   }
-  expect(entries).toBe(10);
+  expect(entries).toBe(count);
   expect(requests).toBe(before + 10);
   const invalid = path.join(output, "missing-folder", "set.zip");
   await page.evaluate((p) => {
     window.go!.main!.App!.ChooseExportPath = async () => p;
   }, invalid);
-  await latest
-    .getByRole("button", { name: "下载套图（10 张）", exact: true })
-    .click();
+  await latest.getByRole("button", { name: zipButton, exact: true }).click();
   await expect(page.getByText("操作未完成", { exact: true })).toBeVisible();
   expect(fs.existsSync(invalid)).toBe(false);
   await page.evaluate(() => {
@@ -893,6 +1050,7 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
   const generationsAtOpen = gatewayHits.gw524 + gatewayHits.gwok;
   await page.getByRole("link", { name: "模板", exact: true }).click();
   await page.getByRole("link", { name: "系统", exact: true }).click();
+  await page.getByRole("tab", { name: "图片模型" }).click();
   const rowOf = (name: string) =>
     page.locator(".connection-row").filter({ hasText: name });
   await expect(
@@ -905,7 +1063,7 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
     .poll(async () => ((await go("GetGatewaySettings")) as any).primaryID)
     .toBe(a.id);
   await rowOf("QA 备用站")
-    .getByRole("switch", { name: "将 QA 备用站 设为备用图片服务" })
+    .getByRole("switch", { name: "将 QA 备用站 设为备用图片模型" })
     .click();
   await expect(rowOf("QA 备用站").getByText("备用 1")).toBeVisible();
 
@@ -964,7 +1122,9 @@ test("备用图片服务：免费检查、主用/备用、结果未知自动重�
   expect(gatewayHits.gw524).toBe(1);
   expect(gatewayHits.gwok).toBe(2);
   await page.getByRole("link", { name: "专业模式", exact: true }).click();
-  const latest = page.locator(".recent-batch").first();
+  const latest = page
+    .locator(".recent-session .result-item")
+    .filter({ hasText: "gateway failover qa" });
   await expect(
     latest.getByText(/结果未知后自动重新生成 · 「QA 备用站」/),
   ).toBeVisible({
@@ -1058,7 +1218,7 @@ test("图片服务监控：按图片服务统计、调用记录筛选与导出 C
     ).originalExportPicker;
   });
   const csv = fs.readFileSync(csvPath, "utf8");
-  expect(csv.startsWith("﻿时间,图片服务")).toBe(true);
+  expect(csv.startsWith("﻿时间,图片模型")).toBe(true);
   expect(csv).toContain("QA 超时站");
   expect(csv).not.toContain("QA 备用站"); // the result filter applies to the export
   expect(csv).not.toContain("qa-key-123");
@@ -1185,7 +1345,7 @@ test("概念台：精选组合、融入与撤销、对比提示词、键盘与�
   await expect(stage).toBeHidden();
   await expect(prompt).toHaveValue(/^白色陶瓷杯\n画面概念 巨物 × 浪漫主义：/);
   await expect(
-    page.getByText("未配置 AI 模型，已直接附加概念要点"),
+    page.getByText("未配置语言模型，已直接附加概念要点"),
   ).toBeVisible();
   await expect(page.locator(".concept-current")).toContainText(
     "巨物 × 浪漫主义",
@@ -1298,7 +1458,7 @@ test("心境引导：引导模式、四步挑选、留空生成、概念合并�
       .count())
   ) {
     await page
-      .getByRole("combobox", { name: "图片服务" })
+      .getByRole("combobox", { name: "图片模型" })
       .click({ force: true });
     await page
       .locator(".ant-select-item-option")
@@ -1490,7 +1650,7 @@ test("心境引导：引导模式、四步挑选、留空生成、概念合并�
     )
     .toBe("succeeded:painterly,succeeded:realistic");
   expect(requests).toBe(sent + 2);
-  const pair = page.locator(".recent-batch").first();
+  const pair = page.locator(".recent-session");
   await expect(pair.locator(".mood-tag", { hasText: "写实" })).toHaveCount(1);
   await expect(pair.locator(".mood-tag", { hasText: "写意" })).toHaveCount(1);
   await compare.click();
@@ -1515,10 +1675,7 @@ test("心境引导：引导模式、四步挑选、留空生成、概念合并�
     .toBe("succeeded:更安静:细雨 · 深夜 · 很远 · 拉一把");
   expect(edits).toBe(editsBefore + 1);
   await expect(
-    page
-      .locator(".recent-batch")
-      .first()
-      .locator(".mood-tag", { hasText: "更安静" }),
+    page.locator(".recent-session").locator(".mood-tag", { hasText: "更安静" }),
   ).toHaveCount(1);
 
   // 复用提示词 brings back the user's own words and the mood.

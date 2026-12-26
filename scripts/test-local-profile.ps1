@@ -48,6 +48,52 @@ Assert-True (-not (Test-Path -LiteralPath (Join-Path $conflict 'data-location.tx
 [IO.File]::WriteAllText((Join-Path $conflict 'data-location.txt'), (Join-Path $fixture 'missing data'))
 Assert-Rejected { Set-LocalReleaseProfile $fixture $conflict $migratedData } 'Existing broken preference was silently replaced'
 
+# A named profile (the canvas line builds with -ProfileName canvas) keeps its own record
+# and never touches the default one.
+$defaultRecordFile = Join-Path $fixture '.local\profile-source.txt'
+$defaultRecord = [IO.File]::ReadAllText($defaultRecordFile)
+$canvasRecordFile = Join-Path $fixture '.local\profile-source-canvas.txt'
+Assert-True ($null -eq (Get-LocalProfileDataDirectory $fixture 'canvas')) 'A profile that was never recorded must not fall back to the default one'
+$canvasRelease = Join-Path $fixture 'canvas release'
+$canvasData = Join-Path $fixture 'canvas data'
+New-TestData $canvasData
+New-Item -ItemType Directory -Path $canvasRelease | Out-Null
+[IO.File]::WriteAllText((Join-Path $canvasRelease 'data-location.txt'), $canvasData)
+Save-LocalProfileSource $fixture $canvasRelease 'canvas'
+Assert-True ([IO.File]::ReadAllText($canvasRecordFile) -eq $canvasRelease) 'The named record was not written to profile-source-canvas.txt'
+Assert-True ((Get-LocalProfileDataDirectory $fixture 'canvas') -eq $canvasData) 'Named profile lost its data location'
+Assert-True ((Get-LocalProfileDataDirectory $fixture) -eq $migratedData) 'Named profile changed the default profile'
+Assert-True ([IO.File]::ReadAllText($defaultRecordFile) -eq $defaultRecord) 'Named profile rewrote profile-source.txt'
+$canvasNext = Join-Path $fixture 'canvas next'
+Set-LocalReleaseProfile $fixture $canvasNext (Get-LocalProfileDataDirectory $fixture 'canvas') 'canvas'
+Assert-True ((Get-ApplicationDataDirectory $canvasNext) -eq $canvasData) 'Canvas release did not reuse the canvas data'
+Assert-True ([IO.File]::ReadAllText($canvasRecordFile) -eq $canvasNext) 'Canvas build did not move its own record to the new release'
+Assert-True ([IO.File]::ReadAllText($defaultRecordFile) -eq $defaultRecord) 'Canvas build took over profile-source.txt'
+# Without a profile name the behaviour is unchanged: the default record follows the release.
+$defaultNext = Join-Path $fixture 'default next'
+Set-LocalReleaseProfile $fixture $defaultNext (Get-LocalProfileDataDirectory $fixture)
+Assert-True ([IO.File]::ReadAllText($defaultRecordFile) -eq $defaultNext) 'Default build stopped following its own record'
+Assert-True ([IO.File]::ReadAllText($canvasRecordFile) -eq $canvasNext) 'Default build changed the canvas record'
+Set-LocalReleaseProfile $fixture $nextRelease $migratedData
+Assert-Rejected { Get-LocalProfileSourceFile $fixture '..\evil' } 'A profile name with path characters was accepted'
+# packcheck: a canvas-line build scans the canvas data and the default profile's data; a default build only its own.
+$scanCanvas = @(Get-PackCheckDataDirectories $fixture 'canvas' $canvasData)
+Assert-True ($scanCanvas.Count -eq 2 -and $scanCanvas[0] -eq $canvasData -and $scanCanvas[1] -eq $migratedData) "A canvas build must scan both data directories, got: $($scanCanvas -join ' | ')"
+$scanDefault = @(Get-PackCheckDataDirectories $fixture '' $migratedData)
+Assert-True ($scanDefault.Count -eq 1 -and $scanDefault[0] -eq $migratedData) 'A default build must scan only its own data directory'
+$scanNone = @(Get-PackCheckDataDirectories $fixture 'canvas' $null)
+Assert-True ($scanNone.Count -eq 0) 'A build without a local profile must not scan any data directory'
+$scanSame = @(Get-PackCheckDataDirectories $fixture 'canvas' $migratedData)
+Assert-True ($scanSame.Count -eq 1) 'The same data directory must be scanned once'
+$noDefault = Join-Path $fixture 'no default'
+$scanAlone = @(Get-PackCheckDataDirectories $noDefault 'canvas' $canvasData)
+Assert-True ($scanAlone.Count -eq 1 -and $scanAlone[0] -eq $canvasData) 'A canvas build without a default record must scan its own data only'
+# The build script wires the helper in for the shipping ZIP and the update ZIP.
+$buildText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build.ps1'), [Text.Encoding]::UTF8)
+Assert-True ($buildText.Contains('Get-PackCheckDataDirectories $projectRoot $ProfileName $localDataRoot')) 'build.ps1 does not use the packcheck data helper'
+Assert-True ([regex]::Matches($buildText, 'if \(-not \(Test-PackageClean \$').Count -eq 2) 'build.ps1 must check both ZIPs with every data directory'
+Assert-Rejected { Save-LocalProfileSource $fixture $canvasRelease 'a b' } 'A profile name with a space was accepted'
+
 # Package the same explicit shipping entries used by build.ps1, with private files present.
 # The manuals (one per display language) are read from build.ps1, so the two lists cannot drift.
 $buildScript = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build.ps1'), [Text.Encoding]::UTF8)
@@ -76,4 +122,4 @@ try {
 
 [IO.File]::WriteAllText((Join-Path $nextRelease 'data-location.txt'), (Join-Path $fixture 'missing data'))
 Assert-Rejected { Get-LocalProfileDataDirectory $fixture } 'Missing data must fail rather than create empty configuration'
-Write-Output 'PASS: profile reuse, repeated versions, migrated location, existing-data protection, missing-data protection, BOM-free pointer, clean shipping ZIP'
+Write-Output 'PASS: profile reuse, repeated versions, migrated location, separate named-profile record, existing-data protection, missing-data protection, BOM-free pointer, clean shipping ZIP'

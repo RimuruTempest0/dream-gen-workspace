@@ -174,7 +174,7 @@ func describe(slots []core.Task) string {
 // copyData copies the database, keys, skills and references; generated images,
 // caches and the product browser profile stay behind.
 func copyData(src, dst string) error {
-	skip := map[string]bool{"images": true, "thumbnails": true, "agent-cache": true, "product-browser": true}
+	skip := map[string]bool{"images": true, "thumbnails": true, "previews": true, "agent-cache": true, "product-browser": true}
 	return filepath.Walk(src, func(path string, info os.FileInfo, e error) error {
 		if e != nil {
 			return e

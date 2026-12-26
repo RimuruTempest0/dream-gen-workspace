@@ -50,8 +50,15 @@ type LicenseStatus struct {
 	// UpstreamRemaining is the main image line's remaining quota read from the
 	// upstream (free self-query), e.g. "0.33 USD"; empty when unknown.
 	UpstreamRemaining string `json:"upstreamRemaining,omitempty"`
-	ActivatedAt       string `json:"activatedAt,omitempty"`
-	Message           string `json:"message,omitempty"`
+	// Video trial and video-1 upstream quota (independent of image trial).
+	HasVideoLine           bool   `json:"hasVideoLine,omitempty"`
+	VideoTrialLimit        int    `json:"videoTrialLimit"`
+	VideoTrialUsed         int    `json:"videoTrialUsed"`
+	VideoTrialPending      int    `json:"videoTrialPending"`
+	VideoTrialRemaining    int    `json:"videoTrialRemaining"`
+	VideoUpstreamRemaining string `json:"videoUpstreamRemaining,omitempty"`
+	ActivatedAt            string `json:"activatedAt,omitempty"`
+	Message                string `json:"message,omitempty"`
 	// ExpiresAt is when the licence ends (empty: never); DaysLeft is set in the
 	// last 7 days before it.
 	ExpiresAt string `json:"expiresAt,omitempty"`
@@ -86,11 +93,12 @@ type upstreamUsage struct {
 }
 
 type licenseState struct {
-	profile *license.Profile
-	mode    string
-	message i18n.Message  // shown in the language current when the status is read
-	shared  sharedLicense // counter and activation kept outside the data folder
-	usage   upstreamUsage
+	profile    *license.Profile
+	mode       string
+	message    i18n.Message  // shown in the language current when the status is read
+	shared     sharedLicense // counter and activation kept outside the data folder
+	usage      upstreamUsage
+	videoUsage upstreamUsage
 }
 
 const licensePrefKey = "license"
@@ -179,6 +187,7 @@ func (s *Service) LoadLicense(programDir string) error {
 	if tampered {
 		// An edited trial record ends the trial; a valid activation still counts.
 		shared.Used = max(shared.Used, p.TrialImages)
+		shared.VideoUsed = max(shared.VideoUsed, p.TrialVideoClips)
 		_ = s.store.appendLog("warn", "license", "", s.msg("license.log.trialTampered"))
 	}
 	s.lic.shared = shared
@@ -239,8 +248,10 @@ func (s *Service) applyLinesLocked(rec *licenseRecord) error {
 			}
 		}
 	}
-	if rec.LinesRevision != p.LinesRevision || len(ids) < len(p.Connections) {
+	if rec.LinesRevision != p.LinesRevision || len(ids) != len(p.Connections) {
+		want := map[string]bool{}
 		for _, c := range p.Connections {
+			want[c.Slot] = true
 			key, e := license.RevealKey(c.KeyObf, p.SoftwareID)
 			if e != nil {
 				return e
@@ -251,6 +262,17 @@ func (s *Service) applyLinesLocked(rec *licenseRecord) error {
 				return e
 			}
 			ids[c.Slot] = saved.ID
+		}
+		for _, c := range cs {
+			if c.Managed != "" && !want[c.Managed] {
+				if c.Credential != "" {
+					_ = os.Remove(filepath.Join(s.store.Root, "secrets", c.Credential+".bin"))
+				}
+				if e := s.store.Delete("connection", c.ID); e != nil {
+					return e
+				}
+				delete(ids, c.Managed)
+			}
 		}
 		rec.LinesRevision = p.LinesRevision
 	}
@@ -291,7 +313,7 @@ func (s *Service) upsertManagedLocked(c license.Connection) (Connection, error) 
 			id = existing.ID
 		}
 	}
-	saved, e := s.saveConnectionLocked(ConnectionInput{ID: id, Kind: c.Kind, Name: c.Name, BaseURL: c.BaseURL, Model: c.Model, Key: c.Key, Mode: c.Mode, AuthMode: c.AuthMode, MaxOutputTokens: c.MaxOutputTokens, Protocol: c.Protocol})
+	saved, e := s.saveConnectionLocked(ConnectionInput{ID: id, Kind: c.Kind, Name: c.Name, BaseURL: c.BaseURL, Model: c.Model, Resolution: c.Resolution, Key: c.Key, Mode: c.Mode, AuthMode: c.AuthMode, MaxOutputTokens: c.MaxOutputTokens, Protocol: c.Protocol})
 	if e != nil {
 		return Connection{}, i18n.Fail("license.lines.save", "name", c.Name, "error", e)
 	}
@@ -423,6 +445,62 @@ func (s *Service) trialCountLocked() (used, pending int) {
 	return max(local, s.lic.shared.Used), pending
 }
 
+// videoTrialUsageLocked counts trial video tasks: succeeded, downloading,
+// download_failed, unknown, and polling with Lost==true count as used;
+// submitting and polling (not Lost) count as inFlight; preparing, queued and inFlight count
+// as pending (a clip whose prompt is being prepared holds a slot until it is sent or
+// fails: that stops over-submitting, and failing gives the slot back); failed is 0.
+func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
+	tasks, e := s.listVideoTasks()
+	if e != nil {
+		return 0, 0, 0
+	}
+	queued := 0
+	for _, t := range tasks {
+		if !t.Trial {
+			continue
+		}
+		if unsentVideo(t.Status) {
+			queued++
+			continue
+		}
+		switch t.Status {
+		case "succeeded", "downloading", "download_failed", "unknown":
+			used++
+		case "polling":
+			if t.Lost {
+				used++
+			} else {
+				inFlight++
+			}
+		case "submitting":
+			inFlight++
+		}
+	}
+	return used, queued + inFlight, inFlight
+}
+
+func (s *Service) videoTrialCountLocked() (used, pending int) {
+	local, pending, _ := s.videoTrialUsageLocked()
+	if local > s.lic.shared.VideoUsed && s.lic.profile != nil {
+		s.lic.shared.VideoUsed = local
+		_ = saveShared(s.lic.profile.SoftwareID, s.lic.shared)
+	}
+	return max(local, s.lic.shared.VideoUsed), pending
+}
+
+func profileHasSlot(p *license.Profile, slot string) bool {
+	if p == nil {
+		return false
+	}
+	for _, c := range p.Connections {
+		if c.Slot == slot {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) licenseStatusLocked() LicenseStatus {
 	st := LicenseStatus{Mode: s.lic.mode, Message: s.text(s.lic.message), Hosted: s.hostedLocked()}
 	if st.Mode == "" {
@@ -431,6 +509,8 @@ func (s *Service) licenseStatusLocked() LicenseStatus {
 	}
 	if p := s.lic.profile; p != nil {
 		st.SoftwareID, st.Customer, st.TrialLimit = p.SoftwareID, p.Customer, p.TrialImages
+		st.HasVideoLine = profileHasSlot(p, "video-1")
+		st.VideoTrialLimit = p.TrialVideoClips
 	}
 	if rec, ok := s.licenseRecordLocked(); ok && rec.Activated {
 		st.ActivatedAt = rec.ActivatedAt
@@ -452,6 +532,11 @@ func (s *Service) licenseStatusLocked() LicenseStatus {
 		if u := s.lic.usage; u.known && u.limited {
 			st.UpstreamRemaining = fmt.Sprintf("%.2f %s", u.remaining, u.unit)
 		}
+		// The main video line's remaining quota, independent of image-1.
+		s.refreshVideoUsageLocked()
+		if u := s.lic.videoUsage; u.known && u.limited {
+			st.VideoUpstreamRemaining = fmt.Sprintf("%.2f %s", u.remaining, u.unit)
+		}
 	}
 	if st.Mode == "trial" {
 		st.TrialUsed, st.TrialPending = s.trialCountLocked()
@@ -459,6 +544,13 @@ func (s *Service) licenseStatusLocked() LicenseStatus {
 		if u := s.lic.usage; u.known && u.limited && u.remaining <= 0 {
 			// The upstream quota is the hard limit: when it is spent, so is the trial.
 			st.TrialRemaining = 0
+		}
+		if st.HasVideoLine {
+			st.VideoTrialUsed, st.VideoTrialPending = s.videoTrialCountLocked()
+			st.VideoTrialRemaining = max(0, st.VideoTrialLimit-st.VideoTrialUsed-st.VideoTrialPending)
+			if u := s.lic.videoUsage; u.known && u.limited && u.remaining <= 0 {
+				st.VideoTrialRemaining = 0
+			}
 		}
 	}
 	return st
@@ -473,13 +565,26 @@ func (s *Service) LicenseStatus() LicenseStatus {
 // refreshUsageLocked reads the main image line's quota from the upstream in the
 // background, at most once a minute (Sub2API /v1/usage, not billed).
 func (s *Service) refreshUsageLocked() {
+	s.refreshSlotUsageLocked("image-1", false)
+}
+
+// refreshVideoUsageLocked reads the main video line's quota from the upstream in
+// the background, at most once a minute (Sub2API /v1/usage, not billed).
+func (s *Service) refreshVideoUsageLocked() {
+	s.refreshSlotUsageLocked("video-1", true)
+}
+
+func (s *Service) refreshSlotUsageLocked(slot string, isVideo bool) {
 	u := &s.lic.usage
+	if isVideo {
+		u = &s.lic.videoUsage
+	}
 	if u.fetching || time.Since(u.at) < time.Minute || s.lic.profile == nil {
 		return
 	}
 	var line license.Connection
 	for _, c := range s.lic.profile.Connections {
-		if c.Slot == "image-1" {
+		if c.Slot == slot {
 			line = c
 		}
 	}
@@ -495,13 +600,21 @@ func (s *Service) refreshUsageLocked() {
 		limited, remaining, unit, ok := fetchUsage(s.ctx, line.UsageURL, key)
 		s.mu.Lock()
 		next := upstreamUsage{at: time.Now(), limited: limited, remaining: remaining, unit: unit, known: ok}
-		s.recordUsageLocked(s.lic.usage, next)
-		if !ok && s.lic.usage.known {
-			// Keep the last reading for the cost measurement; retry in a minute.
-			next = s.lic.usage
-			next.at, next.fetching = time.Now(), false
+		if isVideo {
+			if !ok && s.lic.videoUsage.known {
+				next = s.lic.videoUsage
+				next.at, next.fetching = time.Now(), false
+			}
+			s.lic.videoUsage = next
+		} else {
+			s.recordUsageLocked(s.lic.usage, next)
+			if !ok && s.lic.usage.known {
+				// Keep the last reading for the cost measurement; retry in a minute.
+				next = s.lic.usage
+				next.at, next.fetching = time.Now(), false
+			}
+			s.lic.usage = next
 		}
-		s.lic.usage = next
 		s.mu.Unlock()
 		s.signal()
 	}()
@@ -550,12 +663,11 @@ func (s *Service) trialLineLocked(id string) bool {
 	return s.store.Get("connection", id, &c) == nil && mainLine(c)
 }
 
-func mainLine(c Connection) bool { return c.Managed == "image-1" || c.Managed == "llm-1" }
+func mainLine(c Connection) bool {
+	return c.Managed == "image-1" || c.Managed == "llm-1" || c.Managed == "video-1"
+}
 
-// ensureCanGenerateLocked refuses new images when the licence blocks generation,
-// the trial has fewer images left than requested, or a trial request names a line
-// other than the main ones.
-func (s *Service) ensureCanGenerateLocked(n int, lines ...string) error {
+func (s *Service) ensureLicenseForLinesLocked(lines ...string) error {
 	if expired, msg := s.expiredLocked(time.Now()); expired {
 		return errors.New(msg)
 	}
@@ -567,10 +679,20 @@ func (s *Service) ensureCanGenerateLocked(n int, lines ...string) error {
 			}
 		}
 	}
-	switch s.lic.mode {
-	case "invalid", "mismatch":
+	if s.lic.mode == "invalid" || s.lic.mode == "mismatch" {
 		return errors.New(s.text(s.lic.message))
-	case "trial":
+	}
+	return nil
+}
+
+// ensureCanGenerateLocked refuses new images when the licence blocks generation,
+// the trial has fewer images left than requested, or a trial request names a line
+// other than the main ones.
+func (s *Service) ensureCanGenerateLocked(n int, lines ...string) error {
+	if e := s.ensureLicenseForLinesLocked(lines...); e != nil {
+		return e
+	}
+	if s.lic.mode == "trial" {
 		for _, id := range lines {
 			if !s.trialLineLocked(id) {
 				return errors.New(s.text(trialLinesOnly))
@@ -600,6 +722,65 @@ func (s *Service) trialStopLocked() bool {
 	counts, _ := s.store.taskStatusCounts(true)
 	_, _, inFlight := trialUsage(counts)
 	return used+inFlight >= s.lic.profile.TrialImages
+}
+
+// ensureCanGenerateVideoLocked refuses new video clips when the licence blocks
+// generation, the trial has no video allowance or fewer clips left than
+// requested, or a trial request names a line other than video-1. Independent of
+// image trial quota.
+func (s *Service) ensureCanGenerateVideoLocked(n int, connID string) error {
+	if e := s.ensureLicenseForLinesLocked(connID); e != nil {
+		return e
+	}
+	if s.lic.mode == "trial" {
+		if !s.trialLineLocked(connID) {
+			return s.fail("license.videoTrial.linesOnly")
+		}
+		st := s.licenseStatusLocked()
+		if st.VideoTrialLimit == 0 {
+			return s.fail("license.videoTrial.disabled")
+		}
+		if st.VideoTrialRemaining <= 0 {
+			return s.fail("license.videoTrial.usedUp")
+		}
+		if n > st.VideoTrialRemaining {
+			return s.fail("license.videoTrial.notEnough", "left", st.VideoTrialRemaining, "n", n)
+		}
+	}
+	return nil
+}
+
+// videoTrialStopLocked is the last check before a video clip is sent: in trial,
+// nothing beyond TrialVideoClips leaves the app even if it was queued earlier.
+func (s *Service) videoTrialStopLocked() bool {
+	if expired, _ := s.expiredLocked(time.Now()); expired {
+		return true
+	}
+	if s.lic.mode != "trial" {
+		return s.lic.mode == "invalid" || s.lic.mode == "mismatch"
+	}
+	if s.lic.profile == nil {
+		return true
+	}
+	if u := s.lic.videoUsage; u.known && u.limited && u.remaining <= 0 {
+		return true
+	}
+	used, _ := s.videoTrialCountLocked()
+	_, _, inFlight := s.videoTrialUsageLocked()
+	return used+inFlight >= s.lic.profile.TrialVideoClips
+}
+
+func (s *Service) videoTrialStopReasonLocked() string {
+	if expired, msg := s.expiredLocked(time.Now()); expired {
+		return msg
+	}
+	if s.lic.mode == "invalid" || s.lic.mode == "mismatch" {
+		return s.text(s.lic.message)
+	}
+	if s.lic.profile != nil && s.lic.profile.TrialVideoClips == 0 {
+		return s.msg("license.videoTrial.disabled")
+	}
+	return s.msg("license.videoTrial.usedUp")
 }
 
 func (s *Service) refuseManagedLocked(id string) error {

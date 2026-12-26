@@ -4,13 +4,20 @@ package core
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
-func active(status string) bool {
-	return status == "queued" || status == "submitting" || status == "running" || status == "downloading"
-}
+// activeStatuses are the statuses of an image that is waiting, being made or
+// being downloaded; active() and every SQL list of them (activeStatusSQL) read
+// this one list.
+var activeStatuses = []string{"queued", "submitting", "running", "downloading"}
+
+// activeStatusSQL is activeStatuses as the inside of an SQL IN (...) list.
+var activeStatusSQL = "'" + strings.Join(activeStatuses, "','") + "'"
+
+func active(status string) bool { return slices.Contains(activeStatuses, status) }
 func bounds(offset, limit, total int) (int, int) {
 	if offset < 0 {
 		offset = 0
@@ -115,22 +122,28 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		labels = nil // edited after the concept was applied: the labels no longer match
 	}
 	for i, prompt := range in.Prompts {
-		prompt = strings.TrimSpace(prompt)
+		// An external tool's prompt is sent exactly as it came.
+		if in.origin != originMCP {
+			prompt = strings.TrimSpace(prompt)
+		}
 		concept := ""
 		if labels != nil && utf8.RuneCountInString(labels[i]) <= 64 {
 			concept = strings.TrimSpace(labels[i])
 		}
-		if (prompt == "" && in.Mood == nil) || len(prompt) > 32000 {
+		if (strings.TrimSpace(prompt) == "" && in.Mood == nil) || len(prompt) > 32000 {
 			return "", s.fail("task.promptLength")
 		}
 		for _, rendering := range renderings {
 			for n := 0; n < in.Count; n++ {
-				tasks = append(tasks, Task{ID: NewID(), BatchID: batch, CreatedAt: Now(), UpdatedAt: Now(), Status: "queued", Prompt: prompt, Model: model, Size: in.Size, Quality: in.Quality, References: append([]string{}, in.References...), ProjectID: in.ProjectID, Connection: c, AssetIDs: []string{}, Concept: concept, Rendering: rendering})
+				tasks = append(tasks, Task{ID: NewID(), BatchID: batch, CreatedAt: Now(), UpdatedAt: Now(), Status: "queued", Prompt: prompt, Model: model, Size: in.Size, Quality: in.Quality, References: append([]string{}, in.References...), ProjectID: in.ProjectID, Connection: c, AssetIDs: []string{}, Concept: concept, Rendering: rendering, Origin: in.origin, ScriptID: in.script})
 			}
 		}
 	}
 	if e := s.ensureCanGenerateLocked(len(tasks), c.ID); e != nil {
 		return "", e
+	}
+	if in.checkOnly {
+		return "", nil
 	}
 	llm := false
 	if in.Mood != nil {
@@ -139,7 +152,7 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		if msg := s.licenseBlockMessageLocked(); msg != "" {
 			return "", errors.New(msg)
 		}
-		_, _, llm = s.moodLLMLocked(Task{})
+		_, _, llm = s.usableLLMLocked(Task{})
 		for i := range tasks {
 			choice := *in.Mood
 			tasks[i].MoodChoice = &choice
@@ -155,7 +168,11 @@ func (s *Service) submit(in GenerateInput) (string, error) {
 		tasks[i].Trial = s.trialLocked()
 		tasks[i].Language = lang
 	}
-	result, e := s.store.Submit(in.RequestID, batch, tasks)
+	records := []storeRecord{}
+	if in.records != nil {
+		records = in.records(batch, tasks)
+	}
+	result, e := s.store.Submit(in.RequestID, batch, tasks, records...)
 	if e == nil {
 		if in.Mood != nil && result == batch {
 			if llm {
@@ -229,6 +246,10 @@ func (s *Service) StopBatch(batch string) error {
 func (s *Service) CancelTask(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.cancelTaskLocked(id)
+}
+
+func (s *Service) cancelTaskLocked(id string) error {
 	var t Task
 	if e := s.store.Get("task", id, &t); e != nil {
 		return e
@@ -257,6 +278,16 @@ func (s *Service) CancelTask(id string) error {
 	return nil
 }
 
+// originOnRetry keeps the origin of an external tool's image on the user's retry
+// of it, so it still counts and shows as one; the other pages' retries stay
+// ordinary requests.
+func originOnRetry(t Task) string {
+	if t.Origin == originMCP {
+		return originMCP
+	}
+	return ""
+}
+
 func (s *Service) Retry(id string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -277,11 +308,19 @@ func (s *Service) Retry(id string) (string, error) {
 	if t.MoodChoice != nil {
 		return s.retryMoodLocked(t)
 	}
-	return s.submit(GenerateInput{RequestID: NewID(), ConnectionID: t.Connection.ID, Model: t.Model, Prompts: []string{t.Prompt}, Count: 1, References: t.References, Size: t.Size, Quality: t.Quality, ProjectID: t.ProjectID})
+	in := GenerateInput{RequestID: NewID(), ConnectionID: t.Connection.ID, Model: t.Model, Prompts: []string{t.Prompt}, Count: 1, References: t.References, Size: t.Size, Quality: t.Quality, ProjectID: t.ProjectID, origin: originOnRetry(t)}
+	if in.origin == originMCP {
+		in.records = s.mcpUserRetryLocked(t)
+	}
+	return s.submit(in)
 }
 func (s *Service) RetryDownload(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.retryDownloadLocked(id)
+}
+
+func (s *Service) retryDownloadLocked(id string) error {
 	var t Task
 	if e := s.store.Get("task", id, &t); e != nil {
 		return e
@@ -364,8 +403,9 @@ func (s *Service) retryAgentLocked(t Task, trigger string) error {
 
 // queueAttemptLocked queues a new attempt of t in the same batch on connection c.
 // autoRetryOf marks an automatic re-generation after a relay timeout; trigger
-// records who started the attempt.
-func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger string) (Task, error) {
+// records who started the attempt. mark sets further fields before the attempt is
+// saved, so that they are in the same commit.
+func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger string, mark ...func(*Task)) (Task, error) {
 	if normalizeConnection(c).Kind != "image" {
 		return Task{}, s.fail("task.chooseImageService")
 	}
@@ -373,8 +413,8 @@ func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger 
 		return Task{}, e
 	}
 	t.ID = NewID()
-	t.CreatedAt = Now()
-	t.UpdatedAt = Now()
+	t.CreatedAt = nowAfter(t.CreatedAt)
+	t.UpdatedAt = t.CreatedAt
 	t.Status = "queued"
 	t.Error = ""
 	t.Results = nil
@@ -391,6 +431,9 @@ func (s *Service) queueAttemptLocked(t Task, c Connection, autoRetryOf, trigger 
 		return Task{}, e
 	}
 	t.Trial = s.trialLocked()
+	for _, set := range mark {
+		set(&t)
+	}
 	_, e := s.store.Submit(NewID(), t.BatchID, []Task{t})
 	return t, e
 }
@@ -473,6 +516,12 @@ func (s *Service) Dashboard() (Summary, error) {
 	if s.agentRunID != "" {
 		r.Active++
 	}
+	// Clip requests not sent yet, or being sent, would be lost by closing now.
+	r.Active += s.videoUnsentLocked()
+	// A film being made (or waiting) is stopped by closing now.
+	r.Active += s.filmActiveLocked()
+	// A reading being asked for would be cut, and may be charged all the same.
+	r.Active += len(s.readings.running)
 	for status, n := range counts {
 		r.Tasks += n
 		if active(status) {

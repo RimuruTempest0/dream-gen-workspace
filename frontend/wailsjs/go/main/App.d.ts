@@ -4,23 +4,63 @@ import {core} from '../models';
 
 export function Activate(arg1:string):Promise<core.LicenseStatus>;
 
+export function AddMCPFolder(arg1:string):Promise<core.MCPSettings>;
+
 export function AddShopRuleFiles(arg1:string):Promise<core.ShopRule>;
 
 export function AddShopRuleFilesFromPaths(arg1:string,arg2:Array<string>):Promise<core.ShopRule>;
 
 export function AgentRuntime():Promise<core.AgentRuntimeInfo>;
 
+export function AnswerMCPRequest(arg1:string,arg2:string,arg3:boolean):Promise<void>;
+
 export function Appearance():Promise<string>;
+
+export function AssistSettings():Promise<core.AssistSettings>;
+
+export function AssistSpeak(arg1:string,arg2:string,arg3:string):Promise<core.AssistSound>;
+
+export function AssistStep(arg1:core.AssistStepInput):Promise<core.AssistReply>;
+
+export function AssistToolNames():Promise<Array<string>>;
+
+export function AssistTranscribe(arg1:string,arg2:string):Promise<string>;
 
 export function Backup():Promise<boolean>;
 
 export function CancelAgentAnalysis(arg1:string):Promise<void>;
 
+export function CancelAssist(arg1:string):Promise<void>;
+
+export function CancelCanvasImage(arg1:string,arg2:string):Promise<void>;
+
 export function CancelConnectionTest(arg1:string):Promise<void>;
+
+export function CancelDraftNarration(arg1:string):Promise<void>;
+
+export function CancelFilm(arg1:string):Promise<void>;
 
 export function CancelTask(arg1:string):Promise<void>;
 
 export function CancelUpdateWait():Promise<void>;
+
+export function CanvasAudioStates(arg1:Array<string>):Promise<Array<core.CardAudioState>>;
+
+export function CanvasClipStates(arg1:Array<string>):Promise<Array<core.ClipState>>;
+
+export function CanvasCloseHeld():Promise<void>;
+
+export function CanvasFilmStates(arg1:Array<string>):Promise<Array<core.FilmState>>;
+
+export function CanvasFlushed():Promise<void>;
+
+export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotImageState>>;
+
+export function CanvasImageTiming(arg1:string):Promise<core.ImageTiming>;
+
+export function CanvasModelsReady():Promise<core.CanvasModels>;
+
+export function CanvasProgress():Promise<core.CanvasProgress>;
 
 export function ChangeDataDirectory(arg1:string):Promise<core.Summary>;
 
@@ -29,6 +69,8 @@ export function CheckForUpdate():Promise<core.UpdateStatus>;
 export function CheckGateways():Promise<Array<core.GatewayHealth>>;
 
 export function CheckStaleGateways():Promise<Array<core.GatewayHealth>>;
+
+export function ChooseClipPath(arg1:string):Promise<string>;
 
 export function ChooseCustomerFile():Promise<string>;
 
@@ -40,9 +82,15 @@ export function ChooseExportPath(arg1:string):Promise<string>;
 
 export function ChooseFeedbackPath():Promise<string>;
 
+export function ChooseMCPFolder():Promise<string>;
+
+export function ChooseMusicFile():Promise<string>;
+
 export function ChooseSkillSource(arg1:boolean):Promise<string>;
 
 export function ClearProductBrowserData():Promise<void>;
+
+export function ClipPromptDetail(arg1:string):Promise<core.ClipPromptDetail>;
 
 export function ComposeConcept(arg1:core.ConceptInput):Promise<core.ConceptResult>;
 
@@ -50,9 +98,13 @@ export function ContinueAgentAnalysis(arg1:core.AgentContinuation):Promise<void>
 
 export function ContinueSmartGeneration(arg1:core.AgentContinuation,arg2:string):Promise<string>;
 
+export function CreateCanvas(arg1:string):Promise<core.Canvas>;
+
 export function CurrentSmartProgress():Promise<core.SmartProgress>;
 
 export function Dashboard():Promise<core.Summary>;
+
+export function DeleteCanvas(arg1:string):Promise<void>;
 
 export function DeleteConnection(arg1:string):Promise<void>;
 
@@ -64,6 +116,12 @@ export function DeleteSkill(arg1:string):Promise<void>;
 
 export function DeleteTemplate(arg1:string):Promise<void>;
 
+export function DeveloperMode():Promise<core.DeveloperModeState>;
+
+export function DismissSplit(arg1:string):Promise<void>;
+
+export function DraftNarration(arg1:string,arg2:string,arg3:string,arg4:string):Promise<core.DraftResult>;
+
 export function EstimateSuite(arg1:string,arg2:string,arg3:string,arg4:number):Promise<core.SuiteEstimate>;
 
 export function ExportAsset(arg1:string,arg2:string):Promise<boolean>;
@@ -72,15 +130,23 @@ export function ExportAssetToPath(arg1:string,arg2:string):Promise<void>;
 
 export function ExportAssetsToPath(arg1:Array<string>,arg2:string):Promise<number>;
 
+export function ExportAudioToPath(arg1:string,arg2:string):Promise<void>;
+
 export function ExportBatchToPath(arg1:string,arg2:string):Promise<number>;
+
+export function ExportClipToPath(arg1:string,arg2:string):Promise<void>;
 
 export function ExportDiagnosticsToPath(arg1:string):Promise<void>;
 
 export function ExportFeedbackPackageToPath(arg1:string,arg2:string):Promise<void>;
 
+export function ExportFilmToPath(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function ExportGatewayCallsToPath(arg1:core.MonitorQuery,arg2:string):Promise<number>;
 
 export function ExportLLMCallsToPath(arg1:core.MonitorQuery,arg2:string):Promise<number>;
+
+export function ExportRecentToPath(arg1:string):Promise<number>;
 
 export function ForceQuit():Promise<void>;
 
@@ -88,11 +154,25 @@ export function GatewayHealth():Promise<Array<core.GatewayHealth>>;
 
 export function GatewayMonitor(arg1:core.MonitorQuery):Promise<core.GatewayMonitorResult>;
 
+export function GenerateCanvasImage(arg1:string,arg2:string):Promise<void>;
+
+export function GenerateCardAudio(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function GenerateCardClip(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function GenerateCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function GenerateClips(arg1:string,arg2:Array<core.ClipRequest>,arg3:string):Promise<Array<core.ClipSubmitted>>;
+
+export function GenerateShotImages(arg1:string,arg2:Array<core.ShotImageRequest>):Promise<Array<core.ShotImageSubmitted>>;
+
 export function GetAgentDraft():Promise<core.AgentInput>;
 
 export function GetAgentRun(arg1:string):Promise<core.AgentRun>;
 
 export function GetAgentTasks(arg1:string):Promise<Array<core.Task>>;
+
+export function GetCanvas(arg1:string):Promise<core.Canvas>;
 
 export function GetDraft():Promise<core.GenerateInput>;
 
@@ -108,15 +188,21 @@ export function GetSuiteFeedback(arg1:string):Promise<core.SuiteFeedback>;
 
 export function GetTask(arg1:string):Promise<core.Task>;
 
+export function HasFFmpeg():Promise<boolean>;
+
 export function ImageConcurrency():Promise<number>;
 
 export function ImportAgentFiles():Promise<Array<core.Asset>>;
+
+export function ImportCanvasImage(arg1:string,arg2:string,arg3:string):Promise<core.Asset>;
 
 export function ImportCustomerFile(arg1:string):Promise<core.LicenseStatus>;
 
 export function ImportFiles():Promise<Array<core.Asset>>;
 
 export function ImportImage(arg1:string,arg2:string):Promise<core.Asset>;
+
+export function ImportMusic(arg1:string):Promise<core.MusicFile>;
 
 export function ImportSkill(arg1:string,arg2:boolean):Promise<core.SkillRecord>;
 
@@ -132,6 +218,8 @@ export function ListAgentRuns(arg1:number,arg2:number):Promise<core.AgentPage>;
 
 export function ListAssets(arg1:string,arg2:number,arg3:number):Promise<core.AssetPage>;
 
+export function ListCanvases():Promise<Array<core.CanvasSummary>>;
+
 export function ListConcepts():Promise<core.ConceptLibrary>;
 
 export function ListConnectionModels(arg1:string):Promise<Array<string>>;
@@ -144,19 +232,45 @@ export function ListMoods():Promise<core.MoodLibrary>;
 
 export function ListProjects():Promise<Array<core.Project>>;
 
-export function ListRecentBatches(arg1:number):Promise<Array<core.RecentBatch>>;
+export function ListRecentSession(arg1:number,arg2:number):Promise<core.RecentSession>;
 
 export function ListShopRules():Promise<Array<core.ShopRule>>;
 
 export function ListSkills():Promise<Array<core.SkillRecord>>;
 
+export function ListSplits(arg1:string):Promise<Array<core.CanvasSplit>>;
+
 export function ListTasks(arg1:string,arg2:number,arg3:number):Promise<core.Page>;
 
 export function ListTemplates():Promise<Array<core.Template>>;
 
+export function MCPPending():Promise<Array<core.MCPPendingRequest>>;
+
+export function MCPSettings():Promise<core.MCPSettings>;
+
+export function MCPToken():Promise<string>;
+
+export function MarkOnboardingTip(arg1:string):Promise<core.OnboardingState>;
+
 export function NudgeMoodImage(arg1:core.NudgeInput):Promise<string>;
 
+export function OnboardingState():Promise<core.OnboardingState>;
+
 export function OpenDataDirectory():Promise<void>;
+
+export function PlanCanvasImage(arg1:string,arg2:core.CanvasImageInput):Promise<core.CanvasImagePlan>;
+
+export function PlanCardAudio(arg1:string,arg2:string):Promise<core.CardAudioPlan>;
+
+export function PlanCardClip(arg1:string,arg2:string):Promise<core.CardClipPlan>;
+
+export function PlanCardImage(arg1:string,arg2:string):Promise<core.CardImagePlan>;
+
+export function PlanClips(arg1:string,arg2:Array<string>):Promise<core.ClipPlan>;
+
+export function PlanFilm(arg1:string,arg2:string):Promise<core.FilmPlan>;
+
+export function PlanShotImages(arg1:string,arg2:Array<string>):Promise<core.ShotImagePlan>;
 
 export function PreviewFeedbackPackage(arg1:string):Promise<core.FeedbackPackagePreview>;
 
@@ -164,9 +278,27 @@ export function QuitNow():Promise<void>;
 
 export function ReadAsset(arg1:string,arg2:boolean):Promise<string>;
 
+export function RecordOnboardingDone():Promise<core.OnboardingState>;
+
+export function RecordOnboardingStart():Promise<core.OnboardingState>;
+
+export function RecoverCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function RefineAgentImage(arg1:core.RefineInput):Promise<string>;
 
+export function RegenerateMCPToken():Promise<core.MCPSettings>;
+
+export function ReleaseCardImage(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function RemoveMCPFolder(arg1:string):Promise<core.MCPSettings>;
+
 export function RemoveShopRuleFile(arg1:string,arg2:string):Promise<core.ShopRule>;
+
+export function RenameCanvas(arg1:string,arg2:string):Promise<core.Canvas>;
+
+export function ResolveCanvasImageLine(arg1:string):Promise<core.CanvasImageLine>;
+
+export function ResolveCanvasVideoLine(arg1:string):Promise<core.CanvasVideoLine>;
 
 export function Restore():Promise<boolean>;
 
@@ -174,9 +306,17 @@ export function ResumeBlocked(arg1:string):Promise<void>;
 
 export function Retry(arg1:string):Promise<string>;
 
+export function RetryClipDownload(arg1:string):Promise<void>;
+
 export function RetryDownload(arg1:string):Promise<void>;
 
 export function RetryFailedAgentImages(arg1:string):Promise<number>;
+
+export function RevealFilm(arg1:string):Promise<void>;
+
+export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
+
+export function SaveClipFrame(arg1:string,arg2:number,arg3:string,arg4:string):Promise<core.Asset>;
 
 export function SaveConnection(arg1:core.ConnectionInput):Promise<core.Connection>;
 
@@ -192,9 +332,17 @@ export function SaveSuitePlan(arg1:string,arg2:core.SuitePlan):Promise<core.Suit
 
 export function SaveTemplate(arg1:core.Template):Promise<core.Template>;
 
+export function ScriptFingerprint(arg1:string):Promise<string>;
+
 export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
 export function SetAppearance(arg1:string):Promise<void>;
+
+export function SetAssistSettings(arg1:core.AssistPrefs):Promise<core.AssistSettings>;
+
+export function SetCanvasPending(arg1:boolean,arg2:number):Promise<void>;
+
+export function SetDeveloperMode(arg1:boolean):Promise<core.DeveloperModeState>;
 
 export function SetDraft(arg1:core.GenerateInput):Promise<void>;
 
@@ -205,6 +353,16 @@ export function SetGuideMode(arg1:boolean):Promise<void>;
 export function SetImageConcurrency(arg1:number):Promise<void>;
 
 export function SetInterfaceLanguage(arg1:string):Promise<void>;
+
+export function SetMCPConfirm(arg1:boolean):Promise<core.MCPSettings>;
+
+export function SetMCPEnabled(arg1:boolean):Promise<core.MCPSettings>;
+
+export function SetMCPLimits(arg1:number,arg2:number):Promise<core.MCPSettings>;
+
+export function SetMCPPort(arg1:number):Promise<core.MCPSettings>;
+
+export function SetOnboardingEnabled(arg1:boolean):Promise<core.OnboardingState>;
 
 export function SetShopRuleEnabled(arg1:string,arg2:boolean):Promise<void>;
 
@@ -222,7 +380,11 @@ export function SmartMode():Promise<string>;
 
 export function StartAgentAnalysis(arg1:core.AgentInput):Promise<string>;
 
+export function StartFilm(arg1:string,arg2:string):Promise<core.FilmState>;
+
 export function StartSmartGeneration(arg1:core.AgentInput,arg2:string):Promise<string>;
+
+export function StartSplit(arg1:string,arg2:string,arg3:string,arg4:string,arg5:number):Promise<core.CanvasSplit>;
 
 export function StopBatch(arg1:string):Promise<void>;
 

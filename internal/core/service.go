@@ -57,6 +57,50 @@ type Service struct {
 	lang atomic.Value
 	// appearance is system, light or dark (string); see appearance.go.
 	appearance atomic.Value
+	// media is the preview work in flight; see media.go.
+	media mediaState
+	// canvasClock replaces the clock for canvas change times (tests only).
+	canvasClock func() string
+	// round is the canvas's current round of work (canvas_progress.go); progressClock
+	// replaces the clock that ends its tick (tests only).
+	round         canvasRound
+	progressClock func() time.Time
+	// recentSince is when this run started and recentCarried the images the last run
+	// left unfinished: together they are what 最近生成 shows (recent_session.go).
+	// Set while the service opens; never changed afterwards.
+	recentSince   string
+	recentCarried []string
+	// splits marks the canvas split jobs that are running now (see canvas_script.go).
+	splits map[string]bool
+	// drafts holds the cancel function of each 帮我写旁白 request that is running, by
+	// its request id (canvas_draft.go); guarded by mu.
+	drafts map[string]context.CancelFunc
+	// draftCancelled remembers for a moment the 帮我写旁白 requests canceled before
+	// they started; draftWG counts the ones in flight (the program waits for them
+	// before it closes the store). Both guarded by mu.
+	draftCancelled map[string]time.Time
+	draftWG        sync.WaitGroup
+	// The video queue (video_run.go): the loop's wake-up, the tasks a goroutine is
+	// working on, the goroutines, and whether the loop was started.
+	videoWake chan struct{}
+	videoBusy map[string]bool
+	// clipWriting holds, for each rewrite key a prompt is being written for, a channel
+	// that closes when that is done (clip_prepare.go); guarded by mu.
+	clipWriting  map[string]chan struct{}
+	videoWorkers sync.WaitGroup
+	videoDone    chan struct{}
+	videoStarted bool
+	// mcpWaiting is what external tools asked for and the user has not answered
+	// yet (mcp_confirm.go); guarded by mu.
+	mcpWaiting []*mcpHeld
+	// film is the film being made and its progress (film.go).
+	film filmQueue
+	// assist is the 协作助手 and speech: requests in flight and what is
+	// remembered about the lines (assist.go).
+	assist assistState
+	// readings are the 音频卡片 readings being asked for now
+	// (canvas_gencard_audio.go).
+	readings audioJobs
 }
 
 const (
@@ -93,7 +137,15 @@ func (s *Service) SetImageConcurrency(n int) error {
 	return nil
 }
 
-func (s *Service) Dispose()     { s.cancel(); s.waitAgent(); s.store.Close() }
+func (s *Service) Dispose() {
+	s.cancel()
+	s.waitAgent()
+	s.waitFilms()
+	s.waitDrafts()
+	s.waitAssist()
+	s.waitAudio()
+	s.store.Close()
+}
 func (s *Service) StopForExit() { s.mu.Lock(); s.paused = true; s.mu.Unlock(); s.cancel() }
 func (s *Service) StopAllQueued() {
 	s.mu.Lock()
@@ -110,6 +162,7 @@ func (s *Service) StopAllQueued() {
 	}
 }
 func NewService(root string) (*Service, error) {
+	started := Now()
 	st, e := Open(root)
 	if e != nil {
 		return nil, e
@@ -132,7 +185,7 @@ func NewService(root string) (*Service, error) {
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{store: st, provider: NewProvider(), ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), allowLocalProduct: qaLocalProduct}
+	s := &Service{store: st, provider: NewProvider(), ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), allowLocalProduct: qaLocalProduct, recentSince: started}
 	s.lang.Store(lang)
 	s.appearance.Store(appearance)
 	st.lang = s.Language
@@ -184,6 +237,24 @@ func NewService(root string) (*Service, error) {
 				return nil, e
 			}
 		}
+		s.carryRecent(t)
+	}
+	s.videoWake, s.videoBusy, s.videoDone = make(chan struct{}, 1), map[string]bool{}, make(chan struct{})
+	s.clipWriting = map[string]chan struct{}{}
+	if e = s.recoverVideoTasks(); e != nil {
+		st.Close()
+		cancel()
+		return nil, e
+	}
+	if e = s.recoverFilms(); e != nil {
+		st.Close()
+		cancel()
+		return nil, e
+	}
+	if e = s.recoverAudios(); e != nil {
+		st.Close()
+		cancel()
+		return nil, e
 	}
 	s.inflight = map[string]bool{}
 	s.downloads = map[string]bool{}
@@ -208,11 +279,22 @@ func NewService(root string) (*Service, error) {
 	_ = st.appendLog("info", "app", "", s.msg("log.started"))
 	return s, nil
 }
-func (s *Service) Start(emit func()) { s.emit = emit; go s.loop(); go s.watchUpdates() }
+func (s *Service) Start(emit func()) {
+	s.emit = emit
+	s.videoStarted = true
+	go s.loop()
+	go s.videoLoop()
+	go s.watchUpdates()
+}
 func (s *Service) Close() {
 	s.cancel()
 	s.waitAgent()
 	<-s.done
+	s.waitVideo()
+	s.waitFilms()
+	s.waitDrafts()
+	s.waitAssist()
+	s.waitAudio()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

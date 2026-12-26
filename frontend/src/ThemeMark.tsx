@@ -129,7 +129,11 @@ export function ThemeMark() {
   );
 }
 
-/** Appearance section of the settings page: the way back to following Windows. */
+/**
+ * Appearance item of the 使用偏好 block of the settings page: the way back to
+ * following Windows (no panel of its own, its heading one level below the
+ * block's).
+ */
 export function AppearancePanel() {
   const { pref, mode } = useAppearance();
   const { message } = AntApp.useApp();
@@ -142,9 +146,9 @@ export function AppearancePanel() {
     );
   };
   return (
-    <section className="panel appearance-panel">
+    <div className="prefs-item appearance-panel">
       <div className="panel-heading">
-        <h2 id="appearance-heading">
+        <h3 id="appearance-heading">
           <span className="anticon" aria-hidden="true">
             <svg viewBox="0 0 28 28" width="1em" height="1em">
               <circle
@@ -162,7 +166,7 @@ export function AppearancePanel() {
             </svg>
           </span>{" "}
           {t("shell.appearance.label")}
-        </h2>
+        </h3>
       </div>
       <div role="radiogroup" aria-labelledby="appearance-heading">
         <Radio.Group
@@ -176,6 +180,6 @@ export function AppearancePanel() {
         />
       </div>
       <p className="hint">{t("shell.appearance.hint")}</p>
-    </section>
+    </div>
   );
 }

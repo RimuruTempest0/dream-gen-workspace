@@ -23,6 +23,28 @@
     { "zh-CN": "授权文件", "en": "license file", "vi": "tệp giấy phép", "ja": "ライセンスファイル", "ko": "라이선스 파일", "note": "Signed customer.dat." },
     { "zh-CN": "一键更新", "en": "one-click update", "vi": "cập nhật một chạm", "ja": "ワンクリック更新", "ko": "원클릭 업데이트", "note": "Download, verify, replace and restart in one click." },
     { "zh-CN": "反馈包", "en": "feedback package", "vi": "gói phản hồi", "ja": "フィードバックパッケージ", "ko": "피드백 패키지", "note": "The ZIP a tester saves after checking an image set, sent to the provider by hand; not the diagnostic package." },
-    { "zh-CN": "更新说明", "en": "update notes", "vi": "ghi chú cập nhật", "ja": "更新内容", "ko": "업데이트 안내", "note": "What changed, shown during a one-click update." }
+    { "zh-CN": "更新说明", "en": "update notes", "vi": "ghi chú cập nhật", "ja": "更新内容", "ko": "업데이트 안내", "note": "What changed, shown during a one-click update." },
+    { "zh-CN": "语言模型", "en": "language model", "vi": "mô hình ngôn ngữ", "ja": "言語モデル", "ko": "언어 모델", "note": "Connection for script splitting, visual descriptions, prompt rewriting, and analysis." },
+    { "zh-CN": "图片模型", "en": "image model", "vi": "mô hình ảnh", "ja": "画像モデル", "ko": "이미지 모델", "note": "Connection for image generation and editing." },
+    { "zh-CN": "视频模型", "en": "video model", "vi": "mô hình video", "ja": "動画モデル", "ko": "동영상 모델", "note": "Connection for generating video clips." },
+    { "zh-CN": "镜头节奏", "en": "shot pacing", "vi": "nhịp độ cảnh quay", "ja": "ショットのテンポ", "ko": "샷 리듬", "note": "How long a script's shots run when it is split: 紧凑 (English 'Tight', stored as compact), 适中 (English 'Medium', stored as moderate, the default) or 舒缓 (English 'Relaxed', stored as relaxed). Each script card keeps its own." },
+    { "zh-CN": "文字稿的步骤", "en": "script steps", "vi": "các bước của kịch bản", "ja": "原稿のステップ", "ko": "대본 단계", "note": "The six steps a script card goes through, from writing the narration to joining the final video; the list on the script card and on the film card is named by it." },
+    { "zh-CN": "镜头数", "en": "number of shots", "vi": "số cảnh quay", "ja": "ショット数", "ko": "샷 수", "note": "The number of shots a customer may ask a script to be split into (optional); when filled in, the shot pacing does not apply. The range that can be filled in comes from the text." },
+    { "zh-CN": "新手指引", "en": "Getting started", "vi": "Làm quen", "ja": "はじめかた", "ko": "시작하기", "note": "The walk-through on an empty canvas and its switch in the settings (onboarding). Never 'guide': that word is the mood guide (心境引导 / 引导模式)." },
+    { "zh-CN": "分组", "en": "group", "vi": "nhóm", "ja": "グループ", "ko": "그룹", "note": "A named single-layer frame on the canvas that moves its enclosed cards together." },
+    { "zh-CN": "画风预设", "en": "picture style presets", "vi": "phong cách tranh có sẵn", "ja": "画風プリセット", "ko": "화풍 프리셋", "note": "The six picture styles the button 选画风 (en 'Pick a style') puts into 人物与画风. The customer sees the button and the six names, not this word, so the manuals use it once and then use the button's own name." },
+    { "zh-CN": "简略卡面", "en": "simple card face", "vi": "mặt thẻ rút gọn", "ja": "簡略表示", "ko": "간략 표시", "note": "What a text, shot, final video or group card shows when the canvas is zoomed out below about 69%. A word for the manuals only: the interface has no name for it, only the hint 'Double-click or press Enter to zoom in'." },
+    { "zh-CN": "整理画布", "en": "Tidy canvas", "vi": "Sắp xếp canvas", "ja": "キャンバスを整理", "ko": "캔버스 정리", "note": "The toolbar button that lays out all cards in one undo step." },
+    { "zh-CN": "看大图", "en": "View large", "vi": "Xem ảnh lớn", "ja": "大きく表示", "ko": "크게 보기", "note": "Opens an image card's or a shot candidate's picture in the large viewer." },
+    { "zh-CN": "外部工具", "en": "external tool", "vi": "công cụ bên ngoài", "ja": "外部ツール", "ko": "외부 도구", "note": "Another program on this computer (for example Claude Code) that makes images through this one; also the tag on what it made." },
+    { "zh-CN": "视频卡片", "en": "video generation card", "vi": "thẻ tạo video", "ja": "動画生成カード", "ko": "동영상 생성 카드", "note": "A canvas card that makes one video from its prompt and what is linked into it." },
+    { "zh-CN": "协作助手", "en": "assistant", "vi": "trợ lý", "ja": "アシスタント", "ko": "도우미", "note": "The AI in the AI 协作 panel that works on the canvas with the person. Never Copilot, bot or agent." },
+    { "zh-CN": "AI 协作", "en": "AI assist", "vi": "Trợ lý AI", "ja": "AI アシスト", "ko": "AI 도우미", "note": "Name of the canvas panel, and in the words of the switch in the canvas header (assist.mode.*). Never Copilot." },
+    { "zh-CN": "访问令牌", "en": "access token", "vi": "mã truy cập", "ja": "アクセストークン", "ko": "액세스 토큰", "note": "The secret an external tool sends with every request. Never the word for a service's API Key." }
+  ],
+  "avoid": [
+    { "term": "AI 模型", "use": "语言模型" },
+    { "term": "图片服务", "use": "图片模型" },
+    { "term": "视频服务", "use": "视频模型" }
   ]
 }

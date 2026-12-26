@@ -1,0 +1,515 @@
+// The 「AI 协作」 panel (0.9.18) at the right of the canvas: its header (what the
+// assistant is doing, 暂停, 新对话, settings, close), what is shown before there is
+// a conversation, the conversation and the box to type or speak into. It draws a
+// session's state (assist/contract.ts) and hands it what the person does; it
+// keeps no conversation of its own.
+//
+// Keys and pastes inside it stay inside (the canvas listens on the document), and
+// everything it opens is drawn inside it (data-assist-ui), so that a press there
+// never counts as taking the canvas back from the assistant.
+//
+// Hidden, it stays in the page while it slides out: out of reach (inert), and
+// with the microphone, the reading and the keyboard already let go.
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { App as AntApp, Button, ConfigProvider, Tooltip } from "antd";
+import type { TextAreaRef } from "antd/es/input/TextArea";
+import {
+  ArrowDown,
+  PanelRightClose,
+  Pause,
+  Play,
+  SquarePen,
+} from "lucide-react";
+import { errorText } from "../api";
+import { useI18n } from "../i18n";
+import { motion } from "../tokens";
+import { useLineNames } from "../ui";
+import { AssistComposer } from "./AssistComposer";
+import {
+  AssistDisclosure,
+  AssistUnavailable,
+  AssistWelcome,
+} from "./AssistIntro";
+import { AssistItemView } from "./AssistList";
+import type { AssistPointer } from "./AssistPointer";
+import { AssistSettingsMenu } from "./AssistSettingsMenu";
+import type { AssistSession, AssistState } from "./contract";
+import { atEnd, canPause } from "./panelLogic";
+import type { Assist, AssistPrefs } from "./useAssist";
+
+/** With no conversation mounted yet: nothing said, nothing running. */
+const NOTHING: AssistState = {
+  phase: "ready",
+  items: [],
+  busy: false,
+  mic: false,
+  micLevel: 0,
+  transcribing: false,
+  speak: true,
+  speechError: "",
+  steps: 0,
+};
+
+/** The phases that wait for the person. */
+const NEEDS_PERSON: AssistState["phase"][] = ["ready", "asking", "paused"];
+
+function useSessionState(session: AssistSession | null) {
+  const subscribe = useCallback(
+    (changed: () => void) =>
+      session ? session.subscribe(changed) : () => undefined,
+    [session],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    session ? session.getState() : NOTHING,
+  );
+}
+
+type PanelProps = {
+  assist: Assist;
+  session: AssistSession | null;
+  /** The drawn pointer on the stage: told when the person takes over. */
+  pointer: AssistPointer | null;
+  /** The window is narrow: the panel lies over the canvas. */
+  overlay: boolean;
+  /** 看看: bring these cards into view and ring them. */
+  onShow: (cards: string[]) => void;
+};
+
+/** The panel while it is out, and while it leaves: showing it again then turns
+ * the same one back, with what it held. */
+export function AssistPanel(props: PanelProps) {
+  const shown = props.assist.open;
+  const [was, setWas] = useState(shown);
+  const [leaving, setLeaving] = useState(false);
+  // (Set while drawing, so that no frame is without the panel.)
+  if (was !== shown) {
+    setWas(shown);
+    setLeaving(!shown);
+  }
+  const gone = useCallback(() => setLeaving(false), []);
+  return shown || leaving ? (
+    <Panel {...props} shown={shown} onGone={gone} />
+  ) : null;
+}
+
+function Panel({
+  assist,
+  session,
+  pointer,
+  overlay,
+  onShow,
+  shown,
+  onGone,
+}: PanelProps & { shown: boolean; onGone: () => void }) {
+  const { t } = useI18n();
+  const { notification } = AntApp.useApp();
+  const { settings, save, refresh, wantFocus, setOpen } = assist;
+  const state = useSessionState(session);
+  const lineName = useLineNames();
+  // Opened by a press, it slides in; remembered from before, it is just there.
+  const [slides] = useState(() => wantFocus.current);
+  // What had been said when it was drawn: only what comes after fades in.
+  const [there] = useState(() => new Set(state.items.map((i) => i.id)));
+  const [draft, setDraftState] = useState(assist.draft.current);
+  const setDraft = (value: string) => {
+    assist.draft.current = value;
+    setDraftState(value);
+  };
+  const [starting, setStarting] = useState(false);
+  // The suggestion the box was filled with: sent unchanged, it says so.
+  const suggested = useRef("");
+  const panel = useRef<HTMLElement>(null);
+  const composer = useRef<TextAreaRef>(null);
+  const focusComposer = () =>
+    composer.current?.focus({ cursor: "end", preventScroll: true });
+
+  const persist = (patch: Partial<AssistPrefs>) =>
+    save(patch).catch((e) =>
+      notification.error({
+        message: t("assist.settings.failed"),
+        description: errorText(e),
+      }),
+    );
+
+  // A closed panel (or a canvas left) shows no sign of an open microphone and
+  // has nothing to stop the voice with, so it keeps neither. Both go at the
+  // press that hides it, not when it has slid out.
+  useEffect(() => {
+    if (!shown) return;
+    session?.setPanelOpen(true);
+    return () => {
+      session?.setPanelOpen(false);
+      if (session?.getState().mic) void session.setMic(false);
+    };
+  }, [session, shown]);
+  // Out of the page when it has left. (A window that draws no frames ends no
+  // transition.)
+  useEffect(() => {
+    if (shown) return;
+    const late = setTimeout(onGone, 2 * Number.parseFloat(motion.base));
+    return () => clearTimeout(late);
+  }, [shown, onGone]);
+
+  // Whether the line has speech is only known after a reading or a recognition.
+  useEffect(() => refresh(), [state.busy, state.speechError, refresh]);
+  // A line that turns out to have none (or one chosen that has none) is not
+  // listened for: nothing more that is said goes to it.
+  const noSpeech = settings?.speech === "no";
+  useEffect(() => {
+    if (noSpeech && state.mic) void session?.setMic(false);
+  }, [session, noSpeech, state.mic]);
+
+  // Opened by the person: the keyboard goes where the next thing is done.
+  const ready = !!settings?.available && settings.consent;
+  useEffect(() => {
+    if (!shown || !settings || !wantFocus.current) return;
+    wantFocus.current = false;
+    if (ready) focusComposer();
+    else
+      (
+        panel.current?.querySelector<HTMLElement>("[data-assist-start]") ??
+        panel.current
+      )?.focus({ preventScroll: true });
+  }, [shown, !!settings, ready]);
+
+  // A button that goes away with what it did (a question's answers, 暂停) must
+  // not leave the keyboard on the page, where Delete would reach the canvas.
+  const held = useRef(false);
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      if (!panel.current?.contains(e.target as Node)) held.current = false;
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, []);
+  useLayoutEffect(() => {
+    // A panel on its way out lets the keyboard go.
+    if (!shown) held.current = false;
+    const at = document.activeElement;
+    if (held.current && (!at || at === document.body))
+      panel.current?.focus({ preventScroll: true });
+  });
+
+  // The list follows what is new while it is at the end.
+  const scroll = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const [behind, setBehind] = useState(false);
+  const toEnd = () => {
+    pinned.current = true;
+    setBehind(false);
+    const el = scroll.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (el && pinned.current && (state.items.length || state.transcribing))
+      el.scrollTop = el.scrollHeight;
+    if (!state.items.length && behind) setBehind(false);
+  }, [state.items, state.transcribing, state.phase, ready]);
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el) return;
+    // The box below grows as it is typed into.
+    const watch = new ResizeObserver(() => {
+      if (pinned.current && el.querySelector(".assist-item"))
+        el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ready]);
+
+  const send = () => {
+    const text = draft.trim();
+    // (No conversation only in the first frame of the page: the words stay.)
+    if (!text || !session) return;
+    session.send(text, text === suggested.current ? "suggestion" : "typed");
+    suggested.current = "";
+    setDraft("");
+    toEnd();
+  };
+
+  const lines = (settings?.lines ?? []).map((l) => ({
+    value: l.id,
+    label: lineName(l.name),
+  }));
+  const speakOff = noSpeech ? t("assist.composer.noSpeech") : "";
+  const setSpeak = (on: boolean) => {
+    session?.setSpeak(on);
+    void persist({ speak: on });
+  };
+  const paused = state.phase === "paused";
+  const streaming = state.items.some(
+    (i) => i.kind === "assistant" && i.streaming,
+  );
+  // Sent and not yet answered: said where the answer will come. Only until that
+  // first answer: a row that came and went at each later step of a turn would
+  // move the list every time (the head's state and the frame say it then).
+  const thinking =
+    state.phase === "thinking" && state.items.at(-1)?.kind === "user";
+  const pauseWords = t(paused ? "assist.resume" : "assist.pause");
+
+  const body = () => {
+    if (!settings)
+      return assist.settingsError ? (
+        <div className="assist-intro" role="alert">
+          <p>{errorText(assist.settingsError)}</p>
+          <Button onClick={refresh}>{t("assist.retry")}</Button>
+        </div>
+      ) : (
+        <p className="assist-intro assist-hint">{t("assist.loading")}</p>
+      );
+    if (!settings.available)
+      return <AssistUnavailable reason={settings.blocked} />;
+    if (!settings.consent)
+      return (
+        <AssistDisclosure
+          line={lines.find((l) => l.value === settings.lineID)?.label ?? ""}
+          saving={starting}
+          onStart={() => {
+            setStarting(true);
+            wantFocus.current = true;
+            void persist({ consent: true }).finally(() => setStarting(false));
+          }}
+        />
+      );
+    return null;
+  };
+
+  return (
+    <ConfigProvider
+      getPopupContainer={(node) => panel.current ?? node ?? document.body}
+    >
+      <aside
+        ref={panel}
+        className={
+          "assist-panel" +
+          (overlay ? " is-over" : "") +
+          (slides ? " slides" : "") +
+          (shown ? "" : " is-leaving")
+        }
+        aria-label={t("assist.title")}
+        data-assist-ui
+        data-phase={state.phase}
+        inert={!shown}
+        tabIndex={-1}
+        onTransitionEnd={(e) => {
+          if (!shown && e.target === e.currentTarget) onGone();
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+        onPaste={(e) => e.stopPropagation()}
+        onFocus={() => (held.current = true)}
+        onBlur={(e) => {
+          if (
+            e.relatedTarget &&
+            !e.currentTarget.contains(e.relatedTarget as Node)
+          )
+            held.current = false;
+        }}
+      >
+        <header className="assist-head">
+          {/* The state stands under the name, so that no word of it, in any
+              language, can push the buttons onto a row of their own. */}
+          <div>
+            <h2>{t("assist.title")}</h2>
+            {ready && (
+              <span className="assist-phase" data-phase={state.phase}>
+                {t(`assist.phase.${state.phase}`)}
+              </span>
+            )}
+          </div>
+          {/* Read out only when it is the person's turn: a turn of many steps
+              would otherwise talk over its own words. */}
+          <span className="sr-only" role="status" data-assist-announce>
+            {ready && NEEDS_PERSON.includes(state.phase)
+              ? t(`assist.phase.${state.phase}`)
+              : ""}
+          </span>
+          <div className="assist-head-actions">
+            {/* Over a narrow canvas an icon, so that the head stays one row. */}
+            {session && (paused || canPause(state.phase, state.busy)) && (
+              <Tooltip title={overlay ? pauseWords : ""}>
+                <button
+                  type="button"
+                  className="assist-pause"
+                  aria-label={overlay ? pauseWords : undefined}
+                  onClick={() => {
+                    if (paused) session.resume();
+                    else {
+                      pointer?.takeover();
+                      session.pause();
+                    }
+                  }}
+                >
+                  {paused ? (
+                    <Play size={13} aria-hidden="true" />
+                  ) : (
+                    <Pause size={13} aria-hidden="true" />
+                  )}
+                  {!overlay && pauseWords}
+                </button>
+              </Tooltip>
+            )}
+            <Tooltip title={t("assist.new")}>
+              <button
+                type="button"
+                className="assist-icon"
+                aria-label={t("assist.new")}
+                disabled={!ready}
+                onClick={() => {
+                  session?.reset();
+                  suggested.current = "";
+                  setDraft("");
+                  toEnd();
+                  focusComposer();
+                }}
+              >
+                <SquarePen size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+            <AssistSettingsMenu
+              lines={lines}
+              lineID={settings?.lineID ?? ""}
+              voice={settings?.voice ?? ""}
+              speak={settings?.speak ?? true}
+              speakOff={speakOff}
+              disabled={!settings?.available}
+              onLine={(id) => void persist({ lineID: id })}
+              onVoice={(voice) => void persist({ voice })}
+              onSpeak={setSpeak}
+            />
+            {/* Hides the panel only: collaboration stays on (结束协作 is in
+                the canvas's header). */}
+            {/* (Its tooltip goes at the press, not out with the panel.) */}
+            <Tooltip title={shown ? t("assist.close") : ""}>
+              <button
+                type="button"
+                className="assist-icon"
+                aria-label={t("assist.close")}
+                onClick={() => {
+                  setOpen(false);
+                  // Back to the button that opens it.
+                  document
+                    .querySelector<HTMLElement>("[data-assist-toggle]")
+                    ?.focus({ preventScroll: true });
+                }}
+              >
+                <PanelRightClose size={16} aria-hidden="true" />
+              </button>
+            </Tooltip>
+          </div>
+        </header>
+        <div className="assist-main">
+          <div
+            ref={scroll}
+            className="assist-scroll"
+            // A long conversation can be scrolled from the keyboard.
+            tabIndex={ready ? 0 : -1}
+            role="region"
+            aria-label={t("assist.list")}
+            onScroll={(e) => {
+              pinned.current = atEnd(e.currentTarget);
+              setBehind(!pinned.current && state.items.length > 0);
+            }}
+          >
+            {body()}
+            {ready && !state.items.length && (
+              <AssistWelcome
+                onPick={(prompt) => {
+                  suggested.current = prompt;
+                  setDraft(prompt);
+                  focusComposer();
+                }}
+              />
+            )}
+            {ready && (
+              <div
+                className="assist-log"
+                role="log"
+                aria-label={t("assist.log")}
+                // Words still arriving are read when they are whole.
+                aria-busy={streaming}
+              >
+                {state.items.map((item) => (
+                  <AssistItemView
+                    key={item.id}
+                    item={item}
+                    fresh={!there.has(item.id)}
+                    onAnswer={(id, text) => {
+                      session?.answer(id, text);
+                      focusComposer();
+                    }}
+                    onShow={onShow}
+                  />
+                ))}
+                {thinking && (
+                  // (The head's state says this to a screen reader.)
+                  <p className="assist-thinking" aria-hidden="true">
+                    <i />
+                    {t("assist.phase.thinking")}
+                  </p>
+                )}
+              </div>
+            )}
+            {/* Where the words being written down will land. */}
+            {ready && (
+              <div role="status">
+                {state.transcribing && (
+                  <p className="assist-transcribing">
+                    {t("assist.composer.transcribing")}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+          {behind && (
+            <button
+              type="button"
+              className="assist-latest"
+              onClick={() => {
+                toEnd();
+                focusComposer();
+              }}
+            >
+              <ArrowDown size={13} aria-hidden="true" />
+              {t("assist.latest")}
+            </button>
+          )}
+        </div>
+        {ready && (
+          <footer className="assist-foot">
+            {state.speechError && (
+              <p className="assist-line-note is-error" role="alert">
+                {state.speechError}
+              </p>
+            )}
+            <AssistComposer
+              ref={composer}
+              value={draft}
+              onChange={setDraft}
+              onSend={send}
+              onStop={() => session?.stop()}
+              busy={state.busy}
+              lines={lines}
+              lineID={settings!.lineID}
+              onLine={(id) => void persist({ lineID: id })}
+              mic={state.mic}
+              micLevel={state.micLevel}
+              micOff={speakOff}
+              onMic={() => void session?.setMic(!state.mic)}
+              speak={settings!.speak}
+              speakOff={speakOff}
+              onSpeak={() => setSpeak(!settings!.speak)}
+            />
+          </footer>
+        )}
+      </aside>
+    </ConfigProvider>
+  );
+}

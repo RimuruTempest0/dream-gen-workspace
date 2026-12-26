@@ -1,0 +1,83 @@
+/* ---- 音频卡片 (0.9.18; canvas/genAudio.tsx) ----
+   The compact player: play or pause, a slider, the time. The card is short
+   (340 x 150, a 36 px title row), so what else it says sits tight under it. */
+.canvas-gen-audio {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+.canvas-gen-audio .gen-audio-play {
+  flex: none;
+}
+.gen-audio-seek {
+  flex: 1;
+  height: 24px;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.gen-audio-seek:disabled {
+  cursor: default;
+}
+.gen-audio-seek:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.gen-audio-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.gen-audio-broken {
+  flex: 1;
+  margin: 0;
+  color: var(--danger);
+  text-align: center;
+}
+
+/* Several recordings: the switcher goes under the player, out of the title's way. */
+.is-audiogen .gen-switch {
+  top: auto;
+  right: 6px;
+  bottom: 3px;
+}
+.is-audiogen .gen-problem {
+  gap: 2px;
+  padding: 2px 12px;
+}
+.is-audiogen .gen-reason {
+  font-size: 12px;
+  line-height: 16px;
+  -webkit-line-clamp: 3;
+}
+.is-audiogen .gen-charge {
+  line-height: 14px;
+}
+.is-audiogen .gen-actions {
+  margin-top: 1px;
+}
+/* A recording that is there stays playable above a problem with a later
+   request. The button is smaller then, so that the reason keeps two lines: the
+   second one is where "may have been charged" often ends up. */
+.is-audiogen .gen-problem.is-over {
+  position: static;
+  border-top: 0;
+  padding-block: 0;
+  background: none;
+  backdrop-filter: none;
+}
+.is-audiogen .gen-problem.is-over .gen-reason {
+  line-height: 15px;
+  -webkit-line-clamp: 2;
+}
+.is-audiogen
+  .gen-body:has(.gen-problem.is-over)
+  .canvas-gen-audio
+  .gen-audio-play {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
   NavLink,
   Navigate,
@@ -10,6 +10,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { App as AntApp, Empty, Tooltip, Progress } from "antd";
 import {
   AppstoreOutlined,
+  BlockOutlined,
   ClockCircleOutlined,
   SettingOutlined,
   FileTextOutlined,
@@ -26,16 +27,31 @@ import { TemplatesPage } from "./Templates";
 import { SmartImages } from "./SmartImages";
 import { runStepName } from "./RunSteps";
 import { LicenseBadge } from "./License";
+import { ExternalConfirm } from "./ExternalConfirm";
 import { UpdateBadge } from "./Updates";
 import { Logs } from "./Logs";
 import { GatewayMonitorPage, LLMMonitorPage } from "./Monitor";
 import { Workbench } from "./pages/Workbench";
 import { Tasks } from "./pages/Tasks";
 import { Assets } from "./pages/Assets";
+import { CanvasList } from "./pages/CanvasList";
+import { CanvasEditor } from "./pages/CanvasEditor";
+import {
+  anyCanvasUnsaved,
+  discardAllCanvases,
+  flushAllCanvases,
+} from "./canvas/useCanvasSaver";
 import { Settings } from "./pages/Settings";
 import { appName, t, useI18n, type MessageKey } from "./i18n";
 import { RailLanguageSwitch } from "./i18n/LanguageSwitch";
 import { ThemeMark } from "./ThemeMark";
+import {
+  CANVAS_PROGRESS_KEY,
+  CANVAS_PROGRESS_STATUS,
+  CanvasRailIcon,
+  CanvasRailTip,
+  useCanvasRailProgress,
+} from "./canvas/RailProgress";
 
 // Shows the newest smart-generation run while it is unfinished: a ring filled by
 // finished images, a spinner while analyzing, a dot while waiting for input.
@@ -112,6 +128,7 @@ type RailLink = readonly [string, MessageKey, ReactNode];
 const links: readonly (RailLink | null)[] = [
   ["/", "shell.nav.create", <StarOutlined aria-hidden="true" />],
   ["/pro", "shell.nav.pro", <SlidersOutlined aria-hidden="true" />],
+  ["/canvas", "shell.nav.canvas", <BlockOutlined aria-hidden="true" />],
   [
     "/templates",
     "shell.nav.templates",
@@ -123,7 +140,10 @@ const links: readonly (RailLink | null)[] = [
   null,
   ["/settings", "shell.nav.system", <SettingOutlined aria-hidden="true" />],
 ];
+// /canvas/<id> (the editor) belongs to the 画布 entry of the rail.
+const isCanvasPath = (path: string) => /^\/canvas(\/|$)/.test(path);
 function pageName(path: string) {
+  if (isCanvasPath(path)) path = "/canvas";
   const tab = systemTabs.find((s) => s[0] === path);
   if (tab) return t(tab[1]);
   return t(links.find((l) => l && l[0] === path)?.[1] || "shell.nav.create");
@@ -133,6 +153,7 @@ export default function App() {
   const qc = useQueryClient();
   const { modal, notification } = AntApp.useApp();
   const summary = useData<Summary>(["summary"], "Dashboard", [], 4000);
+  const canvasRing = useCanvasRailProgress();
   // The rail stays open; the user collapses it with the button beside the
   // wordmark, and the choice is kept for the next start.
   const [collapsed, setCollapsed] = useState(() => {
@@ -150,6 +171,8 @@ export default function App() {
       return !c;
     });
   const inSystem = systemTabs.some((s) => s[0] === loc.pathname);
+  // The canvas editor fills the whole area beside the rail.
+  const editing = /^\/canvas\/[^/]+/.test(loc.pathname);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [loc.pathname]);
@@ -162,8 +185,27 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ["tasks"] });
       qc.invalidateQueries({ queryKey: ["assets"] });
       qc.invalidateQueries({ queryKey: ["summary"] });
+      qc.invalidateQueries({ queryKey: [CANVAS_PROGRESS_KEY] });
     });
     const off = window.runtime?.EventsOn("tasks:changed", refresh);
+    // "Unsaved changes, close anyway?" Resolves true when the customer chooses to
+    // close without saving (what is unsaved is then given up), false otherwise.
+    const askCloseUnsaved = () =>
+      new Promise<boolean>((resolve) =>
+        modal.confirm({
+          title: t("canvas.close.title"),
+          content: t("canvas.close.body"),
+          okText: t("canvas.close.ok"),
+          cancelText: t("canvas.close.cancel"),
+          okButtonProps: { danger: true },
+          autoFocusButton: "cancel",
+          onOk: () => {
+            discardAllCanvases();
+            resolve(true);
+          },
+          afterClose: () => resolve(false),
+        }),
+      );
     const close = window.runtime?.EventsOn("app:close-requested", () =>
       modal.confirm({
         title: t("shell.close.title"),
@@ -171,19 +213,46 @@ export default function App() {
         okText: t("shell.close.ok"),
         cancelText: t("shell.close.cancel"),
         autoFocusButton: "cancel",
-        onOk: () => call("ForceQuit"),
+        // Unsaved canvas changes go first, as when the window closes. ForceQuit
+        // skips the program's own canvas check, so a save that failed, was
+        // refused, or is still not done after a few seconds is asked about here.
+        onOk: async () => {
+          const saved = await Promise.race([
+            flushAllCanvases(),
+            new Promise<boolean>((r) =>
+              window.setTimeout(() => r(false), 4000),
+            ),
+          ]);
+          if (!saved && anyCanvasUnsaved() && !(await askCloseUnsaved()))
+            return;
+          await call("ForceQuit");
+        },
       }),
     );
-    const err = window.runtime?.EventsOn("files:error", (message: string) =>
-      notification.error({
-        message: t("shell.drop.failed"),
-        description: message,
-      }),
+    // The window was asked to close and the program is waiting for the canvases
+    // to be saved (it closes by itself after a few seconds in any case). Saved:
+    // say so and it quits. Not saved (failed, or changed elsewhere): ask here.
+    let asking = false;
+    const flushCanvas = window.runtime?.EventsOn(
+      "app:flush-canvas",
+      async () => {
+        // Closed again while the question is open: it stays, and the program is
+        // told once more to keep its timer off.
+        if (asking) return call("CanvasCloseHeld");
+        if (await flushAllCanvases()) return call("CanvasFlushed");
+        asking = true;
+        try {
+          await call("CanvasCloseHeld");
+          if (await askCloseUnsaved()) await call("CanvasFlushed");
+        } finally {
+          asking = false;
+        }
+      },
     );
     return () => {
       off?.();
       close?.();
-      err?.();
+      flushCanvas?.();
     };
   }, []);
   return (
@@ -216,31 +285,52 @@ export default function App() {
         <nav aria-label={t("shell.nav.label")}>
           {links.map((l, i) =>
             l ? (
-              <Tooltip
-                key={l[0]}
-                title={collapsed ? t(l[1]) : undefined}
-                placement="right"
-              >
-                <NavLink
-                  to={l[0]}
-                  end
-                  className={({ isActive }) =>
-                    "rail-item" +
-                    (isActive || (l[0] === "/settings" && inSystem)
-                      ? " active"
-                      : "")
+              <Fragment key={l[0]}>
+                <Tooltip
+                  title={
+                    l[0] === "/canvas" && canvasRing.mode !== "hidden" ? (
+                      <CanvasRailTip
+                        progress={canvasRing}
+                        name={collapsed ? t(l[1]) : undefined}
+                      />
+                    ) : collapsed ? (
+                      t(l[1])
+                    ) : undefined
                   }
-                  aria-describedby={
-                    l[0] === "/" ? "smart-progress-status" : undefined
-                  }
+                  placement="right"
                 >
-                  {l[2]}
-                  <span className="rail-label">{t(l[1])}</span>
-                  {l[0] === "/tasks" && !!summary.data?.active && (
-                    <span className="count">{summary.data.active}</span>
-                  )}
-                </NavLink>
-              </Tooltip>
+                  <NavLink
+                    to={l[0]}
+                    end={l[0] !== "/canvas"}
+                    className={({ isActive }) =>
+                      "rail-item" +
+                      (isActive || (l[0] === "/settings" && inSystem)
+                        ? " active"
+                        : "")
+                    }
+                    aria-describedby={
+                      l[0] === "/" ? "smart-progress-status" : undefined
+                    }
+                  >
+                    {l[0] === "/canvas" ? (
+                      <CanvasRailIcon progress={canvasRing} />
+                    ) : (
+                      l[2]
+                    )}
+                    <span className="rail-label">{t(l[1])}</span>
+                    {l[0] === "/canvas" && canvasRing.mode !== "hidden" && (
+                      // Inside the link, so a screen reader reads it with the
+                      // name (the tooltip owns the link's aria-describedby).
+                      <span id={CANVAS_PROGRESS_STATUS} className="sr-only">
+                        {canvasRing.description}
+                      </span>
+                    )}
+                    {l[0] === "/tasks" && !!summary.data?.active && (
+                      <span className="count">{summary.data.active}</span>
+                    )}
+                  </NavLink>
+                </Tooltip>
+              </Fragment>
             ) : (
               <div key={i} className="rail-gap" />
             ),
@@ -248,18 +338,19 @@ export default function App() {
         </nav>
         <div className="rail-foot">
           <SmartProgressRing />
+          <ExternalConfirm tooltip={collapsed} />
           <LicenseBadge tooltip={collapsed} />
           <UpdateBadge tooltip={collapsed} />
           <RailLanguageSwitch tooltip={collapsed} />
           <small className="rail-version">
             {t("shell.rail.version", {
-              version: summary.data?.version || "0.8.3",
+              version: summary.data?.version || "0.9.19",
             })}
           </small>
         </div>
       </aside>
       <main className="shell-main">
-        <div className="page">
+        <div className={editing ? "page page-bleed" : "page"}>
           {inSystem && <SystemTabs />}
           <Routes>
             <Route path="/" element={<SmartImages />} />
@@ -267,6 +358,8 @@ export default function App() {
             <Route path="/pro" element={<Workbench />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/assets" element={<Assets />} />
+            <Route path="/canvas" element={<CanvasList />} />
+            <Route path="/canvas/:id" element={<CanvasEditor />} />
             <Route path="/monitor/gateways" element={<GatewayMonitorPage />} />
             <Route path="/monitor/llm" element={<LLMMonitorPage />} />
             <Route path="/templates" element={<TemplatesPage />} />

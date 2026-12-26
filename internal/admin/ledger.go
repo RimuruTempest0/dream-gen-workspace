@@ -25,11 +25,12 @@ import (
 type Upstream struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
-	Kind            string `json:"kind"` // image or llm
+	Kind            string `json:"kind"` // image, llm, or video
 	BaseURL         string `json:"baseURL"`
 	Model           string `json:"model"`
-	Mode            string `json:"mode,omitempty"`     // llm: claude or compatible
-	AuthMode        string `json:"authMode,omitempty"` // llm: api-key or bearer
+	Resolution      string `json:"resolution,omitempty"` // video: e.g. 768p, 608p, 480p
+	Mode            string `json:"mode,omitempty"`       // llm: claude or compatible
+	AuthMode        string `json:"authMode,omitempty"`   // llm: api-key or bearer
 	MaxOutputTokens int    `json:"maxOutputTokens,omitempty"`
 	// Protocol of an image upstream: "" / openai-images, or async-jobs (admin 1.3.0;
 	// needs app 0.7.14 or later, carried in customer.dat format 3).
@@ -94,12 +95,13 @@ type Customer struct {
 	// Line is "creative": a hosted user of the mass-market line (admin 1.8.0).
 	// "" was a customer of the e-commerce line, retired in admin 1.12.0; such a
 	// record can no longer get a package or a licence file.
-	Line        string `json:"line,omitempty"`
-	SoftwareID  string `json:"softwareID"`
-	CodeRef     string `json:"codeRef"`
-	CreatedAt   string `json:"createdAt"`
-	TrialImages int    `json:"trialImages"`
-	PlanNote    string `json:"planNote,omitempty"` // 套餐与有效期
+	Line            string `json:"line,omitempty"`
+	SoftwareID      string `json:"softwareID"`
+	CodeRef         string `json:"codeRef"`
+	CreatedAt       string `json:"createdAt"`
+	TrialImages     int    `json:"trialImages"`
+	TrialVideoClips int    `json:"trialVideoClips"`
+	PlanNote        string `json:"planNote,omitempty"` // 套餐与有效期
 	// ExpiresAt ends the customer's generation at that moment (RFC 3339, UTC);
 	// empty = no expiry. Signed into customer.dat (format 3) from admin 1.1.0.
 	ExpiresAt string `json:"expiresAt,omitempty"`
@@ -134,7 +136,8 @@ type ledgerData struct {
 var (
 	ImageSlots   = []string{"image-1", "image-2", "image-3", "image-4", "image-5", "image-6"}
 	LLMSlots     = []string{"llm-1", "llm-2"}
-	AllSlots     = slices.Concat(ImageSlots, LLMSlots)
+	VideoSlots   = []string{"video-1", "video-2"}
+	AllSlots     = slices.Concat(ImageSlots, LLMSlots, VideoSlots)
 	defaultOrder = []string{"image-2", "image-3", "image-4", "image-5", "image-6"}
 	// RequiredSlots must have a key before a package can be built, plus at least
 	// one backup image line (any of defaultOrder); empty lines are left out.
@@ -148,6 +151,10 @@ func SlotNeeds(slot string) (kind, use string) {
 		return "llm", "primary"
 	case slot == "llm-2":
 		return "llm", "backup"
+	case slot == "video-1":
+		return "video", "primary"
+	case slot == "video-2":
+		return "video", "backup"
 	case slot == "image-1" || slot == "image-2" || slot == "image-3":
 		return "image", "primary"
 	}
@@ -161,6 +168,10 @@ func SlotName(slot string) string {
 		return "LLM 线路 1"
 	case "llm-2":
 		return "LLM 线路 2"
+	case "video-1":
+		return "视频线路 1"
+	case "video-2":
+		return "视频线路 2"
 	}
 	return "图片线路 " + strings.TrimPrefix(slot, "image-")
 }

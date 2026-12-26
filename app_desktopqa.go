@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // Isolate desktop test files without deleting data or exposing a reset API in shipping builds.
@@ -36,6 +38,7 @@ func (a *App) ResetDesktopQAWithSystemLanguage(tag string) error {
 		return e
 	}
 	next.InheritProductBrowser(a.service)
+	a.mcp.Stop()
 	a.service.Close()
 	a.service = next
 	a.service.SetAgentExecutable(filepath.Join(a.configRoot, "agent", "claude-code", "claude.exe"))
@@ -46,6 +49,14 @@ func (a *App) ResetDesktopQAWithSystemLanguage(tag string) error {
 	}
 	a.startup(a.ctx)
 	return nil
+}
+
+// SetOnboardingQA puts the 新手指引 state in a known place: mode "first", "auto-off", "on"
+// or "off", the counted starts, and the one-time tips that already appeared
+// ("first-card", "box-select"). SetOnboardingQA("first", 0, []) is the state of
+// a fresh data directory.
+func (a *App) SetOnboardingQA(mode string, starts int, seen []string) (core.OnboardingState, error) {
+	return a.service.SetTestOnboarding(mode, starts, seen)
 }
 
 // SeedTestSuite saves a submitted suite with failed and unknown images, nothing
@@ -95,6 +106,20 @@ func (a *App) StartTestCustomer(imageBase, llmBase string, trialImages int) (map
 // mass-market program in an empty program folder (the open edition), and returns
 // a signed licence file kept elsewhere, its activation code and the program folder.
 func (a *App) StartTestHosted(imageBase, llmBase string, trialImages int) (map[string]string, error) {
+	return a.startTestHosted(func(dir string) (string, string, error) {
+		return core.WriteTestHosted(dir, imageBase, llmBase, trialImages)
+	})
+}
+
+// StartTestHostedWithVideo is StartTestHosted with video-1/video-2 lines and a
+// per-clip video trial allowance.
+func (a *App) StartTestHostedWithVideo(imageBase, llmBase, videoBase string, trialImages, trialVideoClips int) (map[string]string, error) {
+	return a.startTestHosted(func(dir string) (string, string, error) {
+		return core.WriteTestHostedWithVideo(dir, imageBase, llmBase, videoBase, trialImages, trialVideoClips)
+	})
+}
+
+func (a *App) startTestHosted(write func(dir string) (string, string, error)) (map[string]string, error) {
 	if e := a.ResetDesktopQA(); e != nil {
 		return nil, e
 	}
@@ -103,7 +128,7 @@ func (a *App) StartTestHosted(imageBase, llmBase string, trialImages int) (map[s
 	if e := os.MkdirAll(program, 0o700); e != nil {
 		return nil, e
 	}
-	id, code, e := core.WriteTestHosted(filepath.Join(base, "licence"), imageBase, llmBase, trialImages)
+	id, code, e := write(filepath.Join(base, "licence"))
 	if e != nil {
 		return nil, e
 	}
@@ -135,3 +160,41 @@ func (a *App) StartTestUpdate(base string) (map[string]string, error) {
 	}
 	return map[string]string{"manifest": base64.StdEncoding.EncodeToString(manifest), "package": base64.StdEncoding.EncodeToString(pkg)}, nil
 }
+
+// The closing handshake with the canvas page, exercised without closing the QA
+// program: QACloseProbe makes quit count instead of ending the program and sets
+// how long the window waits for the page (milliseconds).
+var qaQuits atomic.Int32
+
+func (a *App) QACloseProbe(graceMs int) {
+	qaQuits.Store(0)
+	a.canvas.grace = time.Duration(graceMs) * time.Millisecond
+	a.quitHook = func() { qaQuits.Add(1) }
+}
+
+// QACloseAttempt is the window's close button: true means the close was held.
+func (a *App) QACloseAttempt() bool { return a.beforeClose(a.ctx) }
+
+// QAQuitCount is how many times the program would have quit since QACloseProbe.
+func (a *App) QAQuitCount() int { return int(qaQuits.Load()) }
+
+// QACloseDone puts the real quit back.
+func (a *App) QACloseDone() {
+	a.quitHook = nil
+	a.canvas.grace = 0
+	a.canvas.reset()
+}
+
+// SetQAVideoTimes shortens the waits of the video queue (milliseconds).
+func (a *App) SetQAVideoTimes(firstMs, everyMs, resendMs int) {
+	core.SetTestVideoTimes(time.Duration(firstMs)*time.Millisecond, time.Duration(everyMs)*time.Millisecond, time.Duration(resendMs)*time.Millisecond)
+}
+
+// SetQAFilmDelay makes every film wait this long (milliseconds, showing its
+// progress) before ffmpeg runs, so the progress and the cancel button can be
+// looked at: the test clips are so short that a film is over in a moment.
+func (a *App) SetQAFilmDelay(ms int) { core.SetTestFilmDelay(time.Duration(ms) * time.Millisecond) }
+
+// SetQANoFFmpeg makes the program report that ffmpeg is missing (or found
+// again), so the film card's hint can be checked after a page reload.
+func (a *App) SetQANoFFmpeg(missing bool) { core.SetTestNoFFmpeg(missing) }

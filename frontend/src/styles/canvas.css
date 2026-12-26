@@ -1,0 +1,4887 @@
+/* 画布 (0.9.0). The list is a wall of cover cards like 作品与素材; the editor
+   fills the whole area beside the rail. Colours come from the tokens only, so
+   明 and 暗 both work. Sizes inside .canvas-layer are canvas units: anything that
+   should stay the same on screen is divided by --k (the zoom). */
+
+/* ---- list ---- */
+/* Shown once, when the list is as it will stay (CanvasList). */
+.canvas-list:not(.is-in) {
+  visibility: hidden;
+}
+.canvas-list.is-in {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 28px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.canvas-tile {
+  position: relative;
+  min-width: 0;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+/* Deleted, the question about it closed. */
+.canvas-tile.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-tile-link {
+  display: block;
+  color: var(--text);
+  text-decoration: none;
+  /* The list comes back to a tile with room to spare above or under it. */
+  scroll-margin-block: 24px;
+}
+/* The component library's `a:focus { outline: 0 }` outranks the app's ring. */
+.canvas-tile-link:focus-visible {
+  border-radius: 6px;
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+.canvas-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 32px;
+  transition: color var(--motion-instant) var(--ease-out);
+}
+/* The tile's edge and its answer, over the picture. */
+.canvas-cover::after {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+.canvas-cover .image-frame {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.canvas-cover img {
+  object-fit: cover;
+  transition: transform var(--motion-base) var(--ease-out);
+}
+.canvas-tile-link:hover .canvas-cover img {
+  transform: scale(1.03);
+}
+@media (hover: hover) {
+  .canvas-tile-link:hover .canvas-cover {
+    color: var(--text);
+  }
+  .canvas-tile-link:hover .canvas-cover::after {
+    border-color: var(--muted);
+  }
+}
+/* Pressed: the wait for the editor begins here. */
+.canvas-tile-link:active .canvas-cover::after {
+  border-width: 2px;
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-tile-link:hover .canvas-cover img {
+    transform: none;
+  }
+}
+.canvas-tile-name {
+  display: block;
+  margin-top: 10px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-tile-link small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+.canvas-tile-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+.canvas-tile:hover .canvas-tile-actions,
+.canvas-tile:has(:focus-visible) .canvas-tile-actions {
+  opacity: 1;
+}
+/* Red only under the pointer or the keyboard: not on every tile passed over. */
+.canvas-tile-actions
+  .ant-btn.ant-btn-dangerous:not(:hover):not(:focus-visible) {
+  color: var(--text);
+}
+.canvas-tile-actions .ant-btn {
+  border-color: transparent;
+  background: var(--overlay);
+  backdrop-filter: blur(6px);
+}
+.canvas-empty {
+  animation: fade-in var(--motion-base) var(--ease-out);
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  max-width: 520px;
+  margin: 10vh auto 0;
+  text-align: center;
+}
+.canvas-empty h2 {
+  font: 400 22px/1.4 var(--serif);
+}
+.canvas-empty p {
+  color: var(--muted);
+  line-height: 1.8;
+}
+@media (hover: none) {
+  .canvas-tile-actions {
+    opacity: 1;
+  }
+}
+
+/* ---- editor ---- */
+.page.page-bleed {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.canvas-state {
+  padding: 80px 32px;
+  text-align: center;
+}
+/* The header is there at once; what comes under it fades in. */
+.canvas-editor:not(.is-loading) > .canvas-work {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  min-height: 420px;
+}
+/* One row in every language and state: the title and the status words give way
+   (with an ellipsis), the buttons never. */
+.canvas-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 56px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.canvas-bar-left,
+.canvas-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.canvas-bar-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.canvas-bar-left {
+  flex: 1 1 auto;
+}
+.canvas-bar-left > .ant-btn {
+  flex: none;
+}
+/* 添加图片 ▾: the arrow stays after the words, or after the icon when narrow. */
+.canvas-bar .canvas-add-caret {
+  margin-inline-start: 6px;
+  font-size: 10px;
+}
+.canvas-bar.is-narrow .canvas-add-caret {
+  margin-inline-start: 4px;
+}
+/* The title gives way first: the status takes what it says, up to what leaves
+   the back button and a few characters of the title. */
+.canvas-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 34vw;
+  overflow: hidden;
+  font: 400 18px/1.4 var(--serif);
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-bar-sep,
+.canvas-zoom-sep {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 4px;
+  background: var(--border);
+}
+.canvas-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: calc(100% - 32px - 16px - 72px);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* The words (not the icon, not 立即重试) are what is cut when there is no room. */
+.canvas-status > span:not(.anticon) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-status-icon,
+.canvas-status .ant-btn {
+  flex: none;
+}
+.canvas-status-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 14px;
+}
+.canvas-status.is-failed {
+  color: var(--danger);
+}
+.canvas-status.is-conflict {
+  color: var(--warning);
+}
+.canvas-status .ant-btn {
+  height: auto;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.canvas-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.canvas-stage {
+  --canvas-dot: color-mix(in srgb, var(--muted) 42%, transparent);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background-color: var(--background);
+  background-image: radial-gradient(
+    circle at center,
+    var(--canvas-dot) 1px,
+    transparent 1.5px
+  );
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The ring of the focused canvas: square, at its very edge and grey, so that it
+   is never taken for the collaboration's frame (rounded, ivory, inside). Not
+   drawn after a press (useQuietStageFocus); the transparent ring still shows in
+   forced colors. */
+.canvas-stage:focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: -2px;
+}
+.canvas-stage[data-by-pointer]:focus-visible {
+  outline-color: transparent;
+}
+@media (forced-colors: active) {
+  .canvas-stage:focus-visible {
+    outline-color: Highlight;
+  }
+}
+.canvas-stage.is-select-mode:not(.is-space):not(.is-panning),
+.canvas-stage.is-select-mode:not(.is-space):not(.is-panning) * {
+  cursor: crosshair;
+}
+.canvas-stage.is-space,
+.canvas-stage.is-space * {
+  cursor: grab;
+}
+.canvas-stage.is-panning,
+.canvas-stage.is-panning * {
+  cursor: grabbing;
+}
+.canvas-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+/* A card's ring. Its colour eases; its width follows the zoom (--k changes on
+   every zoom frame), so box-shadow itself is never in a transition. */
+@property --card-ring {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.canvas-card {
+  --card-ring: var(--border);
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 0 0 calc(1px / var(--k)) var(--card-ring);
+  cursor: move;
+  transition: --card-ring var(--motion-instant) var(--ease-out);
+}
+/* The global reduced-motion rule puts box-shadow in every transition's list:
+   no card has one there. */
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card {
+    transition-duration: 0s;
+  }
+}
+.canvas-card.is-selected {
+  z-index: 2;
+  outline: calc(2px / var(--k)) solid var(--primary);
+  outline-offset: calc(2px / var(--k));
+}
+.canvas-card.is-group {
+  --card-ring: var(--groupBorder);
+  z-index: 0;
+  border-radius: 8px;
+  background: var(--groupFill);
+}
+.canvas-card.is-group.is-selected {
+  z-index: 0;
+}
+.canvas-group-titlebar {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: calc(1px / var(--k)) solid var(--groupBorder);
+  box-sizing: border-box;
+  cursor: move;
+}
+.canvas-group-title {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+.canvas-group-title.is-untitled {
+  color: var(--muted);
+}
+.canvas-group-input {
+  width: 100%;
+  padding: 2px 6px;
+  border: calc(1px / var(--k)) solid var(--primary);
+  border-radius: 4px;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.canvas-group-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* The pointer over a card: one quiet line, clearly less than the selection's
+   outline (the resize handles follow a moment later). */
+@media (hover: hover) {
+  .canvas-stage:not(.is-panning) .canvas-card:hover:not(.is-selected) {
+    --card-ring: color-mix(in srgb, var(--primary) 50%, var(--border));
+    box-shadow: 0 0 0 calc(1.5px / var(--k)) var(--card-ring);
+  }
+}
+.canvas-image {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+.canvas-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+.canvas-image img.is-waited {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+/* The app's one arrival (workbench.css): a picture just made comes up from the
+   dark, once. */
+.canvas-image img.is-arrived {
+  animation: image-arrive var(--motion-arrive) var(--ease-out);
+}
+/* A picture just put on the canvas: a ring says where, and fades. */
+.canvas-image.is-landed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  outline: calc(2px / var(--k)) solid transparent;
+  outline-offset: calc(-2px / var(--k));
+  pointer-events: none;
+  animation: mark-new var(--motion-mark) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-image img.is-arrived {
+    animation-name: fade-in;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-image.is-landed::after {
+    content: none;
+  }
+}
+.canvas-image-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: calc(12px / var(--k));
+  text-align: center;
+}
+.canvas-image-error .ant-btn {
+  height: auto;
+  padding: 0;
+  font-size: inherit;
+}
+.canvas-handle {
+  --h: calc(10px / var(--k));
+  position: absolute;
+  z-index: 2;
+  width: var(--h);
+  height: var(--h);
+  box-sizing: border-box;
+  border: calc(1.5px / var(--k)) solid var(--primary);
+  border-radius: calc(3px / var(--k));
+  background: var(--background);
+}
+/* The visible square is small; the part that takes the mouse is larger (24px).
+   It is sized from the centre: an inset would count from inside the border,
+   whose width the browser rounds. */
+.canvas-handle::after {
+  position: absolute;
+  inset: 50%;
+  margin: calc(-12px / var(--k));
+  content: "";
+}
+/* Handles are mounted by the hover or the selection. The delay keeps a passing
+   pointer quiet; they can be pressed from the first frame. */
+.canvas-handle,
+.canvas-link-handle {
+  animation: fade-in var(--motion-instant) var(--ease-out) var(--motion-instant)
+    backwards;
+}
+.canvas-handle-nw {
+  top: calc(var(--h) / -2);
+  left: calc(var(--h) / -2);
+  cursor: nwse-resize;
+}
+.canvas-handle-ne {
+  top: calc(var(--h) / -2);
+  right: calc(var(--h) / -2);
+  cursor: nesw-resize;
+}
+.canvas-handle-sw {
+  bottom: calc(var(--h) / -2);
+  left: calc(var(--h) / -2);
+  cursor: nesw-resize;
+}
+.canvas-handle-se {
+  right: calc(var(--h) / -2);
+  bottom: calc(var(--h) / -2);
+  cursor: nwse-resize;
+}
+.canvas-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  pointer-events: none;
+}
+.canvas-box[hidden] {
+  display: none;
+}
+.canvas-blank {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 0 24px 64px;
+  text-align: center;
+  pointer-events: none;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-blank h2 {
+  font: 400 22px/1.4 var(--serif);
+}
+/* The two entries of an empty canvas: the group does not take the pointer (the
+   canvas under it still pans), the buttons in it do. */
+.canvas-entries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+.canvas-entry-side {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.canvas-entry {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 240px;
+  min-height: 150px;
+  padding: 20px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-entry .anticon {
+  color: var(--muted);
+  font-size: 26px;
+}
+.canvas-entry.is-main .anticon {
+  color: var(--primary);
+}
+.canvas-entry strong {
+  font: 500 16px/1.5 var(--serif);
+}
+.canvas-entry span:not(.anticon) {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.canvas-entry.is-main {
+  border-color: var(--primary);
+}
+.canvas-entry-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.canvas-entry-import:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+/* Every way in answers alike: the soft ground under the pointer, a step
+   further while pressed. */
+.canvas-entry,
+.canvas-entry-import,
+.canvas-entry-gen {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-entry:hover {
+    border-color: var(--primary);
+    background: var(--soft);
+  }
+  .canvas-entry-import:hover:not(:disabled) {
+    background: var(--soft);
+    color: var(--text);
+    text-decoration: underline;
+  }
+}
+/* (Muted words would be under 4.5:1 on the pressed ground.) */
+.canvas-entry:active,
+.canvas-entry-import:active:not(:disabled) {
+  background: color-mix(in srgb, var(--soft), var(--text) 8%);
+  color: var(--text);
+}
+.canvas-entry:active span:not(.anticon) {
+  color: var(--text);
+}
+.canvas-entry:focus-visible,
+.canvas-entry-import:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+@media (forced-colors: active) {
+  .canvas-entry {
+    border-color: CanvasText;
+  }
+  .canvas-entry:focus-visible,
+  .canvas-entry-import:focus-visible {
+    outline-color: Highlight;
+  }
+}
+/* 40 high, its middle 48 above the stage's edge, as the toolbar's is. */
+.canvas-zoom {
+  position: absolute;
+  right: 16px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--toolbarPanel);
+}
+.canvas-zoom .ant-btn {
+  min-width: 32px;
+  height: 32px;
+  padding-inline: 8px;
+}
+.canvas-zoom .ant-btn.ant-btn-icon-only {
+  width: 32px;
+}
+/* At the limit: still reached and named, doing nothing. */
+.canvas-zoom .ant-btn.ant-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.canvas-zoom .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active) {
+  background: transparent;
+}
+/* The map's toggle says "on" with a mark, not with a filled block. */
+.canvas-minimap-toggle.is-active {
+  color: var(--text);
+}
+.canvas-minimap-toggle.is-active::after {
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  content: "";
+}
+.canvas-minimap {
+  position: absolute;
+  right: 16px;
+  bottom: 76px;
+  z-index: 4;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  /* The panel's colour on the stage's own ground, opaque: the map can lie over
+     a card, whose words would read through 96%. */
+  background:
+    linear-gradient(var(--toolbarPanel), var(--toolbarPanel)), var(--background);
+  animation: fade-in var(--motion-base) var(--ease-out);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  overflow: hidden;
+}
+.canvas-minimap-svg {
+  display: block;
+}
+.canvas-minimap-card.is-group {
+  fill: var(--groupFill);
+  stroke: var(--groupBorder);
+  stroke-width: 1;
+}
+.canvas-minimap-card.is-image {
+  fill: var(--muted);
+  fill-opacity: 0.55;
+}
+.canvas-minimap-card.is-doc {
+  fill: var(--muted);
+  fill-opacity: 0.3;
+}
+/* Quiet until the pointer is on the map: with every card in view its frame
+   says nothing. */
+.canvas-minimap-viewport {
+  fill: transparent;
+  stroke: color-mix(in srgb, var(--primary) 55%, var(--background));
+  stroke-width: 1.5;
+  transition: stroke var(--motion-base) var(--ease-out);
+}
+.canvas-minimap:hover .canvas-minimap-viewport {
+  stroke: var(--primary);
+}
+/* Bottom floating toolbar (0.9.12): a frosted pill of icon-only buttons in
+   groups, 56 high, kept clear of the zoom controls (see toolbarLayout). */
+.canvas-toolbar {
+  position: absolute;
+  z-index: 4;
+  bottom: 20px;
+  left: 50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  height: 56px;
+  overflow: auto hidden;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 14px;
+  background: var(--toolbarPanel);
+  color: var(--toolbarItem);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--toolbarShadow);
+  transform: translateX(-50%);
+}
+.canvas-toolbar::-webkit-scrollbar {
+  height: 4px;
+}
+.canvas-toolbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.canvas-toolbar::-webkit-scrollbar-button {
+  display: none;
+}
+.canvas-toolbar::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--toolbarItem) 45%, transparent);
+}
+.canvas-toolbar-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: max-content;
+  height: 100%;
+  padding: 0 8px;
+}
+.canvas-toolbar-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--toolbarItem);
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+.canvas-toolbar-btn:hover {
+  background: var(--toolbarHover);
+}
+.canvas-toolbar-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* The mode button always shows its mode as a pressed toggle; box select
+   (aria-pressed) also takes the active text colour. */
+.canvas-toolbar-btn.canvas-mode-btn {
+  background: var(--toolbarActiveBg);
+}
+/* Its resting colour is already the hover colour of the others: lift it. */
+.canvas-toolbar-btn.canvas-mode-btn:hover {
+  background: color-mix(
+    in srgb,
+    var(--toolbarActiveBg),
+    var(--toolbarItem) 18%
+  );
+}
+.canvas-toolbar-btn.is-pressed {
+  color: var(--toolbarActiveText);
+}
+.canvas-toolbar-btn.is-danger {
+  color: var(--danger);
+}
+/* A press is a step past the hover (in 明 the hover already has the pressed
+   mode's ground), and the icon gives way under it. */
+.canvas-toolbar-btn:active:not([aria-disabled="true"]) {
+  background: color-mix(
+    in srgb,
+    var(--toolbarActiveBg),
+    var(--toolbarItem) 10%
+  );
+}
+.canvas-toolbar-btn.canvas-mode-btn:active {
+  background: color-mix(
+    in srgb,
+    var(--toolbarActiveBg),
+    var(--toolbarItem) 28%
+  );
+}
+.canvas-toolbar-btn svg,
+.canvas-zoom .ant-btn svg,
+.canvas-selection-bar .ant-btn svg {
+  transition: scale var(--motion-instant) var(--ease-out);
+}
+/* (scale, not transform: the busy spinner turns by transform.) */
+:is(
+    .canvas-toolbar-btn,
+    .canvas-zoom .ant-btn,
+    .canvas-selection-bar .ant-btn
+  ):active:not([aria-disabled="true"])
+  svg {
+  scale: 0.9;
+}
+/* Ant Design's buttons and menu rows answer at the toolbar's speed. */
+.canvas-zoom .ant-btn,
+.canvas-selection-bar .ant-btn,
+.canvas-menu .ant-menu .ant-menu-item {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out),
+    opacity var(--motion-instant) var(--ease-out);
+}
+/* At rest the icons step back by colour; the pointer or the keyboard on a bar
+   brings them forward. What says a state keeps its colour. */
+@media (forced-colors: none) {
+  .canvas-toolbar:not(:hover, :has(:focus-visible))
+    .canvas-toolbar-btn:not(
+      [aria-disabled="true"],
+      .is-pressed,
+      .is-danger,
+      .canvas-mode-btn
+    ),
+  .canvas-zoom:not(:hover, :has(:focus-visible)) .ant-btn {
+    color: var(--muted);
+  }
+}
+/* 删除 joins the end of the bar. */
+.canvas-toolbar .canvas-remove,
+.canvas-toolbar .canvas-toolbar-sep:has(+ .canvas-remove) {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-toolbar-btn[aria-disabled="true"] {
+  background: transparent;
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.canvas-toolbar-btn.canvas-mode-btn[aria-disabled="true"] {
+  background: var(--toolbarActiveBg);
+}
+.canvas-toolbar-btn.is-busy svg {
+  animation: canvas-toolbar-spin 1s linear infinite;
+}
+@keyframes canvas-toolbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.canvas-toolbar-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: var(--toolbarBorder);
+}
+/* In the tooltip: the shortcut after the name, fainter. */
+.canvas-toolbar-key {
+  margin-inline-start: 8px;
+  opacity: 0.6;
+}
+/* A second line in the tooltip: what the button does beyond its name. */
+.canvas-toolbar-note {
+  margin-top: 2px;
+  opacity: 0.7;
+  font-size: 12px;
+}
+/* The contextual bar over the selection (0.9.11). */
+.canvas-selection-bar {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--toolbarPanel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  /* It fades in a moment after it is due: a press that turns into a drag has
+     taken it away again before anything showed. */
+  transition:
+    opacity var(--motion-base) var(--ease-out) var(--motion-instant),
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@starting-style {
+  .canvas-selection-bar {
+    opacity: 0;
+  }
+}
+/* A card is being dragged: out of sight at once. */
+.canvas-selection-bar.is-held {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+}
+.canvas-selection-bar
+  .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active) {
+  background: transparent;
+}
+.canvas-selection-bar .ant-btn {
+  flex: 0 0 auto;
+  padding-inline: 8px;
+  border-radius: 999px;
+}
+.canvas-selection-bar .ant-btn {
+  min-width: 32px;
+  height: 32px;
+}
+.canvas-selection-bar .ant-btn.is-active {
+  background: var(--soft);
+  color: var(--text);
+}
+/* ---- 看大图 and 保存到电脑 (0.9.16) ---- */
+.canvas-selection-bar .ant-btn.has-words {
+  padding-inline: 10px;
+}
+.canvas-selection-bar .ant-btn[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+/* A candidate and its 看大图: the button lies over the picture's top corner,
+   so the card keeps its room for the pictures. */
+.doc-thumb-cell {
+  position: relative;
+  min-width: 0;
+}
+.doc-thumb-cell > .doc-thumb {
+  display: block;
+  width: 100%;
+}
+.doc-view-large {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 2;
+  min-height: 24px;
+  max-width: calc(100% - 4px);
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.doc-view-large:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* Four to a row the pictures are small: the middle of each stays free for
+   choosing. The bar's 看大图 is the full-size way to the same window. */
+.doc-thumbs.is-many .doc-view-large {
+  top: 0;
+  right: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 12px;
+}
+.viewer-size {
+  margin-bottom: 0;
+}
+.canvas-viewer-choose[aria-disabled="true"] {
+  cursor: default;
+}
+.canvas-viewer-choose.is-off {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.canvas-viewer-why {
+  max-width: 360px;
+  color: var(--text);
+  font-size: 12px;
+}
+.image-viewer-modal .ant-btn[aria-disabled="true"]:not(.canvas-viewer-choose) {
+  color: var(--muted);
+  cursor: progress;
+}
+/* A button that does nothing does not light up under the pointer either. */
+.image-viewer-modal .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active) {
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--surface);
+}
+.image-viewer-modal
+  .ant-btn.ant-btn[aria-disabled="true"]:is(:hover, :active):is(
+    .is-off,
+    :not(.canvas-viewer-choose)
+  ) {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-toolbar-btn,
+  .canvas-selection-bar,
+  .canvas-selection-bar .ant-btn {
+    transition-duration: 120ms;
+  }
+  .canvas-toolbar-btn.is-busy svg {
+    animation: none;
+  }
+  :is(
+      .canvas-toolbar-btn,
+      .canvas-zoom .ant-btn,
+      .canvas-selection-bar .ant-btn
+    ):active:not([aria-disabled="true"])
+    svg {
+    scale: none;
+  }
+}
+/* Opacity does not show in forced colors: a button that cannot be used now is
+   drawn in the disabled text colour, and the pressed toggle is highlighted. */
+@media (forced-colors: active) {
+  .canvas-toolbar-btn {
+    color: ButtonText;
+  }
+  .canvas-toolbar-btn[aria-disabled="true"] {
+    color: GrayText;
+    opacity: 1;
+  }
+  .canvas-toolbar-btn.is-pressed {
+    outline: 1px solid Highlight;
+  }
+}
+/* One-time tips (0.9.6): a small bubble that never takes the pointer. */
+.canvas-tip-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-tip {
+  position: absolute;
+  box-sizing: border-box;
+  width: 240px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+/* The 新手指引 tour (0.9.6): a ring around what the step points at and a bubble
+   with the sentence. The layer never takes the pointer; only the bubble does. */
+.canvas-tour-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.canvas-tour-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 3px solid var(--primary);
+  border-radius: 14px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 22%, transparent);
+  pointer-events: none;
+}
+.canvas-tour {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+  pointer-events: auto;
+}
+.canvas-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.canvas-tour-text {
+  margin: 0;
+}
+/* From step to step the ring and the words fade in. Opacity only: the ring is
+   measured every frame and must not trail behind a pan. */
+.canvas-tour,
+.canvas-tour-ring,
+.canvas-tour-text,
+.canvas-tour-actions {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.canvas-tour-actions:empty {
+  display: none;
+}
+.canvas-tour-link {
+  color: var(--primary);
+  font-weight: 500;
+  text-decoration: underline;
+}
+.canvas-tour-link:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .canvas-tour-ring {
+    border-color: Highlight;
+    box-shadow: none;
+  }
+  .canvas-tour {
+    border-color: CanvasText;
+  }
+  .canvas-tour-link:focus-visible {
+    outline-color: Highlight;
+  }
+}
+.canvas-zoom .canvas-zoom-level {
+  min-width: 58px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- picking images from the works ---- */
+.canvas-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 10px;
+  max-height: 56vh;
+  overflow-y: auto;
+  /* Room for the ring of a ticked picture and the focus round it. */
+  padding: 8px;
+}
+.canvas-pick {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  transition: box-shadow var(--motion-instant) var(--ease-out);
+}
+.canvas-pick .image-frame {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+/* A ticked picture wears its ring as a shadow: the outline stays the
+   keyboard's, so its place is seen on a ticked one too. */
+.canvas-pick.is-picked {
+  box-shadow:
+    0 0 0 1px var(--elevated),
+    0 0 0 3px var(--primary);
+}
+.canvas-pick:focus-visible,
+.canvas-pick.is-picked:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 4px;
+}
+/* What cannot be ticked is dimmed; why, under it, stays readable. */
+.canvas-pick:disabled > :is(.image-frame, .canvas-image) {
+  opacity: 0.45;
+}
+.canvas-pick:disabled .canvas-pick-box {
+  display: none;
+}
+.canvas-pick-box {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--text);
+  border-radius: 6px;
+  background: var(--overlay);
+  font-size: 13px;
+  pointer-events: none;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-pick:hover:not(:disabled) .canvas-pick-box {
+    border-width: 2px;
+    background: var(--elevated);
+  }
+  .canvas-pick.is-picked:hover:not(:disabled) .canvas-pick-box {
+    background: var(--primary);
+  }
+}
+.canvas-pick:active:not(:disabled) .canvas-pick-box {
+  scale: 0.9;
+}
+.canvas-pick.is-picked .canvas-pick-box {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--background);
+}
+.canvas-pick-note {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 2px 6px;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 11px;
+  text-align: left;
+}
+.canvas-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+}
+
+@media (forced-colors: active) {
+  .canvas-card.is-selected {
+    outline-color: Highlight;
+  }
+  .canvas-card,
+  .canvas-toolbar,
+  .canvas-selection-bar,
+  .canvas-zoom,
+  .canvas-minimap,
+  .canvas-tip {
+    border-color: CanvasText;
+  }
+  .canvas-minimap-viewport,
+  .canvas-minimap:hover .canvas-minimap-viewport {
+    stroke: Highlight;
+  }
+  .canvas-minimap-toggle.is-active::after {
+    background: Highlight;
+  }
+  .canvas-minimap-card.is-group {
+    stroke: CanvasText;
+  }
+  .canvas-minimap-card.is-image,
+  .canvas-minimap-card.is-doc {
+    fill: CanvasText;
+  }
+  .canvas-card:hover:not(.is-selected) {
+    outline: 2px solid Highlight;
+  }
+  /* (Forced colours drop shadows.) */
+  .canvas-pick.is-picked {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ---- keyboard, narrow windows, saving problems (review fixes) ---- */
+.canvas-loading {
+  min-height: 80px;
+}
+.canvas-card:focus {
+  outline: none;
+}
+.canvas-card:focus-visible {
+  z-index: 2;
+  outline: calc(3px / var(--k)) dashed var(--text);
+  outline-offset: calc(4px / var(--k));
+}
+.canvas-card.is-selected:focus-visible {
+  outline: calc(3px / var(--k)) solid var(--primary);
+  box-shadow:
+    0 0 0 calc(5px / var(--k)) var(--background),
+    0 0 0 calc(7px / var(--k)) var(--text);
+}
+.canvas-icon {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+/* What went wrong lies over the stage's top left: the stage keeps its height
+   and the cards stay where they are. The pointer goes through to the canvas. */
+.canvas-banners {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  z-index: 3;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  max-width: min(560px, calc(100% - 32px));
+  pointer-events: none;
+}
+.canvas-work.is-assist-aside .canvas-banners {
+  max-width: min(560px, calc(100% - 372px));
+}
+/* The zoom controls and the minimap are at the top there (assist.css): the
+   banners go above the toolbar. */
+.canvas-work.is-assist-tight .canvas-banners {
+  top: auto;
+  bottom: 84px;
+}
+/* A composer stands just there (.is-composing: it is at the foot of the stage):
+   under the zoom controls instead. The map is there too and there is no room
+   beside it: it steps aside for the reason. */
+.canvas-work.is-assist-tight.is-composing .canvas-banners {
+  top: 60px;
+  bottom: auto;
+}
+.canvas-work.is-assist-tight.is-composing:has(.canvas-banner) .canvas-minimap {
+  visibility: hidden;
+}
+.canvas-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  animation: canvas-banner-in var(--motion-base) var(--ease-out);
+}
+.canvas-banner > .anticon {
+  flex: none;
+  margin-top: 0.3em;
+}
+@keyframes canvas-banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-banner {
+    animation-name: fade-in;
+  }
+}
+.canvas-leave-reason {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* A disabled delete reads as disabled in both appearances, not as a faint red. */
+.canvas-bar .canvas-remove.ant-btn:disabled {
+  border-color: transparent;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 38%, transparent);
+  cursor: not-allowed;
+}
+/* The "?" popover: the whole shortcut table, never wider than the window. */
+.canvas-help-pop {
+  display: grid;
+  gap: 10px;
+  max-width: min(380px, calc(100vw - 48px));
+}
+.canvas-hint-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.canvas-bar.is-narrow {
+  gap: 8px;
+  padding-inline: 10px;
+}
+.canvas-bar.is-narrow .canvas-bar-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+.canvas-bar.is-narrow .canvas-title {
+  max-width: 22vw;
+}
+
+/* ---- 文字稿 and 镜头 cards (0.9.1) ----
+   A text card is laid out at a fixed design width (--base) and the whole card is
+   scaled with its size (--s), so resizing it scales the text like an image. */
+.canvas-card.is-doc {
+  border-radius: 8px;
+}
+.doc {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: calc(var(--base) * 1px);
+  height: calc(100% / var(--s));
+  padding: 12px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  transform: scale(var(--s));
+  transform-origin: 0 0;
+}
+.doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.doc-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.doc-kind .anticon {
+  color: var(--muted);
+}
+.doc-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.doc-tag.ant-tag {
+  margin: 0;
+  font-size: 12px;
+}
+.doc-stale {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--warningBg);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-stale .anticon {
+  margin-top: 2px;
+}
+.doc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+.doc-field-text {
+  flex: 1 1 auto;
+}
+/* The script's text is the writing area of the card: the room it has beyond the
+   words reads as the box it is written in, not as an empty hole. */
+.doc-field-text .doc-body {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-height: 64px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+.doc-field-images {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.doc-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-hint {
+  color: var(--muted);
+}
+/* The slot for 角色图 / 参考图 (0.9.6): the linked pictures and "＋ 添加". */
+.doc-slot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 40px;
+}
+.doc-slot-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-slot-item {
+  position: relative;
+  display: flex;
+}
+.doc-slot-thumb {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+}
+/* The button that cuts a link sits on the corner of its picture. */
+.doc-slot-x {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 9px;
+  cursor: pointer;
+}
+.doc-slot-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+/* 24 px to press, whatever is seen. */
+.doc-slot-x::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+}
+/* Quiet until its card is in hand, as 添加 beside it steps back; always there
+   for Tab, for touch and by its name. */
+@media (hover: hover) {
+  .canvas-card:not(:hover, .is-selected, :focus-within)
+    .doc-slot-x:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+.doc-slot-x:focus-visible,
+.doc-slot-add:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-slot-x:disabled,
+.doc-slot-add:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.doc-slot-note {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.canvas-picker-empty {
+  margin: 24px 0;
+  color: var(--muted);
+  text-align: center;
+}
+.canvas-pick > .canvas-image {
+  border-radius: 0;
+}
+.doc .doc-edit.ant-btn {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--muted);
+}
+.doc-body {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: inherit;
+}
+.doc-body.is-empty {
+  color: var(--muted);
+}
+.doc-field-narration .doc-body {
+  color: var(--text);
+  opacity: 0.86;
+}
+.doc-input {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 84px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  cursor: text;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.doc-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.doc-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.doc-warn {
+  color: var(--danger);
+  font-size: 12px;
+}
+.doc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+.doc-status {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.doc-frame-disabled-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.doc-frame-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+/* The foot of a 文字稿 card (0.9.6): the progress on a line of its own, then how
+   many shots and the main button with 更多. */
+.doc-next {
+  /* A wrapping row would shrink to one line; the progress needs its own. */
+  flex-shrink: 0;
+}
+.doc-steps {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* The 镜头节奏 (0.9.8): the three choices on a line, what the chosen one means and
+   what it is expected to make under it, all above the main button. */
+.doc-pace {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.doc-pace-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.doc-pace-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-pace-note,
+.doc-pace-estimate {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-pace-estimate {
+  color: var(--text);
+}
+.doc-pace .doc-view:disabled {
+  cursor: not-allowed;
+}
+.doc-pace .doc-view[aria-pressed="false"]:disabled {
+  opacity: 0.5;
+}
+/* The 镜头数 (0.9.8): a small field and the range that can be filled in. With a
+   number filled in the three choices of pacing are all greyed. */
+.doc-pace[data-count] .doc-view:disabled {
+  opacity: 0.45;
+}
+.doc-count-row {
+  gap: 6px;
+}
+.doc-count-input {
+  box-sizing: border-box;
+  width: 72px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.doc-count-input::placeholder {
+  color: var(--muted);
+}
+.doc-count-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.doc-count-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+.doc-count-range {
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-count-reason,
+.doc-count-miss {
+  margin: 0;
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-bottom: 1px;
+  border-bottom: 2px solid transparent;
+}
+.doc-step:not(:last-child)::after {
+  margin-left: 3px;
+  /* The arrow is only a mark between the steps. */
+  content: "→" / "";
+}
+.doc-step.is-done {
+  color: var(--muted);
+}
+.doc-step.is-current {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+  font-weight: 600;
+}
+.doc-main-link {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--background);
+  font-size: 14px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-main-link:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-main-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-main-note[data-next-main="pick"] {
+  background: var(--warningBg);
+  color: var(--warning);
+}
+.doc-field-images .doc-label {
+  flex-wrap: wrap;
+}
+.doc-pick {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .doc-main-link {
+    border: 1px solid LinkText;
+    color: LinkText;
+  }
+  .doc-step.is-current {
+    border-bottom-color: Highlight;
+  }
+}
+.doc-thumbs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+  min-height: 0;
+}
+/* Nothing drawn yet: the notes (nothing yet, waiting, failed) share the room the
+   pictures will take, as places for them. */
+.doc-thumbs.is-none {
+  flex: 1 1 auto;
+  grid-auto-rows: 1fr;
+  align-content: stretch;
+}
+.doc-thumbs.is-many {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.doc-thumb {
+  position: relative;
+  box-sizing: border-box;
+  aspect-ratio: var(--ratio, 9 / 16);
+  padding: 0;
+  overflow: hidden;
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  cursor: pointer;
+}
+/* With several to choose from, the ones not chosen step back. */
+.doc-thumbs.has-chosen .doc-thumb:not(.is-chosen) > .canvas-image {
+  opacity: 0.68;
+}
+.doc-thumb:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-thumb.is-chosen {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--surface);
+}
+/* The mark says it in words as well as colour: a ring and a pill (check and
+   "chosen"), the same in both appearances. */
+.doc-chosen {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border-radius: 11px;
+  background: var(--primary);
+  box-shadow: 0 0 0 1px var(--surface);
+  color: var(--background);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.doc-thumbs.is-many .doc-chosen {
+  justify-content: center;
+  width: 22px;
+  padding: 0;
+}
+.doc-thumbs.is-many .doc-chosen-text {
+  display: none;
+}
+/* The notes in the grid (waiting, failed, nothing yet) take a whole row. */
+.doc-thumb.is-waiting,
+.doc-thumb.is-failed,
+.doc-thumb.is-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  aspect-ratio: auto;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: default;
+}
+.doc-thumbs.is-none .doc-thumb.is-waiting,
+.doc-thumbs.is-none .doc-thumb.is-failed,
+.doc-thumbs.is-none .doc-thumb.is-empty {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+.doc-thumbs.is-none .doc-thumb.is-failed .ant-btn {
+  margin-left: 0;
+}
+.doc-thumb.is-failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.doc-thumb.is-failed .ant-btn {
+  margin-left: auto;
+}
+.doc-reason {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.canvas-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.canvas-links line {
+  stroke: var(--muted);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  transition: stroke var(--motion-instant) var(--ease-out);
+}
+/* At rest a link is quieter than the cards it joins; the dashes still tell the
+   roles apart. */
+.canvas-links line.is-character {
+  stroke: color-mix(in srgb, var(--primary) 55%, var(--background));
+}
+/* Forward: under the pointer, or one of its cards is selected. */
+.canvas-link:is(:hover, .is-lit) line:not(.canvas-link-hit) {
+  stroke: var(--primary);
+}
+.canvas-links line.is-reference {
+  stroke-dasharray: 7 5;
+}
+/* A wide invisible stroke to hover; the mark to cut the link shows with it. */
+.canvas-links line.canvas-link-hit {
+  stroke: transparent;
+  stroke-width: 18px;
+  stroke-dasharray: none;
+  pointer-events: stroke;
+}
+.canvas-link-x {
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: all;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+.canvas-link-x circle {
+  fill: var(--surface);
+  stroke: var(--muted);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-link-x path {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.canvas-link:hover .canvas-link-x,
+.canvas-link-x:hover {
+  opacity: 1;
+}
+.canvas-link-x:hover circle {
+  stroke: var(--danger);
+}
+.canvas-link-x:active circle {
+  fill: var(--dangerBg);
+}
+@media (hover: none) {
+  .canvas-link-x {
+    opacity: 1;
+  }
+}
+/* Lineage (文字稿 → 镜头 → 成片) of the selection: dotted rings round the cards
+   of a script and dotted arrows between them, unlike a link (straight, solid or
+   dashed). Never pressed. The zoom is a scale on .canvas-layer, outside this
+   svg, so what keeps its size on screen is divided by --k. */
+.canvas-lineage {
+  pointer-events: none;
+}
+.canvas-lineage path,
+.canvas-lineage rect {
+  fill: none;
+  stroke: var(--muted);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.canvas-lineage-line {
+  stroke-width: calc(3px / var(--k));
+  stroke-dasharray: 0 calc(7px / var(--k));
+}
+.canvas-lineage rect {
+  stroke-width: calc(2px / var(--k));
+  stroke-dasharray: 0 calc(5px / var(--k));
+}
+/* Scaled as a whole, its stroke with it; the limit is HEAD_SCALE_MAX. */
+.canvas-lineage-head {
+  stroke-width: 2px;
+  scale: min(2.4, 1 / var(--k));
+}
+@media (forced-colors: active) {
+  .canvas-lineage path,
+  .canvas-lineage rect {
+    stroke: CanvasText;
+  }
+}
+/* What an image being dragged over a script or shot says it would become. */
+.canvas-link-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  box-sizing: border-box;
+  border-radius: 4px;
+  outline: calc(2px / var(--k)) dashed var(--primary);
+  outline-offset: calc(2px / var(--k));
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  pointer-events: none;
+}
+.canvas-link-hint.is-armed {
+  outline-style: solid;
+  outline-width: calc(3px / var(--k));
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.canvas-link-hint.is-off {
+  outline-color: var(--muted);
+  background: color-mix(in srgb, var(--background) 60%, transparent);
+}
+.canvas-link-hint.is-off span {
+  border: calc(1px / var(--k)) solid var(--muted);
+  background: var(--surface);
+  color: var(--text);
+}
+.canvas-link-hint span {
+  box-sizing: border-box;
+  max-width: 100%;
+  margin-bottom: calc(10px / var(--k));
+  padding: calc(5px / var(--k)) calc(10px / var(--k));
+  border-radius: calc(12px / var(--k));
+  background: var(--primary);
+  color: var(--background);
+  font-size: calc(13px / var(--k));
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+@media (forced-colors: active) {
+  .canvas-link-hint {
+    outline-color: Highlight;
+  }
+  .canvas-link-hint span {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .canvas-link-x circle {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .canvas-link-x path {
+    stroke: CanvasText;
+  }
+}
+.canvas-settings-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* 生成图片: the place kept for a picture that is being made. Not a card: a press
+   goes through to the canvas, so it can be neither selected nor linked. */
+.canvas-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  /* Waiting is quiet: a thin dashed edge. */
+  border: calc(1px / var(--k)) dashed var(--border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--muted);
+  font-size: max(14px, calc(13px / var(--k)));
+  pointer-events: none;
+  user-select: none;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-slot > :is(.anticon, svg) {
+  flex: none;
+  font-size: max(20px, calc(18px / var(--k)));
+}
+/* A request that did not come: the places say so; the first carries the reason and
+   the two buttons, which are the only part of a place that takes a press. */
+.canvas-slot.is-problem {
+  border-color: var(--danger);
+  border-width: calc(2px / var(--k));
+  color: var(--danger);
+  padding: calc(8px / var(--k));
+  text-align: center;
+}
+.canvas-slot-reason {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.canvas-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(6px / var(--k));
+  pointer-events: auto;
+}
+.canvas-slot-actions .ant-btn {
+  height: auto;
+  padding: 0.2em 0.7em;
+  font-size: inherit;
+  line-height: 1.4;
+}
+.canvas-gen-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.canvas-gen-form label,
+.canvas-gen-label {
+  display: block;
+  margin-bottom: 4px;
+}
+.canvas-gen-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.canvas-gen-ratio {
+  min-width: 160px;
+}
+.canvas-gen-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.canvas-gen-ref {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.canvas-gen-ref .image-frame {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+.canvas-gen-ref-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-gen-ref-x:hover {
+    background: var(--elevated);
+    color: var(--danger);
+  }
+}
+.canvas-gen-ref-x:active {
+  background: var(--soft);
+}
+.canvas-gen-ref-x:active .anticon {
+  scale: 0.9;
+}
+.canvas-gen-ref-x:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.canvas-gen-plan p {
+  margin: 0;
+}
+.canvas-gen-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (forced-colors: active) {
+  .canvas-slot {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+}
+.canvas-settings-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.canvas-settings-form label {
+  display: block;
+  margin-bottom: 4px;
+}
+@media (forced-colors: active) {
+  .doc-thumb.is-chosen {
+    outline: 2px solid Highlight;
+  }
+  .doc,
+  .doc-input {
+    border: 1px solid CanvasText;
+  }
+}
+.doc-thumb:disabled {
+  cursor: default;
+}
+
+/* ---- 片段 on a 镜头 card (0.9.2) ---- */
+.doc-thumbs[hidden] {
+  display: none;
+}
+.doc-views {
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+}
+.doc-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-view[aria-pressed="true"] {
+  border-color: var(--border);
+  background: var(--soft);
+  color: var(--text);
+  font-weight: 600;
+}
+.doc-view:focus-visible,
+.doc-clip-chip:focus-visible,
+.doc-clip-play:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-clips {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-height: 0;
+}
+.doc-clip-main {
+  position: relative;
+  box-sizing: border-box;
+  aspect-ratio: var(--ratio, 9 / 16);
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--soft);
+}
+.doc-clip-play,
+.doc-clip-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+}
+.doc-clip-play {
+  cursor: pointer;
+}
+.doc-clip-play .anticon {
+  font-size: 28px;
+  color: var(--primary);
+}
+.doc-clip-empty {
+  color: var(--muted);
+}
+.doc-clip-video,
+.doc-clip-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+}
+/* The side column is as tall as the player and never makes the row taller. */
+.doc-clip-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  contain: size;
+}
+.doc-clip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.doc-clip-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.doc-clip-chip.is-chosen {
+  border: 2px solid var(--primary);
+  background: var(--primary);
+  color: var(--background);
+  font-weight: 600;
+}
+.doc-clip-chip:disabled {
+  cursor: default;
+}
+/* 开发者模式: the buttons that open the prompt sent to the video model, and the dialog. */
+.doc-clip-dev {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.doc-dev-open {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.doc-dev-open[aria-expanded="true"] {
+  border-color: var(--primary);
+  color: var(--text);
+}
+.doc-dev-open:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.dev-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dev-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.dev-block-head h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.dev-prompt {
+  box-sizing: border-box;
+  max-height: 40vh;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--text);
+  font-family: Consolas, "Cascadia Mono", "Microsoft YaHei UI", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dev-prompt:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.dev-empty {
+  color: var(--text);
+  font-family: inherit;
+  font-style: italic;
+}
+.dev-legacy {
+  margin: 0;
+}
+.dev-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.dev-facts dt {
+  color: var(--text);
+  font-weight: 600;
+}
+.dev-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.doc-clip-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-clip-note.is-waiting {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 6px;
+}
+.doc-clip-note.is-waiting .anticon {
+  margin-top: 2px;
+}
+.doc-clip-note.is-failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.doc-clip-note .doc-reason {
+  -webkit-line-clamp: 2;
+}
+.doc-clip-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.canvas-settings-head {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .doc-clip-chip.is-chosen {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ---- 成片 card (0.9.3): settings, progress, the finished video ---- */
+.doc-field-title .doc-body {
+  box-sizing: border-box;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+.doc-input.is-single {
+  flex: 0 0 auto;
+  min-height: 30px;
+  height: 30px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.doc-film-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.doc-film-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.doc-film-row > .doc-label {
+  flex: 0 0 64px;
+  min-height: 0;
+}
+.doc-film-music,
+.doc-volume {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.doc-music-name {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 130px;
+}
+.doc-music-name span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-volume input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--primary);
+}
+.doc-volume input[type="range"]:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.doc-volume output {
+  flex: 0 0 38px;
+  text-align: right;
+}
+.doc-film-result {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: hidden;
+}
+.doc-film-making {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+}
+.doc-film-making .doc-busy {
+  flex: 1 1 auto;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.doc-progress {
+  flex: 1 1 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--border);
+}
+.doc-progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary);
+  transform-origin: 0 50%;
+  transition: transform var(--motion-layout) var(--ease-out);
+}
+.doc-film-frame {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #000;
+}
+.doc-film-play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  border: 0;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.doc-film-play .anticon {
+  color: var(--primary);
+  font-size: 34px;
+}
+.doc-film-play:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -4px;
+}
+.doc-film-video,
+.doc-film-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+  object-fit: contain;
+}
+.doc-film-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.doc-film-export {
+  margin-left: 0;
+}
+.doc-film-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 90px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-film-empty .anticon {
+  font-size: 26px;
+}
+@media (forced-colors: active) {
+  .doc-progress {
+    border: 1px solid CanvasText;
+  }
+  .doc-progress span {
+    background: Highlight;
+  }
+}
+
+/* The stepped 文字稿 card (0.9.13): the six 文字稿的步骤 in a list. Only one is
+   open; a step that is done is shut into one line with its summary and 改, and a
+   step that is not its turn yet is muted and has nothing to press. The three
+   states differ by more than colour: a check with no ring, a ring in the
+   primary colour, a dashed ring. The step the way is at is the one emphasis;
+   the open step is a tone, not a frame in the frame. */
+.doc-plan {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-plan-step {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.doc-plan-step.is-open {
+  flex: 1 1 auto;
+  background: color-mix(in srgb, var(--soft) 55%, transparent);
+}
+.doc-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 20px;
+  padding: 0 4px;
+}
+.doc-plan-no {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.doc-plan-step.is-done .doc-plan-no {
+  border-color: transparent;
+  color: var(--muted);
+}
+.doc-plan-step.is-current .doc-plan-no {
+  border-color: var(--primary);
+  border-width: 2px;
+  font-weight: 600;
+}
+.doc-plan-step.is-todo .doc-plan-no {
+  border-style: dashed;
+  color: var(--muted);
+}
+.doc-plan-name {
+  flex: none;
+}
+.doc-plan-step.is-current .doc-plan-name {
+  font-weight: 600;
+}
+.doc-plan-step.is-todo .doc-plan-name {
+  color: var(--muted);
+}
+/* 可选 is a word beside the name, not a box to press. */
+.doc-plan-opt {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.doc-plan-sum {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-plan-toggle {
+  flex: none;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+/* 改 and 展开 are always there as words; the box waits for the pointer, the
+   keyboard or an open step. */
+.doc-plan-toggle:focus-visible,
+.doc-plan-step.is-open .doc-plan-toggle {
+  border-color: var(--border);
+  color: var(--text);
+}
+@media (hover: hover) {
+  .doc-plan-step:hover > .doc-plan-head .doc-plan-toggle {
+    border-color: var(--border);
+    color: var(--text);
+  }
+}
+.doc-plan-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.doc-plan-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  padding: 0 8px 6px;
+}
+.doc-plan-body .doc-pace,
+.doc-plan-body .doc-field-text,
+.doc-plan-body .doc-field-look {
+  flex: none;
+}
+.doc-plan-body .doc-field-text {
+  flex: 1 1 auto;
+}
+.doc-plan-body .doc-field-look .doc-input {
+  min-height: 48px;
+}
+/* The words in an open step sit a little closer: the card is a fixed size. */
+.doc-plan-body .doc-note,
+.doc-plan-body .doc-term,
+.doc-plan-body .doc-next-line {
+  line-height: 1.3;
+}
+/* The slot has less room in an open step: the add button is the smaller size. */
+.doc-plan-body .doc-slot {
+  min-height: 28px;
+}
+.doc-plan-body .doc-slot-add {
+  height: 28px;
+}
+.doc-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-rhythm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-rhythm-line {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.doc-plan-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+}
+.doc-plan-act .doc-status {
+  display: flex;
+  flex: 1 1 150px;
+  flex-direction: column;
+  gap: 2px;
+}
+.doc-plan-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+/* The light line on a new word (镜头, 角色图, 候选图 ...), only in the open step. */
+.doc-term {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+/* 下一步: what the main button does and, where there is a ground for it, how long. */
+.doc-next-line {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.4;
+}
+.doc-run {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+/* The shots that failed, in the step they belong to: each takes the view to its shot. */
+.doc-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  max-height: 52px;
+  overflow-y: auto;
+}
+.doc-failed-shot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--danger);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.doc-failed-shot:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .doc-plan-step.is-current .doc-plan-no {
+    border-color: Highlight;
+  }
+  .doc-plan-step.is-done .doc-plan-no {
+    border-color: ButtonText;
+  }
+  /* The tone does not show: the open step is framed. */
+  .doc-plan-step.is-open {
+    border-color: CanvasText;
+  }
+}
+
+/* 帮我写旁白 (0.9.15): the button (or the way to add a language model) at the end of
+   the label of the text in 写旁白, and the small window it opens. */
+.doc-field-text .doc-label {
+  flex-wrap: wrap;
+}
+.doc .doc-draft-open.ant-btn {
+  flex: none;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.doc .doc-edit.ant-btn + .doc-draft-open.ant-btn,
+.doc-edit.ant-btn + .doc-draft-link {
+  margin-left: 0;
+}
+.doc-draft-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 24px;
+  margin-left: auto;
+  color: var(--text);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.doc-draft-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.draft-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 12px;
+}
+.draft-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.draft-label {
+  display: block;
+  margin-bottom: 4px;
+}
+.draft-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.draft-note {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.draft-warn {
+  color: var(--danger);
+}
+.draft-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.draft-footer.draft-waiting {
+  align-items: center;
+  justify-content: space-between;
+}
+.draft-wait {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.draft-elapsed {
+  color: var(--muted);
+}
+/* The button while the script is being split: it stays reachable (its reason is
+   read out) but does nothing. */
+.doc .doc-draft-open.ant-btn.is-busy {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+/* ---- 画风预设 (0.9.15): the button on the label line of 人物与画风 and the six styles it opens ---- */
+.doc-look-open {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  margin-left: 2px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+.doc-look-open > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-look-open .anticon {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+.doc-look-open[aria-expanded="true"] {
+  background: var(--soft);
+}
+@media (hover: hover) {
+  .doc-look-open:hover {
+    background: var(--soft);
+  }
+}
+.doc-look-open:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.doc-look-open:not([data-look-open="none"]) {
+  border-color: var(--primary);
+  font-weight: 600;
+}
+.doc-look-open:focus-visible,
+.doc-look-chip:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+/* The six styles: a small dialog beside the card, in the page (not in the
+   scaled stage), so no card scaling and no stage press reaches it. */
+.doc-look-pop {
+  position: fixed;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--elevated);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 45%, transparent);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  /* (Only a fade: its place is measured as it opens.) */
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.doc-look-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.doc-look-chip {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .doc-look-chip:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+}
+.doc-look-chip[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  font-weight: 600;
+}
+.doc-look-chip:active {
+  background: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.doc-look-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.doc-look-note.is-full {
+  color: var(--danger);
+}
+
+/* ---- the cards at rest and under the pointer (0.9.19) ----
+   A card at rest is its words and its pictures: its tools come forward when the
+   pointer is over it, when it is selected or when the keyboard is in it. Every
+   button of its own answers hover and press, by colour. (画风预设 has its own.) */
+.doc-slot-add {
+  border-color: var(--border);
+  color: var(--muted);
+}
+.canvas-card:is(:hover, .is-selected, :focus-within) .doc-slot-add {
+  border-color: var(--muted);
+  color: var(--text);
+}
+.doc-thumb.is-waiting,
+.doc-thumb.is-empty {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--soft) 55%, transparent);
+}
+/* The script card says it too, in its strip: a shot's own is words and a sign. */
+.doc-shot .doc-stale {
+  padding: 0;
+  background: transparent;
+}
+/* One ivory button per way: a shot's own waits until its card is the one in
+   hand. */
+.canvas-card:not(:hover, .is-selected, :focus-within)
+  .doc-shot
+  .doc-foot
+  .ant-btn-primary:not(:disabled) {
+  background: var(--soft);
+  color: var(--text);
+}
+.doc
+  :is(
+    .doc-view,
+    .doc-view-large,
+    .doc-slot-add,
+    .doc-slot-x,
+    .doc-plan-toggle,
+    .doc-failed-shot,
+    .doc-dev-open,
+    .doc-draft-link,
+    .doc-clip-chip,
+    .doc-clip-play,
+    .doc-film-play,
+    .doc-thumb,
+    .doc-main-link
+  ) {
+  transition-property: color, background-color, border-color, opacity;
+  transition-duration: var(--motion-instant);
+  transition-timing-function: var(--ease-out);
+}
+/* Choosing a candidate is one moving choice: the ring crosses over and the
+   others step back. */
+.doc-thumb > .canvas-image {
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+@media (hover: hover) {
+  /* 看大图 is on the picture under the pointer or with the keyboard (and in the
+     selection bar). */
+  .doc-view-large {
+    opacity: 0;
+  }
+  .doc-thumb-cell:is(:hover, :focus-within) .doc-view-large {
+    opacity: 1;
+  }
+  .doc-view-large:hover {
+    background: var(--soft);
+  }
+  .doc-view:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--soft) 65%, transparent);
+    color: var(--text);
+  }
+  .doc-view[aria-pressed="true"]:hover:not(:disabled) {
+    background: var(--soft);
+  }
+  .doc .doc-slot-add:hover:not(:disabled) {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  .doc-slot-x:hover:not(:disabled) {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+  .doc-plan-toggle:hover {
+    background: var(--soft);
+  }
+  /* The row under the pointer and the open step have given the box its border
+     already, and the ground alone hardly differs from the open step's tone. */
+  .doc .doc-plan-head .doc-plan-toggle:hover {
+    border-color: var(--muted);
+  }
+  .doc-failed-shot:hover {
+    background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  }
+  .doc-dev-open:hover {
+    border-color: var(--primary);
+    color: var(--text);
+  }
+  .doc-clip-chip:hover:not(:disabled, .is-chosen) {
+    background: var(--soft);
+  }
+  .doc-clip-play:hover {
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+  }
+  .doc-film-play:hover {
+    background: color-mix(in srgb, var(--primary) 6%, var(--soft));
+  }
+  button.doc-thumb:hover:not(:disabled, .is-chosen) {
+    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  }
+  .doc-thumbs.has-chosen button.doc-thumb:hover:not(:disabled) > .canvas-image {
+    opacity: 1;
+  }
+  .doc-main-link:hover {
+    opacity: 0.88;
+  }
+  .doc-draft-link:hover {
+    opacity: 0.8;
+  }
+}
+.doc .doc-view:active:not(:disabled),
+.doc .doc-view-large:active,
+.doc .doc-plan-toggle:active,
+.doc .doc-clip-chip:active:not(:disabled, .is-chosen) {
+  background: var(--border);
+  color: var(--text);
+}
+.doc .doc-slot-add:active:not(:disabled),
+.doc .doc-dev-open:active {
+  background: var(--soft);
+}
+.doc .doc-slot-x:active:not(:disabled) {
+  background: var(--dangerBg);
+}
+.doc .doc-slot-x:active:not(:disabled) > .anticon {
+  scale: 0.9;
+}
+.doc .doc-failed-shot:active {
+  background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+}
+.doc .doc-clip-play:active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.doc .doc-film-play:active {
+  background: color-mix(in srgb, var(--primary) 12%, var(--soft));
+}
+.doc button.doc-thumb:active:not(:disabled, .is-chosen) {
+  border-color: var(--primary);
+}
+.doc .doc-main-link:active {
+  opacity: 0.75;
+}
+.doc .doc-draft-link:active {
+  opacity: 0.65;
+}
+
+/* ---- what is new fades in, once (0.9.19) ----
+   A card or a row that came while the person was there (CanvasCardView's
+   is-new, Entering.tsx): opacity only, never the card's transform. */
+.canvas-card.is-new,
+.doc .is-entering {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+/* A step's new body waits for the rows to get out of its way. */
+.doc .doc-plan-body.is-entering {
+  animation-delay: var(--motion-instant);
+  animation-fill-mode: backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* The rows do not glide, so there is nothing to wait for. */
+  .doc .doc-plan-body.is-entering {
+    animation-delay: 0s;
+  }
+}
+
+/* 一键做成视频 (0.9.15): the line of where it is (and 停下), or where it stopped and
+   why (and 继续), under the step's own row in the open step. A problem is in the
+   danger colour with a sign, not by colour alone. */
+.doc-auto {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.doc-auto-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.doc-auto-line {
+  flex: 1 1 140px;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+/* While 一键做成视频 runs or has stopped, the card's room is for its line: the
+   notes on words that are in the open step wait (they are back when it is over). */
+.doc-plan:has(.doc-auto) [data-step-body] > :is(.doc-note, .doc-term) {
+  display: none;
+}
+/* What the main button would do waits too: the line of the run says where it is. */
+.doc-plan:has(.doc-auto) .doc-next-line {
+  display: none;
+}
+/* 继续 that waits for what is in flight: it looks it, and says so under itself. */
+.doc-auto .ant-btn.is-waiting,
+.doc-auto .ant-btn.is-waiting:hover {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.doc-foot .doc-auto-offer {
+  margin-left: 0;
+}
+.doc-auto-row .btn,
+.doc-auto-row .ant-btn,
+.doc-auto-row .doc-main-link {
+  flex: none;
+}
+.doc-auto-line.is-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--danger);
+}
+.doc-auto-line.is-problem .anticon {
+  flex: none;
+  margin-top: 2px;
+}
+.doc-auto-text {
+  display: -webkit-box;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.doc-auto-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+/* The confirmation: its steps are a numbered list in the dialog. */
+.auto-confirm p {
+  margin: 0 0 8px;
+}
+.auto-confirm-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.auto-confirm-steps li {
+  margin-bottom: 4px;
+}
+
+/* ---- Zoomed-out faces (0.9.15; canvas/overview.ts, CardOverview.tsx) ----
+   Below the zoom where a card's text could be read, a card shows a simple face in
+   the same rectangle. Its text is sized against the zoom (--k is the layer's
+   zoom), so it stays about 13 px on screen, and capped by the card's own size
+   (cqmin) so it never outgrows it. The container's units apply to its children,
+   so the size is set on the body and the overlay, not on the face itself. */
+.canvas-face {
+  --face-fs: min(calc(13px / var(--k)), 20cqmin);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  border-radius: inherit;
+  background: var(--surface);
+  color: var(--text);
+  user-select: none;
+}
+.canvas-face.is-shot:not(.has-picture) {
+  background: var(--soft);
+}
+.canvas-face-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0.8em;
+  gap: 0.4em;
+  overflow: hidden;
+  font-size: var(--face-fs);
+  line-height: 1.3;
+}
+/* The auto margins centre the lines, and give way when they do not fit. */
+.canvas-face-body > :first-child {
+  margin-top: auto;
+}
+.canvas-face-body > :last-child {
+  margin-bottom: auto;
+}
+.canvas-face-kind {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+.canvas-face-kind > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-face-main,
+.canvas-face-sub {
+  display: -webkit-box;
+  max-width: 100%;
+  min-height: 1.3em;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+}
+.canvas-face-main {
+  font-weight: 600;
+  -webkit-line-clamp: 3;
+}
+.canvas-face-sub {
+  flex: 0 1 auto;
+  color: var(--muted);
+  -webkit-line-clamp: 4;
+}
+.canvas-face-state {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  gap: 0.35em;
+  padding: 0.1em 0.6em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--text);
+  font-size: 0.95em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.canvas-face-state > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-face-state .anticon {
+  flex: none;
+}
+.canvas-face-state.is-failed {
+  background: var(--dangerBg);
+  color: var(--danger);
+}
+.canvas-face-state.is-done {
+  background: var(--successBg);
+  color: var(--success);
+}
+/* 结果未知 is not a failure: it may have been billed, so it has its own look. */
+.canvas-face-state.is-unknown,
+.canvas-face-state.is-paused,
+.canvas-face-state.is-note {
+  background: var(--warningBg);
+  color: var(--warning);
+}
+.canvas-face-state.is-pick {
+  background: var(--overlay);
+  color: var(--text);
+}
+.canvas-face-marks,
+.canvas-face-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.35em;
+  max-width: 100%;
+}
+.canvas-face-main.is-done {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  color: var(--success);
+}
+/* What stops the way of a 文字稿: shots to pick, or a model to add. */
+.canvas-face-need {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4em;
+  max-width: 100%;
+  margin: 0;
+  color: var(--warning);
+  font-weight: 600;
+}
+.canvas-face-need > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The run of 一键做成视频 on a 文字稿: its own line, and the one button a face has. */
+.canvas-face-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  max-width: 100%;
+  font-weight: 600;
+}
+.canvas-face-run-text {
+  display: -webkit-box;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.canvas-face-stop {
+  min-width: calc(24px / var(--k));
+  min-height: calc(24px / var(--k));
+  padding: 0.15em 0.8em;
+  border: 1px solid var(--danger);
+  border-radius: 0.4em;
+  background: var(--surface);
+  color: var(--danger);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.canvas-face-stop:focus-visible {
+  outline: calc(2px / var(--k)) solid var(--primary);
+  outline-offset: calc(2px / var(--k));
+}
+/* The pictures of a 镜头 to pick from, side by side, each with an equal share. */
+.canvas-face-pick {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: flex;
+}
+.canvas-face-pick-one {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+}
+.canvas-face-pick-one + .canvas-face-pick-one {
+  border-left: calc(1px / var(--k)) solid var(--surface);
+}
+/* How to get in: only on the face under the pointer or the selected one. */
+.canvas-face-hint {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.3em 0.8em;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--face-fs);
+  line-height: 1.3;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-face-hint[hidden] {
+  display: none;
+}
+.canvas-face.has-picture .canvas-face-hint {
+  background: var(--overlay);
+  color: var(--text);
+}
+.canvas-face.has-picture .canvas-image {
+  z-index: 0;
+}
+.canvas-face-over {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.35em;
+  box-sizing: border-box;
+  padding: 0.5em;
+  font-size: var(--face-fs);
+  line-height: 1.3;
+  pointer-events: none;
+}
+.canvas-face-tag {
+  max-width: 100%;
+  padding: 0.1em 0.6em;
+  overflow: hidden;
+  border-radius: 0.4em;
+  background: var(--overlay);
+  color: var(--text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A 分组 keeps its see-through body: only its title is drawn, larger. */
+.canvas-face.is-group {
+  container-type: inline-size;
+  background: transparent;
+}
+.canvas-face-title {
+  --face-fs: min(calc(13px / var(--k)), 5cqw);
+  margin: 0;
+  padding: 0.5em 0.8em;
+  overflow: hidden;
+  border-bottom: calc(1px / var(--k)) solid var(--groupBorder);
+  font-size: var(--face-fs);
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-face-title.is-untitled {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-face-state .anticon-spin,
+  .canvas-face-state .anticon-loading {
+    animation: none;
+  }
+}
+/* 看不到卡片了: centred above the toolbar, the minimap and the zoom controls,
+   which all sit in the lowest 200px of the stage. */
+.canvas-offscreen {
+  position: absolute;
+  inset: 0 0 200px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none;
+}
+.canvas-offscreen-box {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: 320px;
+  padding: 14px 20px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  color: var(--text);
+  text-align: center;
+  pointer-events: auto;
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-offscreen-box p {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.5;
+}
+/* Over the select mode's crosshair (.canvas-stage.is-select-mode … *). */
+.canvas-stage.canvas-stage .canvas-offscreen-box.canvas-offscreen-box,
+.canvas-stage.canvas-stage .canvas-offscreen-box.canvas-offscreen-box * {
+  cursor: default;
+}
+.canvas-stage.canvas-stage .canvas-offscreen-box.canvas-offscreen-box .ant-btn,
+.canvas-stage.canvas-stage
+  .canvas-offscreen-box.canvas-offscreen-box
+  .ant-btn
+  * {
+  cursor: pointer;
+}
+.canvas-offscreen-box .ant-btn {
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+}
+@media (forced-colors: active) {
+  .canvas-offscreen-box {
+    border-color: CanvasText;
+  }
+}
+/* The canvas menu (right-click, double-click, Menu key): over everything on the
+   canvas, at window coordinates (canvas/menu.ts places it). */
+.canvas-menu {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 180px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  /* Opacity only: it is placed at the pointer. It goes at once. */
+  animation: fade-in var(--motion-instant) var(--ease-out);
+}
+.canvas-menu .ant-menu {
+  padding: 4px 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.canvas-menu .ant-menu .ant-menu-item {
+  height: auto;
+  min-height: 34px;
+  margin-block: 0;
+  padding-block: 6px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.canvas-menu .ant-menu .ant-menu-item .ant-menu-title-content {
+  white-space: normal;
+}
+/* antd's red is under 4.5:1 on the dark surface: the app's own. */
+.canvas-menu .ant-menu .ant-menu-item.ant-menu-item-danger {
+  color: var(--danger);
+}
+.canvas-menu-off {
+  display: block;
+  font-size: 12px;
+}
+/* Off, but it can be reached and read: muted, not faded. */
+.canvas-menu .ant-menu .ant-menu-item.canvas-menu-is-off {
+  color: var(--muted);
+  cursor: default;
+}
+@media (forced-colors: active) {
+  .canvas-menu {
+    border-color: CanvasText;
+  }
+}
+/* Files dragged over the canvas: a frame and one line, never in the way of the
+   drop itself. */
+.canvas-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.canvas-drop-frame {
+  position: absolute;
+  /* Inside the collaboration frame (6 px in, 2 px of line), not against it. */
+  inset: 16px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 16px;
+  border: 2px dashed var(--primary);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 4%, transparent);
+}
+.canvas-drop-progress {
+  display: flex;
+  justify-content: center;
+  padding: 16px;
+}
+.canvas-drop-frame,
+.canvas-drop-progress {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-drop-frame p,
+.canvas-drop-progress p {
+  margin: 0;
+  max-width: 100%;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+}
+@media (forced-colors: active) {
+  .canvas-drop-frame {
+    border-color: CanvasText;
+  }
+}
+
+/* ---- linking by the handle (0.9.16; canvas/useCanvasConnect.tsx) ---- */
+/* Half over the middle of the card's right edge, clear of the four resize
+   corners; 28 px on screen at any zoom (connect.ts handleCramped). */
+.canvas-link-handle {
+  position: absolute;
+  z-index: 3;
+  top: calc(50% - 14px / var(--k));
+  left: calc(100% - 14px / var(--k));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px / var(--k));
+  height: calc(28px / var(--k));
+  box-sizing: border-box;
+  padding: 0;
+  border: calc(1.5px / var(--k)) solid var(--primary);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--primary);
+  cursor: crosshair;
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-link-handle svg {
+  width: calc(16px / var(--k));
+  height: calc(16px / var(--k));
+}
+/* The keyboard's card keeps its handle while it is not shown, so showing it is
+   a change of this opacity and not a mount: the same moment's wait, and gone at
+   once. */
+.canvas-card:hover > .canvas-link-handle,
+.canvas-card.is-selected > .canvas-link-handle,
+.canvas-card:focus > .canvas-link-handle,
+.canvas-card:focus-within > .canvas-link-handle {
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    opacity var(--motion-instant) var(--ease-out) var(--motion-instant),
+    background-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-card > .canvas-link-handle:hover {
+    background: var(--soft);
+  }
+}
+.canvas-card > .canvas-link-handle:active {
+  background: var(--border);
+}
+.canvas-link-handle:active > svg {
+  scale: 0.9;
+}
+/* On a text card the half inside stops where the card's padding does (12 units
+   of the card's own), so a press on a text box or its scrollbar is the box's.
+   (A face has no controls: a full round there.) */
+.canvas-card.is-doc:not(.is-face) > .canvas-link-handle {
+  --in: min(14px / var(--k), 12px * var(--s));
+  left: calc(100% - var(--in));
+  width: calc(14px / var(--k) + var(--in));
+}
+/* A card beside it is in the way: wholly inside this one. */
+.canvas-card > .canvas-link-handle.is-inside {
+  left: calc(100% - 28px / var(--k));
+}
+/* Too small a card, or no room for it: for the keyboard only. So too where
+   "inside" would lie on the controls of a text card in full. */
+.canvas-card.is-doc:not(.is-face)
+  > .canvas-link-handle.is-inside:not(:focus-visible),
+.canvas-card > .canvas-link-handle.is-off:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.canvas-stage.is-linking .canvas-card > .canvas-link-handle,
+.canvas-stage.no-linking .canvas-card > .canvas-link-handle,
+.canvas-stage.is-panning .canvas-card > .canvas-link-handle {
+  visibility: hidden;
+}
+.canvas-link-handle:focus-visible {
+  outline: calc(3px / var(--k)) solid var(--text);
+  outline-offset: calc(2px / var(--k));
+}
+.canvas-stage.is-linking,
+.canvas-stage.is-linking * {
+  cursor: crosshair;
+}
+.canvas-connect-line {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+/* The same width on screen at any zoom. */
+.canvas-connect-line line {
+  stroke: var(--primary);
+  stroke-width: calc(2.5px / var(--k));
+  stroke-linecap: round;
+}
+.canvas-connect-mark,
+.canvas-connect-tail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.canvas-connect-mark {
+  box-sizing: border-box;
+  border-radius: 8px;
+}
+.canvas-connect-mark.is-target {
+  outline: calc(2px / var(--k)) dashed var(--primary);
+  outline-offset: calc(2px / var(--k));
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.canvas-connect-mark.is-target.is-over {
+  outline-style: solid;
+  outline-width: calc(4px / var(--k));
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.canvas-connect-mark.is-off {
+  background: color-mix(in srgb, var(--background) 68%, transparent);
+}
+.canvas-connect-mark.is-off.is-over {
+  outline: calc(2px / var(--k)) solid var(--muted);
+}
+.canvas-connect-tail {
+  z-index: 5;
+}
+/* By the pointer: what letting go does, or why nothing. */
+.canvas-connect-tail span {
+  position: absolute;
+  top: calc(16px / var(--k));
+  left: calc(12px / var(--k));
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(260px / var(--k));
+  padding: calc(5px / var(--k)) calc(10px / var(--k));
+  border-radius: calc(12px / var(--k));
+  background: var(--primary);
+  color: var(--background);
+  font-size: calc(13px / var(--k));
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+.canvas-connect-tail.is-left span {
+  right: calc(12px / var(--k));
+  left: auto;
+}
+.canvas-connect-tail.is-up span {
+  top: auto;
+  bottom: calc(12px / var(--k));
+}
+.canvas-connect-tail span.is-off {
+  border: calc(1px / var(--k)) solid var(--muted);
+  background: var(--surface);
+  color: var(--text);
+}
+@media (forced-colors: active) {
+  .canvas-link-handle {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+  .canvas-connect-line line {
+    stroke: Highlight;
+  }
+  .canvas-connect-mark.is-target {
+    outline-color: Highlight;
+  }
+  .canvas-connect-tail span {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---- 出图卡片, 视频卡片, 音频卡片 (0.9.18; canvas/GenCard.tsx) ----
+   A title row like a 分组's, the result under it, edge to edge. */
+.doc.gen {
+  gap: 0;
+  padding: 0;
+}
+.gen-head {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gen-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+.gen-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gen-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.gen-status.is-failed {
+  color: var(--danger);
+}
+.gen-status.is-unknown,
+.gen-status.is-paused {
+  color: var(--warning);
+}
+.gen-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+}
+.gen-body > .canvas-image {
+  border-radius: 0;
+}
+.gen-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
+  color: var(--muted);
+  text-align: center;
+}
+.gen-empty > svg {
+  width: 44px;
+  height: 44px;
+  stroke-width: 1.25;
+  opacity: 0.6;
+}
+.gen-empty p {
+  margin: 0;
+}
+.is-audiogen .gen-empty {
+  gap: 6px;
+}
+.is-audiogen .gen-empty > svg {
+  width: 30px;
+  height: 30px;
+}
+/* Breathing only while something is really being made: on the card, in a place
+   kept for a picture drawn from words, and in a shot's waiting row. Opacity
+   alone: a colour in the keyframes would be painted on the main thread for
+   every frame of every place, while the person pans. */
+.gen-empty.is-working > svg,
+.canvas-slot:not(.is-problem) > svg,
+.doc-thumb.is-waiting > svg {
+  color: var(--muted);
+  animation: canvas-waiting 1.4s ease-in-out infinite alternate;
+}
+@keyframes canvas-waiting {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* A state that changed while the card was on screen. */
+:is(.gen-empty, .gen-problem, .gen-status).is-fresh {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.gen-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 14px;
+  text-align: center;
+}
+.gen-problem.is-over {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  border-top: 1px solid var(--border);
+  background: var(--overlay);
+  backdrop-filter: blur(6px);
+}
+.gen-reason {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.gen-charge {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.is-audiogen .gen-reason {
+  -webkit-line-clamp: 2;
+}
+.gen-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+/* The other one is being answered. */
+.gen-actions .ant-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.55;
+}
+.gen-switch {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 999px;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.gen-switch .ant-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+}
+.gen-switch .ant-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.35;
+}
+.canvas-gen-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: var(--soft);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-gen-play:hover {
+    background: color-mix(in srgb, var(--text) 6%, var(--soft));
+  }
+}
+.canvas-gen-play:active {
+  background: color-mix(in srgb, var(--text) 14%, var(--soft));
+}
+.canvas-gen-play:active .anticon {
+  scale: 0.9;
+}
+.canvas-gen-play .anticon {
+  font-size: 40px;
+}
+.canvas-gen-play:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: -5px;
+}
+.canvas-gen-video {
+  position: absolute;
+  inset: 0;
+  background: var(--background);
+}
+.canvas-gen-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.canvas-gen-audio {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 12px;
+}
+.canvas-gen-audio audio {
+  width: 100%;
+  height: 40px;
+}
+.canvas-face.is-gen .canvas-face-kind > svg {
+  flex: none;
+}
+.canvas-links line.is-input {
+  stroke: color-mix(in srgb, var(--primary) 55%, var(--background));
+  stroke-dasharray: 1 6;
+  stroke-linecap: round;
+  stroke-width: 2.5px;
+}
+.canvas-links line.canvas-link-hit.is-input {
+  stroke: transparent;
+}
+
+/* ---- the composer under the selected card (canvas/GenComposer.tsx) ----
+   In screen pixels, over the stage: readable at any zoom. */
+.canvas-composer {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--toolbarBorder);
+  border-radius: 12px;
+  background: var(--elevated);
+  box-shadow: var(--toolbarShadow);
+  color: var(--text);
+  cursor: default;
+  /* It comes in gently and leaves quicker than it came. */
+  animation: canvas-composer-in var(--motion-base) var(--ease-out);
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+@keyframes canvas-composer-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/* While the canvas moves it is out of sight, not gone: the keyboard stays. */
+.canvas-composer:is(.is-out-of-sight, .is-leaving) {
+  pointer-events: none;
+  opacity: 0;
+  transition-duration: var(--motion-instant);
+}
+/* Its card is off the window and the keyboard is elsewhere: gone for it too. */
+.canvas-composer.is-away {
+  visibility: hidden;
+}
+.canvas-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 4px 0 0;
+  list-style: none;
+}
+.canvas-ref {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 18px;
+}
+/* One that was just added: the app's mark for a new reference. (Not in forced
+   colours: a transparent outline is drawn there.) */
+@media not (forced-colors: active) {
+  .canvas-ref.is-new {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    animation: mark-new var(--motion-mark) var(--ease-out);
+  }
+}
+.canvas-ref img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.canvas-ref.is-empty {
+  border-style: dashed;
+}
+button.canvas-ref.is-add {
+  border-style: dashed;
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  button.canvas-ref.is-add:hover {
+    border-color: var(--primary);
+  }
+}
+.canvas-ref-n {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--overlay);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+/* A 24 px target; the round that is seen is smaller. */
+.canvas-ref-x {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 9px;
+  cursor: pointer;
+  transition: opacity var(--motion-instant) var(--ease-out);
+}
+/* Quiet until its chip is pointed at or has the keyboard; always there for
+   Tab, for touch and by its name. */
+@media (hover: hover) {
+  .canvas-ref:not(:hover, :focus-within) > .canvas-ref-x {
+    opacity: 0;
+  }
+}
+.canvas-ref-x > .anticon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--elevated);
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out),
+    color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-ref-x:hover > .anticon {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+.canvas-ref-x:active > .anticon {
+  background: var(--soft);
+  scale: 0.9;
+}
+.canvas-composer-addref {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .canvas-composer-addref:hover {
+    border-color: var(--primary);
+  }
+}
+:is(.canvas-composer-addref, button.canvas-ref.is-add) {
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+:is(.canvas-composer-addref, button.canvas-ref.is-add):active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+:is(.canvas-composer-addref, button.canvas-ref.is-add):active .anticon {
+  scale: 0.9;
+}
+/* Reduced motion: the press says it by colour alone. */
+@media (prefers-reduced-motion: reduce) {
+  .canvas-pick:active:not(:disabled) .canvas-pick-box,
+  .canvas-gen-ref-x:active .anticon,
+  .doc .doc-slot-x:active:not(:disabled) > .anticon,
+  .canvas-link-handle:active > svg,
+  .canvas-gen-play:active .anticon,
+  .canvas-ref-x:active > .anticon,
+  :is(.canvas-composer-addref, button.canvas-ref.is-add):active .anticon {
+    scale: none;
+  }
+}
+.canvas-ref-x:focus-visible,
+.canvas-composer-addref:focus-visible,
+button.canvas-ref.is-add:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.canvas-composer-prompt.ant-input {
+  resize: none;
+}
+.canvas-mention {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  list-style: none;
+}
+.canvas-mention li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-mention li:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+  }
+}
+.canvas-mention li[aria-selected="true"] {
+  border-color: var(--primary);
+  background: var(--soft);
+}
+.canvas-mention li:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.canvas-mention img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.canvas-composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.canvas-composer-foot .ant-select {
+  min-width: 76px;
+}
+/* The options sit in the panel, not in boxes of their own: the value and the
+   chevron say what they are, the ground comes with the pointer and the border
+   with the keyboard. */
+.canvas-composer-foot .ant-select:not(.ant-select-open) .ant-select-selector {
+  border-color: transparent;
+  background: transparent;
+}
+/* With no box, the chevron is what says the value opens: antd's faint one is
+   under 3:1 on the panel. */
+.canvas-composer .canvas-composer-foot .ant-select-arrow {
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .canvas-composer .canvas-composer-foot .ant-select:hover .ant-select-arrow {
+    color: var(--text);
+  }
+}
+/* (The extra class outweighs antd's own hover border.) */
+.canvas-composer
+  .canvas-composer-foot
+  .ant-select:not(.ant-select-open, .ant-select-focused):hover
+  .ant-select-selector {
+  border-color: transparent;
+  /* (--soft is the panel's own colour in 暗.) */
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.canvas-composer-foot
+  .ant-select-focused:not(.ant-select-open)
+  .ant-select-selector {
+  border-color: var(--primary);
+}
+.canvas-composer-go {
+  margin-left: auto;
+}
+.canvas-composer-line {
+  max-width: 150px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-composer-cost {
+  flex: 1 1 120px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: right;
+}
+/* Why nothing can be sent is a sentence: a line of its own under the row. */
+.canvas-composer-cost.is-blocked {
+  order: 1;
+  flex-basis: 100%;
+  color: var(--warning);
+  text-align: left;
+}
+.canvas-composer-price {
+  animation: fade-in var(--motion-base) var(--ease-out);
+}
+.canvas-composer-send.ant-btn[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+/* The third way in on an empty canvas. */
+.canvas-entry-make {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.canvas-entry-gen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  /* The stage's own ground: no dots behind the words. */
+  background: var(--background);
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .canvas-entry-gen:hover {
+    border-color: var(--primary);
+    background: var(--soft);
+    color: var(--text);
+  }
+}
+/* (After the hover, which it outranks only by coming later.) */
+.canvas-entry-gen:active {
+  background: color-mix(in srgb, var(--soft), var(--text) 8%);
+  color: var(--text);
+}
+.canvas-entry-gen:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+/* What the confirmation shows of what will be sent. */
+.canvas-gen-confirm p {
+  margin: 0 0 8px;
+}
+.canvas-gen-confirm ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.canvas-gen-confirm li {
+  position: relative;
+  width: 44px;
+  height: 44px;
+}
+.canvas-gen-confirm img {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.canvas-gen-confirm li span {
+  position: absolute;
+  bottom: 2px;
+  left: 2px;
+  min-width: 16px;
+  border-radius: 4px;
+  background: var(--overlay);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+/* The composer's ＋ window: texts are rows under the pictures. */
+.canvas-input-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.canvas-pick-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 32vh;
+  margin: 0;
+  padding: 3px;
+  overflow-y: auto;
+  list-style: none;
+}
+.canvas-pick-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) var(--ease-out),
+    border-color var(--motion-instant) var(--ease-out);
+}
+@media (hover: hover) {
+  .canvas-pick-text:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--primary) 65%, var(--border));
+  }
+}
+.canvas-pick-text:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+.canvas-pick-text.is-picked {
+  border-color: var(--primary);
+}
+/* What cannot be ticked, as on a picture: no box, its name and words dimmed,
+   why at full strength. */
+.canvas-pick-text:disabled {
+  cursor: default;
+}
+.canvas-pick-text:disabled > :is(strong, .canvas-pick-head) {
+  opacity: 0.55;
+}
+.canvas-pick-text:disabled > .canvas-pick-box {
+  visibility: hidden;
+}
+.canvas-pick-text small {
+  color: var(--muted);
+}
+.canvas-pick-text .canvas-pick-box {
+  position: static;
+  flex: none;
+}
+.canvas-pick-text.is-picked .canvas-pick-box {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--background);
+}
+.canvas-pick-head {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gen-empty.is-working > svg,
+  .canvas-slot:not(.is-problem) > svg,
+  .doc-thumb.is-waiting > svg {
+    animation: none;
+  }
+  .canvas-composer {
+    animation-name: fade-in;
+  }
+}
+@media (forced-colors: active) {
+  .canvas-composer,
+  .canvas-ref,
+  .canvas-entry-gen,
+  .gen-switch {
+    border: 1px solid CanvasText;
+  }
+  .canvas-composer-foot .ant-select:not(.ant-select-open) .ant-select-selector,
+  .canvas-composer-addref {
+    border-color: CanvasText;
+  }
+}
+
+/* ---- the windows over the canvas ----
+   One manner for all of them: a short fade with a slight growth out of what was
+   pressed, and quicker going. (antd's own comes from a fifth of the size.) The
+   end frames are written out: antd gives the entering window opacity 0. With
+   reduced motion antd adds none of these classes. */
+body:has(.canvas-editor) .ant-modal.ant-zoom-appear.ant-zoom-appear-active,
+body:has(.canvas-editor) .ant-modal.ant-zoom-enter.ant-zoom-enter-active {
+  animation: canvas-window-in var(--motion-base) var(--ease-out) both;
+}
+body:has(.canvas-editor) .ant-modal.ant-zoom-leave.ant-zoom-leave-active {
+  animation: canvas-window-out var(--motion-instant) var(--ease-out) both;
+}
+@keyframes canvas-window-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes canvas-window-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+/* The large viewer keeps one size from picture to picture: its buttons stay
+   under the pointer. */
+.canvas-editor .image-viewer-modal .image-viewer {
+  height: min(72vh, calc(100vh - 250px));
+}

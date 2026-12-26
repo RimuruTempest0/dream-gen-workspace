@@ -24,6 +24,10 @@ import (
 // An older program would run as the open edition and ignore the licence.
 const HostedSince = "0.7.34"
 
+// HostedVideoSince is the first mass-market version supporting video lines
+// (Format 4 customer.dat, ADR 0008).
+const HostedVideoSince = "0.9.4"
+
 // versionLess orders versions like 0.7.9 < 0.7.34.
 func versionLess(a, b string) bool {
 	x, y := strings.Split(a, "."), strings.Split(b, ".")
@@ -48,6 +52,14 @@ type HostedSource struct {
 	At      string `json:"at"` // when that version was built
 	// Blocked is why no package can be made now, or "".
 	Blocked string `json:"blocked"`
+	// VideoSince is the minimum mass-market version required for video lines.
+	VideoSince string `json:"videoSince,omitempty"`
+	// VideoBlocked is why a customer with video lines cannot be packaged now, or "".
+	VideoBlocked string `json:"videoBlocked,omitempty"`
+}
+
+func hostedVideoVersionError(builtVersion string) string {
+	return fmt.Sprintf("这位顾客配置了视频线路，需要大众版 %s 或更高版本（当前最新构建是 %s）。请先到“发布大众版”构建新版本", HostedVideoSince, builtVersion)
 }
 
 // hostedProgramLocked finds the program folder of the newest mass-market version
@@ -81,12 +93,14 @@ func (a *Admin) HostedSource() HostedSource {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.d.RepoRoot == "" {
-		return HostedSource{Blocked: "请先在“设置与签名密钥”中选择软件源码目录"}
+		return HostedSource{Blocked: "请先在“设置与签名密钥”中选择软件源码目录", VideoSince: HostedVideoSince}
 	}
 	r, _, e := a.hostedProgramLocked()
-	s := HostedSource{Version: r.Version, At: r.At}
+	s := HostedSource{Version: r.Version, At: r.At, VideoSince: HostedVideoSince}
 	if e != nil {
 		s.Blocked = e.Error()
+	} else if versionLess(r.Version, HostedVideoSince) {
+		s.VideoBlocked = hostedVideoVersionError(r.Version)
 	}
 	return s
 }
@@ -102,6 +116,7 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	}
 	repo := a.d.RepoRoot
 	softwareID, name := c.SoftwareID, c.Name
+	hasVideo := c.Slots["video-1"] != "" || c.Slots["video-2"] != ""
 	profile, revision, e := a.profileLocked(customerID)
 	secrets := a.customerSecretsLocked(c)
 	var built CreativeRelease
@@ -118,6 +133,9 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	}
 	if built.Version != version {
 		return Delivery{}, fmt.Errorf("托管版的包用最新构建的大众版 %s 组装，不是 %s", built.Version, version)
+	}
+	if hasVideo && versionLess(built.Version, HostedVideoSince) {
+		return Delivery{}, errors.New(hostedVideoVersionError(built.Version))
 	}
 	log(fmt.Sprintf("组装托管版的包：大众版 %s 的程序（构建于 %s）加这位顾客的授权文件，不重新构建。", built.Version, built.At))
 	out := filepath.Join(repo, "release", "customers", softwareID)

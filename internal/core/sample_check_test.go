@@ -1,7 +1,6 @@
 package core
 
 import (
-	"imageworkbench/internal/i18n"
 	"bytes"
 	"context"
 	"encoding/base64"
@@ -9,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"imageworkbench/internal/i18n"
 	"net/http"
 	"net/http/httptest"
 	"strings"

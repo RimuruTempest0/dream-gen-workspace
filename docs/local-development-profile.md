@@ -9,3 +9,14 @@
 - 发布 ZIP 不携带个人配置或目录指针。LLM 供应商和生图中转站的记录（名称、地址、模型）与 API Key 只保留在用户自己的测试目录（`release/ImageWorkbench-版本号` 经 `data-location.txt` 指向的数据目录）。`build.ps1` 打包后运行 `scripts/packcheck`：ZIP 只能包含程序、运行时、Agent 与说明文件；以只读方式读取本机连接，若在 ZIP 中发现任一连接地址、API Key（明文或加密文件）或连接名称，即删除 ZIP 并中止构建。检查只报告类型和文件，不输出具体值。连接名称常与普通词相同，只在本项目生成的文件中检查；运行时和 Claude Code 为原样复制并已校验签名或哈希的第三方文件，只检查地址与 Key。交付给此用户时，明确提供已关联数据的本机 EXE 路径；若只提供干净 ZIP，须覆盖原应用目录并保留数据。
 - `.local/profile-backups` 中的初始快照只包含数据库及加密凭证，用于本机连接配置应急保留，并非包含图片和 Skills 文件的完整应用备份。后续修改以实际数据目录为准。
 - 如果本地记录丢失，执行 `scripts/remember-profile.ps1 -ApplicationDirectory '已配置的程序目录'`。不要把 API Key 写进源码、项目记忆、说明、日志或公开压缩包。
+
+## 画布线的单独记录（`-ProfileName`）
+
+画布线（本地分支 `canvas`，ADR 0006）的本机构建不能接管 `main` 构建用的 `.local/profile-source.txt`。`scripts/build.ps1`、`scripts/remember-profile.ps1` 和 `scripts/local-profile.ps1` 里的函数都接受可选的 `-ProfileName`（只允许字母和数字）：
+
+- 不带该参数：行为和原来完全一样，读写 `.local/profile-source.txt`。
+- `-ProfileName canvas`：读写 `.local/profile-source-canvas.txt`，不动 `.local/profile-source.txt`。画布线的数据是 `.local/canvas-data`，本机输出目录（例如 `release\canvas-probe`）的 `data-location.txt` 指向它。
+- 首次或记录丢失时：`scripts/remember-profile.ps1 -ApplicationDirectory 'D:\image_workplace\release\canvas-probe' -ProfileName canvas`。
+- 构建：`scripts/build.ps1 -Version '0.9.0' -ProfileName canvas`。命名的记录不存在时构建报错，不会悄悄做出一个没有数据的版本；要干净包就加 `-NoLocalProfile`。
+- 构建成功后，记录跟着新的本机输出目录走，和默认记录的规则相同。
+- `scripts/test-local-profile.ps1` 覆盖了两种记录互不影响。

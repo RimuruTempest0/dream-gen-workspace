@@ -2,14 +2,19 @@ import React, { useEffect, useMemo, useRef } from "react";
 import ReactDOM from "react-dom/client";
 import { ConfigProvider, App as AntApp } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter } from "react-router-dom";
+import { createHashRouter, RouterProvider } from "react-router-dom";
 import { installTokens, useAntdTheme } from "./tokens";
 import { loadAppearance, useAppearance } from "./appearance";
 import { LanguageProvider, loadLanguage, type LanguageInfo } from "./i18n";
 import App from "./App";
-import { notImages } from "./ui";
+import { markModelListsStale, notImages } from "./ui";
 import "./styles.css";
+import { installDropGuard } from "./canvas/fileDrop";
 installTokens();
+installDropGuard(window);
+// A data router (not <HashRouter>), so a page can stop a navigation with
+// useBlocker: the canvas editor does while it has unsaved changes.
+const router = createHashRouter([{ path: "*", element: <App /> }]);
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true } },
 });
@@ -23,6 +28,7 @@ function Themed({ info }: { info: LanguageInfo }) {
       first.current = false;
       return;
     }
+    markModelListsStale(client);
     void client.invalidateQueries(notImages);
   }, [info.code]);
   const theme = useMemo(
@@ -36,11 +42,9 @@ function Themed({ info }: { info: LanguageInfo }) {
       theme={theme}
     >
       <AntApp>
-        <HashRouter>
-          {/* Not keyed on the language: a switch re-renders the page in the new
-              language and keeps what is on it (typed text, open dialogs). */}
-          <App />
-        </HashRouter>
+        {/* Not keyed on the language: a switch re-renders the page in the new
+            language and keeps what is on it (typed text, open dialogs). */}
+        <RouterProvider router={router} />
       </AntApp>
     </ConfigProvider>
   );

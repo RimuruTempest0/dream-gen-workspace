@@ -147,8 +147,8 @@ func TestRefusalIsACodeInEveryLanguage(t *testing.T) {
 	// saved with before it.
 	for _, text := range []string{
 		i18n.T(i18n.En, "generation.trialQuota", "status", 403, "raw", "x"),
-		"The image service account has run out of balance (HTTP 402). The image service refused the request; nothing was made or charged.",
-		"图片服务账户余额不足（HTTP 402），图片服务拒绝了请求，未生成也不计费。",
+		"The image model account has run out of balance (HTTP 402). The image model refused the request; nothing was made or charged.",
+		"图片模型账户余额不足（HTTP 402），图片模型拒绝了请求，未生成也不计费。",
 	} {
 		if got := refusalOf(Task{Status: "failed", Error: text}); got != "balance" {
 			t.Error("not a quota refusal:", text, got)

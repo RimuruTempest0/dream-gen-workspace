@@ -93,6 +93,10 @@ func (s *Service) recordUsageLocked(prev, next upstreamUsage) {
 func (s *Service) EstimateSuite(connectionID, model, size string, count int) (SuiteEstimate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.estimateSuiteLocked(connectionID, model, size, count)
+}
+
+func (s *Service) estimateSuiteLocked(connectionID, model, size string, count int) (SuiteEstimate, error) {
 	est := SuiteEstimate{Images: count}
 	var c Connection
 	if connectionID != "" && s.store.Get("connection", connectionID, &c) == nil && model == "" {
@@ -105,24 +109,7 @@ func (s *Service) EstimateSuite(connectionID, model, size string, count int) (Su
 	if e != nil {
 		return est, e
 	}
-	done := []Task{}
-	for _, t := range tasks {
-		if t.Status == "succeeded" && t.Model == model && taskSize(t) == size && t.Diagnostic.ElapsedMS > 0 {
-			done = append(done, t)
-		}
-	}
-	sort.Slice(done, func(i, j int) bool { return done[i].UpdatedAt > done[j].UpdatedAt })
-	if len(done) > estimateRecentTasks {
-		done = done[:estimateRecentTasks]
-	}
-	if len(done) > 0 {
-		ms := []int64{}
-		for _, t := range done {
-			ms = append(ms, t.Diagnostic.ElapsedMS)
-		}
-		sort.Slice(ms, func(i, j int) bool { return ms[i] < ms[j] })
-		est.MedianMS, est.DurationSamples = ms[len(ms)/2], len(ms)
-	}
+	est.MedianMS, est.DurationSamples = medianImageMS(tasks, model, size)
 	calls, e := List[LLMCall](s.store, "llm_call")
 	if e != nil {
 		return est, e
@@ -165,6 +152,59 @@ func (s *Service) EstimateSuite(connectionID, model, size string, count int) (Su
 		}
 	}
 	return est, nil
+}
+
+// medianImageMS is the median time of the most recent finished images of model
+// and size that measured their time, and how many images that is (0, 0 when none).
+func medianImageMS(tasks []Task, model, size string) (int64, int) {
+	done := []Task{}
+	for _, t := range tasks {
+		if t.Status == "succeeded" && t.Model == model && taskSize(t) == size && t.Diagnostic.ElapsedMS > 0 {
+			done = append(done, t)
+		}
+	}
+	sort.Slice(done, func(i, j int) bool { return done[i].UpdatedAt > done[j].UpdatedAt })
+	if len(done) > estimateRecentTasks {
+		done = done[:estimateRecentTasks]
+	}
+	if len(done) == 0 {
+		return 0, 0
+	}
+	ms := []int64{}
+	for _, t := range done {
+		ms = append(ms, t.Diagnostic.ElapsedMS)
+	}
+	sort.Slice(ms, func(i, j int) bool { return ms[i] < ms[j] })
+	return ms[len(ms)/2], len(ms)
+}
+
+// ImageTiming is how long one image of a canvas's line usually takes, from this
+// data folder's own records. Both are left empty when there is no line or no record.
+type ImageTiming struct {
+	MedianMS int64 `json:"medianMS,omitempty"`
+	Samples  int   `json:"samples,omitempty"`
+}
+
+// CanvasImageTiming answers how long one image usually takes on the canvas's
+// current image model and size (the 画面比例 of the canvas decides the size), from
+// the same records as EstimateSuite. It reads local records only: no network, no cost.
+func (s *Service) CanvasImageTiming(canvasID string) (ImageTiming, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, e := s.loadCanvas(canvasID)
+	if e != nil {
+		return ImageTiming{}, e
+	}
+	line := s.imageLineLocked(c)
+	if !line.Ready || line.Model == "" {
+		return ImageTiming{}, nil
+	}
+	tasks, e := List[Task](s.store, "task")
+	if e != nil {
+		return ImageTiming{}, e
+	}
+	ms, n := medianImageMS(tasks, line.Model, line.Size)
+	return ImageTiming{MedianMS: ms, Samples: n}, nil
 }
 
 func (s *Service) managedLineIDLocked(slot string) string {

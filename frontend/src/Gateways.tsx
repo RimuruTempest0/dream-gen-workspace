@@ -230,7 +230,7 @@ export function GatewayRow({
   );
 }
 
-export function GatewayFailover() {
+export function GatewayFailover({ embedded = false }: { embedded?: boolean }) {
   const { settings, health } = useGateways();
   const actions = useActions();
   const qc = useQueryClient();
@@ -259,8 +259,12 @@ export function GatewayFailover() {
   const configured = !!g.primaryID || g.backupIDs.length > 0;
   const save = (next: Partial<GatewaySettings>, success?: string) =>
     actions.run(() => call("SetGatewaySettings", { ...g, ...next }), success);
+  const Container = embedded ? "div" : "section";
   return (
-    <section className="panel" aria-labelledby="gateway-failover-title">
+    <Container
+      className={embedded ? "model-tab-subsection" : "panel"}
+      aria-labelledby="gateway-failover-title"
+    >
       <div className="panel-heading">
         <h2 id="gateway-failover-title">
           <SafetyCertificateOutlined aria-hidden="true" />{" "}
@@ -301,6 +305,6 @@ export function GatewayFailover() {
         </div>
       </div>
       <p className="hint">{t("gateways.failover.unknown")}</p>
-    </section>
+    </Container>
   );
 }

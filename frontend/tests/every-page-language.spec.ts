@@ -51,6 +51,7 @@ const pages = [
   { route: "/templates", name: "templates" },
   { route: "/tasks", name: "history" },
   { route: "/assets", name: "works" },
+  { route: "/canvas", name: "canvas list" },
   { route: "/settings", name: "connections" },
   { route: "/monitor/gateways", name: "service status" },
   { route: "/monitor/llm", name: "model status" },

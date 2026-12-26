@@ -37,18 +37,18 @@ func TestTenImageSetExportIncludesWholeBatch(t *testing.T) {
 	other := request(c)
 	s.Submit(other)
 	s.stepNext()
-	recent, e := s.ListRecentBatches(6)
+	recent, e := s.ListRecentSession(0, 20)
 	if e != nil {
 		t.Fatal(e)
 	}
-	var summary RecentBatch
-	for _, b := range recent {
-		if b.ID == batch {
-			summary = b
+	var mine []Task
+	for _, x := range recent.Items {
+		if x.BatchID == batch {
+			mine = append(mine, x)
 		}
 	}
-	if summary.Total != 10 || summary.Completed != 10 || summary.ImageCount != 10 || len(summary.Tasks) != 6 {
-		t.Fatalf("incorrect batch summary: %+v", summary)
+	if recent.Total != 11 || recent.Completed != 11 || recent.ImageCount != 11 || len(mine) != 10 {
+		t.Fatalf("incorrect run summary: %+v", recent)
 	}
 	encoded, _ := json.Marshal(recent)
 	if strings.Contains(string(encoded), "test-key") || strings.Contains(string(encoded), "credential") || strings.Contains(string(encoded), "b64_json") {
@@ -79,7 +79,7 @@ func TestTenImageSetExportIncludesWholeBatch(t *testing.T) {
 	}
 	z.Close()
 	var a Asset
-	s.store.Get("asset", summary.Tasks[0].AssetIDs[0], &a)
+	s.store.Get("asset", mine[0].AssetIDs[0], &a)
 	source, _ := owned(s.Root(), a.Path)
 	os.Remove(source)
 	preserved, _ := os.ReadFile(dest)

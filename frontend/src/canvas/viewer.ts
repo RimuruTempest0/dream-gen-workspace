@@ -1,0 +1,57 @@
+// Which pictures of a card can be looked at large and saved (0.9.16): an image
+// card's own picture, a shot's 候选图 or an 出图卡片's pictures. A picture still
+// being made, failed or 结果未知 is not among them, so there is nothing of it to view.
+import type { CanvasCard, CanvasImageGenCard, CanvasShotCard } from "../api";
+import { genChosen } from "./gen";
+import { needsPick } from "./nextStep";
+import { chosenOf } from "./script";
+
+/** The pictures 看大图 walks through, in the order the card shows them. */
+export function picturesOf(card: CanvasCard): string[] {
+  if (card.kind === "image") return [card.assetID];
+  if (card.kind === "shot" || card.kind === "imagegen")
+    return card.candidates ?? [];
+  return [];
+}
+
+/** The picture 看大图 opens at from the selection bar ("" when there is none). */
+export function firstViewOf(card: CanvasCard): string {
+  if (card.kind === "shot") return chosenOf(card);
+  if (card.kind === "imagegen") return genChosen(card);
+  return picturesOf(card)[0] ?? "";
+}
+
+/**
+ * The one picture 保存到电脑 on the selection bar means: none while a shot is
+ * still waiting for its pick (the viewer saves whichever is shown).
+ */
+export function savableOf(card: CanvasCard): string {
+  if (card.kind === "shot" && needsPick(card)) return "";
+  return firstViewOf(card);
+}
+
+/**
+ * The name a save from the canvas offers, without extension: a shot's own
+ * title, with the candidate's number when there are several. None for an image
+ * card, which has no title: its file keeps its name.
+ */
+export function saveNameOf(
+  card: CanvasCard,
+  assetID: string,
+  shotTitle: string,
+): string | undefined {
+  if (card.kind !== "shot") return undefined;
+  const all = picturesOf(card);
+  return all.length > 1
+    ? `${shotTitle}-${all.indexOf(assetID) + 1}`
+    : shotTitle;
+}
+
+/** Whether the card marks this picture as the chosen one. */
+export function shownChosen(
+  card: CanvasShotCard | CanvasImageGenCard,
+  assetID: string,
+) {
+  if (card.kind === "imagegen") return genChosen(card) === assetID;
+  return !needsPick(card) && chosenOf(card) === assetID;
+}

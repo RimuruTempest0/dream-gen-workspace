@@ -19,6 +19,12 @@ type App struct {
 	service    *core.Service
 	force      atomic.Bool
 	configRoot string
+	// canvas is the closing handshake with the canvas page (see canvas_close.go).
+	canvas canvasGate
+	// quitHook replaces runtime.Quit in desktop QA, which must not end the program.
+	quitHook func()
+	// mcp is the 外部工具连接 (app_mcp.go).
+	mcp *core.MCPServer
 }
 
 // msg is a backend message in the current interface language.
@@ -28,12 +34,28 @@ func (a *App) msg(key string, args ...any) string {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.service.SetAssistSink(func(d core.AssistDelta) { runtime.EventsEmit(ctx, "assist:delta", d) })
 	a.service.Start(func() { runtime.EventsEmit(ctx, "tasks:changed"); runtime.EventsEmit(ctx, "agent:changed") })
+	a.mcp.Sync()
 }
-func (a *App) shutdown(ctx context.Context) { a.service.Close() }
+func (a *App) shutdown(ctx context.Context) {
+	a.mcp.Stop()
+	a.service.Close()
+}
 func (a *App) beforeClose(ctx context.Context) bool {
 	if a.force.Load() {
 		return false
+	}
+	// Unsaved canvas changes first: ask the page to save and keep the window open
+	// for a moment. Nothing here waits (this runs on the window's own thread,
+	// which the page needs in order to answer); the answer or the timeout quits
+	// again, and that quit comes back through here for the running-tasks question
+	// below.
+	if hold, flush := a.canvas.begin(a.quit); hold {
+		if flush {
+			runtime.EventsEmit(ctx, "app:flush-canvas")
+		}
+		return true
 	}
 	s, e := a.service.Dashboard()
 	if e == nil && s.Active > 0 {
@@ -42,9 +64,40 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	}
 	return false
 }
-func (a *App) QuitNow() { runtime.Quit(a.ctx) }
+
+// quit asks the window to close again (through beforeClose).
+func (a *App) quit() {
+	if a.quitHook != nil {
+		a.quitHook()
+		return
+	}
+	runtime.Quit(a.ctx)
+}
+func (a *App) QuitNow() { a.quit() }
+
+// SetCanvasPending is the canvas page reporting whether it holds changes that
+// are not saved yet; closing the window waits for them (see canvasGate).
+//
+// seq rises with every report: bound calls run in their own goroutines and can
+// arrive reversed, and a report older than the last one taken is ignored.
+func (a *App) SetCanvasPending(pending bool, seq int64) { a.canvas.setPending(pending, seq) }
+
+// CanvasFlushed is the canvas page answering app:flush-canvas: everything is
+// saved, or the customer chose to close without saving.
+func (a *App) CanvasFlushed() {
+	// Not when the safety timer already quit by itself: a second quit would run
+	// the close check twice.
+	if a.canvas.finish() {
+		a.quit()
+	}
+}
+
+// CanvasCloseHeld is the canvas page asking for time: it is asking the customer
+// whether to close with unsaved changes, so the safety timeout must not fire.
+func (a *App) CanvasCloseHeld() { a.canvas.hold() }
 func (a *App) ForceQuit() {
 	a.force.Store(true)
+	a.mcp.Stop()
 	a.service.StopAllQueued()
 	a.service.StopForExit()
 	runtime.Quit(a.ctx)
@@ -64,6 +117,7 @@ func (a *App) SetInterfaceLanguage(code string) error {
 	}
 	return nil
 }
+
 // Appearance is the saved appearance: system, light (明) or dark (暗).
 func (a *App) Appearance() string { return a.service.Appearance() }
 
@@ -77,6 +131,31 @@ func (a *App) SetAppearance(v string) error {
 	}
 	return nil
 }
+
+// OnboardingState tells whether the 新手指引 shows now (show) and which
+// one-time tips have not appeared yet (pendingTips); mode is first, auto-off,
+// on or off (the manual off).
+func (a *App) OnboardingState() core.OnboardingState { return a.service.OnboardingState() }
+
+// RecordOnboardingStart counts one start of the guide (skipping counts too).
+func (a *App) RecordOnboardingStart() (core.OnboardingState, error) {
+	return a.service.RecordOnboardingStart()
+}
+
+// RecordOnboardingDone records one full walk to the end.
+func (a *App) RecordOnboardingDone() (core.OnboardingState, error) {
+	return a.service.RecordOnboardingDone()
+}
+
+// SetOnboardingEnabled is the 新手指引 switch in the settings.
+func (a *App) SetOnboardingEnabled(on bool) (core.OnboardingState, error) {
+	return a.service.SetOnboardingEnabled(on)
+}
+
+// MarkOnboardingTip records that a one-time tip ("first-card", "box-select") appeared.
+func (a *App) MarkOnboardingTip(id string) (core.OnboardingState, error) {
+	return a.service.MarkOnboardingTip(id)
+}
 func (a *App) OpenDataDirectory() error {
 	return a.service.LocalError(openDirectory(a.service.Root()))
 }
@@ -87,6 +166,7 @@ func (a *App) ChangeDataDirectory(path string) (core.Summary, error) {
 	if e := a.service.ChangeDataDirectory(path, func(target string) error { return saveDataPath(a.configRoot, target) }); e != nil {
 		return core.Summary{}, e
 	}
+	a.mcp.Sync()
 	return a.service.Dashboard()
 }
 func (a *App) ListConnections() ([]core.Connection, error) { return a.service.ListConnections() }
@@ -101,8 +181,8 @@ func (a *App) Submit(v core.GenerateInput) (string, error) { return a.service.Su
 func (a *App) ListTasks(status string, offset, limit int) (core.Page, error) {
 	return a.service.ListTasks(status, offset, limit)
 }
-func (a *App) ListRecentBatches(limit int) ([]core.RecentBatch, error) {
-	return a.service.ListRecentBatches(limit)
+func (a *App) ListRecentSession(offset, limit int) (core.RecentSession, error) {
+	return a.service.ListRecentSession(offset, limit)
 }
 func (a *App) GetExportAsset(id string) (core.Asset, error) { return a.service.AssetForExport(id) }
 func (a *App) CancelConnectionTest(id string)               { a.service.CancelConnectionTest(id) }
@@ -119,6 +199,9 @@ func (a *App) ListAssets(project string, offset, limit int) (core.AssetPage, err
 }
 func (a *App) ImportImage(name, data string) (core.Asset, error) {
 	return a.service.ImportImage(name, data)
+}
+func (a *App) ImportCanvasImage(canvasID, name, data string) (core.Asset, error) {
+	return a.service.ImportCanvasImage(canvasID, name, data)
 }
 func (a *App) ReadAsset(id string, thumbnail bool) (string, error) {
 	return a.service.ReadAsset(id, thumbnail)
@@ -174,7 +257,7 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 	if ext == "" {
 		ext = ".png"
 	}
-	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".zip" && ext != ".csv" {
+	if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp" && ext != ".zip" && ext != ".csv" && ext != ".mp4" && ext != ".srt" && ext != ".wav" {
 		return "", errors.New(a.msg("app.export.format"))
 	}
 	title := a.msg("app.dialog.saveImage")
@@ -187,10 +270,47 @@ func (a *App) ChooseExportPath(name string) (string, error) {
 		title = a.msg("app.dialog.saveCalls")
 		label = a.msg("app.filter.csv")
 	}
-	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: filepath.Base(name), Filters: []runtime.FileFilter{{DisplayName: label, Pattern: "*" + ext}}})
+	if ext == ".mp4" {
+		title = a.msg("app.dialog.saveFilm")
+		label = a.msg("app.filter.film")
+	}
+	if ext == ".srt" {
+		title = a.msg("app.dialog.saveSrt")
+		label = a.msg("app.filter.srt")
+	}
+	if ext == ".wav" {
+		title = a.msg("genAudio.export.title")
+		label = a.msg("genAudio.export.filter")
+	}
+	return runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: sanitizeExportFilename(name, ext), Filters: []runtime.FileFilter{{DisplayName: label, Pattern: "*" + ext}}})
+}
+
+func sanitizeExportFilename(name, ext string) string {
+	base := filepath.Base(strings.TrimSpace(name))
+	if strings.EqualFold(filepath.Ext(base), ext) {
+		base = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	var b strings.Builder
+	for _, r := range base {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	stem := strings.TrimRight(strings.TrimSpace(b.String()), ". ")
+	switch strings.ToUpper(stem) {
+	case "", ".", "..", "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		stem = "export"
+	}
+	return stem + ext
 }
 func (a *App) ExportAssetToPath(id, path string) error        { return a.service.ExportAsset(id, path) }
 func (a *App) ExportBatchToPath(id, path string) (int, error) { return a.service.ExportBatch(id, path) }
+func (a *App) ExportRecentToPath(path string) (int, error) {
+	return a.service.ExportRecentSession(path)
+}
 func (a *App) ExportAssetsToPath(ids []string, path string) (int, error) {
 	return a.service.ExportAssets(ids, path)
 }
@@ -250,9 +370,149 @@ func (a *App) Restore() (bool, error) {
 	if e != nil || path == "" {
 		return false, e
 	}
-	return true, a.service.RestoreBackup(path)
+	e = a.service.RestoreBackup(path)
+	a.mcp.Sync()
+	return true, e
 }
 
 func (a *App) ListLogs(level, source, keyword string, offset, limit int) (core.LogPage, error) {
 	return a.service.ListLogs(level, source, keyword, offset, limit)
 }
+
+// Canvases (0.9.0). SaveCanvas refuses a stale revision with an error that starts
+// with core.CanvasConflictMarker; the page then fetches the latest with GetCanvas.
+func (a *App) ListCanvases() ([]core.CanvasSummary, error) { return a.service.ListCanvases() }
+func (a *App) GetCanvas(id string) (core.Canvas, error)    { return a.service.GetCanvas(id) }
+func (a *App) CreateCanvas(name string) (core.Canvas, error) {
+	return a.service.CreateCanvas(name)
+}
+func (a *App) RenameCanvas(id, name string) (core.Canvas, error) {
+	return a.service.RenameCanvas(id, name)
+}
+func (a *App) SaveCanvas(v core.Canvas) (core.Canvas, error) { return a.service.SaveCanvas(v) }
+func (a *App) DeleteCanvas(id string) error                  { return a.service.DeleteCanvas(id) }
+
+// Script, shots and 候选图 on the canvas (0.9.1; see internal/core/canvas_script.go
+// and canvas_images.go). The result of StartSplit waits in ListSplits until the
+// page has put it on the canvas and calls DismissSplit.
+// pace is the 镜头节奏 of the script ("compact", "moderate", "relaxed" or ""); count is the
+// 镜头数 asked for (0 = not asked).
+func (a *App) StartSplit(canvasID, cardID, text, pace string, count int) (core.CanvasSplit, error) {
+	return a.service.StartSplit(canvasID, cardID, text, core.ShotPace(pace), count)
+}
+func (a *App) ListSplits(canvasID string) ([]core.CanvasSplit, error) {
+	return a.service.ListSplits(canvasID)
+}
+func (a *App) DismissSplit(id string) error { return a.service.DismissSplit(id) }
+
+// 帮我写旁白 (0.9.15; internal/core/canvas_draft.go): the 语言模型 writes a narration for
+// an idea ("short", "medium" or "long"). The text is returned (and whether it was cut to
+// fit a 文字稿) and nothing is stored;
+// requestID names the request so CancelDraftNarration can stop it.
+func (a *App) DraftNarration(canvasID, idea, length, requestID string) (core.DraftResult, error) {
+	return a.service.DraftNarration(canvasID, idea, length, requestID)
+}
+func (a *App) CancelDraftNarration(requestID string) { a.service.CancelDraftNarration(requestID) }
+
+func (a *App) CanvasModelsReady() core.CanvasModels { return a.service.CanvasModelsReady() }
+
+func (a *App) ResolveCanvasImageLine(canvasID string) (core.CanvasImageLine, error) {
+	return a.service.ResolveCanvasImageLine(canvasID)
+}
+
+// CanvasImageTiming: how long one image usually takes on the canvas's image model
+// and size, from local records only (0.9.13; internal/core/estimate.go).
+func (a *App) CanvasImageTiming(canvasID string) (core.ImageTiming, error) {
+	return a.service.CanvasImageTiming(canvasID)
+}
+func (a *App) PlanShotImages(canvasID string, cardIDs []string) (core.ShotImagePlan, error) {
+	return a.service.PlanShotImages(canvasID, cardIDs)
+}
+func (a *App) GenerateShotImages(canvasID string, reqs []core.ShotImageRequest) ([]core.ShotImageSubmitted, error) {
+	return a.service.GenerateShotImages(canvasID, reqs)
+}
+
+// 生成图片 (0.9.8; internal/core/canvas_generate.go): the plan for the small window, and the
+// request, which must be recorded on the saved canvas first.
+func (a *App) PlanCanvasImage(canvasID string, in core.CanvasImageInput) (core.CanvasImagePlan, error) {
+	return a.service.PlanCanvasImage(canvasID, in)
+}
+func (a *App) GenerateCanvasImage(canvasID, requestID string) error {
+	return a.service.GenerateCanvasImage(canvasID, requestID)
+}
+
+// CancelCanvasImage stops the unsent images of a request that is given up (ignored or asked again).
+func (a *App) CancelCanvasImage(canvasID, requestID string) error {
+	return a.service.CancelCanvasImage(canvasID, requestID)
+}
+func (a *App) CanvasImageStates(requestIDs []string) ([]core.ShotImageState, error) {
+	return a.service.CanvasImageStates(requestIDs)
+}
+
+// CanvasProgress is how far the canvas's current round of 出图, 片段 and 成片 is (the rail's ring).
+func (a *App) CanvasProgress() (core.CanvasProgress, error) { return a.service.CanvasProgress() }
+func (a *App) ScriptFingerprint(text string) string         { return core.ScriptFingerprint(text) }
+
+// 片段 on the canvas (0.9.2; see internal/core/canvas_clips.go). PlanClips gives the
+// numbers the confirmation shows and a token; GenerateClips must carry that token.
+func (a *App) ResolveCanvasVideoLine(canvasID string) (core.CanvasVideoLine, error) {
+	return a.service.ResolveCanvasVideoLine(canvasID)
+}
+func (a *App) PlanClips(canvasID string, cardIDs []string) (core.ClipPlan, error) {
+	return a.service.PlanClips(canvasID, cardIDs)
+}
+func (a *App) GenerateClips(canvasID string, reqs []core.ClipRequest, token string) ([]core.ClipSubmitted, error) {
+	return a.service.GenerateClips(canvasID, reqs, token)
+}
+func (a *App) CanvasClipStates(requestIDs []string) ([]core.ClipState, error) {
+	return a.service.CanvasClipStates(requestIDs)
+}
+func (a *App) RetryClipDownload(requestID string) error {
+	return a.service.RetryClipDownload(requestID)
+}
+func (a *App) SaveClipFrame(canvasID string, order int, data string, kind string) (core.Asset, error) {
+	return a.service.SaveClipFrame(canvasID, order, data, kind)
+}
+
+// 开发者模式 (0.9.9; see internal/core/developer_mode.go): the switch and the prompt
+// of a clip are there in every build and licence state.
+func (a *App) DeveloperMode() core.DeveloperModeState { return a.service.DeveloperMode() }
+func (a *App) SetDeveloperMode(on bool) (core.DeveloperModeState, error) {
+	return a.service.SetDeveloperMode(on)
+}
+func (a *App) ClipPromptDetail(requestID string) (core.ClipPromptDetail, error) {
+	return a.service.ClipPromptDetail(requestID)
+}
+
+// 成片 on the canvas (0.9.3; see internal/core/film.go). The page saves the canvas,
+// asks StartFilm, writes the film's id on the 成片 card and watches it with
+// CanvasFilmStates. Exporting asks for a place with ChooseExportPath first.
+func (a *App) HasFFmpeg() bool { return a.service.HasFFmpeg() }
+func (a *App) PlanFilm(canvasID, cardID string) (core.FilmPlan, error) {
+	return a.service.PlanFilm(canvasID, cardID)
+}
+func (a *App) StartFilm(canvasID, cardID string) (core.FilmState, error) {
+	return a.service.StartFilm(canvasID, cardID)
+}
+func (a *App) CanvasFilmStates(ids []string) ([]core.FilmState, error) {
+	return a.service.CanvasFilmStates(ids)
+}
+func (a *App) CancelFilm(id string) error { return a.service.CancelFilm(id) }
+func (a *App) ExportFilmToPath(id, kind, path string) error {
+	return a.service.ExportFilmToPath(id, kind, path)
+}
+
+// RevealFilm shows the film's file in Explorer.
+func (a *App) RevealFilm(id string) error {
+	path, e := a.service.FilmFilePath(id)
+	if e != nil {
+		return e
+	}
+	return a.service.LocalError(revealFile(path))
+}
+
+// ChooseMusicFile asks for a 背景音乐 file ("" when the customer cancels).
+func (a *App) ChooseMusicFile() (string, error) {
+	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{Title: a.msg("app.dialog.music"), Filters: []runtime.FileFilter{{DisplayName: a.msg("app.filter.music"), Pattern: "*.mp3;*.m4a;*.wav;*.aac;*.flac;*.ogg"}}})
+}
+func (a *App) ImportMusic(path string) (core.MusicFile, error) { return a.service.ImportMusic(path) }

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>视频生成中转站比价｜2026-12-22 更新（初版 11-23）</title>
+  <style>
+    :root{--ink:#172326;--muted:#5e7073;--line:#d9e2dc;--paper:#f6f7f2;--white:#fff;--green:#176451;--teal:#dceee7;--amber:#915e14;--sand:#fbefd7;--red:#9b3c31;--rose:#fae8e5;--blue:#28507a;--sky:#e3edf8}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+    a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:3px}a:hover{color:#0d4538}
+    .wrap{max-width:1180px;margin:auto;padding:0 26px}.top{background:#112d2a;color:#edf8f1;padding:26px 0 52px;position:relative;overflow:hidden}.top:after{content:"";position:absolute;right:-120px;top:-200px;width:560px;height:560px;border:1px solid #ffffff24;border-radius:50%;box-shadow:0 0 0 70px #ffffff08,0 0 0 145px #ffffff06;pointer-events:none}.eyebrow{letter-spacing:.14em;font-size:12px;text-transform:uppercase;color:#a8dac8;font-weight:750}.top h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.055em;line-height:1.12;max-width:860px;margin:22px 0 16px}.top p{max-width:800px;color:#d1e2d8;font-size:16px;margin:0}.meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px}.meta span{border:1px solid #ffffff35;border-radius:999px;padding:6px 12px;font-size:12px;color:#dcefe7}
+    .summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:-28px;position:relative}.stat{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 12px 30px #182f2410}.stat b{display:block;font-size:27px;line-height:1.2;letter-spacing:-.04em}.stat small{color:var(--muted);font-size:12px}.section{padding:42px 0 0}.section h2{font-size:25px;letter-spacing:-.03em;line-height:1.3;margin:0 0 10px}.lede{color:var(--muted);margin:0 0 22px;max-width:940px}.callout{padding:16px 20px;border:1px solid #acd4c6;border-left:4px solid var(--green);border-radius:10px;background:#eaf5ef;margin:24px 0}.callout.warn{border-color:#e7c9a0;border-left-color:var(--amber);background:#fdf5e6}.callout p{margin:6px 0}.legend{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 20px}.pill{font-size:11px;font-weight:750;letter-spacing:.02em;border-radius:999px;padding:4px 9px;white-space:nowrap;background:var(--teal);color:var(--green)}.pill.usd{background:var(--sky);color:var(--blue)}.pill.caution{background:var(--sand);color:var(--amber)}.pill.reject{background:var(--rose);color:var(--red)}
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:22px 0 15px}.filter{border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 13px;border-radius:9px;cursor:pointer;font:inherit;font-size:13px}.filter[aria-pressed="true"]{background:var(--green);border-color:var(--green);color:#fff}.search{margin-left:auto;min-width:220px;max-width:340px;width:100%;border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 12px;font:inherit;font-size:13px}.tablewrap{border:1px solid var(--line);border-radius:14px;background:#fff;overflow:auto;box-shadow:0 8px 25px #182f2408}table{border-collapse:collapse;width:100%;min-width:1040px}th{background:#eaf0e9;color:#425a55;text-align:left;font-size:11px;letter-spacing:.04em;padding:13px 15px;white-space:nowrap}td{padding:15px;border-top:1px solid #e8ede9;vertical-align:top}tbody tr:hover{background:#f8faf7}.name{font-weight:800;font-size:15px}.sub{color:var(--muted);font-size:12px;line-height:1.5;margin-top:3px}.price{font-weight:850;font-size:18px;white-space:nowrap;color:var(--green)}.price.usd{color:var(--blue)}.norm{font-weight:800;white-space:nowrap}.norm small{display:block;font-weight:500;color:var(--muted);font-size:11px}code{font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;background:#eef2ee;border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}.note{font-size:13px;line-height:1.55;max-width:330px}.source{font-size:12px;white-space:nowrap}.source a{font-weight:700}.source em{display:block;color:var(--muted);font-style:normal}.empty{display:none;text-align:center;padding:20px;color:var(--muted)}
+    .cards{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:19px 0}td.price{white-space:normal;min-width:96px}td.norm{min-width:84px}tbody td:first-child{min-width:170px}tr.fam td{background:#f1f5f0;font-weight:800;font-size:13px;color:#2c4741;padding:10px 15px}.pill.new{background:#e6e9fb;color:#3a4aa0}.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:18px 20px}.card h3{font-size:16px;margin:0 0 5px}.card p{color:var(--muted);font-size:13px;margin:0 0 8px}.card .price{font-size:16px}.card a{font-size:12px;font-weight:700}.method{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}.step{background:#fff;border:1px solid var(--line);border-radius:12px;padding:19px}.step strong{display:block;color:var(--green);font-size:13px;margin-bottom:7px}.step p{margin:0;color:var(--muted);font-size:13px}.footer{padding:48px 0 60px;color:var(--muted);font-size:12px}.footer p{max-width:980px}
+    @media(max-width:760px){.wrap{padding:0 16px}.top{padding-bottom:47px}.summary{grid-template-columns:repeat(2,1fr)}.section{padding-top:33px}.search{margin-left:0;max-width:none}.cards,.method{grid-template-columns:1fr}.stat{padding:15px}.stat b{font-size:23px}}
+    @media print{body{background:#fff}.top{background:#fff;color:var(--ink);padding-bottom:25px}.top p,.eyebrow{color:var(--muted)}.top:after,.toolbar{display:none}.summary{margin-top:0}.stat,.tablewrap,.card,.step{box-shadow:none}a{color:var(--ink)}table{min-width:0;font-size:11px}td,th{padding:8px}.section{break-inside:avoid}}
+  </style>
+</head>
+<body>
+  <header class="top"><div class="wrap">
+    <div class="eyebrow">VIDEO API · PRICE INTELLIGENCE</div>
+    <h1>生成一条视频最低要多少钱？</h1>
+    <p>沿用生图调研的口径：只收录站方自己公开的价格，统一折算成“每秒”和“一条 5 秒”。中转站计费方式五花八门（按秒、按条、按 token、只标“起”价），所以每一行都写清楚原始单位。美元按 ¥7 / $1 粗算，仅供比较。本页 2026-11-23 初版，<strong>2026-12-22 全面复查更新</strong>，带 <span class="pill new">12 月新</span> 的是这次新出现或变动的内容。</p>
+    <div class="meta"><span>核查日期 2026-12-22（初版 11-23）</span><span>含模型排行（AA 12/22 · Arena 12/21）</span><span>站方价格页 + 公开 /api/pricing 数据</span><span>未充值、未付费实测</span><span>人民币 / 秒、/ 条</span></div>
+  </div></header>
+
+  <main class="wrap">
+    <div class="summary" aria-label="调研概览">
+      <div class="stat"><b>$0.012/秒</b><small>新榜首 Muse Video 2 的最低价（ToAPIs，≈¥0.084）</small></div>
+      <div class="stat"><b>¥0.08/秒</b><small>现在买得到的最低 H3 价（星辰 480p · Nbility）</small></div>
+      <div class="stat"><b>12-24</b><small>TOKEN 源头预计恢复（12-19 起主站和接口都打不开）</small></div>
+      <div class="stat"><b>0</b><small>已完成的付费出片／扣费实测</small></div>
+    </div>
+
+    <section class="section" id="findings">
+      <h2>先看结论</h2>
+      <div class="callout warn"><p><strong>你选的 TOKEN 源头现在用不了：</strong>站方公告称 2026-12-19 16 时左右主站“因异常流量冲击”故障，正在迁移服务器并已报警，<strong>预计 12-24 凌晨（北京时间）恢复</strong>。今天（12-22）主站、价格页、文档页都返回 503，<code>api.ai526.com</code> 连接不上，所以本页它的价格仍是 11-23 数据。恢复后建议先小额充值，确认余额和 Key 都还在，再测试 H3。</p>
+      <p><strong>老问题仍在：</strong>Sora 2 API 已于 2026-09-24 关停，Google 的 <code>veo-3.1-*-generate-preview</code> 已于 2026-10-22 下线。至今还卖 <code>sora-2</code> 的站不要接。</p></div>
+      <div class="callout"><p><strong>这一个月最大的变化：Meta Muse Video 2（12-16 发布）冲到排行第一。</strong>Arena 文生、图生双榜第一，并且领先第二名 70 分以上；AA 文生第一、图生第三。官方价 $0.08/秒（720p，4–30 秒，带声音），ToAPIs 的 <code>muse-video-2</code> 只要 <strong>$0.012/秒</strong>（≈¥0.084，5 秒约 ¥0.42），和 H3 一个价位。星辰 API 也上了 <code>muse-video</code> ¥0.05/秒，但描述里没写是不是第 2 代。</p>
+      <p><strong>H3 仍是人民币最稳的选择：</strong>星辰 API <code>minimax-h3</code> 480p ¥0.08 / 768p ¥0.12 每秒，价格没变；Nbility <code>MiniMax-H3</code> 改成不分档 0.08/秒。ToAPIs 降价一半：<code>MiniMax-H3-Lite</code> 480P $0.0125/秒（≈¥0.09），<code>MiniMax-H3</code> 768p 从 $0.064 降到 $0.04（≈¥0.28）。</p>
+      <p><strong>其他新上架：</strong>Seedance 2.6（12 月发布，官方 720p ¥1.51/秒，Flash 版 ¥0.60/秒）已经出现在三家中转站，Flash 版最低 0.10/秒；Gemini Omni 1.2 Flash 在星辰 API 按秒卖，720p ¥0.08/秒；可灵 Kling 4.0 冲进 Arena 前五，星辰 API 720p ¥0.20/秒；HappyWan（AA 双榜前三）各站 480p 约 ¥0.13–0.28/秒。</p></div>
+      <p class="lede">“最便宜”只能在同规格之间比较。分辨率（480p / 720p / 1080p）、是否带音频、是否有参考视频输入，都会让同一模型的价格差几倍。下表“折合”一列按页面标出的最低档计算，不代表你常用的规格。</p>
+      <div class="legend"><span class="pill">人民币明码</span><span class="pill usd">美元明码</span><span class="pill caution">需核实币种或档位</span><span class="pill reject">不建议 / 不可用</span><span class="pill new">12 月新</span></div>
+    </section>
+
+    <section class="section" id="ranking">
+      <h2>视频模型排行：截至 2026-12-22</h2>
+      <p class="lede">排行榜都靠<strong>盲测投票</strong>：同一个提示词交给两个匿名模型生成，由人选出更好的一条，再换算成 Elo 分（和棋类等级分一样，分越高越强）。分差在 ±15 以内基本算打平。<strong>文生视频</strong>（T2V）只输入文字；<strong>图生视频</strong>（I2V）先给一张图当首帧，做商品图、角色图动起来时更常用。下面并排列出两个主流榜单：</p>
+      <div class="cards">
+        <div class="card"><h3>Artificial Analysis 视频榜（AA）</h3><p>评测视频带声音，并给出官方 API 价格。12/22 直接下载页面读取，文生榜 49 个模型、图生榜 50 个模型。AA 对同一模型有多个版本时（如 Muse Video 2 出现 1260 和 1249 两个分数），这里取较高的一个。</p><a href="https://artificialanalysis.ai/video/leaderboard/text-to-video" target="_blank" rel="noopener">文生视频榜 ↗</a> · <a href="https://artificialanalysis.ai/video/leaderboard/image-to-video" target="_blank" rel="noopener">图生视频榜 ↗</a></div>
+        <div class="card"><h3>Arena 视频榜（原 LMArena）</h3><p>2026-12-21 快照：文生视频约 107 万票、图生视频约 291 万票，各 52 个模型。这次页面可以直接读取，但只显示前 15 名。</p><a href="https://arena.ai/leaderboard/text-to-video" target="_blank" rel="noopener">文生视频榜 ↗</a> · <a href="https://arena.ai/leaderboard/image-to-video" target="_blank" rel="noopener">图生视频榜 ↗</a></div>
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>模型</th><th>厂商 · 发布</th><th>AA 文生</th><th>AA 图生</th><th>Arena 文生</th><th>Arena 图生</th><th>中转站最低价（本报告）</th><th>一句话</th></tr></thead>
+        <tbody>
+          <tr><td><div class="name">Muse Video 2 <span class="pill new">12 月新</span></div><div class="sub">720p · 4–30 秒 · 带声音</div></td><td>Meta · 2026-12-16</td><td class="norm">#1 · 1260</td><td class="norm">#3 · 1185</td><td class="norm">#1 · 1612</td><td class="norm">#1 · 1584</td><td class="price usd">$0.012 / 秒</td><td class="note"><strong>新榜首，又便宜。</strong>Arena 领先第二名 70 分以上。官方 $0.08/秒，参考视频输入另按秒收费。中转渠道刚上架，稳定性未知。</td></tr>
+          <tr><td><div class="name">MiniMax H3</div><div class="sub">768p；另有 Max / Lite / Highspeed</div></td><td>MiniMax（海螺）· 2026-07</td><td class="norm">#7 · 1160</td><td class="norm">#11 · 1132</td><td class="norm">#13 · 1453</td><td class="norm">#3 · 1498</td><td class="price">¥0.08 / 秒</td><td class="note"><strong>人民币性价比仍最好。</strong>名次比 11 月各降了几名，但图生视频仍在 Arena 前三。TOKEN 源头 ¥0.03 起，恢复后再看。</td></tr>
+          <tr><td><div class="name">HappyWan <span class="pill new">12 月新</span></div><div class="sub">另有 Prime 高速版</div></td><td>阿里系（中转站归入 Wan 分组）· 2026-12</td><td class="norm">#3 · 1197</td><td class="norm">#2 · 1186</td><td class="norm">—</td><td class="norm">—</td><td class="price">0.13–0.28 / 秒（480p）</td><td class="note">AA 双榜前三，Arena 还没上榜。2–45 秒，最多 50 张参考图，带参考视频时参考秒数也计费。</td></tr>
+          <tr><td><div class="name">Seedance 2.5</div><div class="sub">Dreamina / 即梦</div></td><td>字节跳动 · 2026-07</td><td class="norm">#9 · 1151</td><td class="norm">#4 · 1158</td><td class="norm">#7 · 1487</td><td class="norm">#5 · 1497</td><td class="price">0.23 / 秒（480p）</td><td class="note">四个榜都在前十，但不再领先。中转价比 11 月低了不少，最低是猛猛蹬车（币种待核）；星辰 API 480p ¥0.25/秒。</td></tr>
+          <tr><td><div class="name">Seedance 2.6 <span class="pill new">12 月新</span></div><div class="sub">另有 Flash 版</div></td><td>字节跳动 · 2026-12</td><td class="norm">未上榜</td><td class="norm">未上榜</td><td class="norm">未上榜</td><td class="norm">未上榜</td><td class="price">Flash 0.10 / 秒（720p）</td><td class="note">官方取消 480p，720p ¥1.51/秒、Flash ¥0.60/秒。中转价只有官方价的 1/6 到 1/4，渠道来源要先问清。</td></tr>
+          <tr><td><div class="name">Wan 3.0</div><div class="sub">通义万相</div></td><td>阿里巴巴 · 2026-08</td><td class="norm">#6 · 1169</td><td class="norm">#20 · 1107</td><td class="norm">#9 · 1476</td><td class="norm">#7 · 1484</td><td class="price">¥0.16 / 秒（480p）</td><td class="note">11 月 AA 文生第一，现在第六。文生强、图生弱。星辰 API 新开“Wan3 专线”，比 11 月便宜一半。</td></tr>
+          <tr><td><div class="name">Gemini Omni Flash 1.2</div><div class="sub">1.1 版同样在榜</div></td><td>Google · 2026-11</td><td class="norm">#13 · 1148</td><td class="norm">#22 · 1082</td><td class="norm">#2 · 1539</td><td class="norm">#2 · 1511</td><td class="price">¥0.08 / 秒（720p）</td><td class="note">Arena 从第一退到第二，AA 继续排中后。星辰 API 新上按秒线路，1080p ¥0.10、4K ¥0.12，是目前最便宜的 Gemini Omni。</td></tr>
+          <tr><td><div class="name">可灵 Kling 4.0 <span class="pill new">12 月新进榜</span></div><div class="sub">另有 4.5 Preview</div></td><td>快手 · 2026-11</td><td class="norm">#15 · 1142</td><td class="norm">#10 · 1136</td><td class="norm">#5 · 1507</td><td class="norm">#4 · 1498</td><td class="price">¥0.20 / 秒（720p）</td><td class="note">11 月可灵还不在任何榜的前 15，现在 Arena 双榜前五。3–30 秒，最多 10 张图、5 段视频参考。</td></tr>
+          <tr><td><div class="name">PixVerse V7 <span class="pill new">12 月新</span></div></td><td>爱诗科技 · 发布日期未核</td><td class="norm">#2 · 1209</td><td class="norm">#1 · 1187</td><td class="norm">—</td><td class="norm">—</td><td class="norm">未见中转</td><td class="note">AA 图生第一、文生第二，但本次查的中转站都还没上架。</td></tr>
+          <tr><td><div class="name">MAGI-2</div></td><td>Sand AI · 2026</td><td class="norm">#11 · 1148</td><td class="norm">#5 · 1155</td><td class="norm">—</td><td class="norm">—</td><td class="price">0.6 / 秒</td><td class="note">AA 图生第五。Nbility 0.6/秒，星辰 API 特价线路 ¥4.2/次（4–30 秒）。</td></tr>
+          <tr><td><div class="name">Seedance 2.0</div><div class="sub">另有 Fast / Mini</div></td><td>字节跳动 · 2026-03</td><td class="norm">#16 · 1135</td><td class="norm">#9 · 1139</td><td class="norm">#8 · 1479</td><td class="norm">#8 · 1483</td><td class="price">¥0.39 / 秒起</td><td class="note">上一代旗舰，仍是中转站卖得最多的。名次缓慢下滑。</td></tr>
+          <tr><td><div class="name">Grok Imagine Video 1.5</div></td><td>xAI · 2026-05</td><td class="norm">22 名外</td><td class="norm">22 名外</td><td class="norm">#6 · 1487</td><td class="norm">#13 · 1451</td><td class="price usd">$0.0102 / 秒（480p）</td><td class="note">Arena 文生第六，AA 靠后。便宜，适合草稿和批量生成。</td></tr>
+          <tr><td><div class="name">Utopai X</div></td><td>Utopai Studios · 2026-09</td><td class="norm">#5 · 1172</td><td class="norm">#7 · 1149</td><td class="norm">—</td><td class="norm">—</td><td class="norm">无 API</td><td class="note">11 月 AA 双榜第二，现在仍在前十，但还是没有 API。</td></tr>
+          <tr><td><div class="name">SkyReels V4</div></td><td>昆仑万维 Skywork · 2026-03</td><td class="norm">#18 · 1133</td><td class="norm">#15 · 1121</td><td class="norm">#11 · 1457</td><td class="norm">#9 · 1478</td><td class="norm">未见中转</td><td class="note">表现稳定，官方约 $0.35/秒。</td></tr>
+          <tr><td><div class="name">Veo 3.1 / Sora 2 Pro</div></td><td>Google / OpenAI · 2025-10</td><td class="norm">榜外</td><td class="norm">榜外</td><td class="norm">Veo 榜外；Sora #15</td><td class="norm">榜外</td><td class="price usd">Veo Lite $0.07 / 8 秒</td><td class="note">Veo 3.1 已掉出 Arena 前 15。Sora 2 API 9-24 起已无法调用。</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout"><p><strong>不熟悉视频模型的话，记住三点：</strong></p>
+      <p>1. <strong>第一梯队变成 Muse Video 2 领跑，之后是 HappyWan、PixVerse V7、H3、Seedance 2.5、Gemini Omni、可灵 4.0。</strong>两个榜偏好不同：AA 更看好 PixVerse 和 HappyWan，Arena 更看好 Gemini Omni 和可灵。只有 Muse Video 2 在两个榜都排最前。</p>
+      <p>2. <strong>默认模型建议仍用 MiniMax H3，把 Muse Video 2 列为第一个要试的新模型。</strong>H3 有人民币线路、价格稳定、名次不差；Muse Video 2 画质领先、ToAPIs 价格和 H3 相当，但刚发布 6 天，中转渠道能撑多久还不知道。</p>
+      <p>3. <strong>一个月就能换榜首。</strong>11 月第一的 Wan 3.0 和 Gemini Omni 都退了几名，可灵从榜外进了前五。软件里模型列表最好能从中转站读取，不要写死。</p></div>
+      <p class="lede">名次只代表“普通人盲选更喜欢哪条”，不代表你的具体用途（商品展示、人像口播、动漫风格）谁更好。“—”表示该模型不在 Arena 显示的前 15 名里，或资料未覆盖；“22 名外”表示不在 AA 前 22 名。</p>
+    </section>
+
+    <section class="section" id="verified">
+      <h2>价格明确的平台：5 家（TOKEN 源头维护中）</h2>
+      <p class="lede">价格来自站方价格页，或站方公开的 <code>/api/pricing</code> 接口（New API 系中转站通用，网页模型广场就从这里取数）。12-22 重新下载了星辰 API、Nbility、ToAPIs、猛猛蹬车、API易的接口数据；TOKEN 源头因站点维护无法复查。</p>
+      <div class="toolbar" aria-label="筛选平台">
+        <button class="filter" data-filter="all" aria-pressed="true">全部</button>
+        <button class="filter" data-filter="cny" aria-pressed="false">人民币标价</button>
+        <button class="filter" data-filter="usd" aria-pressed="false">美元标价</button>
+        <button class="filter" data-filter="check" aria-pressed="false">需核实 / 不可用</button>
+        <input class="search" id="search" type="search" placeholder="搜索平台、模型…" aria-label="搜索表格">
+      </div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>平台</th><th>模型与规格</th><th>公开价格</th><th>折合 5 秒</th><th>标签</th><th>关键限制 / 核验点</th><th>原始价格页</th></tr></thead>
+        <tbody id="rows">
+          <tr data-group="check"><td><div class="name">TOKEN 源头</div><div class="sub">ai526.com</div></td><td><code>h3-turbo</code> 480P / 608P；<code>h3-*-fast</code>；<code>doubao-seedance-2-0-mini</code></td><td class="price">¥0.03 / 秒起（11-23）</td><td class="norm">≈ ¥0.15<small>最低档</small></td><td><span class="pill reject">维护中</span></td><td class="note"><strong>12-19 起无法访问，公告预计 12-24 凌晨恢复。</strong>以下为 11-23 价格：<code>h3-turbo</code> ¥0.03/秒起，<code>h3-*-fast</code> ¥0.05/秒起，<code>h3-audio</code> 等 ¥0.07/秒起，Seedance 2.0 Mini ¥0.081/秒起。恢复后价格可能调整。</td><td class="source"><a href="https://ai526.com/pricing" target="_blank" rel="noopener">恢复公告 ↗</a><em>12/22 返回 503</em></td></tr>
+          <tr data-group="usd"><td><div class="name">ToAPIs <span class="pill new">12 月新</span></div><div class="sub">toapis.com</div></td><td><code>muse-video-2</code>（Meta Muse Video 2）；<code>MiniMax-H3-Lite</code> 480P</td><td class="price usd">$0.012 / 秒；$0.0125 / 秒</td><td class="norm">≈ ¥0.42 / ¥0.44</td><td><span class="pill usd">美元</span></td><td class="note">Muse Video 2 官方 $0.08/秒，这里约 15%，4–30 秒。H3-Lite 比 11 月（$0.025）降了一半；<code>H3-Highspeed</code> 480P $0.02，<code>MiniMax-H3</code> 768p $0.04（原 $0.064）。</td><td class="source"><a href="https://toapis.com/pricing" target="_blank" rel="noopener">Pricing · Video ↗</a><em>12/22 接口数据</em></td></tr>
+          <tr data-group="cny"><td><div class="name">星辰 API</div><div class="sub">xxcapi.com</div></td><td><code>minimax-h3</code> 480p；<code>gemini-omni-1.2-flash-v</code> 720p；<code>muse-video</code></td><td class="price">¥0.08 / ¥0.08 / ¥0.05 每秒</td><td class="norm">≈ ¥0.40 / ¥0.40 / ¥0.25</td><td><span class="pill">人民币</span></td><td class="note">H3 分档未变：480p ¥0.08，768p ¥0.12，1080p ¥0.18，2K ¥0.25，4K ¥0.30。新增 Gemini Omni 1.2、可灵 V4（720p ¥0.20）、Wan3 专线（480p ¥0.16）、Seedance 2.6（Flash 720p ¥0.20）。<code>muse-video</code> 没写明代数。</td><td class="source"><a href="https://xxcapi.com/pricing?category=video" target="_blank" rel="noopener">模型广场 · 视频 ↗</a><em>12/22 接口数据</em></td></tr>
+          <tr data-group="check"><td><div class="name">Nbility AI</div><div class="sub">nbility.ai</div></td><td><code>MiniMax-H3</code>；<code>happywan</code> 480P；<code>doubao-seedance-2-6-flash</code> 720p</td><td class="price">0.08 / 秒；0.285 / 秒；≈0.51 / 秒</td><td class="norm">≈ ¥0.40<small>按 ¥1＝1 额度</small></td><td><span class="pill caution">站内额度</span></td><td class="note">H3 从“768P / 2K 分档”改为不分档 0.08/秒，公式里没有分辨率参数。页面称“$ 是额度符号而非美元”。同站 <code>wan3.0-video</code> 0.18/秒、<code>magi-2</code> 0.6/秒。</td><td class="source"><a href="https://nbility.ai/pricing" target="_blank" rel="noopener">价格表 ↗</a><em>12/22 接口数据</em></td></tr>
+          <tr data-group="usd"><td><div class="name">ToAPIs</div><div class="sub">toapis.com</div></td><td><code>grok-video-1.5</code> 480p；<code>wan3.0-video</code> 480p；<code>happywan</code> 480p；<code>kling-4.5-preview</code> 480p</td><td class="price usd">$0.0102 / $0.0329 / $0.04 / $0.049 每秒</td><td class="norm">≈ ¥0.36 / ¥1.15 / ¥1.40 / ¥1.72</td><td><span class="pill usd">美元</span></td><td class="note">Grok 价格未变。可灵 4.0 720p $0.157/秒、4.0 Flash $0.094/秒；Gemini Omni 1.2 Flash preview $0.20/条（720p）。</td><td class="source"><a href="https://toapis.com/pricing" target="_blank" rel="noopener">Pricing · Video ↗</a><em>12/22 接口数据</em></td></tr>
+          <tr data-group="usd"><td><div class="name">ToAPIs</div><div class="sub">toapis.com</div></td><td><code>veo3.1-lite</code> 720p·8 秒；<code>Veo3.1-lite-official</code> 720p 无声</td><td class="price usd">$0.07 / 条；$0.03 / 秒</td><td class="norm">≈ ¥0.49 / 条<small>官方通道 5 秒 ≈¥1.05</small></td><td><span class="pill usd">美元</span></td><td class="note">最便宜的 Veo 3.1，只有固定 8 秒一档。official 通道比 11 月略涨（Lite $0.024→0.03，Fast 720p $0.064→0.08）。</td><td class="source"><a href="https://toapis.com/pricing" target="_blank" rel="noopener">Pricing · Video ↗</a><em>12/22 接口数据</em></td></tr>
+          <tr data-group="check"><td><div class="name">猛猛蹬车</div><div class="sub">dengcheapi.com</div></td><td><code>H3-720P</code> 3–15 秒按条；<code>J-2.6F-720P</code>；<code>HappyWan-Prime</code>；<code>keling720p</code></td><td class="price">0.8 / 条；0.10 / 秒；0.132–0.46 / 秒；0.35 / 秒</td><td class="norm">0.8 / 条<small>15 秒合 0.053/秒</small></td><td><span class="pill caution">币种待核</span></td><td class="note">新增 Seedance 2.6（Flash 720p 0.10、标准 720p 0.40、4K 1.26）和 HappyWan。网页标 “$”、后台汇率 7.3，<strong>充值比例必须先问清</strong>。部分分组写“不卡脸 / 可过真人”，属于绕过上游审核的渠道。</td><td class="source"><a href="https://www.dengcheapi.com/pricing" target="_blank" rel="noopener">模型广场 ↗</a><em>12/22 接口数据</em></td></tr>
+        </tbody>
+      </table><div class="empty" id="empty">没有匹配的平台。</div></div>
+      <p class="lede" style="margin-top:13px">美元折人民币一律按 ¥7 / $1（ToAPIs 后台配置的汇率），实际以充值页为准。ToAPIs 的价格取自其接口里每个模型的默认报价，所以多数只有最低档；其余档位见下方明细，未复查的格子标了 11-23。</p>
+    </section>
+
+    <section class="section" id="resolution">
+      <h2>分辨率价格明细：同一模型在各中转站的价格</h2>
+      <p class="lede">全部折成<strong>人民币每秒</strong>（按条计费的写每条）。按秒计费：5 秒视频 = 单价 × 5。美元按 ¥7 折算，原价写在 ≈ 前面。Seedance 按 token 计费，按 24 帧估算：每秒约 480p 9,600、720p 21,600、1080p 48,600 token（无参考视频）。“720p”一列也收录 768p、608p 这类相近档位，格内会写明。“—”表示该站没有这一档或未公布。</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>平台 · 型号</th><th>计费</th><th>480p 档</th><th>720p 档</th><th>1080p 档</th><th>2K / 4K</th><th>备注</th></tr></thead>
+        <tbody>
+          <tr class="fam"><td colspan="7">Muse Video 2（Meta）· 两榜综合第一 · 12 月新</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>muse-video-2</code></td><td>按秒</td><td class="norm">—</td><td class="price usd">$0.012 ≈¥0.084</td><td class="norm">—</td><td class="norm">—</td><td class="note">只按时长计价，4–30 秒。官方 $0.08/秒（720p），参考视频输入另收 $0.08/秒。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>muse-video</code></td><td>按秒</td><td colspan="3" class="price" style="text-align:center">¥0.05（未分档）</td><td class="norm">—</td><td class="note">支持文生视频，最多 10 张图、5 段视频、5 段音频参考，可开关声音。描述没写是第几代，接入前要确认。</td></tr>
+
+          <tr class="fam"><td colspan="7">MiniMax H3（海螺）· 人民币性价比第一</td></tr>
+          <tr><td><div class="name">TOKEN 源头</div><code>h3-turbo</code> / <code>h3-enhanced-fast</code></td><td>按秒</td><td class="price">¥0.03 / ¥0.05 起</td><td class="norm">608P / 768P 有</td><td class="norm">1088P 有</td><td class="norm">1440P 有</td><td class="note"><span class="pill reject">维护中</span> 11-23 数据。<code>h3-turbo</code> 只有 480P / 608P；标准版 <code>h3-enhanced</code> / <code>h3-audio</code> ¥0.07 起。各档具体价格未公开。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>minimax-h3</code></td><td>按秒</td><td class="price">¥0.08</td><td class="price">768p ¥0.12</td><td class="price">¥0.18</td><td class="price">¥0.25 / ¥0.30</td><td class="note">与 11 月相同，分档最全，一直到 4K。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>MiniMax-H3</code></td><td>按秒</td><td colspan="4" class="price" style="text-align:center">0.08（不分档）</td><td class="note">11 月是 768P / 2K 两档同价，现在计费公式里不再区分分辨率。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>MiniMax-H3-Lite</code> / <code>-Highspeed</code></td><td>按秒</td><td class="price usd">$0.0125 / $0.02 ≈¥0.09 / ¥0.14</td><td class="norm">768P 有<small>11-23：$0.04 / $0.06</small></td><td class="norm">—</td><td class="norm">—</td><td class="note">480P 都比 11 月降了一半。<code>H3-Max</code> 480P $0.04（未变），另有 768P、1080P。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>MiniMax-H3</code></td><td>按秒</td><td class="norm">—</td><td class="price usd">768p $0.04 ≈¥0.28</td><td class="norm">—</td><td class="norm">2K 有<small>11-23：$0.104</small></td><td class="note">768p 由 $0.064 降到 $0.04。参考图另收 $0.02/张。</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>H3-720P</code></td><td>按条</td><td class="norm">—</td><td class="price">0.8 / 条</td><td class="norm">—</td><td class="norm">—</td><td class="note">3–15 秒同价，用满 15 秒约合 0.053/秒。页面标“$”，币种待核实。</td></tr>
+
+          <tr class="fam"><td colspan="7">HappyWan · AA 双榜前三 · 12 月新</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>HappyWan-Prime</code> / <code>HappyWan</code></td><td>按秒</td><td class="price">0.132 / 0.18</td><td class="price">0.25 / 0.31</td><td class="price">0.46 / 0.55</td><td class="norm">—</td><td class="note">带参考视频另按参考秒数加收。币种待核实。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>lj-happywan-deal</code> / <code>H-happywan</code></td><td>按秒</td><td class="price">¥0.23</td><td class="price">¥0.31 / ¥0.35</td><td class="price">¥0.43 / ¥0.53</td><td class="norm">—</td><td class="note"><code>H-happywan</code> 参考视频不收费；特惠版参考视频与成片同价分别计费。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>happywan</code> / <code>happywan-prime</code></td><td>按秒</td><td class="price usd">$0.04 / $0.061 ≈¥0.28 / ¥0.43</td><td class="norm">有</td><td class="norm">有</td><td class="norm">Prime 有 4K</td><td class="note">2–45 秒，默认带声音。Prime 另有 HDR 档。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>happywan</code> / <code>happywan-prime</code></td><td>按秒</td><td class="norm">0.285 / 0.43</td><td class="norm">0.57 / 0.86</td><td class="norm">1.14 / 1.71</td><td class="norm">—</td><td class="note">参考视频秒数也计费（Prime 参考视频单价较低）。</td></tr>
+
+          <tr class="fam"><td colspan="7">Seedance 2.6（字节跳动）· 12 月新 · 官方 720p ¥1.51/秒</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>J-2.6F-*</code> / <code>J-2.6-*</code></td><td>按秒</td><td class="norm">—</td><td class="price">Flash 0.10；标准 0.40</td><td class="price">Flash 0.30；标准 0.85</td><td class="price">4K 1.26</td><td class="note">4–30 秒。参考视频另按秒加收（720p 标准版 +0.236）。远低于官方价，币种和渠道都要核实。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>gxqn-seedance-2.6-flash</code> / <code>gxqn-seedance-2.6</code></td><td>按秒</td><td class="norm">—</td><td class="price">Flash ¥0.20；标准 ¥0.66</td><td class="price">Flash ¥0.68；标准 ¥1.70</td><td class="price">4K ¥3.30</td><td class="note">5–30 秒，参考视频按秒收费。另有按次线路 <code>fd-sd2.6</code> 720P ¥6.5/次。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>doubao-seedance-2-6-flash</code> / <code>-2-6</code></td><td>token</td><td class="norm">—</td><td class="norm">≈0.51 / ≈1.29</td><td class="norm">有</td><td class="norm">—</td><td class="note">原价 23.8 / 59.5，单位每 1M token（无参考视频）。接近官方价。</td></tr>
+
+          <tr class="fam"><td colspan="7">Seedance 2.0（含 Mini / Fast）· 中转站卖得最多</td></tr>
+          <tr><td><div class="name">TOKEN 源头</div><code>doubao-seedance-2-0-mini</code> / <code>-fast</code> / <code>2-0</code></td><td>token</td><td class="price">≈¥0.040 / 0.086 / 0.22</td><td class="price">≈¥0.091 / 0.19 / 0.50</td><td class="price">2.0：≈¥1.12</td><td class="norm">—</td><td class="note"><span class="pill reject">维护中</span> 11-23 数据，原价 ¥4.2 / 9.0 / 23 每 1M token。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>seedance-2-mini</code> / <code>-fast</code> / <code>seedance-2</code></td><td>token</td><td class="price usd">≈¥0.13 / ¥0.28 / ¥0.44</td><td class="price usd">≈¥0.29 / ¥0.63 / ¥0.99</td><td class="price usd">2.0：≈¥2.48</td><td class="norm">—</td><td class="note">11-23 数据，12-22 未逐档复查。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>doubao-seedance-2-0-mini</code> / <code>-fast</code> / <code>2-0</code></td><td>token</td><td class="norm">≈0.19 / 0.30 / 0.38</td><td class="norm">≈0.42 / 0.68 / 0.84</td><td class="norm">2.0：≈2.11</td><td class="norm">—</td><td class="note">原价 19.55 / 31.45 / 39.10 每 1M token，与 11 月相同。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>xc04-sd2.0-mini</code> 等</td><td>按次</td><td class="norm">—</td><td class="price">¥1.5–4.6 / 次</td><td class="norm">—</td><td class="norm">—</td><td class="note">只有 720P（官转 Mini 线路 480P ¥1.5/次）。有的线路限 9:16 竖屏。</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>z-2.0-720p</code> / <code>D-2.0-720p</code> / <code>N-2.0-720P</code></td><td>按秒 / 按条</td><td class="norm">—</td><td class="price">0.2/秒；1/条；1.8/条</td><td class="norm">—</td><td class="norm">—</td><td class="note">按条线路分别限 ≤10 秒和 ≤15 秒。币种待核实。</td></tr>
+
+          <tr class="fam"><td colspan="7">Seedance 2.5</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>J-2.5-480P</code> / <code>J-2.5-720P</code></td><td>按秒</td><td class="price">0.23</td><td class="price">0.33</td><td class="norm">—</td><td class="norm">—</td><td class="note">支持 10 段参考视频（另按秒加收）。<code>E-2.5-480</code> 0.25、<code>E-2.5-720</code> 0.40。币种待核实。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>B-SD2.5满血</code></td><td>按秒</td><td class="price">¥0.25</td><td class="price">¥0.35</td><td class="price">¥0.60</td><td class="norm">—</td><td class="note">12 月新线路，5–30 秒。按次线路 <code>全分辨率-满血2.5</code> 720P ¥5.2 / 1080P ¥6.8 每次。</td></tr>
+          <tr><td><div class="name">TOKEN 源头</div><code>doubao-seedance-2-5</code></td><td>token ¥34/1M</td><td class="price">≈¥0.33</td><td class="price">≈¥0.73</td><td class="price">≈¥1.65</td><td class="norm">—</td><td class="note"><span class="pill reject">维护中</span> 11-23 数据。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>doubao-seedance-2-5</code></td><td>token</td><td class="norm">≈0.57</td><td class="norm">≈1.29</td><td class="norm">≈3.18</td><td class="norm">—</td><td class="note">原价 59.50 每 1M token，与 11 月相同。</td></tr>
+
+          <tr class="fam"><td colspan="7">Wan 3.0（通义万相）</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>Wan3-专线（3-15秒）</code> / <code>wan-3.0-k</code></td><td>按秒</td><td class="price">¥0.16 / ¥0.18</td><td class="price">¥0.23 / ¥0.27</td><td class="price">¥0.28 / ¥0.32</td><td class="norm">—</td><td class="note">12 月新线路，比 11 月的 <code>xc03-wan3.0</code>（¥0.32 / 0.40 / 0.71）便宜一半。<code>wan-3.0-k</code> 参考视频另收 ¥0.065/秒。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>wan3.0-video</code></td><td>按秒</td><td class="price">0.18</td><td class="price">0.36</td><td class="price">0.72</td><td class="norm">—</td><td class="note">高速版 <code>-prime</code>：0.315 / 0.63 / 1.26。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>wan3.0-video</code></td><td>按秒</td><td class="price usd">$0.0329 ≈¥0.23</td><td class="price usd">$0.0658 ≈¥0.46</td><td class="price usd">$0.1315 ≈¥0.92</td><td class="norm">—</td><td class="note">480p 12-22 复查未变，其余为 11-23 数据。</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>wan3.0-720P</code></td><td>按秒</td><td class="norm">—</td><td class="price">0.25</td><td class="norm">—</td><td class="norm">—</td><td class="note">2–30 秒，约 5 分钟出片。币种待核实。</td></tr>
+
+          <tr class="fam"><td colspan="7">Gemini Omni Flash（Google）· Arena 双榜第二</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>gemini-omni-1.2-flash-a</code> / <code>-v</code></td><td>按秒</td><td class="norm">—</td><td class="price">¥0.08</td><td class="price">¥0.10</td><td class="price">4K ¥0.12</td><td class="note">12 月新上。<code>-a</code> 支持首尾帧、编辑、续写和 14 张参考图，有 360p / 4K；<code>-v</code> 只有 720p / 1080p，最多 7 张参考图，3–15 秒。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>gemini-omni-1.2-flash-preview</code></td><td>按条</td><td class="norm">—</td><td class="price usd">$0.20 ≈¥1.40</td><td class="norm">—</td><td class="norm">—</td><td class="note">只有 720p。1.1 official 版按秒：720p $0.081、1080p $0.122（11-23 数据）。</td></tr>
+
+          <tr class="fam"><td colspan="7">Grok Imagine Video（xAI）</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>grok-video-1.5</code></td><td>按秒</td><td class="price usd">$0.0102 ≈¥0.071</td><td class="price usd">$0.0191 ≈¥0.13</td><td class="price usd">$0.024 ≈¥0.17</td><td class="norm">—</td><td class="note">480p 复查未变。official 直连版 480p $0.064，贵 6 倍。</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>grok-imagine-video-1.5</code></td><td>按次</td><td colspan="3" class="price" style="text-align:center">¥1.2 / 次（未分档）</td><td class="norm">—</td><td class="note">只支持首帧图生视频，5–15 秒。</td></tr>
+
+          <tr class="fam"><td colspan="7">可灵 Kling 4.x · Arena 前五</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>kling-video-v4</code> / <code>kling-video-v4.5-preview</code></td><td>按秒</td><td class="price">4.5：¥0.15</td><td class="price">4.0：¥0.20</td><td class="price">4.0：¥0.28；4.5：¥0.42</td><td class="norm">—</td><td class="note">12 月新上。4.0 支持 10 张图、5 段视频参考，3–30 秒；4.5 Preview 只有首尾帧，3–45 秒。</td></tr>
+          <tr><td><div class="name">猛猛蹬车</div><code>keling720p</code> / <code>keling1080p</code></td><td>按秒</td><td class="norm">—</td><td class="price">0.35</td><td class="price">0.42</td><td class="norm">—</td><td class="note">没写明可灵版本，3–30 秒。币种待核实。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>kling-4.0</code> / <code>-flash</code> / <code>kling-4.5-preview</code></td><td>按秒</td><td class="price usd">4.5：$0.049 ≈¥0.34</td><td class="price usd">4.0 $0.157；Flash $0.094</td><td class="norm">有</td><td class="norm">4.0 有 4K</td><td class="note">4.0 720p ≈¥1.10，比星辰 API 贵 5 倍。</td></tr>
+
+          <tr class="fam"><td colspan="7">Veo 3.1（Google）</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>veo3.1-lite</code></td><td>按条 · 8 秒</td><td class="norm">—</td><td class="price usd">$0.07 ≈¥0.49</td><td class="price usd">$0.07 ≈¥0.49</td><td class="norm">—</td><td class="note">720p 和 1080p 同价（1080p 为 11-23 数据）。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>Veo3.1-*-official</code></td><td>按秒 · 无声</td><td class="norm">—</td><td class="price usd">Lite $0.03；Fast $0.08；Quality $0.20</td><td class="norm">有</td><td class="norm">Fast / Quality 有 4K</td><td class="note">比 11 月略涨。开声音另价。</td></tr>
+
+          <tr class="fam"><td colspan="7">其他：Vidu · MAGI-2 · 海螺 Hailuo 2.x</td></tr>
+          <tr><td><div class="name">星辰 API</div><code>vidu-q4-nopeak</code></td><td>按秒</td><td class="price">¥0.75</td><td class="price">¥0.85</td><td class="price">¥0.95</td><td class="norm">—</td><td class="note">2–16 秒，最多 10 张图、3 段音频参考。ToAPIs <code>viduq4-preview</code> 540p $0.036。</td></tr>
+          <tr><td><div class="name">Nbility</div><code>magi-2</code></td><td>按秒</td><td colspan="3" class="norm" style="text-align:center">0.6（不分档）</td><td class="norm">—</td><td class="note">AA 图生第五。星辰 API 特价线路 ¥4.2/次。</td></tr>
+          <tr><td><div class="name">ToAPIs</div><code>MiniMax-Hailuo-2.3</code> / <code>-Fast</code></td><td>按条 · 6 秒</td><td class="norm">—</td><td class="price usd">$0.194 / $0.136</td><td class="norm">有</td><td class="norm">—</td><td class="note">上一代海螺，已被 H3 取代。</td></tr>
+        </tbody>
+      </table></div>
+      <p class="lede" style="margin-top:13px">数据来源：星辰 API、Nbility、猛猛蹬车读的是站方公开 <code>/api/pricing</code> 里的分辨率价格表、计费公式和型号说明（12-22）；ToAPIs 读的是同一接口里每个模型的默认报价（12-22，多数只有最低档），其余档位沿用 11-23 在价格页逐行展开的结果；TOKEN 源头站点维护中，沿用 11-23 数据。</p>
+    </section>
+
+    <section class="section" id="leads">
+      <h2>额外线索：出现过价格，但没达到同等核验标准</h2>
+      <p class="lede">这些不计入上表：已经下线、只能联系客服开通、页面打不开，或者无法换算。</p>
+      <div class="cards">
+        <div class="card"><h3>API易 <span class="pill new">12 月新</span> <span class="pill caution">倍率计费</span></h3><p>重新上架了 <code>MiniMax-H3</code>（含 768P / 1080P / 2K 型号）、Seedance 2.0 到 2.6、HappyWan、HappyHorse 1.1、Wan 3.0 和 <code>muse-video-2.0</code>（按次 0.3）。除 Muse 外都是按倍率计费，公开数据无法可靠折成人民币，需要登录看控制台。</p><a href="https://api.apiyi.com/" target="_blank" rel="noopener">API易 ↗</a></div>
+        <div class="card"><h3>小镜 AI <span class="pill reject">Sora 已停</span></h3><p><span class="price">¥0.09 / 次</span> · 3 月 V2EX 推广帖：Sora 2 ¥0.09/次，Veo 3.1 低至 ¥0.28/次。Sora API 已于 9-24 关停，帖内价格已失效。</p><a href="https://www.v2ex.com/t/1200513" target="_blank" rel="noopener">推广帖 ↗</a></div>
+        <div class="card"><h3>V2EX 新中转（MAGI-2） <span class="pill caution">商家自述</span></h3><p><span class="price usd">$0.073 / 秒</span> · 11 月底的推广帖称 MAGI-2 视频 API “全网最低”，低价需要大额充值。没有公开价格接口，未核实。</p><a href="https://www.v2ex.com/t/1260392" target="_blank" rel="noopener">推广帖 ↗</a></div>
+        <div class="card"><h3>island AI Coding / 词元 AI <span class="pill caution">需客服开通</span></h3><p>视频模型在分销站提供，价格以客服开通时说明为准，页面不公开价格。</p><a href="https://www.codex789.com/blog/ai-video-api-relay-comparison/" target="_blank" rel="noopener">站方比较页 ↗</a></div>
+        <div class="card"><h3>兔子 API / KKSJ <span class="pill reject">仍卖 Sora</span></h3><p>公开价格数据里仍列 <code>sora-2</code> 等型号。官方接口已经关停，这类渠道来源不明，不建议接入。</p><a href="https://api.kksj.org/pricing" target="_blank" rel="noopener">KKSJ 价格 ↗</a></div>
+        <div class="card"><h3>ePhone AI <span class="pill caution">模型全、价格未公开</span></h3><p>可灵 4.0、Runway Gen-4.5、Vidu、Hailuo 2.3、Wan 3.0、Seedance 2.5 等型号最全，但公开数据不含价格，需要登录查看。</p><a href="https://platform.ephone.ai/" target="_blank" rel="noopener">平台 ↗</a></div>
+      </div>
+    </section>
+
+    <section class="section" id="pitfalls">
+      <h2>容易看错的报价</h2>
+      <div class="cards">
+        <div class="card"><h3>“起”价与固定条价</h3><p>“¥0.03/秒起”是多档中最低一档，通常对应最低分辨率或无音频。按条计价（如 0.8/条不分时长）用满 15 秒才最划算，只生成 5 秒就贵了 3 倍。</p></div>
+        <div class="card"><h3>“$”不一定是美元</h3><p>New API 系中转站常把额度显示成 $，有的 ¥1 充 $1，有的按 ¥7.3 充 $1，两者差 7 倍。接入前先在充值页确认。</p></div>
+        <div class="card"><h3>参考视频也收钱</h3><p>Muse Video 2、HappyWan、Seedance 2.6、可灵 4.0 都支持参考视频，但多数站把参考视频的秒数另外计费，有的和成片同价。做“视频续写 / 改视频”时成本可能翻倍。</p></div>
+        <div class="card"><h3>远低于官方价的线路</h3><p>Seedance 2.6 官方 720p ¥1.51/秒，有的中转只卖 0.10–0.40；部分分组还标榜“不卡脸 / 过真人”，绕过上游审核。这类渠道可能随时失效，也有合规风险，不适合作为软件的默认供应商。TOKEN 源头这次停机 5 天也说明，单一中转站要有备用。</p></div>
+      </div>
+    </section>
+
+    <section class="section" id="integration">
+      <h2>对接入软件的提示</h2>
+      <p class="lede">本次看到的中转站大多基于 New API，视频接口类型标为 <code>openai-video</code>：提交任务后异步查询结果。它们都公开 <code>GET /api/pricing</code>（模型、计费类型、分组倍率），星辰 API 和 ToAPIs 还在里面给出了分辨率价格表和参数说明，软件可以直接读取这个接口来显示价格，而不是把金额写死。</p>
+      <div class="method">
+        <div class="step"><strong>计费有三种</strong><p>按次（固定价，或按时长挡位分档）、按秒（秒数 × 单价，常按分辨率分档）、按 token（Seedance）。软件里的成本预估应该按“模型 + 时长 + 分辨率 + 是否带音频 + 参考视频秒数”来算。</p></div>
+        <div class="step"><strong>异步、失败和停机</strong><p>任务时长从几十秒到十几分钟不等。要做轮询、超时取回，并且不能自动重复提交，否则会重复扣费。中转站可能整站停机好几天，软件里最好能配置多个视频服务并手动切换。</p></div>
+        <div class="step"><strong>现在建议试的</strong><p>TOKEN 源头恢复前，先用星辰 API 的 <code>minimax-h3</code>（480p / 768p）和 ToAPIs 的 <code>muse-video-2</code>、<code>MiniMax-H3-Lite</code>。统一用 5 秒、同一提示词，各出 2–3 条比较画质、声音和实际扣费。TOKEN 源头恢复后再补测 <code>h3-turbo</code> / <code>h3-enhanced-fast</code>。</p></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer"><div class="wrap"><p><strong>方法与边界：</strong>主表只收录站方页面或站方公开的价格接口中写明的价格。12-22 的价格来自重新下载的 <code>/api/pricing</code> 原始数据，没有再逐个打开网页核对显示结果；ToAPIs 只读到每个模型的默认报价档。TOKEN 源头 12-22 处于维护状态，其价格为 11-23 数据。排行：AA 为 12-22 下载页面读取；Arena 为 12-21 快照，只有前 15 名。Seedance 2.6 官方价和 Muse Video 2 官方价来自多个二手报道，没有打开火山方舟或 Meta 的官方价格页核对。Sora 关停日期来自二手来源。没有充值、真实出片或核查供应商身份，所以本页只代表“公开标价已核对”，不保证实际扣费和画质。价格随时可能调整。</p></div></footer>
+  <script>
+    const buttons=[...document.querySelectorAll('.filter')], rows=[...document.querySelectorAll('#rows tr')], input=document.querySelector('#search'), empty=document.querySelector('#empty');
+    let active='all';
+    function update(){const q=input.value.trim().toLocaleLowerCase();let n=0;rows.forEach(row=>{const show=(active==='all'||row.dataset.group===active)&&row.textContent.toLocaleLowerCase().includes(q);row.hidden=!show;if(show)n++});empty.style.display=n?'none':'block'}
+    buttons.forEach(btn=>btn.addEventListener('click',()=>{active=btn.dataset.filter;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));update()}));input.addEventListener('input',update);
+  </script>
+</body>
+</html>

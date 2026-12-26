@@ -1,9 +1,10 @@
 export type Upstream = {
   id: string;
   name: string;
-  kind: "image" | "llm";
+  kind: "image" | "llm" | "video";
   baseURL: string;
   model: string;
+  resolution?: string;
   mode?: string;
   authMode?: string;
   maxOutputTokens?: number;
@@ -17,7 +18,7 @@ export type PoolKey = {
   id: string;
   tail: string;
   upstreamID: string;
-  kind: "image" | "llm";
+  kind: "image" | "llm" | "video";
   use: "primary" | "backup";
   quotaNote?: string;
   status: "available" | "assigned" | "disabled" | "revoked";
@@ -49,6 +50,7 @@ export type Customer = {
   softwareID: string;
   createdAt: string;
   trialImages: number;
+  trialVideoClips: number;
   planNote?: string;
   quotaNote?: string;
   /** When the licence ends (RFC 3339, UTC); none = never. */
@@ -84,7 +86,13 @@ export type UploadPlan = {
   /** The version update.json on the release announces now; "" = none. */
   published: string;
 };
-export type HostedSource = { version: string; at: string; blocked: string };
+export type HostedSource = {
+  version: string;
+  at: string;
+  blocked: string;
+  videoSince?: string;
+  videoBlocked?: string;
+};
 export type LineSource = {
   line: string;
   branch: string;
@@ -94,6 +102,7 @@ export type LineSource = {
   at: string;
   uncommitted: number;
   blocked: string;
+  uploadBlocked?: string;
   releasePage?: string;
   releaseURL?: string;
 };
@@ -108,6 +117,7 @@ export type AdminState = {
   customers: Customer[];
 };
 
+export const videoSlots = ["video-1", "video-2"];
 export const allSlots = [
   "image-1",
   "image-2",
@@ -117,6 +127,7 @@ export const allSlots = [
   "image-6",
   "llm-1",
   "llm-2",
+  ...videoSlots,
 ];
 // Lines that need a key before a package can be built, plus at least one of the
 // backup image lines; the rest are optional.
@@ -131,6 +142,8 @@ export const backupImageSlots = [
 export function slotNeeds(slot: string): [PoolKey["kind"], PoolKey["use"]] {
   if (slot === "llm-1") return ["llm", "primary"];
   if (slot === "llm-2") return ["llm", "backup"];
+  if (slot === "video-1") return ["video", "primary"];
+  if (slot === "video-2") return ["video", "backup"];
   if (["image-1", "image-2", "image-3"].includes(slot))
     return ["image", "primary"];
   return ["image", "backup"];
@@ -138,9 +151,11 @@ export function slotNeeds(slot: string): [PoolKey["kind"], PoolKey["use"]] {
 export function slotName(slot: string) {
   if (slot === "llm-1") return "LLM 线路 1";
   if (slot === "llm-2") return "LLM 线路 2";
+  if (slot === "video-1") return "视频线路 1";
+  if (slot === "video-2") return "视频线路 2";
   return "图片线路 " + slot.replace("image-", "");
 }
-export const kindLabel = { image: "图片", llm: "LLM" };
+export const kindLabel = { image: "图片", llm: "LLM", video: "视频" };
 export const useLabel = { primary: "主用", backup: "备用" };
 export const statusLabel = {
   available: "可用",
