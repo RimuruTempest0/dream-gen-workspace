@@ -59,7 +59,8 @@ func (s *Service) noteRunningLocked(now time.Time) {
 // way. The hosted edition uses the provider's lines only, so a clip on the
 // person's own line could not even be asked about afterwards (it may be billed to
 // their key), and a clip being prepared would use the provider's language model.
-// Not waited for: a result already given up on, a clip whose line is gone, and a
+// Not waited for: a result already given up on, a clip whose line is gone, a clip
+// on the person's own line when the program is already hosted, and a
 // clip on the provider's line whose checks keep failing, which a new licence may
 // be what mends.
 func (s *Service) videoHoldsImportLocked() bool {
@@ -70,6 +71,11 @@ func (s *Service) videoHoldsImportLocked() bool {
 	for _, t := range tasks {
 		var c Connection
 		if t.Lost || s.store.Get("connection", t.ConnectionID, &c) != nil {
+			continue
+		}
+		// Already hosted: the person's own line can no longer be asked, whatever
+		// the licence, so its clip is not waited for either.
+		if c.Managed == "" && s.hostedLocked() {
 			continue
 		}
 		if c.Managed != "" && t.CheckErrors > 0 {
