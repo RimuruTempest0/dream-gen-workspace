@@ -1427,6 +1427,10 @@ test("type_text that commits a field goes the way of a press: it waits, keeps th
   await open(splitScript());
   requests.length = 0;
   await openAdjust(card("s"));
+  // The assistant lists a control only while it can be reached (nothing over its
+  // middle): the panel that slid in and the view that stepped aside must have
+  // come to rest, or this look does not have the field yet.
+  await countField().click({ trial: true });
   const first = held((seen) => ({
     calls: [["type_text", { control: named(seen, "镜头数"), text: "8" }]],
   }));
