@@ -449,7 +449,9 @@ func (s *Service) trialCountLocked() (used, pending int) {
 // download_failed, unknown, and polling with Lost==true count as used;
 // submitting and polling (not Lost) count as inFlight; preparing, queued and inFlight count
 // as pending (a clip whose prompt is being prepared holds a slot until it is sent or
-// fails: that stops over-submitting, and failing gives the slot back); failed is 0.
+// fails: that stops over-submitting, and failing gives the slot back); failed is 0,
+// except a submit that may have been billed all the same (see maybeAccepted), which
+// counts as used: only a clear refusal gives the slot back.
 func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
 	tasks, e := s.listVideoTasks()
 	if e != nil {
@@ -475,6 +477,11 @@ func (s *Service) videoTrialUsageLocked() (used, pending, inFlight int) {
 			}
 		case "submitting":
 			inFlight++
+		case "failed":
+			// No task id: the status is the submit's own answer, not a later look's.
+			if t.RemoteID == "" && maybeAccepted(t.HTTPStatus) {
+				used++
+			}
 		}
 	}
 	return used, queued + inFlight, inFlight
