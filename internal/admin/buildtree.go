@@ -260,6 +260,8 @@ type LineSource struct {
 	Blocked string `json:"blocked"`
 	// UploadBlocked is why public uploads are refused now, or "".
 	UploadBlocked string `json:"uploadBlocked,omitempty"`
+	// UploadRefused is why Version, once built, is never uploaded ("" = it may be).
+	UploadRefused string `json:"uploadRefused,omitempty"`
 	ReleasePage   string `json:"releasePage,omitempty"`
 	ReleaseURL    string `json:"releaseURL,omitempty"`
 }
@@ -299,6 +301,9 @@ func (a *Admin) LineSource(line string) LineSource {
 		return s
 	}
 	s.Version, s.Commit, s.Subject, s.At = h.Version, h.Short, h.Subject, h.At
+	if line == CreativeLine {
+		s.UploadRefused = uploadRefusal(h.Version)
+	}
 	if h.Current == branch {
 		s.Uncommitted = len(h.Changed)
 	}

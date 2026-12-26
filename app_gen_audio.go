@@ -7,7 +7,8 @@ import "imageworkbench/internal/core"
 
 // PlanCardAudio is free: what reading the saved card aloud would send.
 func (a *App) PlanCardAudio(canvasID, cardID string) (core.CardAudioPlan, error) {
-	return a.service.PlanCardAudio(canvasID, cardID)
+	answer, e := a.service.PlanCardAudio(canvasID, cardID)
+	return shown(a, answer), e
 }
 
 // GenerateCardAudio asks for the reading the customer confirmed. An error means
@@ -17,7 +18,8 @@ func (a *App) GenerateCardAudio(canvasID, cardID, requestID, token string) error
 }
 
 func (a *App) CanvasAudioStates(requestIDs []string) ([]core.CardAudioState, error) {
-	return a.service.CanvasAudioStates(requestIDs)
+	answer, e := a.service.CanvasAudioStates(requestIDs)
+	return shown(a, answer), e
 }
 
 // ExportAudioToPath saves a recording to the .wav file the customer chose.

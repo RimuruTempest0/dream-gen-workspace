@@ -554,5 +554,6 @@ func (s *Service) ExportLLMCalls(q MonitorQuery, path string) (int, error) {
 		}
 		rows = append(rows, []string{localTime(c.At), kind, names[c.RunID], c.Stage, c.ConnectionName, c.Model, s.resultLabel(c.Status), status, msText(c.FirstByteMS), msText(c.TotalMS), fmt.Sprint(c.InputTokens), fmt.Sprint(c.OutputTokens), c.RequestID, c.Error})
 	}
+	s.hideLines(rows)
 	return writeCSV(path, rows)
 }

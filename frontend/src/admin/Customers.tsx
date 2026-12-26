@@ -300,6 +300,11 @@ export function CustomerDetail() {
   const licenceSince = hasVideo ? videoSince : "0.7.34";
   const older =
     hasVideo && videoSince ? olderRecordedProgram(c, videoSince) : "";
+  // A customer made before admin 1.13.0 has no trial clips in the ledger: it
+  // reads 0, and is signed as 0 into a licence with video lines.
+  const noTrialClips = hasVideo && !c.paid && !c.trialVideoClips;
+  const zeroClips =
+    "试用片段数现在是 0：收款前这位顾客一个视频片段都生成不了。要给试用，先取消，在“套餐与额度”里改成 2 并保存。";
   async function buildPackage() {
     setLog([]);
     try {
@@ -311,10 +316,24 @@ export function CustomerDetail() {
     }
   }
   function confirmPackage() {
-    if (!older) return void buildPackage();
+    if (!older && !noTrialClips) return void buildPackage();
     modal.confirm({
-      title: "这位顾客要整个换成新程序",
-      content: `记录里上次交付给这位顾客的是 ${older}。带视频线路的授权文件，大众版 ${videoSince} 起的程序才认：请让顾客用整个交付包覆盖原来的程序，不要只把里面的 customer.dat 导进旧程序。`,
+      title: older
+        ? "这位顾客要整个换成新程序"
+        : "试用片段数是 0，仍然生成交付包？",
+      content: (
+        <div className="admin-ask">
+          {older && (
+            <p>
+              记录里上次交付给这位顾客的是 {older}。带视频线路的授权文件，大众版{" "}
+              {videoSince}{" "}
+              起的程序才认：请让顾客用整个交付包覆盖原来的程序，不要只把里面的
+              customer.dat 导进旧程序。
+            </p>
+          )}
+          {noTrialClips && <p>{zeroClips}</p>}
+        </div>
+      ),
       okText: "生成交付包",
       cancelText: "取消",
       onOk: () => void buildPackage(),
@@ -345,6 +364,7 @@ export function CustomerDetail() {
               。请确认他已经更新（一键更新，或用新的交付包覆盖），再发这个文件。
             </p>
           )}
+          {noTrialClips && <p>{zeroClips}</p>}
         </div>
       ),
       okText: "是，生成授权文件",
@@ -737,6 +757,12 @@ export function CustomerDetail() {
           <Form.Item
             name="trialVideoClips"
             label="试用片段数（改动后需重新打包；0 表示试用期不可生成视频）"
+            validateStatus={noTrialClips ? "warning" : undefined}
+            help={
+              noTrialClips
+                ? "现在是 0：收款前这位顾客一个视频片段都生成不了。要给试用，改成 2 并保存。"
+                : undefined
+            }
           >
             <InputNumber min={0} max={50} style={{ width: 140 }} />
           </Form.Item>

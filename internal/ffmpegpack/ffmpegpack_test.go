@@ -449,9 +449,9 @@ func TestNoticeNamesTheSourceArchives(t *testing.T) {
 	if len(SourceArchives()) != 2 {
 		t.Fatalf("SourceArchives() = %v, want the FFmpeg source and the build scripts", SourceArchives())
 	}
-	for _, name := range SourceArchives() {
-		if got := bytes.Count(notice, []byte(name)); got != 2 {
-			t.Errorf("the notice names %s %d time(s), want once in Chinese and once in English", name, got)
+	for _, archive := range SourceArchives() {
+		if got := bytes.Count(notice, []byte(archive.Name)); got != 2 {
+			t.Errorf("the notice names %s %d time(s), want once in Chinese and once in English", archive.Name, got)
 		}
 	}
 	for _, commit := range []string{"a8029b6528fecbcb5d99b331cfc76e6467b9bc77", "b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd"} {
@@ -462,6 +462,20 @@ func TestNoticeNamesTheSourceArchives(t *testing.T) {
 	// The daily build's own download address is gone upstream: it must not come back.
 	if bytes.Contains(notice, []byte("/releases/download/autobuild-")) {
 		t.Error("the notice points at a BtbN daily build's download, which BtbN removes after a while")
+	}
+}
+
+// The sizes the admin tool asks of the release are those of the two files the
+// provider keeps (.tools, ignored by Git: skipped where it is not there).
+func TestPinnedArchiveSizesAreThoseOfTheKeptFiles(t *testing.T) {
+	for _, archive := range SourceArchives() {
+		info, e := os.Stat(filepath.Join("..", "..", ".tools", "ffmpeg-dl", "source", archive.Name))
+		if e != nil {
+			t.Skip("the source archives are not on this computer: " + e.Error())
+		}
+		if info.Size() != archive.Size {
+			t.Errorf("%s is %d bytes, pinned %d", archive.Name, info.Size(), archive.Size)
+		}
 	}
 }
 

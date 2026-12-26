@@ -180,6 +180,11 @@ export function Creative() {
     });
 
   const releases = [...(state.data?.creative ?? [])].reverse();
+  // Why the version just built is never uploaded. The list may not have it yet,
+  // so the source's reason stands in while it is still at that version.
+  const doneRefused =
+    releases.find((r) => r.version === done?.version)?.uploadRefused ||
+    (done && src?.version === done.version ? src.uploadRefused : undefined);
   // The ledger, not the build result, knows whether it has been uploaded since.
   const doneUploaded = releases.some(
     (r) => r.version === done?.version && !!r.uploadedAt,
@@ -195,6 +200,14 @@ export function Creative() {
           <h2 id="creative-source-title">将要构建的代码</h2>
         </div>
         <LineFacts src={src} />
+        {src?.uploadRefused && (
+          <Alert
+            className="license-notice"
+            type="warning"
+            showIcon
+            message={src.uploadRefused}
+          />
+        )}
         {!src?.blocked && (
           <p className="hint">
             大众版按这个提交里的版本号发布。构建在管理工具自己的构建目录里进行，不会切换源码目录的分支。
@@ -296,23 +309,26 @@ export function Creative() {
         {src?.uploadBlocked && (
           <Alert type="warning" showIcon message={src.uploadBlocked} />
         )}
-        {done && !doneUploaded && uploading !== done.version && (
-          <Alert
-            type="info"
-            showIcon
-            message={`${done.version} 已准备好，还没有上传`}
-            action={
-              <Button
-                size="small"
-                type="primary"
-                disabled={!!src?.uploadBlocked}
-                onClick={() => upload(done.version)}
-              >
-                上传 {done.version}
-              </Button>
-            }
-          />
-        )}
+        {done &&
+          !doneRefused &&
+          !doneUploaded &&
+          uploading !== done.version && (
+            <Alert
+              type="info"
+              showIcon
+              message={`${done.version} 已准备好，还没有上传`}
+              action={
+                <Button
+                  size="small"
+                  type="primary"
+                  disabled={!!src?.uploadBlocked}
+                  onClick={() => upload(done.version)}
+                >
+                  上传 {done.version}
+                </Button>
+              }
+            />
+          )}
         <p className="hint">
           上传会先传更新包、再替换
           update.json，然后从公开地址读回来核对。只能上传比 Release
@@ -366,24 +382,32 @@ export function Creative() {
               title: "文件",
               render: (_, r) => (
                 <Space wrap>
-                  <Button
-                    size="small"
-                    icon={<CloudUploadOutlined aria-hidden="true" />}
-                    loading={uploading === r.version}
-                    disabled={!!src?.uploadBlocked || !!uploading || building}
-                    onClick={() => upload(r.version)}
-                  >
-                    上传到 GitHub
-                  </Button>
-                  <Button
-                    size="small"
-                    icon={<FolderOpenOutlined aria-hidden="true" />}
-                    onClick={() =>
-                      actions.run(() => call("ShowInFolder", r.manifest))
-                    }
-                  >
-                    要上传的两个文件
-                  </Button>
+                  {r.uploadRefused ? (
+                    <span className="hint">{r.uploadRefused}</span>
+                  ) : (
+                    <>
+                      <Button
+                        size="small"
+                        icon={<CloudUploadOutlined aria-hidden="true" />}
+                        loading={uploading === r.version}
+                        disabled={
+                          !!src?.uploadBlocked || !!uploading || building
+                        }
+                        onClick={() => upload(r.version)}
+                      >
+                        上传到 GitHub
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<FolderOpenOutlined aria-hidden="true" />}
+                        onClick={() =>
+                          actions.run(() => call("ShowInFolder", r.manifest))
+                        }
+                      >
+                        要上传的两个文件
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="small"
                     icon={<FolderOpenOutlined aria-hidden="true" />}

@@ -41,6 +41,18 @@ type CreativeRelease struct {
 	// UploadedAt is when the tool last put this version on the creative release
 	// and read it back (admin 1.11.0); "" = not uploaded by the tool.
 	UploadedAt string `json:"uploadedAt,omitempty"`
+	// UploadRefused is why this version is never uploaded ("" = it may be). State
+	// fills it in; the ledger does not keep it.
+	UploadRefused string `json:"uploadRefused,omitempty"`
+}
+
+// creativeRows are the built versions as the page lists them.
+func creativeRows(built []CreativeRelease) []CreativeRelease {
+	rows := append([]CreativeRelease{}, built...)
+	for i := range rows {
+		rows[i].UploadRefused = uploadRefusal(rows[i].Version)
+	}
+	return rows
 }
 
 // gitRepoState reports the checked-out branch of repo and the paths with
@@ -238,7 +250,11 @@ func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn strin
 		}
 	}
 	a.d.Creative = append(kept, r)
-	log("完成。要上传的两个文件在：" + upload)
+	if why := uploadRefusal(version); why != "" {
+		log("完成。" + why)
+	} else {
+		log("完成。要上传的两个文件在：" + upload)
+	}
 	return r, a.saveLocked()
 }
 

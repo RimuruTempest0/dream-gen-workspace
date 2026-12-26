@@ -195,31 +195,41 @@ func TestParseReleaseReadsNamesAndSizes(t *testing.T) {
 }
 
 // filmFiles are what the release must hold before a program that downloads the
-// film component is announced.
+// film component is announced: the component, then the two source archives.
 func filmFiles() []HostAsset {
 	out := []HostAsset{{ffmpegpack.Name, ffmpegpack.Size}}
-	for _, name := range ffmpegpack.SourceArchives() {
-		out = append(out, HostAsset{name, 1})
+	for _, archive := range ffmpegpack.SourceArchives() {
+		out = append(out, HostAsset{archive.Name, archive.Size})
 	}
+	return out
+}
+
+// filmFilesBut is the list with the file at i given another size.
+func filmFilesBut(i int, size int64) []HostAsset {
+	out := filmFiles()
+	out[i].Size = size
 	return out
 }
 
 func TestUploadRefusesAProgramThatDownloadsTheFilmComponentWhileItIsNotThere(t *testing.T) {
 	a := open(t)
 	builtCreative(t, a, "0.9.20")
-	sources := ffmpegpack.SourceArchives()
 	all := filmFiles()
+	component, ffmpeg, scripts := all[0].Name, all[1].Name, all[2].Name
+	// The sizes of the files the provider keeps (16,924,184 and 119,514 bytes).
 	cases := []struct {
 		name      string
 		onRelease []HostAsset
 		named     []string
 		unnamed   []string
 	}{
-		{"nothing", nil, []string{ffmpegpack.Name, sources[0], sources[1]}, nil},
-		{"no component", all[1:], []string{ffmpegpack.Name}, sources},
-		{"component of another size", append([]HostAsset{{ffmpegpack.Name, ffmpegpack.Size - 1}}, all[1:]...), []string{ffmpegpack.Name, "55758091", "55758092"}, sources},
-		{"no FFmpeg source", []HostAsset{all[0], all[2]}, []string{sources[0]}, []string{ffmpegpack.Name, sources[1]}},
-		{"no build scripts", []HostAsset{all[0], all[1]}, []string{sources[1]}, []string{ffmpegpack.Name, sources[0]}},
+		{"nothing", nil, []string{component, ffmpeg, scripts}, nil},
+		{"no component", all[1:], []string{component}, []string{ffmpeg, scripts}},
+		{"component of another size", filmFilesBut(0, ffmpegpack.Size-1), []string{component, "55758091", "55758092"}, []string{ffmpeg, scripts}},
+		{"no FFmpeg source", []HostAsset{all[0], all[2]}, []string{ffmpeg}, []string{component, scripts}},
+		{"no build scripts", []HostAsset{all[0], all[1]}, []string{scripts}, []string{component, ffmpeg}},
+		{"an empty FFmpeg source", filmFilesBut(1, 0), []string{ffmpeg, "现在是 0 字节", "应为 16924184 字节"}, []string{component, scripts}},
+		{"cut build scripts", filmFilesBut(2, 65536), []string{scripts, "现在是 65536 字节", "应为 119514 字节"}, []string{component, ffmpeg}},
 	}
 	for _, c := range cases {
 		h := newFakeHost()
@@ -255,16 +265,54 @@ func TestUploadRefusesAProgramThatDownloadsTheFilmComponentWhileItIsNotThere(t *
 	}
 }
 
-// The check starts with 0.9.20, the first program that downloads the component,
-// and holds for every version after it.
+// The check of the component starts with 0.9.20, the first program that
+// downloads it, and holds for every version after it.
 func TestFilmComponentIsAskedForFrom0920On(t *testing.T) {
 	a := open(t)
-	for version, refused := range map[string]bool{"0.9.19": false, "0.9.20": true, "0.9.100": true, "0.10.0": true, "1.0.0": true} {
+	for version, refused := range map[string]bool{"0.8.3": false, "0.9.20": true, "0.9.100": true, "0.10.0": true, "1.0.0": true} {
 		builtCreative(t, a, version)
 		h := newFakeHost()
 		_, e := a.UploadCreative(context.Background(), version, h, func(string) {})
 		if refused != (e != nil && strings.Contains(e.Error(), ffmpegpack.Name)) || refused == (len(h.uploads) == 2) {
 			t.Errorf("%s: refused=%v want %v (%v, %v)", version, e != nil, refused, e, h.uploads)
+		}
+	}
+}
+
+// 0.9.0 to 0.9.19 were the canvas line's local test versions: never uploaded,
+// whatever the release holds.
+func TestLocalTestVersionsOfTheCanvasLineAreNeverUploaded(t *testing.T) {
+	a := open(t)
+	for version, refused := range map[string]bool{"0.8.3": false, "0.8.100": false, "0.9.0": true, "0.9.4": true, "0.9.19": true, "0.9.20": false, "0.10.0": false} {
+		builtCreative(t, a, version)
+		h := newFakeHost()
+		h.onRelease = filmFiles()
+		_, planned := a.CreativeUploadPlan(context.Background(), version, h)
+		_, uploaded := a.UploadCreative(context.Background(), version, h, func(string) {})
+		for _, e := range []error{planned, uploaded} {
+			if !refused {
+				if e != nil {
+					t.Errorf("%s: %v", version, e)
+				}
+				continue
+			}
+			if e == nil || !strings.Contains(e.Error(), "本机测试版本") || !strings.Contains(e.Error(), "0.9.20") {
+				t.Errorf("%s was not refused: %v", version, e)
+			}
+		}
+		if refused && len(h.uploads) != 0 {
+			t.Errorf("%s: uploaded %v", version, h.uploads)
+		}
+		// The page shows the same reason on the version's row and before a build.
+		row := ""
+		for _, r := range a.State().Creative {
+			if r.Version == version {
+				row = r.UploadRefused
+			}
+		}
+		before := a.LineSource(CreativeLine).UploadRefused
+		if refused && (planned == nil || row != planned.Error() || before != planned.Error()) || !refused && (row != "" || before != "") {
+			t.Errorf("%s: row %q, before the build %q", version, row, before)
 		}
 	}
 }

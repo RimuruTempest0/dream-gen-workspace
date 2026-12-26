@@ -420,6 +420,7 @@ func (s *Service) ExportGatewayCalls(q MonitorQuery, path string) (int, error) {
 		}
 		rows = append(rows, []string{localTime(c.At), c.Name, c.SourceLabel, c.Model, result, status, msText(c.GenerationMS), msText(c.DownloadMS), c.RequestID, c.RoutedFromName, auto, c.TaskID})
 	}
+	s.hideLines(rows)
 	return writeCSV(path, rows)
 }
 

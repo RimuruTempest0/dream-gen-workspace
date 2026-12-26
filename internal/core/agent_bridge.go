@@ -126,6 +126,17 @@ func (b *agentBridge) serve(w http.ResponseWriter, r *http.Request) {
 	// A silent request has sent nothing to Claude Code yet, so it can be sent again:
 	// to the backup line when there is one, otherwise once more on the same line.
 	for attempt := 0; ; attempt++ {
+		// Every request of a run passes here: none goes out once the licence is
+		// blocked. 403, so that Claude Code does not send it again.
+		b.service.mu.Lock()
+		blocked := b.service.licenseBlockMessageLocked()
+		b.service.mu.Unlock()
+		if blocked != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(403)
+			json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "permission_error", "message": blocked}})
+			return
+		}
 		connection, key := b.line()
 		switch b.forward(w, r, suffix, body, connection, key) {
 		case forwardDone:
@@ -155,6 +166,10 @@ func (b *agentBridge) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 }
+
+// told is a refusal as Claude Code is told it. It keeps what it is told in its
+// records, in the data folder: in the hosted edition with no line's address.
+func (b *agentBridge) told(text string) string { return b.service.lineAddresses().known(text) }
 
 // forward sends one request to a line and relays the reply.
 func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix string, body []byte, connection Connection, key string) forwardResult {
@@ -241,7 +256,7 @@ func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix str
 			return forwardSilent
 		}
 		finish("error", 0, e.Error())
-		http.Error(w, b.service.redact(e.Error(), key), 502)
+		http.Error(w, b.told(b.service.redact(e.Error(), key)), 502)
 		return forwardDone
 	}
 	defer resp.Body.Close()
@@ -271,7 +286,7 @@ func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix str
 		finish("error", resp.StatusCode, apiMessage(raw, key, b.service.Language()))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(resp.StatusCode)
-		json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "api_error", "message": apiMessage(raw, key, b.service.Language())}})
+		json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]any{"type": "api_error", "message": b.told(apiMessage(raw, key, b.service.Language()))}})
 		return forwardDone
 	}
 	if strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
@@ -298,6 +313,9 @@ func (b *agentBridge) forward(w http.ResponseWriter, r *http.Request, suffix str
 				hitLimit = hitLimit || reply.hitLimit
 			}
 			frame = bytes.ReplaceAll(frame, []byte(key), []byte(b.service.msg("log.hidden")))
+			if bytes.Contains(frame, []byte("event: error")) || bytes.Contains(frame, []byte(`"type":"error"`)) {
+				frame = []byte(b.told(string(frame)))
+			}
 			_, err := w.Write(frame)
 			if flush != nil {
 				flush.Flush()
