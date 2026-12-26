@@ -15,7 +15,11 @@ func main() {
 	data := flag.String("data", "", "local data directory whose connections must not be shipped (optional)")
 	customer := flag.Bool("customer", false, "customer package: customer.dat is allowed at the root")
 	flag.Parse()
-	findings, e := packcheck.Check(*archive, packcheck.Options{DataDir: *data, CustomerFile: *customer})
+	o := packcheck.Options{CustomerFile: *customer}
+	if *data != "" {
+		o.DataDirs = []string{*data}
+	}
+	findings, e := packcheck.Check(*archive, o)
 	if e != nil {
 		fmt.Fprintln(os.Stderr, "packcheck:", e)
 		os.Exit(2)

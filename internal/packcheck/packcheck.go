@@ -50,8 +50,9 @@ type Secret struct {
 }
 
 type Options struct {
-	// DataDir is the developer's own data directory; its connections must not ship.
-	DataDir string
+	// DataDirs are the developer's own data directories (one per local profile);
+	// the connections of none of them may ship.
+	DataDirs []string
 	// CustomerFile allows customer.dat at the package root (customer packages).
 	CustomerFile bool
 	// Secrets must not appear anywhere in the package in plain text.
@@ -61,11 +62,12 @@ type Options struct {
 // Check returns findings; an empty list means the package is clean.
 func Check(archive string, o Options) ([]string, error) {
 	var markers []marker
-	if o.DataDir != "" {
-		var e error
-		if markers, e = connectionMarkers(o.DataDir); e != nil {
+	for _, dir := range o.DataDirs {
+		m, e := connectionMarkers(dir)
+		if e != nil {
 			return nil, e
 		}
+		markers = append(markers, m...)
 	}
 	for _, s := range o.Secrets {
 		if v := strings.TrimSpace(s.Value); len(v) >= 6 {

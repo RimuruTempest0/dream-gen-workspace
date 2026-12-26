@@ -107,7 +107,7 @@ func (a *Admin) HostedSource() HostedSource {
 
 // buildHosted puts the hosted package of a mass-market user together: the
 // program files of version as built for the line, plus the user's customer.dat.
-func (a *Admin) buildHosted(_ context.Context, customerID, version string, localDataDir string, log func(string)) (Delivery, error) {
+func (a *Admin) buildHosted(_ context.Context, customerID, version string, log func(string)) (Delivery, error) {
 	a.mu.Lock()
 	c, e := a.customerLocked(customerID)
 	if e != nil {
@@ -137,7 +137,12 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	if hasVideo && versionLess(built.Version, HostedVideoSince) {
 		return Delivery{}, errors.New(hostedVideoVersionError(built.Version))
 	}
+	local, e := readLocalData(repo)
+	if e != nil {
+		return Delivery{}, e
+	}
 	log(fmt.Sprintf("组装托管版的包：大众版 %s 的程序（构建于 %s）加这位顾客的授权文件，不重新构建。", built.Version, built.At))
+	log(local.note())
 	out := filepath.Join(repo, "release", "customers", softwareID)
 	if e = os.MkdirAll(out, 0o755); e != nil {
 		return Delivery{}, e
@@ -147,8 +152,8 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	if e = writeZipWith(program, zipPath, programEntries, map[string][]byte{license.FileName: profile}); e != nil {
 		return Delivery{}, e
 	}
-	log("检查交付包中没有明文 Key 和本机连接 …")
-	findings, e := packcheck.Check(zipPath, packcheck.Options{DataDir: localDataDir, CustomerFile: true, Secrets: secrets})
+	log("检查交付包中没有明文 Key 和本机配置的连接 …")
+	findings, e := packcheck.Check(zipPath, packcheck.Options{DataDirs: local.dirs, CustomerFile: true, Secrets: secrets})
 	if e == nil && len(findings) > 0 {
 		e = errors.New(strings.Join(findings, "；"))
 	}

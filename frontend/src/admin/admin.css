@@ -22,3 +22,6 @@
   align-items: center;
   gap: 8px;
 }
+.admin-ask p + p {
+  margin-top: 8px;
+}
