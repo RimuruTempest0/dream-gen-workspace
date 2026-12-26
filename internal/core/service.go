@@ -53,6 +53,8 @@ type Service struct {
 	// programDir is the program folder that holds customer.dat (set by LoadLicense).
 	programDir string
 	upd        updateState
+	// comp is the download of the film component; see component.go.
+	comp componentState
 	// llmCallsSaved counts LLM call records written; old ones are pruned now and then.
 	llmCallsSaved int
 	workers       sync.WaitGroup
@@ -147,6 +149,7 @@ func (s *Service) Dispose() {
 	s.waitDrafts()
 	s.waitAssist()
 	s.waitAudio()
+	s.waitComponent()
 	s.store.Close()
 }
 func (s *Service) StopForExit() { s.mu.Lock(); s.paused = true; s.mu.Unlock(); s.cancel() }
@@ -303,6 +306,7 @@ func (s *Service) Close() {
 	s.waitDrafts()
 	s.waitAssist()
 	s.waitAudio()
+	s.waitComponent()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

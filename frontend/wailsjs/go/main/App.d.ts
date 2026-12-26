@@ -34,6 +34,8 @@ export function CancelAssist(arg1:string):Promise<void>;
 
 export function CancelCanvasImage(arg1:string,arg2:string):Promise<void>;
 
+export function CancelComponentDownload():Promise<core.ComponentStatus>;
+
 export function CancelConnectionTest(arg1:string):Promise<void>;
 
 export function CancelDraftNarration(arg1:string):Promise<void>;
@@ -92,6 +94,8 @@ export function ClearProductBrowserData():Promise<void>;
 
 export function ClipPromptDetail(arg1:string):Promise<core.ClipPromptDetail>;
 
+export function ComponentStatus():Promise<core.ComponentStatus>;
+
 export function ComposeConcept(arg1:core.ConceptInput):Promise<core.ConceptResult>;
 
 export function ContinueAgentAnalysis(arg1:core.AgentContinuation):Promise<void>;
@@ -119,6 +123,8 @@ export function DeleteTemplate(arg1:string):Promise<void>;
 export function DeveloperMode():Promise<core.DeveloperModeState>;
 
 export function DismissSplit(arg1:string):Promise<void>;
+
+export function DownloadComponent():Promise<core.ComponentStatus>;
 
 export function DraftNarration(arg1:string,arg2:string,arg3:string,arg4:string):Promise<core.DraftResult>;
 
@@ -187,8 +193,6 @@ export function GetGuideMode():Promise<boolean>;
 export function GetSuiteFeedback(arg1:string):Promise<core.SuiteFeedback>;
 
 export function GetTask(arg1:string):Promise<core.Task>;
-
-export function HasFFmpeg():Promise<boolean>;
 
 export function ImageConcurrency():Promise<number>;
 

@@ -913,7 +913,7 @@ test("the menu works while a one-click run goes", async () => {
           priced: false,
           fromSettings: false,
         },
-        HasFFmpeg: true,
+        ComponentStatus: { present: true, offer: false },
       }).then(() =>
         // The split is listed only once it has been asked for.
         page.evaluate((split) => {

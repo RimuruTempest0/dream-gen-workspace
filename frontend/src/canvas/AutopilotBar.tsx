@@ -12,6 +12,8 @@ import { useHosted } from "../License";
 import { modelTabPath } from "../modelConnections";
 import type { AutoStop, AutoView } from "./autopilot";
 import type { FaceRun } from "./overview";
+import { ComponentNotice } from "./ComponentNotice";
+import { noDownloadWords, type ComponentStatus } from "./component";
 import { autoRunText, autoStopText } from "./autopilotText";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -78,6 +80,9 @@ export function AutopilotBar({
   onStop,
   linkShown = false,
   lineID,
+  component,
+  onDownload,
+  onCancel,
 }: {
   /** "button" goes beside the step's own button; "status" under the step's row. */
   part: "button" | "status";
@@ -90,6 +95,10 @@ export function AutopilotBar({
   lineID?: string;
   onStart: (id: string) => void;
   onStop: (id: string) => void;
+  /** The 成片组件, given while the view says it was asked for (`needsComponent`). */
+  component?: ComponentStatus;
+  onDownload?: () => void;
+  onCancel?: () => void;
 }) {
   const { t } = useI18n();
   const hosted = useHosted();
@@ -128,13 +137,19 @@ export function AutopilotBar({
         {t(`canvas.next.model.${model}` as const)}
       </Link>
     );
+  // Pressed with nothing to join the film with: the card says so, and offers it.
+  const lacking =
+    auto.state !== "running" && !!auto.needsComponent && !!component
+      ? !component.present
+      : false;
   if (part === "button") {
     if (auto.state !== "offer") return null;
     if (auto.missing) return linkShown ? null : link(auto.missing);
     return (
       <Button
         size="small"
-        type="primary"
+        // While the component is wanted, its download is the main button.
+        type={lacking && component?.offer ? "default" : "primary"}
         tabIndex={tab}
         data-auto-start
         onClick={start}
@@ -143,6 +158,33 @@ export function AutopilotBar({
       </Button>
     );
   }
+  if (lacking && component) {
+    const words = noDownloadWords(component.from);
+    return (
+      <div className="doc-auto" data-auto-state="component" data-nodrag>
+        <ComponentNotice
+          status={component}
+          words={t(component.offer ? "component.auto.missing" : words.auto)}
+          tab={tab}
+          onDownload={() => onDownload?.()}
+          onCancel={() => onCancel?.()}
+          after={() =>
+            document.querySelector<HTMLElement>(
+              `[data-card="${CSS.escape(scriptID)}"] :is([data-auto-start], [data-auto-resume])`,
+            )
+          }
+        />
+      </div>
+    );
+  }
+  if (auto.state === "offer" && auto.needsComponent && component?.present)
+    return (
+      <div className="doc-auto" data-auto-state="ready">
+        <p className="doc-auto-line" role="status">
+          {t("component.auto.ready")}
+        </p>
+      </div>
+    );
   if (auto.state === "running") {
     const { at } = auto;
     const line = autoRunText(t, auto);

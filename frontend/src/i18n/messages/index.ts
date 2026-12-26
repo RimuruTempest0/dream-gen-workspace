@@ -30,6 +30,7 @@ import externalConfirm from "./externalConfirm.json";
 import genImage from "./genImage.json";
 import genVideo from "./genVideo.json";
 import genAudio from "./genAudio.json";
+import component from "./component.json";
 // (With the attribute commands.ts needs: one module, imported one way.)
 import assistSession from "./assistSession.json" with { type: "json" };
 import assist from "./assist.json";
@@ -63,6 +64,7 @@ export const areas = [
   genImage,
   genVideo,
   genAudio,
+  component,
   assistSession,
   assist,
   assistWorld,

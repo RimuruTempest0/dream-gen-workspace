@@ -106,6 +106,9 @@ export type CardOps = {
   filmExport: (filmID: string, kind: "mp4" | "srt") => void;
   filmReveal: (filmID: string) => void;
   filmDismiss: (id: string, filmID: string) => void;
+  // 成片组件: the download for a computer that has no ffmpeg, and giving it up.
+  componentDownload: () => void;
+  componentCancel: () => void;
   // 一键做成视频 (0.9.15): the question (also 继续), and 停下.
   autoStart: (scriptID: string) => void;
   autoStop: (scriptID: string) => void;
