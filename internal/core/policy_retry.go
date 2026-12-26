@@ -128,7 +128,9 @@ const rewordTimeout = 3 * time.Minute
 func (s *Service) reword(id string) {
 	s.mu.Lock()
 	var t Task
-	if s.store.Get("task", id, &t) != nil || t.Status != "queued" || !t.Rewording {
+	// After expiry or a used-up trial no rewrite goes out: the image stays held,
+	// and the queue pauses it.
+	if s.store.Get("task", id, &t) != nil || t.Status != "queued" || !t.Rewording || s.trialStopLocked() {
 		s.mu.Unlock()
 		return
 	}

@@ -197,8 +197,6 @@ func NewService(root string) (*Service, error) {
 	s.lang.Store(lang)
 	s.appearance.Store(appearance)
 	st.lang = s.Language
-	// Only now: a note written earlier would make a new folder look used.
-	recordProgramVersion(st)
 	s.reportUpgradeCopy(copied, copyError)
 	tasks, e := List[Task](st, "task")
 	if e != nil {
@@ -287,6 +285,10 @@ func NewService(root string) (*Service, error) {
 		cancel()
 		return nil, e
 	}
+	// Last of all, when the start has come up: a failed copy is not noted by a
+	// start that never does (and a new folder's note, written earlier, would make
+	// it look used).
+	recordProgramVersion(st)
 	_ = st.appendLog("info", "app", "", s.msg("log.started"))
 	return s, nil
 }

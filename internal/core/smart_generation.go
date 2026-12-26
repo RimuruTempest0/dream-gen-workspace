@@ -190,6 +190,9 @@ func (s *Service) ContinueSmartGeneration(in AgentContinuation, requestID string
 	if id, e := s.store.agentRequest(requestID, op); e != nil || id != "" {
 		return id, e
 	}
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		return "", errors.New(msg)
+	}
 	var r AgentRun
 	if e := s.store.Get("agent_run", in.RunID, &r); e != nil {
 		return "", e
