@@ -13,7 +13,8 @@
     "genAudio.plan.cost": "费用按字数计费，约 {billed} 字（汉字算 2 个），单价由语言模型服务决定",
     "genAudio.reading": "正在朗读成声音",
     "genAudio.fileName": "朗读音频",
-    "genAudio.saved": "音频已保存"
+    "genAudio.saved": "音频已保存",
+    "genAudio.hosted": "托管版暂不提供音频生成"
   },
   "en": {
     "genAudio.play": "Play",
@@ -29,7 +30,8 @@
     "genAudio.plan.cost": "Billed by length, about {billed} characters (a Chinese character counts twice); the price is the language model service’s",
     "genAudio.reading": "Reading it aloud",
     "genAudio.fileName": "Reading",
-    "genAudio.saved": "Audio saved"
+    "genAudio.saved": "Audio saved",
+    "genAudio.hosted": "The hosted edition does not make audio for now"
   },
   "vi": {
     "genAudio.play": "Phát",
@@ -45,7 +47,8 @@
     "genAudio.plan.cost": "Tính phí theo độ dài, khoảng {billed} ký tự (một chữ Hán tính 2); đơn giá do dịch vụ mô hình ngôn ngữ quyết định",
     "genAudio.reading": "Đang đọc thành tiếng",
     "genAudio.fileName": "Bản đọc",
-    "genAudio.saved": "Đã lưu âm thanh"
+    "genAudio.saved": "Đã lưu âm thanh",
+    "genAudio.hosted": "Bản dịch vụ hiện chưa tạo được âm thanh"
   },
   "ja": {
     "genAudio.play": "再生",
@@ -61,7 +64,8 @@
     "genAudio.plan.cost": "文字数で課金、約 {billed} 文字（漢字は 2 文字分）。単価は言語モデルのサービスによります",
     "genAudio.reading": "音声に読み上げています",
     "genAudio.fileName": "読み上げ音声",
-    "genAudio.saved": "音声を保存しました"
+    "genAudio.saved": "音声を保存しました",
+    "genAudio.hosted": "ホスト版では、今のところ音声を生成できません"
   },
   "ko": {
     "genAudio.play": "재생",
@@ -77,6 +81,7 @@
     "genAudio.plan.cost": "글자 수로 과금, 약 {billed}자(한자는 2자). 단가는 언어 모델 서비스가 정합니다",
     "genAudio.reading": "소리로 읽는 중",
     "genAudio.fileName": "읽기 오디오",
-    "genAudio.saved": "오디오를 저장했습니다"
+    "genAudio.saved": "오디오를 저장했습니다",
+    "genAudio.hosted": "호스팅판에서는 아직 오디오를 생성할 수 없습니다"
   }
 }

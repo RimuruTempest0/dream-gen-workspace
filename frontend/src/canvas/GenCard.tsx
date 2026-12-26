@@ -13,6 +13,7 @@ import {
   RightOutlined,
 } from "@ant-design/icons";
 import { useI18n } from "../i18n";
+import { useHosted } from "../License";
 import {
   genChosen,
   genResults,
@@ -41,6 +42,7 @@ export function GenDoc({
   ops: CardOps;
 }) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const tab = active ? 0 : -1;
   const { Body } = genModule(card.kind).driver;
   const results = genResults(card);
@@ -233,7 +235,11 @@ export function GenDoc({
             <p>
               {busy
                 ? waiting?.stage || t("canvas.make.status.working")
-                : t(`canvas.make.empty.${card.kind}`)}
+                : // (An audio card the hosted edition found on the canvas
+                  // cannot be sent: it does not ask for words to read.)
+                  hosted && card.kind === "audiogen"
+                  ? t("genAudio.hosted")
+                  : t(`canvas.make.empty.${card.kind}`)}
             </p>
           </div>
         )}

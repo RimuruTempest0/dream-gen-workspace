@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   App as AntApp,
   Alert,
@@ -32,6 +32,21 @@ export type { LicenseStatus };
 
 export function useLicense() {
   return useData<LicenseStatus>(["license"], "LicenseStatus", [], 5000);
+}
+
+/**
+ * Whether the program runs as the hosted edition (托管版): no assistant, no
+ * speech, no new audio, and nothing that sends the customer to a video model of
+ * their own. Read from what useLicense keeps fresh, without a timer of its own:
+ * every card of a canvas may ask.
+ */
+export function useHosted() {
+  return !!useQuery({
+    queryKey: ["license"],
+    queryFn: () => call<LicenseStatus>("LicenseStatus"),
+    select: (l) => !!l.hosted,
+    staleTime: Infinity,
+  }).data;
 }
 
 // Sidebar line: trial images left, activated, or a licence problem.

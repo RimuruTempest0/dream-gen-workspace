@@ -26,7 +26,7 @@ import { useData, coalesce } from "./ui";
 import { TemplatesPage } from "./Templates";
 import { SmartImages } from "./SmartImages";
 import { runStepName } from "./RunSteps";
-import { LicenseBadge } from "./License";
+import { LicenseBadge, type LicenseStatus } from "./License";
 import { ExternalConfirm } from "./ExternalConfirm";
 import { UpdateBadge } from "./Updates";
 import { Logs } from "./Logs";
@@ -209,7 +209,13 @@ export default function App() {
     const close = window.runtime?.EventsOn("app:close-requested", () =>
       modal.confirm({
         title: t("shell.close.title"),
-        content: t("shell.close.content"),
+        // (The licence as the whole program keeps it: no video model of the
+        // customer's own to look into in the hosted edition.)
+        content: t(
+          qc.getQueryData<LicenseStatus>(["license"])?.hosted
+            ? "shell.close.contentHosted"
+            : "shell.close.content",
+        ),
         okText: t("shell.close.ok"),
         cancelText: t("shell.close.cancel"),
         autoFocusButton: "cancel",

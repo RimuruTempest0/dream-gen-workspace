@@ -31,6 +31,8 @@ export type ToolbarState = {
   busy: boolean;
   /** Why 整理画布 cannot run now (none: it can). */
   arrangeBlocked?: "empty" | "editing" | "autopilot";
+  /** The hosted edition: it makes no audio. */
+  hosted?: boolean;
 };
 
 export type ToolbarButton = {
@@ -80,7 +82,7 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     button("pick"),
     button("imagegen"),
     button("videogen"),
-    button("audiogen"),
+    ...(state.hosted ? [] : [button("audiogen")]),
     button("generate"),
     button("group", true, { shortcut: "Ctrl+G" }),
     separator("settings"),
