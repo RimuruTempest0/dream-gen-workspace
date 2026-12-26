@@ -18,6 +18,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { motionSettled } from "./settle";
+import { openStep } from "./script-card";
 test.describe.configure({ mode: "serial" });
 test.setTimeout(180000);
 
@@ -327,6 +328,8 @@ test("一键做成视频 with no component: no confirmation, nothing sent, the c
   await expect(start()).toHaveClass(/ant-btn-primary/);
   // Until it is asked for, the card says nothing of it.
   await expect(notice(scriptCard)).toHaveCount(0);
+  // Pressed while another step is open: the step the way is at comes back with the words.
+  await openStep(scriptCard(), "shots");
   await start().click();
   await expect(notice(scriptCard)).toContainText(
     "最后拼成片要用成片组件。装好后再点“一键做成视频”。",
