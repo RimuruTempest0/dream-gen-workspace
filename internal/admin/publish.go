@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"imageworkbench/internal/ffmpegpack"
 	"imageworkbench/internal/update"
 )
 
@@ -23,12 +24,19 @@ import (
 // (gh) the provider is signed in to; it keeps no GitHub credentials itself.
 // Guards: the release must stay a pre-release and must not be Latest (delivered
 // e-commerce apps read Latest), the package goes up before update.json, a
-// version never replaces a newer one, and what GitHub then serves is read back.
+// version never replaces a newer one, a program that downloads the film component
+// is not announced before the component is there, and what GitHub then serves is
+// read back.
 
 const (
 	CreativeRepo = "RimuruTempest0/dream-gen-workspace"
 	CreativeTag  = "creative"
 )
+
+// FilmComponentSince is the first mass-market version whose program downloads
+// the film component (成片组件) from the release: a one-click update cannot bring
+// ffmpeg (docs/adr/0007).
+const FilmComponentSince = "0.9.20"
 
 // ErrNotPublished: the release holds no such file yet.
 var ErrNotPublished = errors.New("not published")
@@ -37,7 +45,13 @@ var ErrNotPublished = errors.New("not published")
 type HostRelease struct {
 	Prerelease bool
 	Latest     bool
-	Assets     []string
+	Assets     []HostAsset
+}
+
+// HostAsset is one file that is on the release.
+type HostAsset struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 // ReleaseHost is the creative release on GitHub; tests and desktop QA replace it.
@@ -107,6 +121,34 @@ func (a *Admin) creativeRecord(version string) (CreativeRelease, []byte, error) 
 	return r, data, nil
 }
 
+// checkFilmComponent refuses to announce a program that downloads the film
+// component while the release lacks what it will ask for: the component, by name
+// and size, and the two source archives its licence notice sends the reader to.
+func checkFilmComponent(version string, rel HostRelease) error {
+	if versionLess(version, FilmComponentSince) {
+		return nil
+	}
+	sizes := map[string]int64{}
+	for _, f := range rel.Assets {
+		sizes[f.Name] = f.Size
+	}
+	var missing []string
+	if size, ok := sizes[ffmpegpack.Name]; !ok {
+		missing = append(missing, ffmpegpack.Name)
+	} else if size != ffmpegpack.Size {
+		missing = append(missing, fmt.Sprintf("%s（现在是 %d 字节，应为 %d 字节，请删掉后重新上传）", ffmpegpack.Name, size, ffmpegpack.Size))
+	}
+	for _, name := range ffmpegpack.SourceArchives() {
+		if _, ok := sizes[name]; !ok {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("还不能发布 %s：%s 起的程序要从 creative Release 下载成片组件，Release 上缺少或不对的文件：%s。请按 docs/release-github.md 的步骤传好，再上传这一版", version, FilmComponentSince, strings.Join(missing, "、"))
+}
+
 // publishedVersion reads the version update.json on the release announces now.
 func (a *Admin) publishedVersion(ctx context.Context, host ReleaseHost) (string, error) {
 	data, e := host.Fetch(ctx, "update.json")
@@ -133,6 +175,14 @@ func (a *Admin) CreativeUploadPlan(ctx context.Context, version string, host Rel
 	}
 	r, _, e := a.creativeRecord(version)
 	if e != nil {
+		return UploadPlan{}, e
+	}
+	// Said before the confirmation; UploadCreative checks again.
+	rel, e := host.Release(ctx)
+	if e != nil {
+		return UploadPlan{}, e
+	}
+	if e = checkFilmComponent(version, rel); e != nil {
 		return UploadPlan{}, e
 	}
 	p := UploadPlan{Version: version, Page: CreativeReleasePage, Tag: CreativeTag}
@@ -176,6 +226,9 @@ func (a *Admin) UploadCreative(ctx context.Context, version string, host Release
 	}
 	if published != "" && update.Compare(version, published) < 0 {
 		return r, fmt.Errorf("Release 上现在是 %s，比 %s 新。不能用旧版本替换新版本", published, version)
+	}
+	if e = checkFilmComponent(version, rel); e != nil {
+		return r, e
 	}
 	pkg := filepath.Base(r.UpdateZip)
 	log("上传更新包 " + pkg + " …")
@@ -280,27 +333,31 @@ func (GitHubHost) Release(ctx context.Context) (HostRelease, error) {
 		}
 		return HostRelease{}, fmt.Errorf("读取 creative Release 失败：%w", e)
 	}
-	var v struct {
-		IsPrerelease bool `json:"isPrerelease"`
-		IsDraft      bool `json:"isDraft"`
-		Assets       []struct {
-			Name string `json:"name"`
-		} `json:"assets"`
-	}
-	if e = json.Unmarshal([]byte(out), &v); e != nil {
+	r, e := parseRelease(out)
+	if e != nil {
 		return HostRelease{}, e
-	}
-	if v.IsDraft {
-		return HostRelease{}, errors.New("creative Release 是草稿，顾客读不到。请先在网页上发布它（保持 Pre-release）")
-	}
-	r := HostRelease{Prerelease: v.IsPrerelease}
-	for _, a := range v.Assets {
-		r.Assets = append(r.Assets, a.Name)
 	}
 	// No Latest release at all answers 404, which gh reports as an error.
 	latest, e := runGH(ctx, "api", "repos/"+CreativeRepo+"/releases/latest", "--jq", ".tag_name")
 	r.Latest = e == nil && strings.TrimSpace(latest) == CreativeTag
 	return r, nil
+}
+
+// parseRelease reads what "gh release view --json isPrerelease,isDraft,assets"
+// answers.
+func parseRelease(out string) (HostRelease, error) {
+	var v struct {
+		IsPrerelease bool        `json:"isPrerelease"`
+		IsDraft      bool        `json:"isDraft"`
+		Assets       []HostAsset `json:"assets"`
+	}
+	if e := json.Unmarshal([]byte(out), &v); e != nil {
+		return HostRelease{}, e
+	}
+	if v.IsDraft {
+		return HostRelease{}, errors.New("creative Release 是草稿，顾客读不到。请先在网页上发布它（保持 Pre-release）")
+	}
+	return HostRelease{Prerelease: v.IsPrerelease, Assets: v.Assets}, nil
 }
 
 func (GitHubHost) Upload(ctx context.Context, path string) error {

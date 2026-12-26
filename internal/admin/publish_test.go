@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	"imageworkbench/internal/ffmpegpack"
 )
 
 // fakeHost stands in for the creative pre-release on GitHub.
@@ -16,6 +19,8 @@ type fakeHost struct {
 	// corrupt changes what is served back after an upload.
 	corrupt bool
 	failOn  string
+	// onRelease are files the provider put on the release by hand.
+	onRelease []HostAsset
 }
 
 func newFakeHost() *fakeHost { return &fakeHost{pre: true, files: map[string][]byte{}} }
@@ -23,9 +28,9 @@ func newFakeHost() *fakeHost { return &fakeHost{pre: true, files: map[string][]b
 func init() { publishRetry = 0 }
 
 func (h *fakeHost) Release(context.Context) (HostRelease, error) {
-	r := HostRelease{Prerelease: h.pre, Latest: h.latest}
-	for name := range h.files {
-		r.Assets = append(r.Assets, name)
+	r := HostRelease{Prerelease: h.pre, Latest: h.latest, Assets: slices.Clone(h.onRelease)}
+	for name, body := range h.files {
+		r.Assets = append(r.Assets, HostAsset{name, int64(len(body))})
 	}
 	return r, nil
 }
@@ -175,5 +180,91 @@ func TestUploadCreativeRefusesChangedFilesAndReportsABadPublicCopy(t *testing.T)
 	}
 	if a.State().Creative[0].UploadedAt != "" {
 		t.Fatal("recorded as uploaded")
+	}
+}
+
+func TestParseReleaseReadsNamesAndSizes(t *testing.T) {
+	r, e := parseRelease(`{"assets":[{"apiUrl":"x","name":"update.json","size":512,"state":"uploaded"},{"name":"ImageWorkbench-ffmpeg-n8.1.3-41-r1.zip","size":55758092}],"isDraft":false,"isPrerelease":true}`)
+	want := []HostAsset{{"update.json", 512}, {"ImageWorkbench-ffmpeg-n8.1.3-41-r1.zip", 55758092}}
+	if e != nil || !r.Prerelease || !slices.Equal(r.Assets, want) {
+		t.Fatalf("%+v %v", r, e)
+	}
+	if _, e = parseRelease(`{"isDraft":true,"assets":[]}`); e == nil {
+		t.Fatal("a draft release was accepted")
+	}
+}
+
+// filmFiles are what the release must hold before a program that downloads the
+// film component is announced.
+func filmFiles() []HostAsset {
+	out := []HostAsset{{ffmpegpack.Name, ffmpegpack.Size}}
+	for _, name := range ffmpegpack.SourceArchives() {
+		out = append(out, HostAsset{name, 1})
+	}
+	return out
+}
+
+func TestUploadRefusesAProgramThatDownloadsTheFilmComponentWhileItIsNotThere(t *testing.T) {
+	a := open(t)
+	builtCreative(t, a, "0.9.20")
+	sources := ffmpegpack.SourceArchives()
+	all := filmFiles()
+	cases := []struct {
+		name      string
+		onRelease []HostAsset
+		named     []string
+		unnamed   []string
+	}{
+		{"nothing", nil, []string{ffmpegpack.Name, sources[0], sources[1]}, nil},
+		{"no component", all[1:], []string{ffmpegpack.Name}, sources},
+		{"component of another size", append([]HostAsset{{ffmpegpack.Name, ffmpegpack.Size - 1}}, all[1:]...), []string{ffmpegpack.Name, "55758091", "55758092"}, sources},
+		{"no FFmpeg source", []HostAsset{all[0], all[2]}, []string{sources[0]}, []string{ffmpegpack.Name, sources[1]}},
+		{"no build scripts", []HostAsset{all[0], all[1]}, []string{sources[1]}, []string{ffmpegpack.Name, sources[0]}},
+	}
+	for _, c := range cases {
+		h := newFakeHost()
+		h.onRelease = c.onRelease
+		_, planned := a.CreativeUploadPlan(context.Background(), "0.9.20", h)
+		_, uploaded := a.UploadCreative(context.Background(), "0.9.20", h, func(string) {})
+		for _, e := range []error{planned, uploaded} {
+			if e == nil {
+				t.Fatalf("%s: announced without the files", c.name)
+			}
+			for _, want := range append([]string{"docs/release-github.md"}, c.named...) {
+				if !strings.Contains(e.Error(), want) {
+					t.Errorf("%s: %q does not name %s", c.name, e, want)
+				}
+			}
+			for _, not := range c.unnamed {
+				if strings.Contains(e.Error(), not) {
+					t.Errorf("%s: %q names %s, which is there", c.name, e, not)
+				}
+			}
+		}
+		if len(h.uploads) != 0 {
+			t.Fatalf("%s: uploaded %v", c.name, h.uploads)
+		}
+	}
+	h := newFakeHost()
+	h.onRelease = all
+	if _, e := a.CreativeUploadPlan(context.Background(), "0.9.20", h); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := a.UploadCreative(context.Background(), "0.9.20", h, func(string) {}); e != nil || len(h.uploads) != 2 {
+		t.Fatal(e, h.uploads)
+	}
+}
+
+// The check starts with 0.9.20, the first program that downloads the component,
+// and holds for every version after it.
+func TestFilmComponentIsAskedForFrom0920On(t *testing.T) {
+	a := open(t)
+	for version, refused := range map[string]bool{"0.9.19": false, "0.9.20": true, "0.9.100": true, "0.10.0": true, "1.0.0": true} {
+		builtCreative(t, a, version)
+		h := newFakeHost()
+		_, e := a.UploadCreative(context.Background(), version, h, func(string) {})
+		if refused != (e != nil && strings.Contains(e.Error(), ffmpegpack.Name)) || refused == (len(h.uploads) == 2) {
+			t.Errorf("%s: refused=%v want %v (%v, %v)", version, e != nil, refused, e, h.uploads)
+		}
 	}
 }
