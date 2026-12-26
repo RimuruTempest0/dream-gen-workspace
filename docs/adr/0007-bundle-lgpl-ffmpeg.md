@@ -39,5 +39,27 @@
 
 1. **二进制原始压缩包归档**：保存 BtbN `autobuild-2026-11-24-12-41` 的 `ffmpeg-n8.1.3-41-ga8029b6528-win64-lgpl-8.1.zip`（SHA-256 `2201df4d6cbdcbbda9e612645605735821bb4cd0b120a9683f970c4c4e2de8e4`）。
 2. **FFmpeg 对应源码归档**：保存 FFmpeg 上游 git 提交 `a8029b6528`（`n8.1.3` 之后第 41 个提交）的完整源码包，满足 LGPLv3 第 4 条索取源码时的交付义务。
-3. **BtbN 构建脚本归档**：保存 `BtbN/FFmpeg-Builds` 仓库与 `autobuild-2026-11-24-12-41` 对应的构建脚本提交（连同所拉取第三方库配方）。
+3. **BtbN 构建脚本归档**：保存 `BtbN/FFmpeg-Builds` 仓库与 `autobuild-2026-11-24-12-41` 对应的构建脚本提交（连同所拉取第三方库配方）。2026-12-26 补充：这个提交是 `b9ebe81995b58cd4e3177a6c0ad5dc2392f7f7fd`。
 4. **随包许可证文件核对**：确认发布包 `ffmpeg/` 目录同时包含 `LICENSE.txt`（LGPLv3）、`COPYING.GPLv3.txt`（GPLv3）、`THIRD-PARTY.txt`（`ffmpeg -buildconf` 第三方库清单）和 `来源说明.txt`。
+
+## 2026-12-26 修订：成片组件由程序下载
+
+0.9.x 要发给只会用一键更新的 0.8.x 顾客（ADR 0012）。更新包照旧不含 `ffmpeg/`，程序在没有 ffmpeg 时自己下载。
+
+**组件**
+
+- 文件名 `ImageWorkbench-ffmpeg-n8.1.3-41-r1.zip`，55,758,092 字节，SHA-256 `f5a3bf108cc39ca348620819b822d5e175fbb57395630ab5504b5e991df76773`。里面正好是上面那五个文件，路径是 `ffmpeg/<文件名>`。
+- `scripts\make-ffmpeg-component.ps1` 从 `.tools\ffmpeg\bin\ffmpeg.exe`（指纹取 `build.ps1` 里写死的那个）和四个文本文件做出它，条目顺序和时间固定。默认输出到 `.tools\ffmpeg-component\`，不进 `release\`、任何包和 git。
+- 文件名、大小、指纹和 `ffmpeg.exe` 的指纹写在 `internal/ffmpegpack`，程序只安装与之一致的文件。组件里任何一个字节变了（包括四个文本文件）都要换文件名：已经发出去的程序仍按旧文件名和旧指纹下载。
+
+**下载和安装**
+
+- 下载地址是编译进程序的更新地址把 `update.json` 换成组件文件名；没有更新地址的构建不提供下载。只走 https（测试时允许本机回环的 http），大小、SHA-256、五个条目和 `ffmpeg.exe` 指纹全部相符才解包到程序目录的 `ffmpeg\`，不用重启。
+- 由此，上面“都没有时，成片卡片直接提示并禁用拼成片”改为：成片卡片给出原因和下载按钮；点“一键做成视频”时缺组件就先要求下载，什么都不发。
+- 换 ffmpeg 版本时，除了发完整包、改 `build.ps1` 的指纹和 `scripts/ffmpeg-notice.txt`，还要改组件的文件名和 `internal/ffmpegpack` 里的大小与指纹。
+
+**来源说明和源代码**
+
+- `scripts/ffmpeg-notice.txt` 改写过（`b384a34`）：组件可能是随完整包附带，也可能是下载来的；BtbN 已经撤下了那个每日构建的发布页面，原始压缩包现在只有提供方 `.tools\ffmpeg-dl\` 里的这一份，不要删，另存一处。
+- 说明里告诉读者：两份源代码压缩包和可下载的组件在同一个发布页面上，名字是 `ffmpeg-n8.1.3-41-ga8029b6528-source.tar.gz` 和 `FFmpeg-Builds-b9ebe81995-source.tar.gz`。它们必须和组件一起放在 `creative` Release 上；缺任何一个，管理工具 1.14.0 拒绝上传 0.9.20 起的版本（只核对文件名和组件大小）。写这条修订时这两个压缩包还没有取回来。
+- 上传组件就是对外分发 ffmpeg，上面的“对外分发前清单”在第一次上传之前就要过一遍。取得和上传的步骤见 `docs/release-github.md`。

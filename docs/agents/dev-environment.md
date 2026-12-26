@@ -43,10 +43,15 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
   - It needs an interactive `WinSta0\Default` desktop (WebView2 fails with `80070578` on sandboxed secondary desktops).
   - A subset run restores `docs/ui-test-results.json` and `docs/*.png`. After a full run, commit the regenerated files as their own commit.
 
-## `canvas` Branch & Local Profile Builds
+## Branches & Local Profile Builds
 
-- Commit locally on `canvas` only; the pre-push hook blocks pushing `canvas`.
-- Build with `-ProfileName canvas`: `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version '0.9.x' -ProfileName canvas`.
+- The canvas line is merged into `main`, which is what customers get from 0.9.20 on (ADR 0012). The admin tool builds the **local** `main` branch of the source folder. The old `canvas` branch stopped at 0.9.19; the pre-push hook still blocks pushing it.
+- Local builds of the canvas test data use `-ProfileName canvas`: `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Version '0.9.x' -ProfileName canvas` (see `docs/local-development-profile.md`).
 - Keep `scripts/build.ps1` UTF-8 with BOM (`EF BB BF`) so PowerShell 5.1 parses Chinese filenames correctly (enforced by `TestBuildPinsTheHashOfTheBundledFFmpeg`).
-- **Keep `release\admin\` untouched on `canvas`**: `release\admin\ImageWorkbenchAdmin.exe` is the `main` (0.8.x) admin tool. Build `canvas`-line admin test binaries to `release\admin-canvas\ImageWorkbenchAdmin.exe` (`go build -tags production -trimpath -ldflags '-H windowsgui -s -w' -o release\admin-canvas\ImageWorkbenchAdmin.exe ./cmd/admin`).
+- `scripts\build-admin.ps1` writes the admin tool the owner uses to `release\admin\`; agents do not build or run it there. Every test run of the admin tool sets `IMAGEWORKBENCH_ADMIN_DATA` to a temporary folder (`scripts\admin-qa.ps1` does). `admin-qa.ps1` does not take `.tools\desktop-qa.lock`, so do not run it beside desktop QA.
 - After changing build or local-profile scripts, run `scripts\test-local-profile.ps1`.
+
+## The Film Component (成片组件)
+
+- `go test ./internal/ffmpegpack/...` runs `scripts\make-ffmpeg-component.ps1` on the real `ffmpeg.exe` (about 5 s; skipped with `-short` or without `.tools\ffmpeg`).
+- Desktop QA never downloads the real component: `StartTestComponent(<local server>)` makes the QA instance a program without ffmpeg whose component is a 3 MB stand-in; `StopTestComponent` undoes it.
