@@ -128,10 +128,11 @@ func TestBuildsTakeTheirLinesCommitAndIgnoreTheSourceFolder(t *testing.T) {
 		t.Fatal("0.7.32 code labelled 0.7.40:", e)
 	}
 	// What the page shows before building; the retired e-commerce line is gone.
-	if CreativeBranch != "canvas" {
-		t.Fatalf("CreativeBranch = %q, want canvas", CreativeBranch)
+	// The line is built from main, and a build of main may upload.
+	if CreativeBranch != "main" {
+		t.Fatalf("CreativeBranch = %q, want main", CreativeBranch)
 	}
-	if s := a.LineSource(CreativeLine); s.Version != "0.7.32" || s.Uncommitted != 1 || s.ReleasePage == "" || s.Branch != "canvas" || s.UploadBlocked != "画布线仅本机测试，未合并 main 前不可上传公开更新发布位" {
+	if s := a.LineSource(CreativeLine); s.Version != "0.7.32" || s.Uncommitted != 1 || s.ReleasePage == "" || s.Branch != "main" || s.UploadBlocked != "" {
 		t.Fatalf("%+v", s)
 	}
 	if s := a.LineSource("ecommerce"); s.Blocked == "" {

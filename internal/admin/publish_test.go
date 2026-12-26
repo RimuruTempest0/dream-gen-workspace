@@ -65,17 +65,18 @@ func builtCreative(t *testing.T, a *Admin, version string) CreativeRelease {
 	return r
 }
 
-func unlockUploadForTest(t *testing.T) {
-	t.Helper()
+// A tool built to take another branch than main (the canvas line before it was
+// merged) never uploads to the public update feed.
+func TestUploadCreativeIsBlockedForABuildOfAnotherBranch(t *testing.T) {
 	orig := CreativeBranch
-	CreativeBranch = "main"
+	CreativeBranch = "canvas"
 	t.Cleanup(func() { CreativeBranch = orig })
-}
-
-func TestUploadCreativeIsBlockedOnCanvasBranch(t *testing.T) {
 	a := open(t)
 	builtCreative(t, a, "0.9.4")
 	h := newFakeHost()
+	if s := a.LineSource(CreativeLine); s.UploadBlocked == "" || s.Branch != "canvas" {
+		t.Fatalf("%+v", s)
+	}
 	if _, e := a.CreativeUploadPlan(context.Background(), "0.9.4", h); e == nil || !strings.Contains(e.Error(), "画布线仅本机测试，未合并 main 前不可上传公开更新发布位") {
 		t.Fatalf("CreativeUploadPlan should be blocked on canvas branch, got: %v", e)
 	}
@@ -85,7 +86,6 @@ func TestUploadCreativeIsBlockedOnCanvasBranch(t *testing.T) {
 }
 
 func TestUploadCreativeSendsPackageThenManifestAndChecksThePublicCopy(t *testing.T) {
-	unlockUploadForTest(t)
 	a := open(t)
 	r := builtCreative(t, a, "0.8.0")
 	h := newFakeHost()
@@ -117,7 +117,6 @@ func TestUploadCreativeSendsPackageThenManifestAndChecksThePublicCopy(t *testing
 }
 
 func TestUploadCreativeRefusesWhatWouldHurtCustomers(t *testing.T) {
-	unlockUploadForTest(t)
 	a := open(t)
 	builtCreative(t, a, "0.7.39")
 	builtCreative(t, a, "0.8.0")
@@ -152,7 +151,6 @@ func TestUploadCreativeRefusesWhatWouldHurtCustomers(t *testing.T) {
 }
 
 func TestUploadCreativeRefusesChangedFilesAndReportsABadPublicCopy(t *testing.T) {
-	unlockUploadForTest(t)
 	a := open(t)
 	r := builtCreative(t, a, "0.8.0")
 	// The package changed after signing: it would fail on every computer.

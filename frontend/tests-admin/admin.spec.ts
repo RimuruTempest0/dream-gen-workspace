@@ -592,7 +592,7 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     await expect(page.getByText("QA creative source")).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByText("canvas", { exact: true })).toBeVisible();
+    await expect(page.getByText("main", { exact: true })).toBeVisible();
     await expect(build).toHaveText(/0\.9\.4/);
 
     // The notes come from the changelog of that commit, without its verification part.
@@ -628,6 +628,7 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     await expect(page.getByText("大众版已构建并签名。")).toBeVisible({
       timeout: 60000,
     });
+    await expect(page.getByText("0.9.4 已准备好，还没有上传")).toBeVisible();
 
     // Built from the commit, in the line's build folder; the source folder keeps
     // its branch and its uncommitted work.
@@ -637,7 +638,7 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
         "utf8",
       ),
     ).not.toContain("edited");
-    expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("canvas");
+    expect(git("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     expect(fs.readFileSync(path.join(repo, "wails.json"), "utf8")).toBe(edited);
 
     const out = path.join(repo, "release", "creative", "0.9.4");
@@ -677,13 +678,41 @@ test("发布大众版：显示将要构建的提交，未提交的改动不进�
     const row = page.locator(".ant-table-row").filter({ hasText: "0.9.4" });
     await expect(row).toBeVisible();
 
-    // On canvas branch, public upload to creative Release is locked in UI and backend.
-    await expect(page.getByText(/画布线仅本机测试/)).toBeVisible();
+    // Upload (QA: a stand-in release, nothing reaches GitHub). The confirmation
+    // names both files in order and the release; one click sends them. A build
+    // of main is not locked.
+    await expect(page.getByText(/画布线仅本机测试/)).toHaveCount(0);
+    await settle();
+    await row.getByRole("button", { name: "上传到 GitHub" }).click();
+    const confirm = page.getByRole("dialog", {
+      name: "把大众版 0.9.4 上传到 GitHub？",
+    });
+    await expect(confirm).toContainText(
+      /ImageWorkbench-update-0\.9\.4\.zip[\s\S]*update\.json/,
+    );
+    await expect(confirm).toContainText("还没有 update.json");
+    await expect(confirm).toContainText("Pre-release");
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    const a11yConfirm = await new AxeBuilder({ page })
+      .include(".ant-modal")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(a11yConfirm.violations).toEqual([]);
+    await confirm.getByRole("button", { name: "上传" }).click();
     await expect(
-      row.getByRole("button", { name: "上传到 GitHub" }),
-    ).toBeDisabled();
-    await expect(app("CreativeUploadPlan", "0.9.4")).rejects.toThrow(/画布线/);
-    await expect(app("UploadCreative", "0.9.4")).rejects.toThrow(/画布线/);
+      page.getByText(/0\.9\.4 已上传并从公开地址核对过/),
+    ).toBeVisible({ timeout: 30000 });
+    await expect(row).toContainText("已上传");
+    await expect(page.getByText("0.9.4 已准备好，还没有上传")).toHaveCount(0);
+    // Uploading again names the version already there.
+    await row.getByRole("button", { name: "上传到 GitHub" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "把大众版 0.9.4 上传到 GitHub？" }),
+    ).toContainText("Release 上现在已经是 0.9.4");
+    await page
+      .getByRole("dialog", { name: "把大众版 0.9.4 上传到 GitHub？" })
+      .getByRole("button", { name: "取消" })
+      .click();
 
     await settle();
     const a11y = await new AxeBuilder({ page })
