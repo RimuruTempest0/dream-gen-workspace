@@ -225,17 +225,24 @@ func newMCPScrubber(st *Store, lang string, addresses ...string) mcpScrubber {
 			c.short = append(c.short, v)
 		}
 	}
-	hosts := []string{}
 	connections, _ := List[Connection](st, "connection")
+	for _, x := range connections {
+		addresses = append(addresses, x.BaseURL)
+	}
+	c.hosts = addressPatterns(addresses)
+	return c
+}
+
+// addressPatterns matches each address, its host with the port and its host, in
+// any case.
+func addressPatterns(addresses []string) []*regexp.Regexp {
+	hosts := []string{}
 	seen := map[string]bool{}
 	add := func(v string) {
 		if v != "" && !seen[v] {
 			seen[v] = true
 			hosts = append(hosts, v)
 		}
-	}
-	for _, x := range connections {
-		addresses = append(addresses, x.BaseURL)
 	}
 	for _, address := range addresses {
 		add(strings.TrimRight(address, "/"))
@@ -251,10 +258,11 @@ func newMCPScrubber(st *Store, lang string, addresses ...string) mcpScrubber {
 	}
 	// The longest first, or a host would be cut out of the middle of an address.
 	sort.Slice(hosts, func(i, j int) bool { return len(hosts[i]) > len(hosts[j]) })
+	patterns := make([]*regexp.Regexp, 0, len(hosts))
 	for _, v := range hosts {
-		c.hosts = append(c.hosts, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(v)))
+		patterns = append(patterns, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(v)))
 	}
-	return c
+	return patterns
 }
 
 // known hides the saved secrets and the services' own addresses; it is safe on

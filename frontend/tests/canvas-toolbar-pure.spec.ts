@@ -351,3 +351,11 @@ test("toolbarItems turns 整理画布 off with its reason while it cannot run", 
     expect(off.reason).toBe(why);
   }
 });
+
+test("the hosted edition has no audio card to add, and the groups stay", () => {
+  const kinds = shape(toolbarItems({ ...IDLE, hosted: true }));
+  expect(kinds).toEqual(
+    shape(toolbarItems(IDLE)).filter((k) => k !== "audiogen"),
+  );
+  expect(kinds).not.toContain("audiogen");
+});

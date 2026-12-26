@@ -62,9 +62,10 @@ import {
 import { modelTabPath } from "../modelConnections";
 import { motion } from "../tokens";
 import { EnterScope, Entering } from "./Entering";
-import { AutopilotBar } from "./AutopilotBar";
+import { AutopilotBar, NoVideoLine } from "./AutopilotBar";
 import type { ComponentStatus } from "./component";
 import type { AutoView } from "./autopilot";
+import { useHosted } from "../License";
 
 export type ScriptProps = {
   card: CanvasScriptCard;
@@ -204,6 +205,7 @@ export const ScriptDoc = memo(function ScriptDoc({
   ops,
 }: ScriptProps) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const text = card.text ?? "";
   const tab = active ? 0 : -1;
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -490,17 +492,21 @@ export const ScriptDoc = memo(function ScriptDoc({
               {rows[action].label}
             </Button>
           )}
-          {main.kind === "blocked" && main.reason === "model" && (
-            <Link
-              className="doc-main-link"
-              to={modelTabPath(main.model)}
-              tabIndex={tab}
-              data-next-main="model"
-              data-next-model={main.model}
-            >
-              {t(`canvas.next.model.${main.model}`)}
-            </Link>
-          )}
+          {main.kind === "blocked" &&
+            main.reason === "model" &&
+            (hosted && main.model === "video" ? (
+              <NoVideoLine data-next-main="model" data-next-model="video" />
+            ) : (
+              <Link
+                className="doc-main-link"
+                to={modelTabPath(main.model)}
+                tabIndex={tab}
+                data-next-main="model"
+                data-next-model={main.model}
+              >
+                {t(`canvas.next.model.${main.model}`)}
+              </Link>
+            ))}
           {main.kind === "blocked" && main.reason === "pick" && (
             <span className="doc-main-note" data-next-main="pick">
               {t("canvas.next.pick", { shots: shots(main.shots) })}

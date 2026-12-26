@@ -786,6 +786,7 @@ export namespace core {
 	export class AssistSettings {
 	    available: boolean;
 	    blocked: string;
+	    hosted?: boolean;
 	    lines: AssistLine[];
 	    lineID: string;
 	    speech: string;
@@ -801,6 +802,7 @@ export namespace core {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
 	        this.blocked = source["blocked"];
+	        this.hosted = source["hosted"];
 	        this.lines = this.convertValues(source["lines"], AssistLine);
 	        this.lineID = source["lineID"];
 	        this.speech = source["speech"];

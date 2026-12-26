@@ -88,6 +88,8 @@ export type AssistSettings = {
    * blocked then says why, in the interface language. */
   available: boolean;
   blocked: string;
+  /** The hosted edition: there is no assistant at all, and none of it shows. */
+  hosted?: boolean;
   lines: AssistLine[];
   /** The language model the assistant uses ("" when none). */
   lineID: string;

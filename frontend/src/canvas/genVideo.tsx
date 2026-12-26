@@ -62,11 +62,14 @@ async function plan(canvasID: string, cardID: string): Promise<GenPlan> {
   ];
   if (p.refs.length) summary.push(t("genVideo.refs", { count: p.refs.length }));
   if (p.texts) summary.push(t("genVideo.texts", { count: p.texts }));
-  summary.push(
-    p.priced
-      ? t("canvas.clips.confirmEstimate", { yuan: yuan(p.estimateYuan) })
-      : t("genVideo.noPrice"),
-  );
+  // The hosted edition shows no money, as for the clips of shots: what counts
+  // there is the clip, its seconds and the trial's clips.
+  if (!line.hosted)
+    summary.push(
+      p.priced
+        ? t("canvas.clips.confirmEstimate", { yuan: yuan(p.estimateYuan) })
+        : t("genVideo.noPrice"),
+    );
   if (p.trial)
     summary.push(t("canvas.clips.trialQuota", { clips: 1, left: p.trialLeft }));
   // A result that cannot be learned is asked for again by itself: said before.
@@ -75,9 +78,16 @@ async function plan(canvasID: string, cardID: string): Promise<GenPlan> {
     ok: true,
     blocked: "",
     summary,
-    cost: p.priced
-      ? t("genVideo.cost", { yuan: yuan(p.estimateYuan) })
-      : t("genVideo.costUnknown"),
+    cost: line.hosted
+      ? p.trial
+        ? t("genVideo.hostedTrialCost", {
+            seconds: p.seconds,
+            left: p.trialLeft,
+          })
+        : t("genVideo.hostedCost", { seconds: p.seconds })
+      : p.priced
+        ? t("genVideo.cost", { yuan: yuan(p.estimateYuan) })
+        : t("genVideo.costUnknown"),
     token: p.token,
   };
 }

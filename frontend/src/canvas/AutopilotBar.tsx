@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { Button } from "antd";
 import { LoadingOutlined, WarningOutlined } from "@ant-design/icons";
 import { useI18n } from "../i18n";
+import { useHosted } from "../License";
 import { modelTabPath } from "../modelConnections";
 import type { AutoStop, AutoView } from "./autopilot";
 import type { FaceRun } from "./overview";
@@ -45,11 +46,29 @@ export { autoRunText, autoStopText } from "./autopilotText";
 export function faceRunOf(
   t: Translate,
   auto: AutoView | null | undefined,
+  hosted: boolean,
 ): FaceRun | null {
   if (!auto || auto.state === "offer") return null;
   return auto.state === "running"
     ? { state: "running", text: autoRunText(t, auto) }
-    : { state: "stopped", text: autoStopText(t, auto.stop) };
+    : { state: "stopped", text: autoStopText(t, auto.stop, hosted) };
+}
+
+/**
+ * The hosted edition without a video line: there is no model to add, so no link;
+ * the sentence says so and whom to ask.
+ */
+export function NoVideoLine(props: {
+  "data-next-main"?: "model";
+  "data-next-model"?: "video";
+  "data-auto-model"?: "video";
+}) {
+  const { t } = useI18n();
+  return (
+    <span className="doc-main-note" data-no-video-line {...props}>
+      {t("canvas.clips.hostedNoVideo")}
+    </span>
+  );
 }
 
 export function AutopilotBar({
@@ -82,6 +101,7 @@ export function AutopilotBar({
   onCancel?: () => void;
 }) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const waitID = useId();
   // The control a press on the bar hands the keyboard to when the bar changes (see focusNext).
   const first = useRef<HTMLElement | null>(null);
@@ -104,16 +124,19 @@ export function AutopilotBar({
     focusNext.add(scriptID);
     onStart(scriptID);
   };
-  const link = (model: "llm" | "image" | "video") => (
-    <Link
-      className="doc-main-link"
-      to={modelTabPath(model)}
-      tabIndex={tab}
-      data-auto-model={model}
-    >
-      {t(`canvas.next.model.${model}` as const)}
-    </Link>
-  );
+  const link = (model: "llm" | "image" | "video") =>
+    hosted && model === "video" ? (
+      <NoVideoLine data-auto-model={model} />
+    ) : (
+      <Link
+        className="doc-main-link"
+        to={modelTabPath(model)}
+        tabIndex={tab}
+        data-auto-model={model}
+      >
+        {t(`canvas.next.model.${model}` as const)}
+      </Link>
+    );
   // Pressed with nothing to join the film with: the card says so, and offers it.
   const lacking =
     auto.state !== "running" && !!auto.needsComponent && !!component
@@ -194,7 +217,10 @@ export function AutopilotBar({
   }
   if (auto.state === "stopped") {
     const calm = auto.stop.why === "user";
-    const text = autoStopText(t, auto.stop);
+    const text = autoStopText(t, auto.stop, hosted);
+    // A run stopped for want of the video line has said it in its own words.
+    const said =
+      hosted && auto.stop.why === "model" && auto.missing === "video";
     // Something of the step is still being made: sending it again would be billed twice, so 继续 waits for it.
     // (aria-disabled, not disabled: the keyboard still reaches it and reads why.)
     const waiting = auto.inFlight > 0;
@@ -220,7 +246,7 @@ export function AutopilotBar({
             </span>
           </p>
           {auto.missing ? (
-            !linkShown && link(auto.missing)
+            !linkShown && !said && link(auto.missing)
           ) : (
             <Button
               ref={(el) => {

@@ -32,6 +32,7 @@ import { ScriptDoc, type ScriptProps } from "./ScriptCard";
 import { CardOverview, faceHintID } from "./CardOverview";
 import { overviewOf, type FaceRun } from "./overview";
 import { faceRunOf } from "./AutopilotBar";
+import { useHosted } from "../License";
 
 const corners: Corner[] = ["nw", "ne", "sw", "se"];
 
@@ -165,7 +166,8 @@ export const CanvasCardView = memo(function CanvasCardView({
   const [isNew, shown] = useNewCard(card.id, born);
   // The simple face stands in for the card's body (the full card is not drawn
   // underneath); a card that has none keeps its body.
-  const faceRun = run !== undefined ? run : faceRunOf(t, script?.auto);
+  const hosted = useHosted();
+  const faceRun = run !== undefined ? run : faceRunOf(t, script?.auto, hosted);
   // 停下 on the face: only while it runs (a stopped run's 继续 is a question, asked on the full card).
   const stopFace =
     onStop ??

@@ -30,6 +30,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { durationText } from "../ui";
+import { useHosted } from "../License";
 import { useI18n, type MessageKey } from "../i18n";
 import { fill } from "../i18n/fill";
 import type {
@@ -498,6 +499,7 @@ export const ShotDoc = memo(function ShotDoc({
   ops,
 }: ShotProps) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const tab = active ? 0 : -1;
   const clips = card.clips ?? [];
   const chosenClip = chosenClipOf(card);
@@ -792,9 +794,12 @@ export const ShotDoc = memo(function ShotDoc({
                               n: st.resends,
                               reason: st.error ?? "",
                             })
-                          : t("canvas.clip.unknownNoResend", {
-                              reason: st.error ?? "",
-                            })
+                          : t(
+                              hosted
+                                ? "canvas.clip.unknownNoResendHosted"
+                                : "canvas.clip.unknownNoResend",
+                              { reason: st.error ?? "" },
+                            )
                         : t("canvas.clip.failed", { reason: st.error ?? "" });
                   return (
                     <Entering key={r.id}>
