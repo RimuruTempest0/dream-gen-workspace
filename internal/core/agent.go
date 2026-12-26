@@ -427,7 +427,13 @@ func (s *Service) continueAgent(r AgentRun, instruction string) {
 			}
 			relaunch := ""
 			if !wasCanceled && s.ctx.Err() == nil {
-				relaunch = autoContinueLocked(s.Language(), &current)
+				// An automatic run goes on by itself, but not with a licence that
+				// lets nothing be spent: it ends, and says why.
+				if msg := s.licenseBlockMessageLocked(); msg == "" {
+					relaunch = autoContinueLocked(s.Language(), &current)
+				} else if current.Status == "failed" {
+					current.Error = msg
+				}
 			}
 			// Do not overwrite a run saved atomically with its submitted batch.
 			if current.BatchID == "" {
