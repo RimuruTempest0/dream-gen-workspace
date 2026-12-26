@@ -25,6 +25,7 @@ import { GEN_SIZE, isGenCard, isGenKind } from "./gen";
 import { GenDoc } from "./GenCard";
 import type { GenRequestState } from "./genDriver";
 import { FilmDoc, type FilmStats } from "./FilmCard";
+import type { ComponentStatus } from "./component";
 import type { SlotInfo } from "./LinkSlot";
 import { ShotDoc, type CardOps, type Field } from "./TextCards";
 import { ScriptDoc, type ScriptProps } from "./ScriptCard";
@@ -46,6 +47,7 @@ export type ScriptInfo = Pick<
   | "canvasID"
   | "llm"
   | "auto"
+  | "component"
 > & {
   /** Its place among the scripts of the canvas (from 1), for the accessible name. */
   no: number;
@@ -78,8 +80,8 @@ export type FilmInfo = {
   states: Map<string, FilmState>;
   /** The script of this card is being split again. */
   splitting: boolean;
-  /** Whether ffmpeg is present on this computer. */
-  hasFFmpeg: boolean;
+  /** The 成片组件 on this computer. */
+  component?: ComponentStatus;
   /** The picture that stands for the film in the simple face (see overview.ts); only set while the faces are on. */
   poster: string;
 };
@@ -273,6 +275,7 @@ export const CanvasCardView = memo(function CanvasCardView({
               canvasID={script.canvasID}
               llm={script.llm}
               auto={script.auto}
+              component={script.component}
             />
           )}
           {card.kind === "shot" && shot && (
@@ -308,7 +311,7 @@ export const CanvasCardView = memo(function CanvasCardView({
               next={film.next}
               states={film.states}
               splitting={film.splitting}
-              hasFFmpeg={film.hasFFmpeg}
+              component={film.component}
               ops={ops}
             />
           )}

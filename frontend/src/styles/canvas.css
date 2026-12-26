@@ -2804,6 +2804,24 @@
   }
 }
 
+/* 成片组件 (0.9.20): why it is needed and its download, on the 成片 card and, when
+   一键做成视频 was asked for, on the 文字稿 card. */
+.doc-component {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.doc-component > :is(.doc-stale, .doc-film-making) {
+  align-self: stretch;
+}
+.doc-component .doc-stale.is-failed {
+  border: 1px dashed var(--danger);
+  background: transparent;
+  color: var(--danger);
+}
+
 /* The stepped 文字稿 card (0.9.13): the six 文字稿的步骤 in a list. Only one is
    open; a step that is done is shut into one line with its summary and 改, and a
    step that is not its turn yet is muted and has nothing to press. The three

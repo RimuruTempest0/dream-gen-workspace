@@ -899,8 +899,12 @@ export function retriesNamed(shots: AutoShot[]): AutoRetries {
 
 /** What the card shows of this script's run (null: nothing, the card is as before). */
 export type AutoView =
-  /** The button 一键做成视频, or the way to the model it needs first. */
-  | { state: "offer"; missing: ModelKind | null }
+  /**
+   * The button 一键做成视频, or the way to the model it needs first.
+   * `needsComponent`: it was pressed with no 成片组件 to join the film with, so
+   * nothing was asked (the number counts the presses).
+   */
+  | { state: "offer"; missing: ModelKind | null; needsComponent?: number }
   /** It runs: the step and the numbers the step already shows. */
   | { state: "running"; at: AutoAt; counts: RunCounts }
   /**
@@ -915,6 +919,8 @@ export type AutoView =
       inFlight: number;
       /** Of those, the clips whose result is unknown and still asked about (they can take a day). */
       checking: number;
+      /** As above, for 继续. */
+      needsComponent?: number;
     };
 
 const ORDER: AutoAt[] = ["split", "images", "clips", "film"];
