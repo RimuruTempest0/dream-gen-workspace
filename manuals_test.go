@@ -88,3 +88,34 @@ func TestManualsThatCannotBeWrittenAreLeft(t *testing.T) {
 	}
 	onlyManuals(t, dir)
 }
+
+// The embedded set is exactly the five manuals: a sixth .txt in docs would ride
+// along in every program, and a manual that left docs would silently stop being
+// written. The directive names no file with a space in it (wails build splits
+// the line at spaces and leaves folders named after the pieces in the source
+// folder: the 0.9.20 rehearsal found dẫn\ and sử\ there after each build).
+func TestEmbeddedManualsAreTheFive(t *testing.T) {
+	entries, e := manualFiles.ReadDir("docs")
+	if e != nil {
+		t.Fatal(e)
+	}
+	got := map[string]bool{}
+	for _, v := range entries {
+		got[v.Name()] = true
+	}
+	if len(got) != len(update.Manuals) {
+		t.Fatalf("embedded: %v, want exactly %v", got, update.Manuals)
+	}
+	for _, name := range update.Manuals {
+		if !got[name] {
+			t.Errorf("%s is not embedded", name)
+		}
+	}
+	source := manualBytes(t, "manuals.go")
+	for _, line := range bytes.Split(source, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		if bytes.HasPrefix(line, []byte("//go:embed ")) && (bytes.ContainsAny(line[len("//go:embed "):], "\" ")) {
+			t.Errorf("the embed directive names a file with a space or a quote: %s", line)
+		}
+	}
+}

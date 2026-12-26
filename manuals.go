@@ -11,9 +11,11 @@ import (
 
 // The 《使用说明》 of this version, one per display language (update.Manuals). A
 // one-click update carries only the Chinese one (programs before 0.8.0 refuse
-// any other file), so the program carries all five itself.
+// any other file), so the program carries all five itself. The pattern has no
+// quoted name: wails build splits this line at spaces and would leave folders
+// named after the pieces of "docs/Hướng dẫn sử dụng.txt" in the source folder.
 //
-//go:embed docs/使用说明.txt "docs/User Guide.txt" "docs/Hướng dẫn sử dụng.txt" docs/使い方ガイド.txt "docs/사용 설명서.txt"
+//go:embed docs/*.txt
 var manualFiles embed.FS
 
 // writeManuals puts into the program folder each manual that is missing there or
