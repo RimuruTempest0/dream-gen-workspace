@@ -20,6 +20,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -157,6 +158,7 @@ import {
   commit,
   mapAll,
   redo,
+  removeStep,
   startHistory,
   undo,
   type Doc,
@@ -292,6 +294,7 @@ import {
 } from "../canvas/GenerateImageDialog";
 import { GenerationSlot } from "../canvas/GenerationSlot";
 import { useArrange } from "../canvas/useArrange";
+import { useUndoToast } from "../canvas/useUndoToast";
 import { useFilmComponent } from "../canvas/useComponent";
 import {
   MAX_GENERATIONS,
@@ -499,6 +502,190 @@ function MinimapIcon() {
     </span>
   );
 }
+
+/**
+ * The canvas's name in the header: a button, and where it is renamed. Enter or
+ * leaving the field saves; Esc, an empty field or the same name changes nothing.
+ * A name typed and not yet sent is not unsaved work: closing the program's window
+ * with the field open drops it (the save before closing runs only for work the
+ * page has reported, and nothing is reported before Enter or a blur).
+ */
+const CanvasTitle = memo(function CanvasTitle({
+  name,
+  rename,
+}: {
+  name: string;
+  rename: (name: string) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  /** What the field holds; null at rest. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  /** The name does not fit: the tooltip says it whole. */
+  const [cut, setCut] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const busy = useRef(false);
+  /** The field is going: a blur it has on the way says nothing. */
+  const closed = useRef(true);
+  const handBack = useRef(false);
+  /** A pointer is held down while the field is open. */
+  const pressed = useRef(false);
+  const alive = useRef(true);
+  const { notification } = AntApp.useApp();
+  const problemID = useId();
+  const editing = draft !== null;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!editing) return;
+    const down = () => (pressed.current = true);
+    const up = () => (pressed.current = false);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      pressed.current = false;
+    };
+  }, [editing]);
+  useLayoutEffect(() => {
+    if (editing) {
+      field.current?.focus({ preventScroll: true });
+      field.current?.select();
+    } else if (handBack.current) {
+      handBack.current = false;
+      button.current?.focus({ preventScroll: true });
+    }
+  }, [editing]);
+  const open = () => {
+    closed.current = false;
+    setProblem("");
+    setDraft(name);
+  };
+  const close = () => {
+    closed.current = true;
+    // Back to the button only from the field (Enter, Esc): after a blur the
+    // keyboard stays where the person went.
+    handBack.current = document.activeElement === field.current;
+    setProblem("");
+    setDraft(null);
+  };
+  const commit = async () => {
+    if (busy.current || draft === null) return;
+    const next = draft.trim();
+    if (!next || next === name) return close();
+    busy.current = true;
+    setSaving(true);
+    setProblem("");
+    try {
+      await rename(next);
+      close();
+    } catch (e) {
+      setProblem(canvasErrorText(e));
+      // The page was left meanwhile (返回): the reason still has to be heard.
+      if (!alive.current)
+        notification.warning({
+          message: canvasErrorText(e),
+          description: next,
+          duration: 8,
+        });
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  };
+  /**
+   * A press took the keyboard from the field: save when it is let go. The title
+   * gets narrower as it closes, and what stands beside it (立即重试) would move
+   * from under the pointer before the click.
+   */
+  const commitAfterPress = () => {
+    const release = () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      // (The click comes right after the release, in the same turn.)
+      window.setTimeout(() => void commit());
+    };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+  };
+  return (
+    <div className="canvas-title-box">
+      <h1 className="canvas-title">
+        {draft === null ? (
+          <Tooltip
+            placement="bottom"
+            title={
+              <>
+                {cut && <div>{name}</div>}
+                <div>{t("canvas.rename")}</div>
+              </>
+            }
+            onOpenChange={(shown) => {
+              const el = button.current;
+              if (shown && el) setCut(el.scrollWidth > el.clientWidth);
+            }}
+          >
+            {/* The name is the person's to change. */}
+            <button
+              ref={button}
+              type="button"
+              data-assist-person
+              onClick={open}
+            >
+              {name}
+            </button>
+          </Tooltip>
+        ) : (
+          <input
+            ref={field}
+            value={draft}
+            maxLength={80}
+            readOnly={saving}
+            aria-label={t("canvas.nameLabel")}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? problemID : undefined}
+            data-assist-person
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              // (The keys an input method is composing with are its own.)
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                if (!e.repeat) void commit();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                // A name already sent is not taken back.
+                if (!busy.current) close();
+              }
+            }}
+            onBlur={() => {
+              // Not when only the window lost the keyboard: the field waits.
+              if (closed.current || document.activeElement === field.current)
+                return;
+              if (pressed.current) commitAfterPress();
+              else void commit();
+            }}
+          />
+        )}
+      </h1>
+      {problem && (
+        <p id={problemID} className="canvas-title-error" role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+});
 
 const SaveStatus = memo(function SaveStatus({
   state,
@@ -1261,6 +1448,8 @@ function Editor({
     apply(h, true);
     dropMissing(h);
   }, [apply]);
+  // The toast with 撤销: 整理画布's, and a delete's.
+  const undoToast = useUndoToast({ hist, present: doc, undo: doUndo });
   /** Why these cards (and what goes with them) cannot be deleted now; "" when
    * they can. */
   const removalProblem = useCallback(
@@ -1295,18 +1484,38 @@ function Editor({
     },
     [t],
   );
-  const removeSelected = useCallback(() => {
-    const ids = live.current.selected;
-    if (!ids.size) return;
-    const why = removalProblem(ids);
-    if (why) {
-      notification.warning({ message: why, duration: 8 });
-      return;
-    }
-    // A script takes its shots and its final video with it (neither can be saved without it).
-    change(removeCards(hist.current.present, ids));
-    select(new Set());
-  }, [change, select, notification, removalProblem]);
+  /** Deletes the selection; `how`: 解散分组 takes only a frame and says nothing. */
+  const removeSelected = useCallback(
+    (how?: "ungroup") => {
+      const ids = live.current.selected;
+      if (!ids.size) return;
+      const why = removalProblem(ids);
+      if (why) {
+        notification.warning({ message: why, duration: 8 });
+        return;
+      }
+      // A script takes its shots and its final video with it (neither can be saved without it).
+      const doc = hist.current.present;
+      // What goes, worked out while it is still there.
+      const going = withDependents(doc.cards, new Set(ids));
+      const taken = doc.cards.flatMap((c) => (going.has(c.id) ? [c.id] : []));
+      change(removeCards(doc, ids));
+      select(new Set());
+      if (how === "ungroup") return;
+      // One card is seen to go; several may be more than were meant.
+      if (taken.length === 1) sayAgain(t("canvas.removedOne"));
+      else if (taken.length)
+        undoToast.offer({
+          message: t("canvas.removed", { count: taken.length }),
+          description: taken.some((id) => !ids.has(id))
+            ? t("canvas.removedWithScript")
+            : undefined,
+          step: (history) => removeStep(history, taken),
+          back: ".canvas-stage",
+        });
+    },
+    [change, select, notification, removalProblem, undoToast, sayAgain, t],
+  );
 
   // What the cards that generate can do (made below, after the saver's helpers).
   const genRef = useRef<ReturnType<typeof useGenCards> | null>(null);
@@ -3362,6 +3571,8 @@ function Editor({
           break;
         }
         case "ungroup":
+          removeSelected("ungroup");
+          break;
         case "delete":
           removeSelected();
           break;
@@ -4108,7 +4319,7 @@ function Editor({
         ),
         splitting: splits.has(c.scriptID),
         component: component.status,
-        poster: faces ? filmPoster(shotsOf(cards, c.scriptID)) : "",
+        poster: filmPoster(shotsOf(cards, c.scriptID)),
       });
     }
     const node = (
@@ -4268,13 +4479,12 @@ function Editor({
   // 整理画布 (0.9.16).
   const arrange = useArrange({
     hist,
-    present: doc,
     generations: gensRef,
     ratio: line.ratio,
     size: free,
     change,
-    undo: doUndo,
     glideTo,
+    toast: undoToast,
   });
   const arrangeBlocked = !cards.length
     ? "empty"
@@ -4343,14 +4553,23 @@ function Editor({
     [assistSession, assist.open],
   );
   // The header's switch: what it says, and what a hidden panel holds up.
-  const assistHeld = useAssistHeld(assistSession);
+  const assistHeld = useAssistHeld(assistSession, assist.open);
   const assistStill = assist.live && !assist.open ? assistHeld : "";
+  const assistSays =
+    assistStill &&
+    t(
+      assistStill === "news"
+        ? "assist.mode.news"
+        : `assist.phase.${assistStill}`,
+    );
   const assistLabel = !assist.live
     ? t("assist.mode.start")
     : !assistStill
       ? t("assist.mode.on")
-      : `${t("assist.mode.on")} · ${t(`assist.phase.${assistStill}`)}`;
-  const assistWaiting = assistStill === "asking" ? assistLabel : "";
+      : `${t("assist.mode.on")} · ${assistSays}`;
+  // What is said once, by the status element: a question, or an answer.
+  const assistWaiting =
+    assistStill === "asking" || assistStill === "news" ? assistLabel : "";
   const assistToggle = useRef<HTMLButtonElement>(null);
   // 结束协作. The turn is stopped before the microphone goes, so that one note
   // says it; a confirmation already open and a paid request already confirmed
@@ -4462,9 +4681,7 @@ function Editor({
             waiting={blocker.state === "blocked" && !asking && !askingRun}
             onClick={() => nav("/canvas")}
           />
-          <h1 className="canvas-title" title={saver.name}>
-            {saver.name}
-          </h1>
+          <CanvasTitle name={saver.name} rename={saver.rename} />
           <SaveStatus
             state={saver.state}
             onRetry={retrySave}
@@ -4519,7 +4736,7 @@ function Editor({
                 {assistStill && narrow ? (
                   <span>
                     <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
-                    {t(`assist.phase.${assistStill}`)}
+                    {assistSays}
                   </span>
                 ) : (
                   assistLabel
@@ -4818,6 +5035,7 @@ function Editor({
             busy={actions.busy}
             arrangeBlocked={arrangeBlocked}
             hosted={hosted}
+            scriptSelected={selectedCards.some(isScript)}
             stageWidth={free.w}
             zoomWidth={tight ? 0 : zoomWidth}
             onAction={handleToolbarAction}
@@ -4866,6 +5084,7 @@ function Editor({
           pointer={assistPointer.pointer}
           overlay={assistOver}
           onShow={showCards}
+          started={cards.some((c) => c.kind === "script")}
         />
       </div>
       {viewer.element}

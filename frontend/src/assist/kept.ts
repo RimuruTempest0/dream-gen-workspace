@@ -29,8 +29,8 @@ const strings = (value: unknown, most: number): string[] =>
 /**
  * The items of a kept conversation, from what was read back: only well formed
  * ones, in their order. Nothing in it is still under way: a reply that was
- * arriving stands as far as it came, an act that was running counts as not
- * finished, an open question as dropped.
+ * arriving stands as far as it came, an act that was running counts as
+ * stopped, an open question as dropped.
  */
 export function keptItems(read: unknown): AssistItem[] {
   if (!Array.isArray(read)) return [];
@@ -60,9 +60,13 @@ export function keptItems(read: unknown): AssistItem[] {
         const label = words(item.label, 400);
         if (!label) break;
         const state =
-          item.state === "done" || item.state === "refused"
+          item.state === "done" ||
+          item.state === "refused" ||
+          item.state === "stopped"
             ? item.state
-            : "failed";
+            : item.state === "running"
+              ? "stopped"
+              : "failed";
         const cards = strings(item.cards, CARDS);
         items.push({
           kind: "action",

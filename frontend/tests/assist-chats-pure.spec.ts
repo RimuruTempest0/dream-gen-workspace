@@ -87,13 +87,13 @@ test("a kept list is read back whole where it can be, and nothing in it is under
   ]);
   expect(read[0]).toEqual({ kind: "user", id: "k7", text: "开始" });
   expect(read[1]).toEqual({ kind: "assistant", id: "k8", text: "好" });
-  // An act that was running counts as not finished.
+  // An act that was running was cut off: stopped, not failed.
   expect(read[2]).toEqual({
     kind: "action",
     id: "k10",
     tool: "",
     label: "整理画布",
-    state: "failed",
+    state: "stopped",
     cards: ["k1"],
   });
   expect(read[3]).toMatchObject({ state: "refused" });
@@ -110,6 +110,23 @@ test("a kept list is read back whole where it can be, and nothing in it is under
   expect(read[5]).toMatchObject({ tone: "info" });
   const long = read[6] as Extract<AssistItem, { kind: "user" }>;
   expect([...long.text]).toHaveLength(ASSIST_LIMITS.message);
+});
+
+test("how an act went is read back as it was; what is not known reads as failed", () => {
+  const read = keptItems(
+    ["done", "failed", "refused", "stopped", "running", "someday", 3].map(
+      (state) => ({ kind: "action", label: "整理画布", state }),
+    ),
+  );
+  expect(read.map((i) => i.kind === "action" && i.state)).toEqual([
+    "done",
+    "failed",
+    "refused",
+    "stopped",
+    "stopped",
+    "failed",
+    "failed",
+  ]);
 });
 
 test("going on starts from the words alone, in a history the Go side takes", () => {

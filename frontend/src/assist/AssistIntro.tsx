@@ -4,7 +4,7 @@
 // now kept.
 import { Link } from "react-router-dom";
 import { Button } from "antd";
-import { BookOpen, Film, Images, Unplug } from "lucide-react";
+import { BookOpen, Film, Images, StepForward, Unplug } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 
 export function AssistUnavailable({ reason }: { reason: string }) {
@@ -126,19 +126,35 @@ const IDEAS = [
   },
 ] as const;
 
+/** On a canvas with a 文字稿 it takes the place of the first: going on with what
+ * is there, not laying out another. */
+const CONTINUE = {
+  id: "continue",
+  icon: StepForward,
+  title: "assist.suggest.continue.title",
+  desc: "assist.suggest.continue.desc",
+  prompt: "assist.suggest.continue.prompt",
+} as const;
+
 export function AssistWelcome({
+  started,
   onPick,
 }: {
+  /** The canvas has a 文字稿 card. */
+  started: boolean;
   /** A card puts its words in the composer; nothing is sent. */
   onPick: (prompt: string) => void;
 }) {
   const { t } = useI18n();
+  const ideas = started ? [CONTINUE, ...IDEAS.slice(1)] : IDEAS;
   return (
     <div className="assist-intro assist-welcome">
       <p className="assist-hello">{t("assist.welcome.hello")}</p>
-      <h3 className="assist-welcome-title">{t("assist.welcome.title")}</h3>
+      <h3 className="assist-welcome-title">
+        {t(started ? "assist.welcome.titleStarted" : "assist.welcome.title")}
+      </h3>
       <ul className="assist-ideas">
-        {IDEAS.map(({ id, icon: Icon, title, desc, prompt }) => (
+        {ideas.map(({ id, icon: Icon, title, desc, prompt }) => (
           <li key={id}>
             <button
               type="button"

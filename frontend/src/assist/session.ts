@@ -446,7 +446,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   }
 
   /** One request to the language model; null when it was stopped or failed. It
-   * is never sent again here: the Go side already does the one retry. */
+   * is never sent again by itself: the Go side already does the one retry. A
+   * failure pauses the turn, so that 继续 sends the same history once more. */
   async function step(turn: Run): Promise<AssistReply | null> {
     const signal = turn.abort.signal;
     const id = newID();
@@ -481,10 +482,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
       return reply === ABORTED || signal.aborted ? null : reply;
     } catch (error) {
-      if (!signal.aborted) {
-        closeStream(turn);
-        note(errorWords(error), "error");
-      }
+      if (!signal.aborted)
+        atOnce(() => {
+          closeStream(turn);
+          // (As one change: it is never "ready" on the way to paused.)
+          if (run === turn) run = null;
+          paused = true;
+          note(errorWords(error), "error");
+        });
       return null;
     } finally {
       turn.stepID = "";
@@ -536,7 +541,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       if (born !== generation) return;
       update(itemID, {
         ...(outcome.label ? { label: outcome.label } : {}),
-        state: outcome.refused ? "refused" : outcome.ok ? "done" : "failed",
+        // What did not work because the turn was ended is not a failure.
+        state: outcome.refused
+          ? "refused"
+          : outcome.ok
+            ? "done"
+            : signal.aborted
+              ? "stopped"
+              : "failed",
         cards: outcome.cards,
       });
     };
@@ -556,7 +568,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
     const outcome = await unlessAborted(acting, signal, graceMs);
     if (outcome === ABORTED) {
-      update(itemID, { state: "failed" });
+      update(itemID, { state: "stopped" });
       void acting.then(show);
       return result(
         call,

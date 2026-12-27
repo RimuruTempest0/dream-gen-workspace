@@ -390,33 +390,46 @@ export function useCanvasMenu({
       off: string,
       danger = false,
       mark: AssistMark | undefined = undefined,
+      note = "",
     ) => ({
       key,
       icon,
       danger,
-      className: off ? "canvas-menu-is-off" : undefined,
+      className:
+        [off && "canvas-menu-is-off", note && "canvas-menu-has-note"]
+          .filter(Boolean)
+          .join(" ") || undefined,
       label: (
         <span data-menu-key={key} {...mark}>
           {name}
+          {note && (
+            <>
+              {" "}
+              <span className="canvas-picture-note">{note}</span>
+            </>
+          )}
           {off && <span className="canvas-menu-off">{off}</span>}
         </span>
       ),
     });
     const items =
       menu.type === "add"
-        ? addMenuItems(menu.kinds, hosted).map(({ kind, labelKey }) => {
-            const Icon = ICONS[kind];
-            return entry(
-              kind,
-              t(labelKey),
-              <span className="anticon">
-                <Icon size={14} aria-hidden="true" />
-              </span>,
-              kind === "import" && busy ? t("canvas.menu.busy") : "",
-              false,
-              ADD_MARKS[kind],
-            );
-          })
+        ? addMenuItems(menu.kinds, hosted).map(
+            ({ kind, labelKey, noteKey }) => {
+              const Icon = ICONS[kind];
+              return entry(
+                kind,
+                t(labelKey),
+                <span className="anticon">
+                  <Icon size={14} aria-hidden="true" />
+                </span>,
+                kind === "import" && busy ? t("canvas.menu.busy") : "",
+                false,
+                ADD_MARKS[kind],
+                noteKey ? t(noteKey) : "",
+              );
+            },
+          )
         : deriveSelectionBarActions(
             cards.filter((c) => selected.has(c.id)),
             links,

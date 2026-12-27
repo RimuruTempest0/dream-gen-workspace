@@ -165,10 +165,11 @@ test.afterAll(async () => {
 
 test("the buttons come in three groups, and delete shows only with a selection", async () => {
   expect(await layout()).toEqual([
-    "框选模式",
+    "框选卡片",
     "撤销",
     "重做",
-    "居中聚焦",
+    // Off, and the name says why.
+    "移到选中的卡片 — 先选中一张卡片",
     "整理画布",
     "|",
     "添加文字稿",
@@ -181,10 +182,10 @@ test("the buttons come in three groups, and delete shows only with a selection",
   ]);
   await cards().first().click();
   expect(await layout()).toEqual([
-    "框选模式",
+    "框选卡片",
     "撤销",
     "重做",
-    "居中聚焦",
+    "移到选中的卡片",
     "整理画布",
     "|",
     "添加文字稿",
@@ -310,7 +311,16 @@ test("the mode button and H / V switch between hand and box select", async () =>
   await expect(mode).toHaveAttribute("data-pointer-mode", "hand");
   await expect(mode).toHaveAttribute("aria-pressed", "false");
   // A toggle: the name stays, aria-pressed says whether box select is on.
-  await expect(mode).toHaveAccessibleName("框选模式");
+  await expect(mode).toHaveAccessibleName("框选卡片");
+  await expect(mode).toHaveAttribute("aria-keyshortcuts", "V");
+  // The tooltip says the mode now; its second line what a click does, and the key.
+  expect(await tip(mode, "现在：拖动画面")).toEqual({
+    text: "现在：拖动画面\n点一下改为框选卡片V",
+    key: "V",
+    note: "点一下改为框选卡片V",
+  });
+  await motionSettled(page);
+  await shot("tooltip-mode-hand.png");
   // It answers the pointer like the other buttons.
   const background = () =>
     mode.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -321,13 +331,15 @@ test("the mode button and H / V switch between hand and box select", async () =>
   await mode.click();
   await expect(mode).toHaveAttribute("data-pointer-mode", "select");
   await expect(mode).toHaveAttribute("aria-pressed", "true");
-  await expect(mode).toHaveAccessibleName("框选模式");
-  // The tooltip names what a click does now, with its key.
-  expect(await tip(mode, "手形模式")).toEqual({
-    text: "手形模式H",
+  await expect(mode).toHaveAccessibleName("框选卡片");
+  await expect(mode).toHaveAttribute("aria-keyshortcuts", "H");
+  expect(await tip(mode, "现在：框选卡片")).toEqual({
+    text: "现在：框选卡片\n点一下改为拖动画面H",
     key: "H",
-    note: "",
+    note: "点一下改为拖动画面H",
   });
+  await motionSettled(page);
+  await shot("tooltip-mode-select.png");
   await page.mouse.move(2, 2);
   await page.locator(".canvas-stage").focus();
   await page.keyboard.press("h");
@@ -340,9 +352,17 @@ test("the mode button and H / V switch between hand and box select", async () =>
 });
 
 test("focus is off without a selection and moves the view to the selected card", async () => {
-  const focus = toolbar().getByRole("button", { name: "居中聚焦" });
+  const focus = toolbar().getByRole("button", { name: /^移到选中的卡片/ });
+  await expect(focus).toHaveAccessibleName("移到选中的卡片 — 先选中一张卡片");
   await expect(focus).toBeDisabled();
   await expect(focus).toHaveCSS("opacity", "0.4");
+  expect(await tip(focus, "移到选中的卡片")).toEqual({
+    text: "移到选中的卡片\n先选中一张卡片",
+    key: "",
+    note: "先选中一张卡片",
+  });
+  await motionSettled(page);
+  await shot("tooltip-focus-off.png");
   const before = await view();
   await focus.click({ force: true });
   expect(await view()).toEqual(before);
@@ -351,6 +371,7 @@ test("focus is off without a selection and moves the view to the selected card",
   await cards().first().click();
   await expect(cards().first()).toHaveClass(/is-selected/);
   await expect(focus).toBeEnabled();
+  await expect(focus).toHaveAccessibleName("移到选中的卡片");
   const stage = (await page.locator(".canvas-stage").boundingBox())!;
   await page.keyboard.down(" ");
   await page.mouse.move(stage.x + 200, stage.y + 300);
@@ -392,6 +413,90 @@ test("delete shows with a selection, takes the cards away, and one undo brings t
   await toolbar().getByRole("button", { name: "撤销" }).click();
   await expect(cards()).toHaveCount(2);
   await page.keyboard.press("Escape");
+});
+
+test("the bin is as muted as its neighbours, and red only under the pointer or the keyboard", async () => {
+  const colour = (el: Locator) => el.evaluate((e) => getComputedStyle(e).color);
+  const danger = () =>
+    page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("span"));
+      probe.style.color = "var(--danger)";
+      const found = getComputedStyle(probe).color;
+      probe.remove();
+      return found;
+    });
+  try {
+    for (const mode of ["light", "dark"] as const) {
+      await go("SetAppearance", mode);
+      await reload();
+      await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+      const stage = (await page.locator(".canvas-stage").boundingBox())!;
+      const away = () => page.mouse.move(stage.x + 40, stage.y + 40);
+      await cards().first().click();
+      const bin = toolbar().locator(".canvas-remove");
+      const beside = toolbar().getByRole("button", { name: "生成设置" });
+      const same = async (what: string) =>
+        expect
+          .poll(async () => (await colour(bin)) === (await colour(beside)), {
+            message: `${mode}: ${what}`,
+          })
+          .toBe(true);
+      const red = async (what: string) => {
+        const want = await danger();
+        await expect
+          .poll(() => colour(bin), { message: `${mode}: ${what}` })
+          .toBe(want);
+      };
+      await away();
+      await motionSettled(toolbar());
+      await same("pointer away");
+      expect(await colour(bin)).not.toBe(await danger());
+      await shot(`bin-rest-${mode}.png`);
+      // The pointer on the bar, not on the bin.
+      await toolbar().getByRole("button", { name: "新建分组" }).hover();
+      await same("pointer on the bar");
+      await bin.hover();
+      await red("pointer on the bin");
+      await motionSettled(page);
+      await shot(`bin-hover-${mode}.png`);
+      await away();
+      await same("pointer gone again");
+      await beside.focus();
+      await page.keyboard.press("Tab");
+      await expect(bin).toBeFocused();
+      await red("keyboard on the bin");
+      await motionSettled(page);
+      await shot(`bin-focus-${mode}.png`);
+      const axe = await new AxeBuilder({ page })
+        .include(".canvas-toolbar")
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      expect(axe.violations).toEqual([]);
+      await page.locator(".canvas-stage").focus();
+      await page.keyboard.press("Escape");
+      await expect(bin).toHaveCount(0);
+    }
+  } finally {
+    await go("SetAppearance", "dark");
+    await reload();
+  }
+});
+
+test("Escape closes a 图片 menu that opened while the keyboard was on the canvas, and keeps the selection", async () => {
+  await cards().first().click();
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  await page.locator(".canvas-stage").focus();
+  // Pressed as the 协作助手 presses it: the person's keyboard stays put.
+  await pictureButton(page).evaluate((el: HTMLElement) => el.click());
+  await expect(pictureMenu(page)).toHaveCount(1);
+  await expect(page.locator(".canvas-stage")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(pictureMenu(page)).toHaveCount(0);
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  await expect(page.locator(".canvas-stage")).toBeFocused();
+  // The next one is the canvas's.
+  await page.keyboard.press("Escape");
+  await expect(cards().first()).not.toHaveClass(/is-selected/);
 });
 
 test("keys pressed right after a window starts to open do not reach the cards behind it", async () => {
@@ -561,7 +666,7 @@ test("从作品添加 and 一次生成多张 open their windows, 图片生成 ad
   await expect(page.getByRole("dialog")).toContainText("从作品添加图片");
   await close();
   await addPicture(page, "一次生成多张");
-  await expect(page.getByRole("dialog")).toContainText("生成图片");
+  await expect(page.getByRole("dialog")).toContainText("一次生成多张");
   await close();
   await addPicture(page, "图片生成");
   await expect(cards()).toHaveCount(3);
@@ -684,8 +789,10 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       lang: "zh-CN",
       undo: "撤销",
       group: "新建分组",
-      mode: "框选模式",
-      focus: "居中聚焦",
+      now: "现在：拖动画面",
+      next: "点一下改为框选卡片",
+      focus: "移到选中的卡片",
+      need: "先选中一张卡片",
       del: "删除所选",
       note: "只从画布上拿掉，图片仍在作品里",
     },
@@ -693,8 +800,10 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       lang: "en",
       undo: "Undo",
       group: "New group",
-      mode: "Select mode",
+      now: "Now: Hand mode",
+      next: "Click to switch to Select mode",
       focus: "Center on selection",
+      need: "Select a card first",
       del: "Delete selected",
       note: "Only removes them from the canvas; the images stay in your works",
     },
@@ -702,8 +811,10 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       lang: "vi",
       undo: "Hoàn tác",
       group: "Nhóm mới",
-      mode: "Chế độ chọn khung",
+      now: "Hiện tại: Chế độ bàn tay",
+      next: "Bấm để chuyển sang Chế độ chọn khung",
       focus: "Căn giữa mục đã chọn",
+      need: "Hãy chọn một thẻ trước",
       del: "Xóa mục đã chọn",
       note: "Chỉ gỡ khỏi canvas, ảnh vẫn nằm trong tác phẩm",
     },
@@ -711,8 +822,10 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       lang: "ja",
       undo: "元に戻す",
       group: "新規グループ",
-      mode: "選択モード",
+      now: "現在：ハンドモード",
+      next: "クリックで選択モードに切り替え",
       focus: "選択を中央に表示",
+      need: "先にカードを選択してください",
       del: "選択を削除",
       note: "キャンバスから外すだけで、画像は作品に残ります",
     },
@@ -720,8 +833,10 @@ test("tooltips name the button and show its shortcut, in five languages", async 
       lang: "ko",
       undo: "실행 취소",
       group: "새 그룹",
-      mode: "선택 모드",
+      now: "현재: 손 도구 모드",
+      next: "누르면 선택 모드로 바뀝니다",
       focus: "선택 항목 가운데로",
+      need: "먼저 카드를 선택하세요",
       del: "선택 삭제",
       note: "캔버스에서만 빼며 이미지는 작품에 남습니다",
     },
@@ -737,13 +852,23 @@ test("tooltips name the button and show its shortcut, in five languages", async 
     expect(undo).toEqual({ text: `${l.undo}Ctrl+Z`, key: "Ctrl+Z", note: "" });
     const group = await tip(named(l.group), l.group);
     expect(group.key).toBe("Ctrl+G");
-    // In hand mode the button offers box select, whose key is V.
-    const mode = await tip(bar.locator(".canvas-mode-btn"), l.mode);
-    expect(mode.key).toBe("V");
-    // No shortcut for focus: the name alone.
-    const focus = await tip(named(l.focus), l.focus);
-    expect(focus.key).toBe("");
+    // In hand mode: that, and then box select, whose key is V.
+    const mode = await tip(bar.locator(".canvas-mode-btn"), l.now);
+    expect(mode).toEqual({
+      text: `${l.now}\n${l.next}V`,
+      key: "V",
+      note: `${l.next}V`,
+    });
+    // No shortcut for focus: the name, and why it is off.
+    const off = `${l.focus} — ${l.need}`;
+    const focus = await tip(named(off), l.focus);
+    expect(focus).toEqual({
+      text: `${l.focus}\n${l.need}`,
+      key: "",
+      note: l.need,
+    });
     await cards().first().click();
+    await expect(named(l.focus)).toBeEnabled();
     const del = await tip(bar.locator(".canvas-remove"), l.del);
     expect(del.key).toBe("Delete");
     // The second, muted line says the images stay in the works.

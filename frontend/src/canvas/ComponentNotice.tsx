@@ -16,10 +16,13 @@ export function ComponentNotice({
   onDownload,
   onCancel,
   after,
+  quiet = false,
 }: {
   status: ComponentStatus;
   /** Why it is needed here, or how to get it where there is no download. */
   words: string;
+  /** The card's solid button is another one (a made film's 导出 mp4). */
+  quiet?: boolean;
   tab: number;
   onDownload: () => void;
   onCancel: () => void;
@@ -123,7 +126,7 @@ export function ComponentNotice({
           {status.offer && (
             <Button
               size="small"
-              type="primary"
+              type={quiet ? "default" : "primary"}
               tabIndex={tab}
               data-component-download
               // A file put into the program folder is the person's to ask for.

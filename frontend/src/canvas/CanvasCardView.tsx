@@ -83,7 +83,7 @@ export type FilmInfo = {
   splitting: boolean;
   /** The 成片组件 on this computer. */
   component?: ComponentStatus;
-  /** The picture that stands for the film in the simple face (see overview.ts); only set while the faces are on. */
+  /** The picture that stands for the film (filmPoster, overview.ts): in the simple face, and on the card until it is played. */
   poster: string;
 };
 
@@ -314,6 +314,8 @@ export const CanvasCardView = memo(function CanvasCardView({
               states={film.states}
               splitting={film.splitting}
               component={film.component}
+              poster={film.poster}
+              tier={tier}
               ops={ops}
             />
           )}

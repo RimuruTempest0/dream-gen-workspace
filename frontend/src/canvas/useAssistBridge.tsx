@@ -921,11 +921,24 @@ function makePage(deps: () => AssistBridgeDeps) {
     return el;
   }
 
+  /** A press on the button of an open menu (图片) shuts it: not one of theirs. */
+  function shutsTheirs(el: Element) {
+    return (
+      el.matches("[aria-haspopup='menu'][aria-expanded='true']") &&
+      theirs(
+        deps().root.current?.querySelector<HTMLElement>(
+          ".canvas-picture-menu",
+        ) ?? null,
+      )
+    );
+  }
+
   /** The control to press now; else why not. */
   function pressable(id: string): HTMLElement | { ok: false; reason: string } {
     const el = usable(id);
     if (!(el instanceof HTMLElement)) return el;
-    if (theirs(surfaceOf(el))) return no(t("assistWorld.why.theirs"));
+    if (theirs(surfaceOf(el)) || shutsTheirs(el))
+      return no(t("assistWorld.why.theirs"));
     // Opening a list would close one the person has open.
     if (
       el.classList.contains("ant-select") &&
@@ -1050,7 +1063,8 @@ function makePage(deps: () => AssistBridgeDeps) {
     if (isOff(button)) return no(t("assistWorld.why.off"));
     const card = cardOfElement(button);
     if (card && inUse().has(card)) return no(t("assistWorld.why.inUse"));
-    if (theirs(surfaceOf(button))) return no(t("assistWorld.why.theirs"));
+    if (theirs(surfaceOf(button)) || shutsTheirs(button))
+      return no(t("assistWorld.why.theirs"));
     return () => button.click();
   }
 

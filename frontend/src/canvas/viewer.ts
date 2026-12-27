@@ -4,7 +4,7 @@
 import type { CanvasCard, CanvasImageGenCard, CanvasShotCard } from "../api";
 import { genChosen } from "./gen";
 import { needsPick } from "./nextStep";
-import { chosenOf } from "./script";
+import { chosenOf, shotsOf } from "./script";
 
 /** The pictures 看大图 walks through, in the order the card shows them. */
 export function picturesOf(card: CanvasCard): string[] {
@@ -45,6 +45,33 @@ export function saveNameOf(
   return all.length > 1
     ? `${shotTitle}-${all.indexOf(assetID) + 1}`
     : shotTitle;
+}
+
+/**
+ * The shot whose picture is picked next, after `card`: the shots of its script in
+ * their order, starting after this one and wrapping round; the first other one
+ * that waits for a pick. null when none does.
+ */
+export function nextToPick(
+  cards: CanvasCard[],
+  card: CanvasShotCard,
+): CanvasShotCard | null {
+  const shots = shotsOf(cards, card.scriptID);
+  const at = shots.findIndex((s) => s.id === card.id);
+  const after = [...shots.slice(at + 1), ...shots.slice(0, at + 1)];
+  return after.find((s) => s.id !== card.id && needsPick(s)) ?? null;
+}
+
+/**
+ * Picking the pictures of this shot's script is over: it has several shots, each
+ * with a picture, and none waits for a pick. A script of one shot says nothing.
+ */
+export function allPicked(cards: CanvasCard[], card: CanvasShotCard): boolean {
+  const shots = shotsOf(cards, card.scriptID);
+  return (
+    shots.length >= 2 &&
+    shots.every((s) => picturesOf(s).length > 0 && !needsPick(s))
+  );
 }
 
 /** Whether the card marks this picture as the chosen one. */

@@ -77,6 +77,13 @@ async function shot(name: string) {
     path: path.join(process.env.IW_SHOT_DIR ?? docs, name),
   });
 }
+/** A picture only to look at (only where IW_SHOT_DIR says: a run adds nothing to the docs). */
+async function peek(name: string) {
+  if (process.env.IW_SHOT_DIR)
+    await scriptCard().screenshot({
+      path: path.join(process.env.IW_SHOT_DIR, name),
+    });
+}
 /** Nothing of the card is cut off at its default size: not the card, not the list, not the open step. */
 async function fits(label: string, soft = false) {
   const ex = soft ? expect.soft : expect;
@@ -490,13 +497,47 @@ test("pictures that are not picked are named in 出图, which opens by itself; e
   );
   expect(await openSteps()).toEqual(["images"]);
   await expect(main()).toHaveAttribute("data-next-main", "pick");
-  await expect(main()).toHaveText("镜头 1、2、3 还没挑图");
+  await expect(main()).toHaveText("去挑图（还剩 3 个）");
+  await expect(main()).toHaveClass(/ant-btn-primary/);
+  const left = scriptCard().locator("[data-next-pick]");
+  await expect(left).toHaveText("镜头 1、2、3 还没挑图");
   await expect(
     scriptCard().locator('[data-step-body="images"] [data-next-main]'),
   ).toHaveCount(1);
   expect(await doneSteps()).toEqual(["script", "shots", "look"]);
   await fits("出图 with shots to pick");
   await shot("canvas-step-images.png");
+  // The button and the line, in the other languages: they share one row.
+  const pickWords: Record<string, [string, string]> = {
+    en: ["Pick images (3 left)", "Still to pick an image: shots 1, 2, 3"],
+    vi: ["Đi chọn ảnh (còn 3)", "Cảnh quay 1, 2, 3 chưa chọn ảnh"],
+    ja: ["画像を選ぶ（残り 3）", "ショット 1、2、3 はまだ画像を選んでいません"],
+    ko: [
+      "이미지 고르기 (3개 남음)",
+      "샷 1, 2, 3의 이미지를 아직 고르지 않았습니다",
+    ],
+  };
+  for (const [lang, [button, line]] of Object.entries(pickWords)) {
+    await go("SetInterfaceLanguage", lang);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(main(), lang).toHaveText(button);
+    await expect(left, lang).toHaveText(line);
+    await fits(`shots to pick (${lang})`);
+    await peek(`pick-${lang}.png`);
+  }
+  for (const mode of ["light", "dark"]) {
+    await go("SetAppearance", mode);
+    await go("SetInterfaceLanguage", "zh-CN");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(main()).toHaveText("去挑图（还剩 3 个）");
+    await peek(`pick-zh-CN-${mode}.png`);
+    const r = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(r.violations, mode).toEqual([]);
+  }
   for (let i = 0; i < 3; i++) {
     const card = shotCards().nth(i);
     await expect(card.locator("[data-pick-hint]")).toHaveText("点一张选用");
@@ -511,11 +552,75 @@ test("pictures that are not picked are named in 出图, which opens by itself; e
   await expect(
     shotCards().nth(1).locator('.doc-thumb[aria-pressed="true"]'),
   ).toHaveCount(1);
-  await expect(main()).toHaveText("镜头 1、3 还没挑图");
+  await expect(main()).toHaveText("去挑图（还剩 2 个）");
+  await expect(left).toHaveText("镜头 1、3 还没挑图");
+  // The button goes to the first shot left, and only goes there.
+  await panTo(main());
+  await main().click();
+  await expect(shotCards().nth(0)).toBeFocused();
+  await expect(shotCards().nth(0).locator("[data-pick-hint]")).toHaveCount(1);
   await shotCards().nth(0).locator(".doc-thumb[aria-pressed]").nth(0).click();
+  await expect(main()).toHaveText("去挑图（还剩 1 个）");
+  await panTo(main());
+  await main().click();
+  await expect(shotCards().nth(2)).toBeFocused();
   await shotCards().nth(2).locator(".doc-thumb[aria-pressed]").nth(1).click();
   await expect(page.locator("[data-pick-hint]")).toHaveCount(0);
+  await expect(left).toHaveCount(0);
   await saved();
+  await backToScript();
+});
+
+test("a 视频模型 that only 一键做成视频 needs is a quiet link, and the step's own button stays the solid one", async () => {
+  // A script of its own, not split yet: there are models to write and draw with,
+  // none to make clips with.
+  const c = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    "还缺视频模型",
+  );
+  await go("SaveCanvas", {
+    ...c,
+    cards: [
+      {
+        id: "s1",
+        kind: "script",
+        x: 0,
+        y: 0,
+        w: 380,
+        h: 448,
+        text: SCRIPT,
+      },
+    ],
+    links: [],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  await page.goto(`http://wails.localhost/#/canvas/${c.id}`);
+  await expect(scriptCard()).toBeVisible();
+  const link = scriptCard().locator('[data-auto-model="video"]');
+  await expect(link).toHaveText("先添加一个视频模型 →");
+  await expect(link).toHaveClass(/is-quiet/);
+  await expect(link).toHaveAttribute("href", "#/settings?tab=video");
+  await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  await expect(link).toHaveCSS("height", "24px");
+  await expect(main()).toHaveAttribute("data-next-main", "split");
+  await expect(main()).toHaveClass(/ant-btn-primary/);
+  await fits("the quiet way to a 视频模型");
+  for (const mode of ["light", "dark"]) {
+    await go("SetAppearance", mode);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(link).toBeVisible();
+    await link.hover();
+    await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await link.focus();
+    await peek(`quiet-link-${mode}.png`);
+    const r = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(r.violations, mode).toEqual([]);
+  }
+  await openEditor();
 });
 
 test("with every shot picked 出图 is one line and 生成片段 opens (with no 视频模型 it points to that tab)", async () => {
@@ -566,6 +671,10 @@ test("clips, then 去拼成片 (在本机拼接) goes to the 成片 card the spl
     timeout: 40000,
   });
   await expect(main()).toHaveText("去拼成片");
+  // Only the film is left: the step's own button is the solid one, and 一键做成
+  // 视频 is not offered beside it.
+  await expect(main()).toHaveClass(/ant-btn-primary/);
+  await expect(scriptCard().locator("[data-auto-start]")).toHaveCount(0);
   expect(await openSteps()).toEqual(["film"]);
   await expect(scriptCard().locator('[data-step-note="film"]')).toHaveText(
     "在本机拼接，不调用模型",

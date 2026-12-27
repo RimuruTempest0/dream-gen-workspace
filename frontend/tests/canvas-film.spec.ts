@@ -32,6 +32,8 @@ const clipBytes = fs.readFileSync(
 );
 let browser: Browser, page: Page, server: http.Server, root: string;
 let canvasID = "";
+/** The pictures of the two shots: the first is the one that stands for the film. */
+let pictures: string[] = [];
 const problems: string[] = [];
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "iw-film-qa-"));
 
@@ -109,6 +111,11 @@ const group = (name: string) => filmCard().getByRole("group", { name });
 const makeButton = (name = "拼成片") =>
   filmCard().getByRole("button", { name, exact: true });
 const confirmDialog = () => page.getByRole("dialog");
+const exportVideo = () =>
+  filmCard().getByRole("button", { name: "导出 mp4", exact: true });
+const stepList = () => filmCard().locator("[data-next-progress]");
+/** The picture a finished film shows before it is played. */
+const poster = () => filmCard().locator(".doc-film-frame .doc-poster img");
 
 /** A WAV file of a tone, half a second: the music file the customer picks. */
 function writeTone(file: string) {
@@ -227,6 +234,7 @@ test.afterAll(async () => {
 test("a canvas with a script and two shots that have pictures but no clips", async () => {
   const a1 = await go<{ id: string }>("ImportImage", "镜头一.png", fixture);
   const a2 = await go<{ id: string }>("ImportImage", "镜头二.png", fixture);
+  pictures = [a1.id, a2.id];
   const c = await go<{ id: string } & Record<string, unknown>>(
     "CreateCanvas",
     "海边的一天",
@@ -517,7 +525,16 @@ test("a film is made, played, and a second one can be chosen between", async () 
   await expect(filmCard().locator("video")).toHaveCount(0);
   await expect(filmCard()).toContainText("0:03");
   await expect(filmCard()).toContainText("144×256");
+  // The way is over: what is left is to take the film away. 导出 mp4 is the one
+  // solid button, 重拼 a plain one, and the steps have given up their lines.
+  await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
   await expect(makeButton("重拼")).toBeEnabled();
+  await expect(makeButton("重拼")).not.toHaveClass(/ant-btn-primary/);
+  await expect(stepList()).toHaveCount(0);
+  await expect(filmCard().locator('[data-next-main="film"]')).toHaveCount(0);
+  // Its picture is there before the press: the first shot's, whole.
+  await expect(poster()).toHaveAttribute("src", new RegExp(pictures[0]));
+  await expect(poster()).toHaveCSS("object-fit", "contain");
   await saved();
   const film = await storedFilm();
   expect(film.films).toHaveLength(1);
@@ -539,6 +556,7 @@ test("a film is made, played, and a second one can be chosen between", async () 
   await expect(video).toHaveCount(1);
   await expect(video).toHaveAttribute("aria-label", "成片 1");
   await expect(video).toBeFocused();
+  await expect(poster()).toHaveCount(0);
   await expect
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.duration), {
       timeout: 10000,
@@ -550,10 +568,18 @@ test("a film is made, played, and a second one can be chosen between", async () 
   await video.evaluate((v: HTMLVideoElement) => v.pause());
   // A second film (the first stays): two chips, the newest is shown.
   await panClear(makeButton("重拼"), filmCard());
+  await go("SetQAFilmDelay", 4000);
   await makeButton("重拼").click();
+  // While it is made, the one that is there is not the thing to do next.
+  await expect(
+    filmCard().getByRole("progressbar", { name: "拼成片进度" }),
+  ).toBeVisible();
+  await expect(exportVideo()).not.toHaveClass(/ant-btn-primary/);
   await expect(filmCard().locator(".doc-clip-chip")).toHaveCount(2, {
     timeout: 60000,
   });
+  await go("SetQAFilmDelay", 0);
+  await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
   await expect(
     filmCard().getByRole("button", { name: /成片 2, 已挑中/ }),
   ).toBeVisible();
@@ -627,6 +653,98 @@ test("after the canvas is opened again everything is still there", async () => {
     "播放成片 1",
   );
   expect(await storedFilm()).toEqual(before);
+});
+
+test("a clip that goes missing brings the steps and the plain buttons back", async () => {
+  const whole = await stored();
+  const reopen = async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(filmCard()).toBeVisible();
+  };
+  await go("SaveCanvas", {
+    ...whole,
+    cards: whole.cards.map((c) =>
+      c.id === "h2" ? { ...c, clips: undefined, chosenClip: undefined } : c,
+    ),
+  });
+  await reopen();
+  await expect(filmCard()).toContainText("还没有片段的镜头：2");
+  await expect(stepList()).toHaveCount(1);
+  await expect(
+    filmCard().locator('[data-step="clips"][data-done="false"]'),
+  ).toHaveCount(1);
+  await expect(exportVideo()).not.toHaveClass(/ant-btn-primary/);
+  await expect(makeButton("重拼")).toBeDisabled();
+  // With the clip back the card is a finished one again.
+  const now = await stored();
+  await go("SaveCanvas", { ...whole, revision: now.revision });
+  await reopen();
+  await expect(stepList()).toHaveCount(0);
+  await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
+});
+
+test("the film's picture, dark or light, behind the button: both appearances pass the accessibility check, and the keyboard's ring shows", async () => {
+  const before = await stored();
+  // A black and a white picture, as large as a picture of a shot.
+  const made = await page.evaluate(async () => {
+    const ids: string[] = [];
+    for (const colour of ["#000000", "#ffffff"]) {
+      const c = new OffscreenCanvas(270, 480);
+      const g = c.getContext("2d")!;
+      g.fillStyle = colour;
+      g.fillRect(0, 0, 270, 480);
+      const blob = await c.convertToBlob({ type: "image/png" });
+      const b64: string = await new Promise((r) => {
+        const fr = new FileReader();
+        fr.onload = () => r(String(fr.result).split(",")[1]);
+        fr.readAsDataURL(blob);
+      });
+      const asset = await window.go!.main!.App!.ImportImage(
+        `poster${colour}.png`,
+        b64,
+      );
+      ids.push((asset as { id: string }).id);
+    }
+    return ids;
+  });
+  const play = filmCard().locator(".doc-film-play");
+  for (const [i, tone] of ["dark-picture", "light-picture"].entries()) {
+    const now = await stored();
+    await go("SaveCanvas", {
+      ...now,
+      cards: now.cards.map((c) =>
+        c.id === "h1" ? { ...c, candidates: [made[i]], chosen: made[i] } : c,
+      ),
+    });
+    for (const mode of ["light", "dark"]) {
+      await go("SetAppearance", mode);
+      await showFilmCard();
+      await expect(poster()).toHaveAttribute("src", new RegExp(made[i]));
+      await play.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(play).toBeFocused();
+      await expect(play).toHaveCSS("outline-style", "solid");
+      await expect(play).toHaveCSS("outline-offset", "-4px");
+      await page.waitForTimeout(400);
+      if (process.env.IW_SHOT_DIR)
+        await filmCard().screenshot({
+          path: path.join(process.env.IW_SHOT_DIR, `film-${tone}-${mode}.png`),
+        });
+      const r = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      expect(r.violations, `${tone} ${mode}`).toEqual([]);
+    }
+  }
+  // The canvas as it was, view and all.
+  await go("SetAppearance", "dark");
+  const after = await stored();
+  await go("SaveCanvas", { ...before, revision: after.revision });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(filmCard()).toBeVisible();
 });
 
 test("a script that is deleted takes its 成片 card with it, and undo brings both back", async () => {

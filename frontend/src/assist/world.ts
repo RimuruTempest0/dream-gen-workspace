@@ -374,11 +374,12 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     { card, text, mode }: Extract<ToolCommand, { tool: "write_text" }>,
   ): Promise<AssistOutcome> {
     const id = card.id;
-    const label = t("assistWorld.label.write", { name: name(id) });
+    const its = name(id);
+    const label = t("assistWorld.label.write", { name: its });
     const early = block(op, [id], label);
     if (early) return early;
     op.cards.add(id);
-    await show(op, [id], t("assistWorld.intent.write"));
+    await show(op, [id], t("assistWorld.intent.write", { name: its }));
     const late = block(op, [id], label);
     if (late) return late;
     mark(op, "type", id);
@@ -433,11 +434,12 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     { card, patch }: Extract<ToolCommand, { tool: "set_options" }>,
   ): Promise<AssistOutcome> {
     const id = card.id;
-    const label = t("assistWorld.label.options", { name: name(id) });
+    const its = name(id);
+    const label = t("assistWorld.label.options", { name: its });
     const early = block(op, [id], label);
     if (early) return early;
     op.cards.add(id);
-    await show(op, [id], t("assistWorld.intent.options"));
+    await show(op, [id], t("assistWorld.intent.options", { name: its }));
     const late = block(op, [id], label);
     if (late) return late;
     mark(op, "press", id);
@@ -733,6 +735,28 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     return { c };
   }
 
+  /**
+   * What only the person may press is shown to them: the pointer goes to it and
+   * rings it, and the refusal stands. The control is not taken over, so their
+   * press on it is no takeover. A secret field is left unmarked, and so is
+   * anything while a window is open.
+   */
+  async function theirsToPress(
+    op: Op,
+    control: string,
+    refusal: AssistOutcome,
+  ): Promise<AssistOutcome> {
+    const c = page.controls().find((x) => x.id === control);
+    if (!c?.personOnly || c.secret || page.dialog()) return refusal;
+    const rect = page.controlRect(control);
+    if (!rect) return refusal;
+    await glideToRect(op, rect, t("assistWorld.intent.personOnly"));
+    const there = page.controlRect(control);
+    if (!op.signal.aborted && there)
+      pointer()?.ring(there, "", WORLD_TIMES.pointing);
+    return { ...refusal, ...(c.cardID ? { cards: [c.cardID] } : {}) };
+  }
+
   /** Points at a control and checks it again on arrival. */
   async function reach(
     op: Op,
@@ -743,7 +767,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const early = stopped(op);
     if (early) return { no: early };
     const first = usable(control, label);
-    if ("no" in first) return first;
+    if ("no" in first)
+      return { no: await theirsToPress(op, control, first.no) };
     op.control = control;
     if (first.c.cardID) op.cards.add(first.c.cardID);
     const rect = page.controlRect(control);
@@ -780,8 +805,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   async function press(op: Op, control: string): Promise<AssistOutcome> {
     const label = (c: PageControl) =>
       t("assistWorld.label.press", { control: c.name });
-    const found = await reach(op, control, label, () =>
-      t("assistWorld.intent.press"),
+    const found = await reach(op, control, label, (c) =>
+      t("assistWorld.intent.press", { control: c.name }),
     );
     if ("no" in found) return found.no;
     pointer()?.act("press");
@@ -795,8 +820,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   ): Promise<AssistOutcome> {
     const label = (c: PageControl) =>
       t("assistWorld.label.type", { control: c.name });
-    const found = await reach(op, control, label, () =>
-      t("assistWorld.intent.type"),
+    const found = await reach(op, control, label, (c) =>
+      t("assistWorld.intent.type", { control: c.name }),
     );
     if ("no" in found) return found.no;
     const its = label(found.c);

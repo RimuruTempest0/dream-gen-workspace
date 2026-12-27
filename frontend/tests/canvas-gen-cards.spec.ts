@@ -410,7 +410,7 @@ test("added from the empty canvas, the toolbar and the menu, with the composer o
     "音频生成",
     "从作品添加",
     "导入本机图片",
-    "生成图片",
+    "一次生成多张 写一段画面描述，一次出几张图。",
     "新建分组",
   ]);
   await shot("light-add-menu");

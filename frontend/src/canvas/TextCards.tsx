@@ -138,6 +138,8 @@ let playing: HTMLVideoElement | null = null;
  * A clip of a shot. Nothing is loaded and nothing plays until the customer asks:
  * the button becomes a player (metadata only, with controls) and starts it. Its
  * keys are the player's own (Space plays, arrows seek), never the canvas's.
+ * With a `poster` (a picture of the canvas) the button lies over it, so the box
+ * shows what is in it without loading the video.
  */
 export function Player({
   src,
@@ -146,6 +148,8 @@ export function Player({
   tab,
   className = "doc-clip-video",
   buttonClass = "doc-clip-play",
+  poster,
+  tier = "preview",
   onVideoChange,
 }: {
   src: string;
@@ -154,6 +158,10 @@ export function Player({
   tab: number;
   className?: string;
   buttonClass?: string;
+  /** The asset id of the picture that stands for the video until the press. */
+  poster?: string;
+  /** The size the poster is asked for. */
+  tier?: Tier;
   onVideoChange?: (video: HTMLVideoElement | null, ready: boolean) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
@@ -176,8 +184,14 @@ export function Player({
     },
     [onVideoChange],
   );
-  if (!loaded)
-    return (
+  if (!loaded) {
+    const words = (
+      <>
+        <PlayCircleOutlined aria-hidden="true" />
+        <span>{play}</span>
+      </>
+    );
+    const button = (
       <button
         type="button"
         className={buttonClass}
@@ -186,10 +200,20 @@ export function Player({
         aria-label={play}
         onClick={() => setLoaded(true)}
       >
-        <PlayCircleOutlined aria-hidden="true" />
-        <span>{play}</span>
+        {/* Over a picture the sign and the words keep a ground of their own. */}
+        {poster ? <span className="doc-poster-pill">{words}</span> : words}
       </button>
     );
+    if (!poster) return button;
+    return (
+      <div className="doc-poster">
+        <div className="doc-poster-picture" aria-hidden="true">
+          <CanvasImage assetID={poster} tier={tier} quiet />
+        </div>
+        {button}
+      </div>
+    );
+  }
   const reportReady = (el: HTMLVideoElement) => {
     onVideoChange?.(
       el,
@@ -236,11 +260,16 @@ function ClipPlayer({
   clipID,
   n,
   tab,
+  poster,
+  tier,
   onVideoChange,
 }: {
   clipID: string;
   n: number;
   tab: number;
+  /** The shot's own picture: the one its clips are made from. */
+  poster: string;
+  tier: Tier;
   onVideoChange?: (video: HTMLVideoElement | null, ready: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -250,6 +279,8 @@ function ClipPlayer({
       play={t("canvas.clip.play", { n })}
       label={t("canvas.clip.player", { n })}
       tab={tab}
+      poster={poster}
+      tier={tier}
       onVideoChange={onVideoChange}
     />
   );
@@ -675,6 +706,8 @@ export const ShotDoc = memo(function ShotDoc({
                     clipID={chosenClip}
                     n={clips.indexOf(chosenClip) + 1}
                     tab={tab}
+                    poster={chosenOf(card)}
+                    tier={image}
                     onVideoChange={handleVideoChange}
                   />
                 ) : (

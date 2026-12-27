@@ -76,6 +76,8 @@ export type AssistPointer = {
 };
 
 const TOAST_MS = 1800;
+/** How long the words of an act with no ring stay once it thinks. */
+const SPENT_MS = 1600;
 const RING_PAD = 6;
 /** The breath is this much quicker while it thinks or acts, and dips to this
  * share of the frame's brightness. */
@@ -144,6 +146,10 @@ export function createPointer(
   let ringTimer = 0;
   let toastTimer = 0;
   let glideTimer = 0;
+  let spentTimer = 0;
+  /** It thinks, and what it says is about the act before: it goes with that
+   * act's ring. */
+  let spent = false;
   let live = false;
   let working = false;
   let phaseNow: AssistPhase = "ready";
@@ -414,6 +420,7 @@ export function createPointer(
   function wipeRing() {
     window.clearTimeout(ringTimer);
     if (ringEl.hidden || ringOut) return;
+    if (spent) words("");
     ringOut = ringEl.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: ms(motion.instant),
       easing: motion.ease,
@@ -503,7 +510,11 @@ export function createPointer(
     moveTo(clientX, clientY, intentText) {
       if (disposed) return Promise.resolve();
       wake();
-      if (intentText !== undefined) words(intentText);
+      if (intentText !== undefined) {
+        window.clearTimeout(spentTimer);
+        spent = false;
+        words(intentText);
+      }
       appear();
       const arrival = travel(clampPoint(local(clientX, clientY), size()));
       if (phaseNow === "ready") rest();
@@ -581,6 +592,13 @@ export function createPointer(
     },
     setPhase(phase) {
       if (disposed) return;
+      // (The same phase may be told twice: by the page and by the world.)
+      if (phase !== phaseNow) {
+        window.clearTimeout(spentTimer);
+        spent = phase === "thinking";
+        if (spent && (ringEl.hidden || ringOut))
+          spentTimer = window.setTimeout(() => words(""), SPENT_MS);
+      }
       phaseNow = phase;
       // Nothing is waited out while a turn is under way.
       still();
@@ -657,6 +675,7 @@ export function createPointer(
       window.clearTimeout(ringTimer);
       window.clearTimeout(toastTimer);
       window.clearTimeout(breathTimer);
+      window.clearTimeout(spentTimer);
       reduced.removeEventListener("change", breathe);
       stopBreath();
       keepRing();

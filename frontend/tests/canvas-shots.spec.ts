@@ -840,7 +840,11 @@ test("deleting a script takes its shots with it, and undo brings them all back",
   expect((await stored()).cards.filter((c) => c.kind !== "image")).toHaveLength(
     0,
   );
-  await page.getByRole("button", { name: "撤销" }).click();
+  // (The toast of so large a delete has a 撤销 of its own: the toolbar's here.)
+  await page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: "撤销" })
+    .click();
   await expect(shotCards()).toHaveCount(4);
   await expect(scriptCard()).toHaveCount(1);
   await saved();

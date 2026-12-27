@@ -198,11 +198,64 @@ test("the list starts empty and says in plain words what a canvas is", async () 
     page.getByRole("heading", { name: "画布", level: 1 }),
   ).toBeVisible();
   await expect(page.getByText("还没有画布")).toBeVisible();
-  await expect(page.getByText(/图片本身不会被改动/)).toBeVisible();
+  await expect(page.getByText(/一步步做成短视频/)).toBeVisible();
+  await expect(page.getByText(/最后拼成一个短视频/)).toBeVisible();
   await expect(
     page.getByRole("link", { name: "画布", exact: true }),
   ).toHaveClass(/active/);
   await shot("list-empty-dark.png");
+});
+
+test("the line under the title may wrap, and 新建画布 stays in its place", async () => {
+  const session = await page.context().newCDPSession(page);
+  const header = page.locator(".page-header");
+  try {
+    // The program's own window, and the narrowest it allows.
+    for (const [lang, name, width, height] of [
+      ["zh-CN", "新建画布", 1440, 860],
+      ["vi", "Tạo canvas mới", 800, 600],
+      ["en", "New canvas", 800, 600],
+    ] as const) {
+      await go("SetInterfaceLanguage", lang);
+      await session.send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      });
+      await page.reload();
+      await page.waitForFunction(() => !!window.go?.main?.App);
+      const button = header.getByRole("button", { name });
+      await expect(button).toBeVisible();
+      await motionSettled(page);
+      const head = (await header.boundingBox())!;
+      const at = (await button.boundingBox())!;
+      const title = (await header.locator("h1").boundingBox())!;
+      const line = (await header.locator("p").boundingBox())!;
+      const what = `${lang} ${width}`;
+      // At the header's right end, beside the title and its line: not under.
+      expect(
+        Math.abs(at.x + at.width - head.x - head.width),
+        what,
+      ).toBeLessThan(1);
+      expect(at.x, what).toBeGreaterThanOrEqual(line.x + line.width);
+      expect(at.y, what).toBeLessThan(line.y + line.height);
+      expect(at.y + at.height, what).toBeGreaterThan(title.y);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        what,
+      ).toBe(true);
+      await shot(`list-empty-${lang}-${width}.png`);
+    }
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+    await go("SetInterfaceLanguage", "zh-CN");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
 });
 
 test("creating a canvas asks for a name and opens it empty", async () => {
@@ -291,10 +344,10 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
     .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
   // No fit-all here (the zoom controls keep it) and no delete without a selection.
   expect(names).toEqual([
-    "框选模式",
+    "框选卡片",
     "撤销",
     "重做",
-    "居中聚焦",
+    "移到选中的卡片 — 先选中一张卡片",
     "整理画布 — 画布上还没有卡片",
     "添加文字稿",
     "图片",
@@ -2539,6 +2592,340 @@ test("undo and redo look different, a disabled button reads as disabled, and del
   await go("SetAppearance", "dark");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("a canvas is renamed where its name is read, by mouse and by keyboard", async () => {
+  const mine = (await go<{ id: string }>("CreateCanvas", "改名 QA")).id;
+  const read = () =>
+    go<{ name: string; cards: { x: number }[] }>("GetCanvas", mine);
+  await go("SaveCanvas", {
+    ...(await go<Record<string, unknown>>("GetCanvas", mine)),
+    cards: [
+      {
+        id: "one",
+        kind: "image",
+        x: 0,
+        y: 0,
+        w: 240,
+        h: 180,
+        assetID: assets[0].id,
+      },
+    ],
+    viewport: { x: 200, y: 160, k: 1 },
+  });
+  await page.goto("http://wails.localhost/#/canvas");
+  await callsSettled(page);
+  await page.goto(`http://wails.localhost/#/canvas/${mine}`);
+  await expect(cards()).toHaveCount(1);
+  const title = page.locator(".canvas-title");
+  const button = title.getByRole("button");
+  const field = page.getByRole("textbox", { name: "画布名称" });
+  /** Where the words start, in the title and in the field alike. */
+  const textX = (l: Locator) =>
+    l.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return (
+        el.getBoundingClientRect().x +
+        parseFloat(s.borderLeftWidth) +
+        parseFloat(s.paddingLeft)
+      );
+    });
+  await expect(button).toHaveAccessibleName("改名 QA");
+  await expect(
+    page.getByRole("heading", { name: "改名 QA", level: 1 }),
+  ).toBeVisible();
+  // It is the person's to press, not the 协作助手's.
+  await expect(button).toHaveAttribute("data-assist-person", "true");
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("重命名");
+  await motionSettled(page);
+  await shot("title-hover-dark.png");
+  const at = await textX(button);
+  // By mouse: the name is selected, in the field, where it stood.
+  await cards().first().click();
+  await page.keyboard.press("ArrowRight");
+  await saved();
+  const moved = (await read()).cards[0].x;
+  await button.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("maxlength", "80");
+  expect(
+    await field.evaluate((el: HTMLInputElement) =>
+      el.value.slice(el.selectionStart!, el.selectionEnd!),
+    ),
+  ).toBe("改名 QA");
+  expect(Math.abs((await textX(field)) - at)).toBeLessThan(0.6);
+  // Delete and Ctrl+Z are the field's: the card stays, and stays moved.
+  await page.keyboard.press("Delete");
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Control+z");
+  await expect(field).toHaveValue("改名 QA");
+  await page.keyboard.press("Control+z");
+  await saved();
+  await expect(cards()).toHaveCount(1);
+  expect((await read()).cards[0].x).toBe(moved);
+  await field.fill("海边的一天");
+  await shot("title-field-dark.png");
+  // An Enter that an input method is composing with is its own.
+  await field.evaluate((el) =>
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+      }),
+    ),
+  );
+  await expect(field).toBeVisible();
+  expect((await read()).name).toBe("改名 QA");
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAccessibleName("海边的一天");
+  await expect(button).toBeFocused();
+  await expect.poll(async () => (await read()).name).toBe("海边的一天");
+  await saved();
+
+  // From here the calls are counted: nothing but a new name is sent.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    const app = window.go!.main!.App! as unknown as Record<string, any>;
+    w.__renames = 0;
+    w.__renameReal = app.RenameCanvas;
+    app.RenameCanvas = (...args: unknown[]) => {
+      w.__renames++;
+      return w.__renameReal(...args);
+    };
+  });
+  const renames = () =>
+    page.evaluate(() => (window as unknown as { __renames: number }).__renames);
+  // By keyboard: Esc puts the old name back.
+  await page.keyboard.press("Enter");
+  await expect(field).toBeFocused();
+  await page.keyboard.type("别的名字");
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAccessibleName("海边的一天");
+  // Esc stayed in the field: the card is still selected.
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  // An empty name, and the same one, put it back too.
+  for (const typed of ["   ", "  海边的一天 "]) {
+    await page.keyboard.press("Enter");
+    await field.fill(typed);
+    await page.keyboard.press("Enter");
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAccessibleName("海边的一天");
+  }
+  expect(await renames()).toBe(0);
+  // Leaving the field saves, and the keyboard stays where the person went.
+  await button.click();
+  await field.fill("第二个名字");
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.click(stage.x + 40, stage.y + 40);
+  await expect(button).toHaveAccessibleName("第二个名字");
+  await expect(page.locator(".canvas-stage")).toBeFocused();
+  expect(await renames()).toBe(1);
+
+  // Refused: the field stays, with the reason under it.
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as unknown as Record<string, any>;
+    app.RenameCanvas = () => Promise.reject("这个名字现在改不了");
+  });
+  for (const mode of ["dark", "light"] as const) {
+    await go("SetAppearance", mode);
+    // (A new appearance reaches the page on a load; the stub goes with it.)
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(cards()).toHaveCount(1);
+    await page.evaluate(() => {
+      const app = window.go!.main!.App! as unknown as Record<string, any>;
+      app.RenameCanvas = () => Promise.reject("这个名字现在改不了");
+    });
+    await button.click();
+    await field.fill("第三个名字");
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription("这个名字现在改不了");
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("第三个名字");
+    const reason = page.locator(".canvas-title-error");
+    await expect(reason).toBeVisible();
+    const box = (await field.boundingBox())!;
+    expect((await reason.boundingBox())!.y).toBeGreaterThanOrEqual(
+      box.y + box.height,
+    );
+    await motionSettled(page);
+    await shot(`title-refused-${mode}.png`);
+    const axe = await new AxeBuilder({ page })
+      .include(".canvas-bar")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(axe.violations).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(reason).toHaveCount(0);
+    await expect(button).toHaveAccessibleName("第二个名字");
+    const rest = await new AxeBuilder({ page })
+      .include(".canvas-bar")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(rest.violations).toEqual([]);
+    await shot(`title-rest-${mode}.png`);
+  }
+  await go("SetAppearance", "dark");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+
+  // A long name keeps its ellipsis, and the tooltip says it whole.
+  const long = "一个名字很长很长的画布，用来看标题栏怎么让位".repeat(3);
+  await button.click();
+  await field.fill(long);
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAccessibleName(long);
+  expect(await button.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    true,
+  );
+  await page.mouse.move(400, 400);
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toContainText(long);
+  await expect(page.getByRole("tooltip")).toContainText("重命名");
+  await motionSettled(page);
+  await shot("title-long-dark.png");
+  await button.click();
+  await shot("title-long-field-dark.png");
+  await page.keyboard.press("Escape");
+
+  // The list shows the new name.
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(
+    page.locator(`[data-canvas-tile="${mine}"] .canvas-tile-name`),
+  ).toHaveText(long);
+  await shot("list-renamed-dark.png");
+  await go("DeleteCanvas", mine);
+});
+
+test("in a squeezed header the field keeps to its room, and 立即重试 beside it takes the click", async () => {
+  const before = canvasID;
+  const session = await browser.contexts()[0].newCDPSession(page);
+  const status = page.locator(".canvas-status");
+  const retry = status.getByRole("button");
+  const button = page.locator(".canvas-title").getByRole("button");
+  const field = page.getByRole("textbox", { name: "Canvas name" });
+  const boxes = async () => ({
+    field: (await field.boundingBox())!,
+    status: (await status.boundingBox())!,
+  });
+  try {
+    // Made in Chinese (the helper reads the status in it), then read in English,
+    // whose status words are long.
+    const mine = await keyboardCanvas("Ab");
+    await go("SetInterfaceLanguage", "en");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(cards()).toHaveCount(3);
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 800,
+      height: 600,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await saves("fail", "disk full");
+    await cards().first().click();
+    await page.keyboard.press("ArrowRight");
+    await expect(status).toHaveClass(/is-failed/);
+    await button.click();
+    // The header really is short of room: the field has less than it wishes for
+    // (12em, or 24vw), and still ends before the status, for any name.
+    for (const name of [
+      "Ab",
+      "A name far longer than the header has room for",
+    ]) {
+      await field.fill(name);
+      const at = await boxes();
+      expect(at.field.width).toBeLessThan(0.22 * 800);
+      expect(at.field.x + at.field.width).toBeLessThanOrEqual(at.status.x);
+    }
+    await shot("title-field-squeezed.png");
+
+    // A press on 立即重试 is a click on it, though the field closes on the way.
+    await page.evaluate(() => {
+      const w = window as unknown as { __retried: number };
+      w.__retried = 0;
+      document.addEventListener(
+        "click",
+        (e) => {
+          if ((e.target as Element).closest(".canvas-status button"))
+            w.__retried++;
+        },
+        true,
+      );
+    });
+    const retried = () =>
+      page.evaluate(
+        () => (window as unknown as { __retried: number }).__retried,
+      );
+    const pressRetry = async () => {
+      const r = (await retry.boundingBox())!;
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    };
+    await field.fill("Ab");
+    await pressRetry();
+    await expect(field).toHaveCount(0);
+    expect(await retried()).toBe(1);
+    // And with a new name, which is saved too.
+    await expect(status).toHaveClass(/is-failed/);
+    await button.click();
+    await field.fill("Cd");
+    await pressRetry();
+    await expect(button).toHaveAccessibleName("Cd");
+    expect(await retried()).toBe(2);
+    await expect
+      .poll(async () => (await go<{ name: string }>("GetCanvas", mine)).name)
+      .toBe("Cd");
+
+    // With room, a short name has room to grow, and a long one takes more.
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await saves("ok");
+    // (A retry of its own may have saved it already, and taken the button.)
+    await retry.click({ timeout: 2000 }).catch(() => {});
+    await expect(status).toHaveClass(/is-saved/);
+    await button.click();
+    const short = (await field.boundingBox())!.width;
+    expect(short).toBeGreaterThan(200);
+    await field.fill("A name that is longer than twelve ems of the title");
+    expect((await field.boundingBox())!.width).toBeGreaterThan(short + 40);
+    await page.keyboard.press("Escape");
+    await go("DeleteCanvas", mine);
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+    canvasID = before;
+    await go("SetInterfaceLanguage", "zh-CN");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
+});
+
+test("a name refused after 返回 has left the page is said in a notification", async () => {
+  const before = canvasID;
+  const mine = await keyboardCanvas("走了再说");
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as unknown as Record<string, any>;
+    app.RenameCanvas = () =>
+      new Promise((_, reject) =>
+        setTimeout(() => reject("这个名字现在改不了"), 500),
+      );
+  });
+  await page.locator(".canvas-title").getByRole("button").click();
+  await page.getByRole("textbox", { name: "画布名称" }).fill("没存上的名字");
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(page.locator(".canvas-stage")).toHaveCount(0);
+  const notice = page.locator(".ant-notification-notice");
+  await expect(notice).toContainText("这个名字现在改不了");
+  await expect(notice).toContainText("没存上的名字");
+  await shot("title-refused-after-leaving.png");
+  // The stub and the notice go with the page.
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await go("DeleteCanvas", mine);
+  canvasID = before;
 });
 
 test("the page logged no errors or warnings", () => {

@@ -128,6 +128,22 @@ export function PictureMenu({
       else item.removeAttribute("aria-disabled");
   });
 
+  // Escape closes it wherever the keyboard is (the 协作助手 opens it without
+  // taking the person's), and does nothing else: not the cards' selection, not
+  // a text that is being typed. The assistant's own Escape is aimed at an entry;
+  // one it aims elsewhere is not for this menu.
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      if (!e.isTrusted && !box.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      latest.current();
+    };
+    document.addEventListener("keydown", escape, true);
+    return () => document.removeEventListener("keydown", escape, true);
+  }, []);
+
   // A press or the keyboard elsewhere, the wheel, a new window size: it goes.
   useEffect(() => {
     const gone = () => latest.current();
@@ -154,13 +170,9 @@ export function PictureMenu({
     onChoose(id);
   };
 
-  // Arrows, Home and End are antd's; the rest is done here.
+  // Arrows, Home and End are antd's; Escape is above; the rest is done here.
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Escape") {
-      // Stopped below: the canvas would drop the selection.
-      e.preventDefault();
-      dismiss();
-    } else if (e.key === "Tab") {
+    if (e.key === "Tab") {
       // On from the button.
       dismiss();
     } else if (e.key === "Enter" || e.key === " ") {

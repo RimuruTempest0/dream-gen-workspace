@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MutableRefObject,
 } from "react";
 import { App as AntApp, Button, ConfigProvider, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
@@ -47,7 +48,7 @@ import type { AssistPointer } from "./AssistPointer";
 import { AssistSettingsMenu } from "./AssistSettingsMenu";
 import type { ChatKeeper } from "./chats";
 import type { AssistSession, AssistState } from "./contract";
-import { atEnd, canPause } from "./panelLogic";
+import { atEnd, canPause, clampMessage } from "./panelLogic";
 import type { Assist, AssistPrefs } from "./useAssist";
 
 /** With no conversation mounted yet: nothing said, nothing running. */
@@ -88,6 +89,8 @@ type PanelProps = {
   overlay: boolean;
   /** 看看: bring these cards into view and ring them. */
   onShow: (cards: string[]) => void;
+  /** The canvas has a 文字稿 card: there is work to carry on with. */
+  started: boolean;
 };
 
 /** The panel while it is out, and while it leaves: showing it again then turns
@@ -102,8 +105,11 @@ export function AssistPanel(props: PanelProps) {
     setLeaving(!shown);
   }
   const gone = useCallback(() => setLeaving(false), []);
+  // The suggestion the box was filled with: sent unchanged, it says so, and
+  // another card takes its place. Kept with the draft while the panel is away.
+  const suggested = useRef("");
   return shown || leaving ? (
-    <Panel {...props} shown={shown} onGone={gone} />
+    <Panel {...props} shown={shown} onGone={gone} suggested={suggested} />
   ) : null;
 }
 
@@ -114,9 +120,15 @@ function Panel({
   pointer,
   overlay,
   onShow,
+  started,
   shown,
   onGone,
-}: PanelProps & { shown: boolean; onGone: () => void }) {
+  suggested,
+}: PanelProps & {
+  shown: boolean;
+  onGone: () => void;
+  suggested: MutableRefObject<string>;
+}) {
   const { t } = useI18n();
   const { notification } = AntApp.useApp();
   const { settings, save, refresh, wantFocus, setOpen } = assist;
@@ -139,8 +151,6 @@ function Panel({
     setDraftState(value);
   };
   const [starting, setStarting] = useState(false);
-  // The suggestion the box was filled with: sent unchanged, it says so.
-  const suggested = useRef("");
   const panel = useRef<HTMLElement>(null);
   const composer = useRef<TextAreaRef>(null);
   const focusComposer = () =>
@@ -269,6 +279,27 @@ function Panel({
     setDraft("");
     toEnd();
   };
+
+  /** A card's words go into the box, after what the person typed there; the
+   * words of a card picked before give way. Nothing is sent. */
+  const pick = (prompt: string) => {
+    const last = suggested.current;
+    const typed = (
+      last && draft.endsWith(last) ? draft.slice(0, -last.length) : draft
+    ).trimEnd();
+    suggested.current = prompt;
+    setDraft(clampMessage(typed ? `${typed}\n${prompt}` : prompt));
+    focusComposer();
+  };
+
+  // The question the assistant waits on: the box below is where it is answered.
+  const question =
+    state.phase === "asking"
+      ? state.items
+          .filter((i) => i.kind === "question" && i.state === "open")
+          .at(-1)
+      : undefined;
+  const asking = question?.kind === "question" ? question : undefined;
 
   const lines = (settings?.lines ?? []).map((l) => ({
     value: l.id,
@@ -478,13 +509,7 @@ function Panel({
               />
             )}
             {ready && !state.items.length && (
-              <AssistWelcome
-                onPick={(prompt) => {
-                  suggested.current = prompt;
-                  setDraft(prompt);
-                  focusComposer();
-                }}
-              />
+              <AssistWelcome started={started} onPick={pick} />
             )}
             {ready && (
               <div
@@ -554,6 +579,10 @@ function Panel({
               onSend={send}
               onStop={() => session?.stop()}
               busy={state.busy}
+              paused={paused}
+              onResume={() => session?.resume()}
+              asking={asking?.purpose ?? ""}
+              options={!!asking?.options.length}
               lines={lines}
               lineID={settings!.lineID}
               onLine={(id) => void persist({ lineID: id })}

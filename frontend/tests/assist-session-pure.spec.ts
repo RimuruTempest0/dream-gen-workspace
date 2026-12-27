@@ -396,9 +396,56 @@ test("a failed step is not tried again; the next message goes on", async () => {
     { text: "no connection", tone: "error" },
   ]);
   expect(h.of("assistant")).toMatchObject([{ text: "Half", streaming: false }]);
-  expect(h.state()).toMatchObject({ phase: "ready", busy: false });
+  // The turn is paused, straight from thinking: never "ready" on the way.
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  expect(h.phases).toEqual(["thinking", "paused"]);
+  // 继续 sends the same history once more.
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  expect(h.step().input.turns).toEqual(h.steps[0].input.turns);
+  await h.step().fail("still none");
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  expect(h.steps).toHaveLength(2);
+  // A new message goes on as after any pause.
   await h.send("again");
   expect(roles(h.step().input.turns)).toBe("user user");
+  expect(h.problems).toEqual([]);
+});
+
+test("a step that fails after a tool result: 继续 sends the history with that result", async () => {
+  const h = harness();
+  await h.send("tidy");
+  await h.step().reply(uses("", ["arrange"]));
+  await h.step().fail("no connection");
+  expect(h.state()).toMatchObject({ phase: "paused", busy: false });
+  h.session.resume();
+  await settle();
+  expect(h.steps).toHaveLength(3);
+  expect(roles(h.step().input.turns)).toBe("user assistant tool");
+  expect(h.step().input.turns).toEqual(h.steps[1].input.turns);
+  // The tool is not run again.
+  expect(h.ran).toHaveLength(1);
+  expect(h.problems).toEqual([]);
+});
+
+test("after a failure 继续 typed or spoken does the same, the voice chat still on", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("do it");
+  await h.step().fail("no connection");
+  expect(h.state()).toMatchObject({ phase: "paused", mic: true });
+  expect(h.voice.listening).toBe(true);
+  await h.send("继续");
+  expect(h.steps).toHaveLength(2);
+  await h.step().fail("no connection");
+  h.heard().onStart();
+  h.heard().onUtterance("w");
+  h.transcripts[0].resolve("继续");
+  await settle();
+  expect(h.steps).toHaveLength(3);
+  expect(h.step().input.turns).toEqual([{ role: "user", text: "do it" }]);
+  expect(h.state()).toMatchObject({ phase: "thinking", mic: true });
   expect(h.problems).toEqual([]);
 });
 
@@ -540,12 +587,35 @@ test("a tool that does not answer when interrupted is given up on", async () => 
     text: "never mind",
   });
   expect(results(h.step().input.turns)[0].content).toContain("interrupted");
-  expect(h.of("action")[0].state).toBe("failed");
+  expect(h.of("action")[0].state).toBe("stopped");
   running.resolve({ ok: true, content: "confirmed", label: "asked" });
   await settle();
   // The row still learns how it ended.
   expect(h.of("action")[0]).toMatchObject({ state: "done", label: "asked" });
   expect(h.problems).toEqual([]);
+});
+
+test("what did not work because the person paused is stopped, not failed", async () => {
+  for (const paused of [true, false]) {
+    const running = deferred<AssistOutcome>();
+    const h = harness({ run: () => running.promise });
+    await h.send("do it");
+    await h.step().reply(uses("", ["arrange"]));
+    if (paused) h.session.pause();
+    running.resolve({ ok: false, content: "not done", label: "tidy" });
+    await settle();
+    expect(h.of("action")[0]).toMatchObject({
+      state: paused ? "stopped" : "failed",
+      label: "tidy",
+    });
+    // What the model is told is what the tool said, either way.
+    if (paused) {
+      h.session.resume();
+      await settle();
+    }
+    expect(results(h.step().input.turns)[0].content).toBe("not done");
+    expect(h.problems).toEqual([]);
+  }
 });
 
 test("stop ends the turn and leaves a history the next message can use", async () => {
