@@ -15,8 +15,8 @@
 画布线（原来的本地分支 `canvas`，ADR 0006；2026-12-26 起已合并进 `main`，ADR 0012）的本机测试数据另记一份，本机构建不能接管默认的 `.local/profile-source.txt`。`scripts/build.ps1`、`scripts/remember-profile.ps1` 和 `scripts/local-profile.ps1` 里的函数都接受可选的 `-ProfileName`（只允许字母和数字）：
 
 - 不带该参数：行为和原来完全一样，读写 `.local/profile-source.txt`。
-- `-ProfileName canvas`：读写 `.local/profile-source-canvas.txt`，不动 `.local/profile-source.txt`。画布线的数据是 `.local/canvas-data`，本机输出目录（例如 `release\canvas-probe`）的 `data-location.txt` 指向它。
-- 首次或记录丢失时：`scripts/remember-profile.ps1 -ApplicationDirectory 'D:\image_workplace\release\canvas-probe' -ProfileName canvas`。
+- `-ProfileName canvas`：读写 `.local/profile-source-canvas.txt`，不动 `.local/profile-source.txt`。画布线的数据是 `.local/canvas-data`，本机输出目录（例如 `release\ImageWorkbench-0.9.20`）的 `data-location.txt` 指向它。
+- 首次或记录丢失时：`scripts/remember-profile.ps1 -ApplicationDirectory 'D:\image_workplace\release\ImageWorkbench-0.9.20' -ProfileName canvas`。
 - 构建：`scripts/build.ps1 -Version '0.9.0' -ProfileName canvas`。命名的记录不存在时构建报错，不会悄悄做出一个没有数据的版本；要干净包就加 `-NoLocalProfile`。
 - 构建成功后，记录跟着新的本机输出目录走，和默认记录的规则相同。
 - `scripts/test-local-profile.ps1` 覆盖了两种记录互不影响。
