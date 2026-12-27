@@ -756,6 +756,8 @@ test("an item that is off is reached by the arrows, says why and does nothing", 
       }) as never;
   });
   await addPicture(page, "导入本机图片");
+  // (Off the canvas menu to come: the arrows would start under the pointer.)
+  await page.mouse.move(2, 2);
   await stage().focus();
   await page.keyboard.press("Shift+F10");
   for (let i = 0; i < ADD.indexOf("导入本机图片"); i++)

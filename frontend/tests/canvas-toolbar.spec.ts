@@ -505,7 +505,12 @@ test("the keyboard opens the 图片 menu, walks it and leaves it, and the select
   // Reached by Tab, its tooltip is up: the menu still takes the first Escape.
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("tooltip")).toContainText("图片");
+  // (The tooltip of the button before it may still be on its way out.)
+  await expect(
+    page
+      .locator(".ant-tooltip:not(.ant-tooltip-hidden)")
+      .filter({ hasText: "图片" }),
+  ).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(items().first()).toBeFocused();
   await expect(
