@@ -581,14 +581,6 @@
   text-align: left;
   white-space: normal;
 }
-.assist-card-own {
-  display: flex;
-  gap: 8px;
-}
-.assist-card-own .ant-input {
-  flex: 1;
-  min-width: 0;
-}
 .assist-skip {
   align-self: flex-start;
   min-height: 24px;

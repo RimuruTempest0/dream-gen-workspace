@@ -4631,6 +4631,7 @@ function Editor({
           pointer={assistPointer.pointer}
           overlay={assistOver}
           onShow={showCards}
+          started={cards.some((c) => c.kind === "script")}
         />
       </div>
       {viewer.element}

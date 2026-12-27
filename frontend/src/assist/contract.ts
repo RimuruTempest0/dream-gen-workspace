@@ -183,7 +183,8 @@ export type AssistItem =
       id: string;
       tool: string;
       label: string;
-      state: "running" | "done" | "failed" | "refused";
+      /** stopped: the person ended the turn while it ran. */
+      state: "running" | "done" | "failed" | "refused" | "stopped";
       cards?: string[];
     }
   | {
