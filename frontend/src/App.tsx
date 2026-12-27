@@ -23,10 +23,11 @@ import {
 import type { SmartProgress } from "./agent-api";
 import { call, type Summary } from "./api";
 import { useData, coalesce } from "./ui";
+import { useUpgradeCopyNotice } from "./upgradeCopyNotice";
 import { TemplatesPage } from "./Templates";
 import { SmartImages } from "./SmartImages";
 import { runStepName } from "./RunSteps";
-import { LicenseBadge } from "./License";
+import { LicenseBadge, type LicenseStatus } from "./License";
 import { ExternalConfirm } from "./ExternalConfirm";
 import { UpdateBadge } from "./Updates";
 import { Logs } from "./Logs";
@@ -154,6 +155,7 @@ export default function App() {
   const { modal, notification } = AntApp.useApp();
   const summary = useData<Summary>(["summary"], "Dashboard", [], 4000);
   const canvasRing = useCanvasRailProgress();
+  useUpgradeCopyNotice();
   // The rail stays open; the user collapses it with the button beside the
   // wordmark, and the choice is kept for the next start.
   const [collapsed, setCollapsed] = useState(() => {
@@ -209,7 +211,13 @@ export default function App() {
     const close = window.runtime?.EventsOn("app:close-requested", () =>
       modal.confirm({
         title: t("shell.close.title"),
-        content: t("shell.close.content"),
+        // (The licence as the whole program keeps it: no video model of the
+        // customer's own to look into in the hosted edition.)
+        content: t(
+          qc.getQueryData<LicenseStatus>(["license"])?.hosted
+            ? "shell.close.contentHosted"
+            : "shell.close.content",
+        ),
         okText: t("shell.close.ok"),
         cancelText: t("shell.close.cancel"),
         autoFocusButton: "cancel",
@@ -344,7 +352,7 @@ export default function App() {
           <RailLanguageSwitch tooltip={collapsed} />
           <small className="rail-version">
             {t("shell.rail.version", {
-              version: summary.data?.version || "0.9.19",
+              version: summary.data?.version || "0.9.20",
             })}
           </small>
         </div>

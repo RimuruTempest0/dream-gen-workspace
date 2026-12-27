@@ -66,7 +66,7 @@ func clean() map[string][]byte {
 }
 
 func TestCleanPackagePasses(t *testing.T) {
-	findings, e := Check(testZip(t, clean()), Options{DataDir: testData(t)})
+	findings, e := Check(testZip(t, clean()), Options{DataDirs: []Data{{Dir: testData(t)}}})
 	if e != nil || len(findings) != 0 {
 		t.Fatal(e, findings)
 	}
@@ -78,12 +78,12 @@ func TestManualsInEveryLanguageShipButAreSearched(t *testing.T) {
 	for _, m := range update.Manuals {
 		files[m] = []byte("Image Workbench")
 	}
-	if findings, e := Check(testZip(t, files), Options{DataDir: root}); e != nil || len(findings) != 0 {
+	if findings, e := Check(testZip(t, files), Options{DataDirs: []Data{{Dir: root}}}); e != nil || len(findings) != 0 {
 		t.Fatal(e, findings)
 	}
 	files["사용 설명서.txt"] = []byte("relay.fixture-images.test/v1")
 	files["Guide.txt"] = []byte("help")
-	findings, e := Check(testZip(t, files), Options{DataDir: root})
+	findings, e := Check(testZip(t, files), Options{DataDirs: []Data{{Dir: root}}})
 	joined := strings.Join(findings, "\n")
 	if e != nil || !strings.Contains(joined, "found in 사용 설명서.txt") || !strings.Contains(joined, "unexpected file in shipping ZIP: Guide.txt") {
 		t.Fatal(e, findings)
@@ -107,7 +107,7 @@ func TestConnectionDetailsAndProfileFilesFail(t *testing.T) {
 		for k, v := range extra {
 			files[k] = v
 		}
-		findings, e := Check(testZip(t, files), Options{DataDir: root})
+		findings, e := Check(testZip(t, files), Options{DataDirs: []Data{{Dir: root}}})
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -149,14 +149,14 @@ func TestBundledFFmpegShipsAsFiveFilesAndNothingElse(t *testing.T) {
 	files["ffmpeg/COPYING.GPLv3.txt"] = []byte("GPLv3")
 	files["ffmpeg/THIRD-PARTY.txt"] = []byte("libass: ISC")
 	files["ffmpeg/来源说明.txt"] = []byte("from https://github.com/BtbN/FFmpeg-Builds")
-	if findings, e := Check(testZip(t, files), Options{DataDir: root}); e != nil || len(findings) != 0 {
+	if findings, e := Check(testZip(t, files), Options{DataDirs: []Data{{Dir: root}}}); e != nil || len(findings) != 0 {
 		t.Fatal(e, findings)
 	}
 	for _, extra := range []string{"ffmpeg/ffprobe.exe", "ffmpeg/ffplay.exe", "ffmpeg/doc/readme.txt", "ffmpeg.exe"} {
 		bad := clean()
 		bad["ffmpeg/ffmpeg.exe"] = []byte("x")
 		bad[extra] = []byte("x")
-		findings, e := Check(testZip(t, bad), Options{DataDir: root})
+		findings, e := Check(testZip(t, bad), Options{DataDirs: []Data{{Dir: root}}})
 		if e != nil || !strings.Contains(strings.Join(findings, "\n"), "unexpected file in shipping ZIP: "+extra) {
 			t.Errorf("%s was not reported: %v %v", extra, e, findings)
 		}
@@ -170,7 +170,7 @@ func TestBundledFFmpegShipsAsFiveFilesAndNothingElse(t *testing.T) {
 		bad["ffmpeg/THIRD-PARTY.txt"] = []byte("x")
 		bad["ffmpeg/来源说明.txt"] = []byte("x")
 		bad[name] = []byte("see relay.fixture-images.test/v1")
-		findings, e := Check(testZip(t, bad), Options{DataDir: root})
+		findings, e := Check(testZip(t, bad), Options{DataDirs: []Data{{Dir: root}}})
 		if e != nil || !strings.Contains(strings.Join(findings, "\n"), "found in "+name) {
 			t.Errorf("%s: %v %v", name, e, findings)
 		}

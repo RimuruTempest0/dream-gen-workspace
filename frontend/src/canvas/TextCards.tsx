@@ -30,6 +30,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { durationText } from "../ui";
+import { useHosted } from "../License";
 import { useI18n, type MessageKey } from "../i18n";
 import { fill } from "../i18n/fill";
 import type {
@@ -105,6 +106,9 @@ export type CardOps = {
   filmExport: (filmID: string, kind: "mp4" | "srt") => void;
   filmReveal: (filmID: string) => void;
   filmDismiss: (id: string, filmID: string) => void;
+  // 成片组件: the download for a computer that has no ffmpeg, and giving it up.
+  componentDownload: () => void;
+  componentCancel: () => void;
   // 一键做成视频 (0.9.15): the question (also 继续), and 停下.
   autoStart: (scriptID: string) => void;
   autoStop: (scriptID: string) => void;
@@ -495,6 +499,7 @@ export const ShotDoc = memo(function ShotDoc({
   ops,
 }: ShotProps) {
   const { t } = useI18n();
+  const hosted = useHosted();
   const tab = active ? 0 : -1;
   const clips = card.clips ?? [];
   const chosenClip = chosenClipOf(card);
@@ -789,9 +794,12 @@ export const ShotDoc = memo(function ShotDoc({
                               n: st.resends,
                               reason: st.error ?? "",
                             })
-                          : t("canvas.clip.unknownNoResend", {
-                              reason: st.error ?? "",
-                            })
+                          : t(
+                              hosted
+                                ? "canvas.clip.unknownNoResendHosted"
+                                : "canvas.clip.unknownNoResend",
+                              { reason: st.error ?? "" },
+                            )
                         : t("canvas.clip.failed", { reason: st.error ?? "" });
                   return (
                     <Entering key={r.id}>

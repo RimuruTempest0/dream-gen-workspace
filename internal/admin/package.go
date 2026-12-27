@@ -282,7 +282,7 @@ func zipName(customer, version string) string {
 // newest built program plus their signed customer.dat (see buildHosted). The
 // e-commerce line, which built a program per customer, was retired in admin
 // 1.12.0.
-func (a *Admin) BuildPackage(ctx context.Context, customerID, version string, localDataDir string, log func(string)) (Delivery, error) {
+func (a *Admin) BuildPackage(ctx context.Context, customerID, version string, log func(string)) (Delivery, error) {
 	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(version) {
 		return Delivery{}, errors.New("版本号格式应为 0.6.2 这样的三段数字")
 	}
@@ -295,7 +295,7 @@ func (a *Admin) BuildPackage(ctx context.Context, customerID, version string, lo
 	if e != nil {
 		return Delivery{}, e
 	}
-	return a.buildHosted(ctx, customerID, version, localDataDir, log)
+	return a.buildHosted(ctx, customerID, version, log)
 }
 
 // errRetiredLine refuses a ledger record of the retired e-commerce line.
@@ -418,27 +418,6 @@ func buildPath(repo string) string {
 		}
 	}
 	return path
-}
-
-// LocalDataDir finds the developer's own data directory (.local/profile-source.txt
-// → that program's data-location.txt or data), whose lines must never ship.
-func LocalDataDir(repo string) string {
-	src, e := os.ReadFile(filepath.Join(repo, ".local", "profile-source.txt"))
-	if e != nil {
-		return ""
-	}
-	app := strings.TrimSpace(string(src))
-	dir := filepath.Join(app, "data")
-	if b, e := os.ReadFile(filepath.Join(app, "data-location.txt")); e == nil && strings.TrimSpace(string(b)) != "" {
-		dir = strings.TrimSpace(string(b))
-		if !filepath.IsAbs(dir) {
-			dir = filepath.Join(app, dir)
-		}
-	}
-	if _, e := os.Stat(filepath.Join(dir, "app.db")); e != nil {
-		return ""
-	}
-	return dir
 }
 
 // SetRepoRoot records the ImageWorkbench source folder used for building.

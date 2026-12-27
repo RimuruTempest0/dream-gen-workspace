@@ -14,6 +14,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { call } from "../api";
 import { t } from "../i18n";
+import { useHosted } from "../License";
 import type { Size, View } from "../canvas/geometry";
 import type { History } from "../canvas/history";
 import { VIEW_MS } from "../canvas/useZoomGlide";
@@ -65,10 +66,16 @@ export function useAssist() {
     queryKey: ASSIST_SETTINGS_KEY,
     queryFn: () => call<AssistSettings>("AssistSettings"),
   });
-  const open = shown === "1";
+  // The hosted edition has no assistant: no switch, no panel, no frame, and the
+  // remembered mode is ignored. (The licence, read by the whole program, says so
+  // before the settings have answered.)
+  const hosted = useHosted();
+  const absent = hosted || !!query.data?.hosted;
+  const open = !absent && shown === "1";
   /** Collaboration is on and can send: the frame shows, the header says so.
    * Not before the person has agreed, or while it cannot be used. */
-  const live = shown !== "" && !!query.data?.available && query.data.consent;
+  const live =
+    !absent && shown !== "" && !!query.data?.available && query.data.consent;
   const now = useRef({ open, live });
   now.current = { open, live };
   const keep = useCallback((next: Shown) => {
@@ -120,6 +127,7 @@ export function useAssist() {
   );
 
   return {
+    absent,
     open,
     live,
     setOpen,

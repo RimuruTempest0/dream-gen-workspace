@@ -757,7 +757,7 @@ func (a *Admin) State() State {
 	if upstreams == nil {
 		upstreams = []Upstream{}
 	}
-	return State{SigningPublicKey: a.d.SigningPublicKey, RepoRoot: a.d.RepoRoot, Creative: append([]CreativeRelease{}, a.d.Creative...), BuiltinSkills: core.BuiltinSkills(), DataDir: a.root, Upstreams: upstreams, Keys: keys, Customers: customers}
+	return State{SigningPublicKey: a.d.SigningPublicKey, RepoRoot: a.d.RepoRoot, Creative: creativeRows(a.d.Creative), BuiltinSkills: core.BuiltinSkills(), DataDir: a.root, Upstreams: upstreams, Keys: keys, Customers: customers}
 }
 
 // MarkPaid records that the customer paid and that the provider raised every

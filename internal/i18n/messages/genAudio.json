@@ -1,6 +1,7 @@
 {
   "zh-CN": {
     "genAudio.err.card": "这张音频卡片已经不在了",
+    "genAudio.err.hosted": "托管版暂不提供音频生成",
     "genAudio.err.notRecorded": "这次请求没有记在卡片上，没有发出",
     "genAudio.err.changed": "卡片或语言模型服务刚刚改过了，这次没有发出。请核对后再发一次",
     "genAudio.err.closing": "程序正在退出，没有发出",
@@ -24,6 +25,7 @@
   },
   "en": {
     "genAudio.err.card": "That audio generation card is gone",
+    "genAudio.err.hosted": "The hosted edition does not make audio for now",
     "genAudio.err.notRecorded": "This request is not recorded on the card, so nothing was sent",
     "genAudio.err.changed": "The card or the language model service changed just now, so nothing was sent. Check and send again",
     "genAudio.err.closing": "The software is closing; nothing was sent",
@@ -47,6 +49,7 @@
   },
   "vi": {
     "genAudio.err.card": "Thẻ tạo âm thanh đó không còn nữa",
+    "genAudio.err.hosted": "Bản dịch vụ hiện chưa tạo được âm thanh",
     "genAudio.err.notRecorded": "Yêu cầu này chưa được ghi trên thẻ nên chưa gửi gì",
     "genAudio.err.changed": "Thẻ hoặc dịch vụ mô hình ngôn ngữ vừa thay đổi nên chưa gửi gì. Hãy kiểm tra rồi gửi lại",
     "genAudio.err.closing": "Phần mềm đang đóng; chưa gửi gì",
@@ -70,6 +73,7 @@
   },
   "ja": {
     "genAudio.err.card": "その音声生成カードはもうありません",
+    "genAudio.err.hosted": "ホスト版では、今のところ音声を生成できません",
     "genAudio.err.notRecorded": "このリクエストはカードに記録されていないため、送信していません",
     "genAudio.err.changed": "カードまたは言語モデルのサービスが変わったため、送信していません。確認してもう一度送ってください",
     "genAudio.err.closing": "ソフトを終了中のため、送信していません",
@@ -93,6 +97,7 @@
   },
   "ko": {
     "genAudio.err.card": "그 오디오 생성 카드는 이제 없습니다",
+    "genAudio.err.hosted": "호스팅판에서는 아직 오디오를 생성할 수 없습니다",
     "genAudio.err.notRecorded": "이 요청이 카드에 기록되지 않아 보내지 않았습니다",
     "genAudio.err.changed": "카드나 언어 모델 서비스가 방금 바뀌어 보내지 않았습니다. 확인하고 다시 보내세요",
     "genAudio.err.closing": "소프트웨어를 종료하는 중이라 보내지 않았습니다",

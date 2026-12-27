@@ -33,6 +33,8 @@ import {
   filmInProgress,
   megabytes,
 } from "./script";
+import { ComponentNotice } from "./ComponentNotice";
+import { noDownloadWords, type ComponentStatus } from "./component";
 
 export type FilmStats = {
   total: number;
@@ -55,8 +57,8 @@ export type FilmProps = {
   states: Map<string, FilmState>;
   /** The script of this card is being split again: its shots are about to be replaced. */
   splitting: boolean;
-  /** Whether ffmpeg is present on this computer to assemble the film. */
-  hasFFmpeg: boolean;
+  /** The 成片组件 on this computer (not given until the program has said). */
+  component?: ComponentStatus;
   ops: CardOps;
 };
 
@@ -165,7 +167,7 @@ export const FilmDoc = memo(function FilmDoc({
   next,
   states,
   splitting,
-  hasFFmpeg,
+  component,
   ops,
 }: FilmProps) {
   const { t } = useI18n();
@@ -189,8 +191,9 @@ export const FilmDoc = memo(function FilmDoc({
   const volume = card.musicVolume ?? DEFAULT_MUSIC_VOLUME;
   const lacking = stats.missing.length > 0;
   const pct = Math.round((making?.progress ?? 0) * 100);
+  const lacksComponent = component?.present === false;
   const canMake =
-    hasFFmpeg && !makingID && !splitting && stats.total > 0 && !lacking;
+    !lacksComponent && !makingID && !splitting && stats.total > 0 && !lacking;
   // Making the film is the main button when the clips are all there (the step
   // the script's own main button is for); before that it only waits.
   const main = next?.main;
@@ -212,12 +215,24 @@ export const FilmDoc = memo(function FilmDoc({
             ` · ${t("canvas.film.length", { time: clock(stats.seconds) })}`}
         </span>
       </header>
-      {!hasFFmpeg && (
+      {component && lacksComponent && (
         <Entering>
-          <p className="doc-stale" role="status">
-            <WarningOutlined aria-hidden="true" />
-            {t("canvas.film.noFFmpeg")}
-          </p>
+          <ComponentNotice
+            status={component}
+            words={t(
+              component.offer
+                ? "component.missing"
+                : noDownloadWords(component.from).film,
+            )}
+            tab={tab}
+            onDownload={ops.componentDownload}
+            onCancel={ops.componentCancel}
+            after={() =>
+              document.querySelector<HTMLElement>(
+                `[data-card="${CSS.escape(card.id)}"] [data-film-make]`,
+              )
+            }
+          />
         </Entering>
       )}
       {splitting ? (
@@ -535,6 +550,7 @@ export const FilmDoc = memo(function FilmDoc({
             size="small"
             type={isMain ? "primary" : "default"}
             data-next-main={isMain && next ? "film" : undefined}
+            data-film-make
             icon={<PlaySquareOutlined aria-hidden="true" />}
             disabled={!canMake}
             tabIndex={tab}

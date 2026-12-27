@@ -289,6 +289,7 @@ import {
 } from "../canvas/GenerateImageDialog";
 import { GenerationSlot } from "../canvas/GenerationSlot";
 import { useArrange } from "../canvas/useArrange";
+import { useFilmComponent } from "../canvas/useComponent";
 import {
   MAX_GENERATIONS,
   addMade,
@@ -799,6 +800,8 @@ function Editor({
     confirm: (...args) => !assistHold.current() && ownActions.confirm(...args),
   };
   const license = useLicense().data;
+  // 托管版: no assistant and no new audio card (core/hosted_edition.go).
+  const hosted = !!license?.hosted;
 
   // The document: cards and links, with undo history. The viewport is separate.
   const hist = useRef<History>(
@@ -896,7 +899,6 @@ function Editor({
   const filmStatesRef = useRef(filmStates);
   filmStatesRef.current = filmStates;
   const filmStarting = useRef(new Set<string>());
-  const [hasFFmpeg, setHasFFmpeg] = useState(true);
   // Which "unsent" answers can be believed (see UnsentTracker), and the order of
   // the answers to the look-ups of images (one that was overtaken is dropped).
   const tracker = useRef(new UnsentTracker());
@@ -914,6 +916,10 @@ function Editor({
   const toDismiss = useRef(new Set<string>());
   const [announcement, setWords] = useState("");
   const { say: setAnnouncement, again: sayAgain } = useAnnouncer(setWords);
+  // The ffmpeg the film is joined with, and its download where the program has none.
+  const component = useFilmComponent(setAnnouncement);
+  // Until the program has said, nothing is held back.
+  const hasFFmpeg = component.status?.present !== false;
   // 一键做成视频 (0.9.15): what the split result handler tells the driver.
   const autoRef = useRef<AutopilotApi | null>(null);
   // 0.9.6: the 新手指引 tour, and the one-time tips, which keep quiet while the
@@ -3013,6 +3019,8 @@ function Editor({
     filmExport: (filmID, kind) => void filmExport(filmID, kind),
     filmReveal,
     filmDismiss,
+    componentDownload: component.download,
+    componentCancel: component.cancel,
     autoStart: (id) => void autoDrive.current?.ask(id),
     autoStop: (id) => autoDrive.current?.stop(id),
     pickLink,
@@ -3055,6 +3063,8 @@ function Editor({
       filmExport: (...a) => handlers.current.filmExport(...a),
       filmReveal: (...a) => handlers.current.filmReveal(...a),
       filmDismiss: (...a) => handlers.current.filmDismiss(...a),
+      componentDownload: () => handlers.current.componentDownload(),
+      componentCancel: () => handlers.current.componentCancel(),
       autoStart: (...a) => handlers.current.autoStart(...a),
       autoStop: (...a) => handlers.current.autoStop(...a),
       pickLink: (...a) => handlers.current.pickLink(...a),
@@ -3621,18 +3631,10 @@ function Editor({
     [cards],
   );
   const hasFilmCard = filmScripts.size > 0;
+  const lookForComponent = component.again;
   useEffect(() => {
-    if (!hasFilmCard) return;
-    let alive = true;
-    call<boolean>("HasFFmpeg")
-      .then((ok) => {
-        if (alive) setHasFFmpeg(ok);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [hasFilmCard]);
+    if (hasFilmCard) lookForComponent();
+  }, [hasFilmCard, lookForComponent]);
   // The place of each script among the scripts (for the accessible names).
   const scriptNo = useMemo(() => {
     const m = new Map<string, number>();
@@ -3737,6 +3739,7 @@ function Editor({
     cards,
     models,
     hasFFmpeg,
+    lookComponent: component.look,
     imageStates,
     clipStates,
     filmStates,
@@ -3792,9 +3795,15 @@ function Editor({
     } else if (isScript(c)) {
       const count = shotCounts.get(c.id) ?? 0;
       const next = nextOf(c);
+      const view = auto.viewOf(c, next);
       script = keep(infos.current.script, c.id, {
         next,
-        auto: auto.viewOf(c, next),
+        auto: view,
+        // Only a card that asked for it is drawn again as the download goes on.
+        component:
+          view && view.state !== "running" && view.needsComponent
+            ? component.status
+            : undefined,
         no: scriptNo.get(c.id) ?? n,
         slot: slotInfo(c.id),
         canvasID: initial.id,
@@ -3863,7 +3872,7 @@ function Editor({
           filmStates,
         ),
         splitting: splits.has(c.scriptID),
-        hasFFmpeg,
+        component: component.status,
         poster: faces ? filmPoster(shotsOf(cards, c.scriptID)) : "",
       });
     }
@@ -4223,57 +4232,59 @@ function Editor({
             person's own work on the canvas (ending must not count as their
             press, or a confirmation on its way would open afterwards), and the
             assistant does not see the buttons. */}
-        <div className="canvas-assist-mode" data-assist-ui>
-          {/* Before the switch, so that the switch keeps the right end on and
-              off: a second press where it was pressed never ends or restarts
-              collaboration. */}
-          {assist.live && (
-            <Tooltip title={narrow ? t("assist.mode.end") : ""}>
-              <button
-                type="button"
-                className="canvas-assist-end"
-                aria-label={narrow ? t("assist.mode.end") : undefined}
-                onClick={endAssist}
-              >
-                {narrow ? (
-                  <X size={16} aria-hidden="true" />
+        {!assist.absent && (
+          <div className="canvas-assist-mode" data-assist-ui>
+            {/* Before the switch, so that the switch keeps the right end on and
+                off: a second press where it was pressed never ends or restarts
+                collaboration. */}
+            {assist.live && (
+              <Tooltip title={narrow ? t("assist.mode.end") : ""}>
+                <button
+                  type="button"
+                  className="canvas-assist-end"
+                  aria-label={narrow ? t("assist.mode.end") : undefined}
+                  onClick={endAssist}
+                >
+                  {narrow ? (
+                    <X size={16} aria-hidden="true" />
+                  ) : (
+                    t("assist.mode.end")
+                  )}
+                </button>
+              </Tooltip>
+            )}
+            <button
+              ref={assistToggle}
+              type="button"
+              className={assist.live ? "is-live" : undefined}
+              data-assist-toggle
+              data-off={t("assist.mode.start")}
+              aria-expanded={assist.open}
+              onClick={assist.toggle}
+            >
+              <span className="canvas-assist-face">
+                <span className="canvas-assist-icon" aria-hidden="true">
+                  {assist.live ? (
+                    <i className="canvas-assist-live" data-held={assistStill} />
+                  ) : (
+                    <MessagesSquare size={16} />
+                  )}
+                </span>
+                {/* The narrow header has no room for both beside a failed save:
+                    it shows what holds, and keeps the whole sentence as the
+                    name. */}
+                {assistStill && narrow ? (
+                  <span>
+                    <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
+                    {t(`assist.phase.${assistStill}`)}
+                  </span>
                 ) : (
-                  t("assist.mode.end")
-                )}
-              </button>
-            </Tooltip>
-          )}
-          <button
-            ref={assistToggle}
-            type="button"
-            className={assist.live ? "is-live" : undefined}
-            data-assist-toggle
-            data-off={t("assist.mode.start")}
-            aria-expanded={assist.open}
-            onClick={assist.toggle}
-          >
-            <span className="canvas-assist-face">
-              <span className="canvas-assist-icon" aria-hidden="true">
-                {assist.live ? (
-                  <i className="canvas-assist-live" data-held={assistStill} />
-                ) : (
-                  <MessagesSquare size={16} />
+                  assistLabel
                 )}
               </span>
-              {/* The narrow header has no room for both beside a failed save:
-                  it shows what holds, and keeps the whole sentence as the
-                  name. */}
-              {assistStill && narrow ? (
-                <span>
-                  <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
-                  {t(`assist.phase.${assistStill}`)}
-                </span>
-              ) : (
-                assistLabel
-              )}
-            </span>
-          </button>
-        </div>
+            </button>
+          </div>
+        )}
       </header>
       <div
         className={
@@ -4471,7 +4482,9 @@ function Editor({
                   role="group"
                   aria-label={t("canvas.make.entry")}
                 >
-                  {GEN_KINDS.map((kind) => (
+                  {GEN_KINDS.filter(
+                    (kind) => !(hosted && kind === "audiogen"),
+                  ).map((kind) => (
                     <button
                       key={kind}
                       type="button"
@@ -4560,6 +4573,7 @@ function Editor({
             deletableCount={selected.size}
             busy={actions.busy}
             arrangeBlocked={arrangeBlocked}
+            hosted={hosted}
             stageWidth={free.w}
             zoomWidth={tight ? 0 : zoomWidth}
             onAction={handleToolbarAction}

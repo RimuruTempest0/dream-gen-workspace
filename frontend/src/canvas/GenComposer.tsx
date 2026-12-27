@@ -22,6 +22,7 @@ import {
 } from "@ant-design/icons";
 import { canvasErrorText } from "../api";
 import { useI18n } from "../i18n";
+import { useHosted } from "../License";
 import { motion } from "../tokens";
 import { mediaURL } from "../ui";
 import {
@@ -222,13 +223,19 @@ export function GenComposer({
 
   // ---- what it would cost ----
   const { driver, Options } = genModule(card.kind);
-  const here = isRunning(card, states)
-    ? t("canvas.make.why.busy")
-    : nothingToSend(doc, card)
-      ? t("canvas.make.why.empty")
-      : hasEmptyInput(doc, card.id)
-        ? t("canvas.make.why.emptyRef")
-        : "";
+  // An 音频卡片 the hosted edition found on a canvas: said at once, whatever is
+  // written in it, and nothing is asked of the program.
+  const hosted = useHosted();
+  const off = hosted && card.kind === "audiogen" ? t("genAudio.hosted") : "";
+  const here = off
+    ? off
+    : isRunning(card, states)
+      ? t("canvas.make.why.busy")
+      : nothingToSend(doc, card)
+        ? t("canvas.make.why.empty")
+        : hasEmptyInput(doc, card.id)
+          ? t("canvas.make.why.emptyRef")
+          : "";
   const key = sendKey(doc, card, lines);
   // What the price depends on: a picture's and a video's not on the words.
   const priceKey =
@@ -269,8 +276,9 @@ export function GenComposer({
   const reason = here || (plan && !plan.ok ? plan.blocked : "");
   // A price is shown only while it is the price of the options beside it. Why
   // nothing can be sent stays until the next answer: the row keeps its height.
-  const answer =
-    here || !plan
+  const answer = off
+    ? off
+    : here || !plan
       ? ""
       : !plan.ok
         ? plan.blocked
@@ -573,7 +581,9 @@ export function GenComposer({
         <span
           className={
             "canvas-composer-cost" +
-            (shownReason || (answer && plan && !plan.ok) ? " is-blocked" : "")
+            (off || shownReason || (answer && plan && !plan.ok)
+              ? " is-blocked"
+              : "")
           }
           data-gen-cost
         >

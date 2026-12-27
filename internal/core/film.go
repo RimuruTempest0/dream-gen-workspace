@@ -98,12 +98,9 @@ type MusicFile struct {
 
 // HasFFmpeg reports whether ffmpeg is available on this computer.
 func (s *Service) HasFFmpeg() bool {
-	if filmTestNoFFmpeg {
-		return false
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return findFFmpeg(s.programDir) != ""
+	return s.ffmpegLocked(s.programDir) != ""
 }
 
 // filmFile is where a film's video (ext ".mp4") or captions (".srt") are kept.
@@ -184,7 +181,7 @@ func filmVolume(card CanvasCard) int {
 // FilmPlan says what asking for a film would do now: whether it can be made, and
 // if not, why. Missing lists the numbers of the shots that have no clip to join.
 type FilmPlan struct {
-	// FFmpeg is false when the program has no ffmpeg (the card says to use the full package).
+	// FFmpeg is false when the program has no ffmpeg (the card offers the 成片组件, see component.go).
 	FFmpeg bool `json:"ffmpeg"`
 	Shots  int  `json:"shots"`
 	// WithClip is how many shots have a finished clip.
@@ -199,7 +196,7 @@ type FilmPlan struct {
 // filmPlanLocked looks at a 成片 card: the shots of its script in order with the
 // clip each would give. A clip counts when its task finished and its file is there.
 func (s *Service) filmPlanLocked(c Canvas, card CanvasCard) (FilmPlan, []FilmShot) {
-	plan := FilmPlan{FFmpeg: findFFmpeg(s.programDir) != "", Missing: []int{}}
+	plan := FilmPlan{FFmpeg: s.ffmpegLocked(s.programDir) != "", Missing: []int{}}
 	var shots []CanvasCard
 	for _, x := range c.Cards {
 		if x.Kind == cardShot && x.ScriptID == card.ScriptID {
@@ -363,7 +360,7 @@ func (s *Service) StartFilm(canvasID, cardID string) (FilmState, error) {
 	plan, shots := s.filmPlanLocked(c, card)
 	switch {
 	case !plan.FFmpeg:
-		return FilmState{}, s.fail("film.err.noFFmpeg")
+		return FilmState{}, s.noFFmpegLocked()
 	case plan.Shots == 0:
 		return FilmState{}, s.fail("canvas.film.noShots")
 	case len(plan.Missing) > 0:
@@ -832,7 +829,7 @@ func (s *Service) ImportMusic(path string) (MusicFile, error) {
 	}
 	// When ffmpeg is here, the file must have a sound track.
 	s.mu.Lock()
-	ff := findFFmpeg(s.programDir)
+	ff := s.ffmpegLocked(s.programDir)
 	st := s.store
 	root := s.store.Root
 	epoch := s.media.epoch.Load()

@@ -41,6 +41,18 @@ type CreativeRelease struct {
 	// UploadedAt is when the tool last put this version on the creative release
 	// and read it back (admin 1.11.0); "" = not uploaded by the tool.
 	UploadedAt string `json:"uploadedAt,omitempty"`
+	// UploadRefused is why this version is never uploaded ("" = it may be). State
+	// fills it in; the ledger does not keep it.
+	UploadRefused string `json:"uploadRefused,omitempty"`
+}
+
+// creativeRows are the built versions as the page lists them.
+func creativeRows(built []CreativeRelease) []CreativeRelease {
+	rows := append([]CreativeRelease{}, built...)
+	for i := range rows {
+		rows[i].UploadRefused = uploadRefusal(rows[i].Version)
+	}
+	return rows
 }
 
 // gitRepoState reports the checked-out branch of repo and the paths with
@@ -113,7 +125,7 @@ func (a *Admin) CreativeNotes(version string) string {
 // has read (app 0.8.0 shows them in English, Vietnamese, Japanese and Korean;
 // earlier apps read the Chinese ones only). Afterwards release/creative/<version>/ holds the full
 // package and upload/ with the two files to publish.
-func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn string, builder Builder, localDataDir string, log func(string)) (CreativeRelease, error) {
+func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn string, builder Builder, log func(string)) (CreativeRelease, error) {
 	notes, notesEn = strings.TrimSpace(notes), strings.TrimSpace(notesEn)
 	if notes == "" {
 		return CreativeRelease{}, errors.New("请填写更新说明，顾客在更新前会看到它")
@@ -137,6 +149,15 @@ func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn strin
 	if pub == "" {
 		return CreativeRelease{}, errors.New("还没有签名密钥")
 	}
+	if localTestVersion(version) {
+		return CreativeRelease{}, errors.New(buildRefusal(version))
+	}
+	// Before the build, which takes minutes: a broken record stops it at once.
+	local, e := readLocalData(repo)
+	if e != nil {
+		return CreativeRelease{}, e
+	}
+	log(local.note())
 	work, e := a.checkout(repo, CreativeLine, version, log)
 	if e != nil {
 		return CreativeRelease{}, e
@@ -175,7 +196,7 @@ func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn strin
 		return CreativeRelease{}, e
 	}
 	check := func(path, what string) error {
-		findings, e := packcheck.Check(path, packcheck.Options{DataDir: localDataDir, Secrets: secrets})
+		findings, e := packcheck.Check(path, packcheck.Options{DataDirs: local.dirs, Secrets: secrets})
 		if e == nil && len(findings) > 0 {
 			e = errors.New(strings.Join(findings, "；"))
 		}
@@ -187,7 +208,7 @@ func (a *Admin) BuildCreative(ctx context.Context, version, notes, notesEn strin
 	if e := os.Rename(builtUpdate, r.UpdateZip); e != nil {
 		return fail(e)
 	}
-	log("检查更新包：只含程序文件、属于大众版、不带 Claude Code、没有本机连接和 Key 池里的 Key …")
+	log("检查更新包：只含程序文件、属于大众版、不带 Claude Code、没有本机配置的连接和 Key 池里的 Key …")
 	if e := checkCreativeUpdate(r.UpdateZip, version); e != nil {
 		return fail(e)
 	}

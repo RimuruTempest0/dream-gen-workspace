@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
@@ -203,7 +204,23 @@ type mcpScrubber struct {
 	secrets []string
 	short   []string         // saved keys so short that they are also ordinary words
 	hosts   []*regexp.Regexp // in any case: addresses are saved as they were typed
+	certs   bool             // hide the hosts a certificate error lists, too
+	numbers bool             // hide the IP addresses with a port, too (hideNumbers)
 	lang    string
+}
+
+// certificateNames matches the hosts Go lists in an x509 name error, and no
+// more of the sentence around it (mcpCertHosts takes the rest of the line).
+var certificateNames = regexp.MustCompile(`(certificate is (?:not )?valid for )(?:any names|[*\w-]+(?:\.[\w-]+)*)(?:, (?:not |but wanted to match )?[*\w-]+(?:\.[\w-]+)*)*`)
+
+// finds says whether known would change anything in b.
+func (c mcpScrubber) finds(b []byte) bool {
+	for _, v := range c.hosts {
+		if v.Match(b) {
+			return true
+		}
+	}
+	return c.certs && certificateNames.Match(b) || c.numbers && mcpAddress.Match(b)
 }
 
 // mcpScrubberLocked also hides the addresses given: those of tasks whose service
@@ -225,17 +242,24 @@ func newMCPScrubber(st *Store, lang string, addresses ...string) mcpScrubber {
 			c.short = append(c.short, v)
 		}
 	}
-	hosts := []string{}
 	connections, _ := List[Connection](st, "connection")
+	for _, x := range connections {
+		addresses = append(addresses, x.BaseURL)
+	}
+	c.hosts = addressPatterns(addresses)
+	return c
+}
+
+// addressPatterns matches each address, its host with the port and its host, in
+// any case.
+func addressPatterns(addresses []string) []*regexp.Regexp {
+	hosts := []string{}
 	seen := map[string]bool{}
 	add := func(v string) {
 		if v != "" && !seen[v] {
 			seen[v] = true
 			hosts = append(hosts, v)
 		}
-	}
-	for _, x := range connections {
-		addresses = append(addresses, x.BaseURL)
 	}
 	for _, address := range addresses {
 		add(strings.TrimRight(address, "/"))
@@ -251,20 +275,53 @@ func newMCPScrubber(st *Store, lang string, addresses ...string) mcpScrubber {
 	}
 	// The longest first, or a host would be cut out of the middle of an address.
 	sort.Slice(hosts, func(i, j int) bool { return len(hosts[i]) > len(hosts[j]) })
+	patterns := make([]*regexp.Regexp, 0, len(hosts))
 	for _, v := range hosts {
-		c.hosts = append(c.hosts, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(v)))
+		patterns = append(patterns, regexp.MustCompile(`(?i)`+regexp.QuoteMeta(v)))
 	}
-	return c
+	return patterns
+}
+
+// dialledBefore matches what stands before an address in Go's network errors
+// ("dial tcp A", "read tcp A->B", "lookup host on A"): an address found there is
+// one the program connected to, not one a person wrote.
+var dialledBefore = regexp.MustCompile(`(?:\b(?:dial|read|write) (?:tcp|udp)[46]? (?:\S+->)?|\blookup \S+ on )$`)
+
+// hideNumbers hides the IP addresses with a port in text, but this computer's
+// own. Without report, text may be a person's own writing, which keeps every
+// address but a dialled one.
+func (c mcpScrubber) hideNumbers(text string, report bool) string {
+	found := mcpAddress.FindAllStringIndex(text, -1)
+	// From the last, so that the places before stay where they were found.
+	for i := len(found) - 1; i >= 0; i-- {
+		from, to := found[i][0], found[i][1]
+		host, _, e := net.SplitHostPort(text[from:to])
+		if e != nil || net.ParseIP(host).IsLoopback() || !report && !dialledBefore.MatchString(text[:from]) {
+			continue
+		}
+		text = text[:from] + i18n.T(c.lang, "log.addressHidden") + text[to:]
+	}
+	return text
 }
 
 // known hides the saved secrets and the services' own addresses; it is safe on
-// any text (a prompt, a path).
-func (c mcpScrubber) known(text string) string {
+// any text (a prompt, a path). With numbers it is for what the program writes: a
+// failure, a log line, a file.
+func (c mcpScrubber) known(text string) string { return c.hide(text, true) }
+
+// hide is known, of a text that report says is no person's own writing.
+func (c mcpScrubber) hide(text string, report bool) string {
 	for _, v := range c.secrets {
 		text = strings.ReplaceAll(text, v, i18n.T(c.lang, "log.hidden"))
 	}
 	for _, v := range c.hosts {
 		text = v.ReplaceAllLiteralString(text, i18n.T(c.lang, "log.addressHidden"))
+	}
+	if c.certs {
+		text = certificateNames.ReplaceAllString(text, "${1}"+i18n.T(c.lang, "log.addressHidden"))
+	}
+	if c.numbers {
+		text = c.hideNumbers(text, report)
 	}
 	return text
 }
@@ -285,6 +342,16 @@ func (c mcpScrubber) message(text string) string {
 	return redactText(text, nil, c.lang)
 }
 
+// failureFields are the names, in the program's records, of what says how
+// something failed: the program writes these, so every address in them is its own.
+var failureFields = map[string]bool{
+	"error": true, "errors": true, "message": true, "reason": true, "detail": true, "details": true,
+	"networkError": true, "llmReconnectError": true, "errorNote": true, "failReason": true, "lineNote": true,
+	"stopReason": true, "routeReason": true, "notReadyReason": true, "blocked": true,
+	"problem": true, "problems": true, "sampleProblems": true, "checkProblem": true, "checkErrors": true,
+	"lastUnknown": true, "unknown": true,
+}
+
 // value is v as plain JSON values with known applied to every string: the last
 // step before an answer is sent.
 func (c mcpScrubber) value(v any) (any, error) {
@@ -298,20 +365,20 @@ func (c mcpScrubber) value(v any) (any, error) {
 	if e = d.Decode(&plain); e != nil {
 		return nil, e
 	}
-	return c.walk(plain), nil
+	return c.walk(plain, false), nil
 }
 
-func (c mcpScrubber) walk(v any) any {
+func (c mcpScrubber) walk(v any, report bool) any {
 	switch x := v.(type) {
 	case string:
-		return c.known(x)
+		return c.hide(x, report)
 	case []any:
 		for i := range x {
-			x[i] = c.walk(x[i])
+			x[i] = c.walk(x[i], report)
 		}
 	case map[string]any:
 		for k := range x {
-			x[k] = c.walk(x[k])
+			x[k] = c.walk(x[k], failureFields[k])
 		}
 	}
 	return v

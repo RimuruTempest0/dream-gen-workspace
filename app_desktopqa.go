@@ -198,3 +198,19 @@ func (a *App) SetQAFilmDelay(ms int) { core.SetTestFilmDelay(time.Duration(ms) *
 // SetQANoFFmpeg makes the program report that ffmpeg is missing (or found
 // again), so the film card's hint can be checked after a page reload.
 func (a *App) SetQANoFFmpeg(missing bool) { core.SetTestNoFFmpeg(missing) }
+
+// StartTestComponent makes the QA instance a program without ffmpeg whose film
+// component is a stand-in (see core.PrepareTestComponent): base is the spec's
+// local server ("" for a program without an update address). The returned ZIP
+// (base64) is what that server serves; program is the folder it installs into.
+func (a *App) StartTestComponent(base string) (map[string]string, error) {
+	program := filepath.Join(filepath.Dir(a.service.Root()), "qa-component-"+core.NewID())
+	zipped, e := a.service.PrepareTestComponent(base, program)
+	if e != nil {
+		return nil, e
+	}
+	return map[string]string{"package": base64.StdEncoding.EncodeToString(zipped), "program": program}, nil
+}
+
+// StopTestComponent puts the real ffmpeg of the QA instance back.
+func (a *App) StopTestComponent() { a.service.ClearTestComponent() }

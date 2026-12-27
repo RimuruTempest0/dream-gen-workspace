@@ -190,6 +190,13 @@ func (s *Service) clipPrepareOnce(id string) <-chan struct{} {
 		s.mu.Unlock()
 		return nil
 	}
+	// The licence became blocked after the confirmation: the model is not asked,
+	// and the clip ends with the reason, as one refused at submit does.
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		s.failPreparingLocked(&t, msg)
+		s.mu.Unlock()
+		return nil
+	}
 	if prior, ok := s.reusablePromptLocked(t); ok {
 		t.clipPromptRecord = prior.clipPromptRecord
 		t.RewriteReused = true

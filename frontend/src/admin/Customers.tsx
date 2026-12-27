@@ -27,6 +27,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { call, errorText } from "../api";
 import { DataState, Header, dateTime, useActions, useData, time } from "../ui";
 import { useAdminState } from "./AdminApp";
+import { olderRecordedProgram } from "./program";
 import {
   allSlots,
   backupImageSlots,
@@ -294,6 +295,83 @@ export function CustomerDetail() {
   const upstream = (uid: string) =>
     state.data?.upstreams.find((u) => u.id === uid)?.name || "—";
   const complete = ready(c);
+  // Video lines need a newer program than the licence file otherwise does.
+  const videoSince = program.data?.videoSince || "";
+  const licenceSince = hasVideo ? videoSince : "0.7.34";
+  const older =
+    hasVideo && videoSince ? olderRecordedProgram(c, videoSince) : "";
+  // A customer made before admin 1.13.0 has no trial clips in the ledger: it
+  // reads 0, and is signed as 0 into a licence with video lines.
+  const noTrialClips = hasVideo && !c.paid && !c.trialVideoClips;
+  const zeroClips =
+    "试用片段数现在是 0：收款前这位顾客一个视频片段都生成不了。要给试用，先取消，在“套餐与额度”里改成 2 并保存。";
+  async function buildPackage() {
+    setLog([]);
+    try {
+      setBuilding(true);
+      await call("BuildPackage", c!.id, version);
+    } catch (e) {
+      setBuilding(false);
+      setLog([errorText(e)]);
+    }
+  }
+  function confirmPackage() {
+    if (!older && !noTrialClips) return void buildPackage();
+    modal.confirm({
+      title: older
+        ? "这位顾客要整个换成新程序"
+        : "试用片段数是 0，仍然生成交付包？",
+      content: (
+        <div className="admin-ask">
+          {older && (
+            <p>
+              记录里上次交付给这位顾客的是 {older}。带视频线路的授权文件，大众版{" "}
+              {videoSince}{" "}
+              起的程序才认：请让顾客用整个交付包覆盖原来的程序，不要只把里面的
+              customer.dat 导进旧程序。
+            </p>
+          )}
+          {noTrialClips && <p>{zeroClips}</p>}
+        </div>
+      ),
+      okText: "生成交付包",
+      cancelText: "取消",
+      onOk: () => void buildPackage(),
+    });
+  }
+  const saveLicence = () =>
+    actions.run(async () => {
+      const saved = await call<boolean>("SaveCustomerFile", c!.id);
+      if (saved)
+        notification.success({
+          message: "授权文件已保存",
+          description: `把这个 customer.dat 发给顾客，顾客在“连接 → 托管版授权 → 导入授权文件”导入，再输入激活码即可（大众版 ${licenceSince} 起）。`,
+        });
+    });
+  function confirmLicence() {
+    if (!hasVideo) return void saveLicence();
+    modal.confirm({
+      title: `顾客的程序已经是 ${videoSince} 或更高了吗？`,
+      content: (
+        <div className="admin-ask">
+          <p>
+            这个授权文件带视频线路，大众版 {videoSince}{" "}
+            起的程序才能导入，更旧的程序会拒绝它。
+          </p>
+          {older && (
+            <p>
+              记录里上次交付给这位顾客的是 {older}
+              。请确认他已经更新（一键更新，或用新的交付包覆盖），再发这个文件。
+            </p>
+          )}
+          {noTrialClips && <p>{zeroClips}</p>}
+        </div>
+      ),
+      okText: "是，生成授权文件",
+      cancelText: "取消",
+      onOk: saveLicence,
+    });
+  }
   // Lines whose upstream cannot cap a single key (e.g. DeepSeek official): every
   // key ships before payment, so only its own account balance limits it.
   const uncapped = allSlots
@@ -679,6 +757,12 @@ export function CustomerDetail() {
           <Form.Item
             name="trialVideoClips"
             label="试用片段数（改动后需重新打包；0 表示试用期不可生成视频）"
+            validateStatus={noTrialClips ? "warning" : undefined}
+            help={
+              noTrialClips
+                ? "现在是 0：收款前这位顾客一个视频片段都生成不了。要给试用，改成 2 并保存。"
+                : undefined
+            }
           >
             <InputNumber min={0} max={50} style={{ width: 140 }} />
           </Form.Item>
@@ -715,25 +799,27 @@ export function CustomerDetail() {
             </dd>
           </dl>
           {blocked && <Alert type="warning" showIcon message={blocked} />}
-          <Space wrap>
-            <Button
-              type="primary"
-              loading={building}
-              disabled={!complete || !version || !!blocked}
-              onClick={async () => {
-                setLog([]);
-                try {
-                  setBuilding(true);
-                  await call("BuildPackage", c.id, version);
-                } catch (e) {
-                  setBuilding(false);
-                  setLog([errorText(e)]);
-                }
-              }}
-            >
-              生成交付包 {version}
-            </Button>
-          </Space>
+          {older && (
+            <Alert
+              className="license-notice"
+              type="warning"
+              showIcon
+              message={`记录里上次交付给这位顾客的是 ${older}，视频线路需要大众版 ${videoSince} 或更高`}
+              description="请让顾客先更新到这个版本（一键更新，或用整个交付包覆盖原来的程序），旧程序会拒绝带视频线路的授权文件。"
+            />
+          )}
+          {!program.data?.localTest && (
+            <Space wrap>
+              <Button
+                type="primary"
+                loading={building}
+                disabled={!complete || !version || !!blocked}
+                onClick={confirmPackage}
+              >
+                生成交付包 {version}
+              </Button>
+            </Space>
+          )}
           <p className="hint">
             托管版的包不重新构建：用“发布大众版”里最新构建的那一版程序，加上这位顾客的授权文件，打包为
             ImageWorkbench-{c.name}-{version || "版本"}
@@ -742,23 +828,13 @@ export function CustomerDetail() {
           </p>
           <Space wrap>
             <Button
-              disabled={retired || !complete}
-              onClick={() =>
-                actions.run(async () => {
-                  const saved = await call<boolean>("SaveCustomerFile", c.id);
-                  if (saved)
-                    notification.success({
-                      message: "授权文件已保存",
-                      description:
-                        "把这个 customer.dat 发给顾客，顾客在“连接 → 托管版授权 → 导入授权文件”导入，再输入激活码即可（大众版 0.7.34 起）。",
-                    });
-                })
-              }
+              disabled={retired || !complete || !program.data}
+              onClick={confirmLicence}
             >
               只生成授权文件
             </Button>
             <span className="hint">
-              顾客已经装了大众版（0.7.34
+              顾客已经装了大众版（{licenceSince}{" "}
               或更高）时，只发这个小文件：导入后就是托管版，不用重装。续费、改有效期或换
               Key 后也只发它。
               {c.expiresAt

@@ -4,6 +4,8 @@
 
 ## 开发约束
 
+> 2026-12-26 修订：画布线已合并进 `main`，0.9.20 起发给顾客（`docs/adr/0012-canvas-line-goes-to-customers.md`）。下面前两条（只在 `canvas` 上提交、不合并回 `main`、从 `main` 单向合并）不再适用；本文件里其他写“画布线只在本机”的地方是当时的情况。
+
 - 只在本地分支 `canvas` 上提交，**绝不推送**（本机 pre-push 钩子会拦）。不合并回 `main`。
 - 每轮开始先把最新 `main` 合并进来（单向）。
 - 程序版本 0.9.x；管理工具在本线从 1.13.0 起。版本号要改的地方见项目记忆的“每轮新版本”规则（build.ps1 默认值、wails.json、frontend/package.json、App.tsx 兜底、`internal/core/version.go`），并在 `docs/CHANGELOG.md` 加段落，更新 README 和使用说明。
@@ -239,6 +241,7 @@
 - 完整包在程序目录放 `ffmpeg/ffmpeg.exe` 和 `ffmpeg/LICENSE.txt`，另加 `ffmpeg/来源说明.txt`（构建名、下载地址、SHA-256、LGPL 说明、源码获取方式）。不带 `ffprobe.exe`、`ffplay.exe`、`doc/`。
 - `scripts/build.ps1` 从 `.tools/ffmpeg/bin/ffmpeg.exe` 复制前校验 SHA-256（固定值写在脚本里，取自本机这份经过 ADR 0007 校验的构建）；不符就中止构建。`scripts/packcheck` 的允许清单同步加入这三个文件。
 - 一键更新包不含 ffmpeg（与现有更新包规则一致）；程序找不到 ffmpeg 时，成片按钮提示“需要完整包里的 ffmpeg，请用完整包覆盖程序目录”。
+  - 2026-12-26 修订（0.9.20）：拼成片不再需要完整包。程序没有 ffmpeg 时，成片卡片给出“下载成片组件”，从更新发布位下载、核对后装进程序目录的 `ffmpeg/`；“一键做成视频”在确认之前先检查组件。没有更新地址的构建不提供下载，按版本说明去哪里要（见 ADR 0007 的修订）。
 - 程序查找顺序：程序目录的 `ffmpeg/ffmpeg.exe`；开发和测试时可用环境变量 `IW_FFMPEG` 指定（桌面 QA 与 Go 测试指向 `.tools/ffmpeg/bin/ffmpeg.exe`）。
 - 调用 ffmpeg 一律作为独立进程：不弹黑窗（`CREATE_NO_WINDOW`），可取消，`-progress pipe:1` 读进度，`-nostdin`，完整的命令行和输出写进日志（不含用户路径以外的隐私，Key 根本不涉及）。中文路径照常（参数按 UTF-16 传递）。
 

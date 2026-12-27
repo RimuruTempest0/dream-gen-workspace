@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"imageworkbench/internal/ffmpegpack"
 	"imageworkbench/internal/update"
 )
 
@@ -23,12 +24,55 @@ import (
 // (gh) the provider is signed in to; it keeps no GitHub credentials itself.
 // Guards: the release must stay a pre-release and must not be Latest (delivered
 // e-commerce apps read Latest), the package goes up before update.json, a
-// version never replaces a newer one, and what GitHub then serves is read back.
+// version never replaces a newer one, a program that downloads the film component
+// is not announced before the component is there, and what GitHub then serves is
+// read back.
 
 const (
 	CreativeRepo = "RimuruTempest0/dream-gen-workspace"
 	CreativeTag  = "creative"
 )
+
+// FilmComponentSince is the first mass-market version whose program downloads
+// the film component (成片组件) from the release: a one-click update cannot bring
+// ffmpeg (docs/adr/0007).
+const FilmComponentSince = "0.9.20"
+
+// canvasTestSince is where the canvas line's local test versions start. They run
+// up to FilmComponentSince and were never meant for customers: such a program
+// has no download of the film component and no copy of the data before the
+// update, its hosted edition spends the provider's keys without a limit, and a
+// customer cannot go back from it. So this tool does not build one, put one into
+// a hosted package or upload one. (A var so that tests can put a build of an
+// older tool into the ledger.)
+var canvasTestSince = "0.9.0"
+
+func localTestVersion(version string) bool {
+	return !versionLess(version, canvasTestSince) && versionLess(version, FilmComponentSince)
+}
+
+// localTestWhy is the reason every refusal of such a version gives.
+func localTestWhy() string {
+	return fmt.Sprintf("%s 起、%s 之前的版本是画布线的本机测试版本，从来不是给顾客的", canvasTestSince, FilmComponentSince)
+}
+
+// uploadRefusal is why version is never uploaded, or "" when it may be.
+func uploadRefusal(version string) string {
+	if !localTestVersion(version) {
+		return ""
+	}
+	return fmt.Sprintf("%s 不能上传：%s。请构建 %s 或更高的版本", version, localTestWhy(), FilmComponentSince)
+}
+
+// buildRefusal and hostedRefusal say the same before a build and before a hosted
+// package; version must be a local test version.
+func buildRefusal(version string) string {
+	return fmt.Sprintf("%s 不能构建：%s。请先把本地 main 更新到 %s 或更高的版本", version, localTestWhy(), FilmComponentSince)
+}
+
+func hostedRefusal(version string) string {
+	return fmt.Sprintf("最新构建的大众版 %s 不能用来组装交付包：%s。请先到“发布大众版”构建 %s 或更高的版本", version, localTestWhy(), FilmComponentSince)
+}
 
 // ErrNotPublished: the release holds no such file yet.
 var ErrNotPublished = errors.New("not published")
@@ -37,7 +81,13 @@ var ErrNotPublished = errors.New("not published")
 type HostRelease struct {
 	Prerelease bool
 	Latest     bool
-	Assets     []string
+	Assets     []HostAsset
+}
+
+// HostAsset is one file that is on the release.
+type HostAsset struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 // ReleaseHost is the creative release on GitHub; tests and desktop QA replace it.
@@ -107,6 +157,33 @@ func (a *Admin) creativeRecord(version string) (CreativeRelease, []byte, error) 
 	return r, data, nil
 }
 
+// checkFilmComponent refuses to announce a program that downloads the film
+// component while the release lacks what it will ask for: the component and the
+// two source archives its licence notice sends the reader to, each by name and
+// size.
+func checkFilmComponent(version string, rel HostRelease) error {
+	if versionLess(version, FilmComponentSince) {
+		return nil
+	}
+	sizes := map[string]int64{}
+	for _, f := range rel.Assets {
+		sizes[f.Name] = f.Size
+	}
+	var missing []string
+	wanted := append([]ffmpegpack.Archive{{Name: ffmpegpack.Name, Size: ffmpegpack.Size}}, ffmpegpack.SourceArchives()...)
+	for _, file := range wanted {
+		if size, ok := sizes[file.Name]; !ok {
+			missing = append(missing, file.Name)
+		} else if size != file.Size {
+			missing = append(missing, fmt.Sprintf("%s（现在是 %d 字节，应为 %d 字节，请删掉后重新上传）", file.Name, size, file.Size))
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("还不能发布 %s：%s 起的程序要从 creative Release 下载成片组件，Release 上缺少或不对的文件：%s。请按 docs/release-github.md 的步骤传好，再上传这一版", version, FilmComponentSince, strings.Join(missing, "、"))
+}
+
 // publishedVersion reads the version update.json on the release announces now.
 func (a *Admin) publishedVersion(ctx context.Context, host ReleaseHost) (string, error) {
 	data, e := host.Fetch(ctx, "update.json")
@@ -131,8 +208,19 @@ func (a *Admin) CreativeUploadPlan(ctx context.Context, version string, host Rel
 	if CreativeBranch != "main" {
 		return UploadPlan{}, errors.New(canvasUploadBlockedMsg)
 	}
+	if why := uploadRefusal(version); why != "" {
+		return UploadPlan{}, errors.New(why)
+	}
 	r, _, e := a.creativeRecord(version)
 	if e != nil {
+		return UploadPlan{}, e
+	}
+	// Said before the confirmation; UploadCreative checks again.
+	rel, e := host.Release(ctx)
+	if e != nil {
+		return UploadPlan{}, e
+	}
+	if e = checkFilmComponent(version, rel); e != nil {
 		return UploadPlan{}, e
 	}
 	p := UploadPlan{Version: version, Page: CreativeReleasePage, Tag: CreativeTag}
@@ -155,6 +243,9 @@ func (a *Admin) UploadCreative(ctx context.Context, version string, host Release
 	if CreativeBranch != "main" {
 		return CreativeRelease{}, errors.New(canvasUploadBlockedMsg)
 	}
+	if why := uploadRefusal(version); why != "" {
+		return CreativeRelease{}, errors.New(why)
+	}
 	r, manifest, e := a.creativeRecord(version)
 	if e != nil {
 		return r, e
@@ -176,6 +267,9 @@ func (a *Admin) UploadCreative(ctx context.Context, version string, host Release
 	}
 	if published != "" && update.Compare(version, published) < 0 {
 		return r, fmt.Errorf("Release 上现在是 %s，比 %s 新。不能用旧版本替换新版本", published, version)
+	}
+	if e = checkFilmComponent(version, rel); e != nil {
+		return r, e
 	}
 	pkg := filepath.Base(r.UpdateZip)
 	log("上传更新包 " + pkg + " …")
@@ -280,27 +374,31 @@ func (GitHubHost) Release(ctx context.Context) (HostRelease, error) {
 		}
 		return HostRelease{}, fmt.Errorf("读取 creative Release 失败：%w", e)
 	}
-	var v struct {
-		IsPrerelease bool `json:"isPrerelease"`
-		IsDraft      bool `json:"isDraft"`
-		Assets       []struct {
-			Name string `json:"name"`
-		} `json:"assets"`
-	}
-	if e = json.Unmarshal([]byte(out), &v); e != nil {
+	r, e := parseRelease(out)
+	if e != nil {
 		return HostRelease{}, e
-	}
-	if v.IsDraft {
-		return HostRelease{}, errors.New("creative Release 是草稿，顾客读不到。请先在网页上发布它（保持 Pre-release）")
-	}
-	r := HostRelease{Prerelease: v.IsPrerelease}
-	for _, a := range v.Assets {
-		r.Assets = append(r.Assets, a.Name)
 	}
 	// No Latest release at all answers 404, which gh reports as an error.
 	latest, e := runGH(ctx, "api", "repos/"+CreativeRepo+"/releases/latest", "--jq", ".tag_name")
 	r.Latest = e == nil && strings.TrimSpace(latest) == CreativeTag
 	return r, nil
+}
+
+// parseRelease reads what "gh release view --json isPrerelease,isDraft,assets"
+// answers.
+func parseRelease(out string) (HostRelease, error) {
+	var v struct {
+		IsPrerelease bool        `json:"isPrerelease"`
+		IsDraft      bool        `json:"isDraft"`
+		Assets       []HostAsset `json:"assets"`
+	}
+	if e := json.Unmarshal([]byte(out), &v); e != nil {
+		return HostRelease{}, e
+	}
+	if v.IsDraft {
+		return HostRelease{}, errors.New("creative Release 是草稿，顾客读不到。请先在网页上发布它（保持 Pre-release）")
+	}
+	return HostRelease{Prerelease: v.IsPrerelease, Assets: v.Assets}, nil
 }
 
 func (GitHubHost) Upload(ctx context.Context, path string) error {

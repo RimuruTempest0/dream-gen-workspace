@@ -243,32 +243,34 @@ export function Creative() {
             翻译后请看一遍，可以直接修改；构建时签进 update.json
             的就是这里的文字。
           </p>
-          <Space wrap>
-            <Button
-              type="primary"
-              loading={building}
-              disabled={
-                !src ||
-                !!src.blocked ||
-                !version ||
-                !notes?.trim() ||
-                !notesEn.trim()
-              }
-              onClick={async () => {
-                setLog([]);
-                setDone(undefined);
-                try {
-                  setBuilding(true);
-                  await call("BuildCreative", version, notes ?? "", notesEn);
-                } catch (e) {
-                  setBuilding(false);
-                  setLog([errorText(e)]);
+          {!src?.localTest && (
+            <Space wrap>
+              <Button
+                type="primary"
+                loading={building}
+                disabled={
+                  !src ||
+                  !!src.blocked ||
+                  !version ||
+                  !notes?.trim() ||
+                  !notesEn.trim()
                 }
-              }}
-            >
-              构建大众版 {version}
-            </Button>
-          </Space>
+                onClick={async () => {
+                  setLog([]);
+                  setDone(undefined);
+                  try {
+                    setBuilding(true);
+                    await call("BuildCreative", version, notes ?? "", notesEn);
+                  } catch (e) {
+                    setBuilding(false);
+                    setLog([errorText(e)]);
+                  }
+                }}
+              >
+                构建大众版 {version}
+              </Button>
+            </Space>
+          )}
           <p className="hint">
             完整包留在本机，由你私下发给顾客。更新包不带内置 Claude
             Code，和签名的 update.json 一起放进 upload 文件夹。
@@ -366,24 +368,32 @@ export function Creative() {
               title: "文件",
               render: (_, r) => (
                 <Space wrap>
-                  <Button
-                    size="small"
-                    icon={<CloudUploadOutlined aria-hidden="true" />}
-                    loading={uploading === r.version}
-                    disabled={!!src?.uploadBlocked || !!uploading || building}
-                    onClick={() => upload(r.version)}
-                  >
-                    上传到 GitHub
-                  </Button>
-                  <Button
-                    size="small"
-                    icon={<FolderOpenOutlined aria-hidden="true" />}
-                    onClick={() =>
-                      actions.run(() => call("ShowInFolder", r.manifest))
-                    }
-                  >
-                    要上传的两个文件
-                  </Button>
+                  {r.uploadRefused ? (
+                    <span className="hint">{r.uploadRefused}</span>
+                  ) : (
+                    <>
+                      <Button
+                        size="small"
+                        icon={<CloudUploadOutlined aria-hidden="true" />}
+                        loading={uploading === r.version}
+                        disabled={
+                          !!src?.uploadBlocked || !!uploading || building
+                        }
+                        onClick={() => upload(r.version)}
+                      >
+                        上传到 GitHub
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<FolderOpenOutlined aria-hidden="true" />}
+                        onClick={() =>
+                          actions.run(() => call("ShowInFolder", r.manifest))
+                        }
+                      >
+                        要上传的两个文件
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="small"
                     icon={<FolderOpenOutlined aria-hidden="true" />}

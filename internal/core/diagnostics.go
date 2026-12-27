@@ -40,6 +40,12 @@ type diagnosticSummary struct {
 	Tasks         map[string]int     `json:"tasksByStatus"`
 	Runs          map[string]int     `json:"smartRunsByStatus"`
 	Skills        []diagnosticSkill  `json:"skills"`
+	// The video side (0.9.20): the video lines that are there (names and models,
+	// never addresses or keys), the video trial and the clips by status.
+	VideoLines      []diagnosticLine `json:"videoLines"`
+	VideoTrialUsed  int              `json:"videoTrialUsed"`
+	VideoTrialLimit int              `json:"videoTrialLimit"`
+	ClipsByStatus   map[string]int   `json:"clipsByStatus"`
 }
 
 type diagnosticLine struct {
@@ -110,7 +116,19 @@ func (s *Service) ExportDiagnostics(destination, programDir string) error {
 
 func (s *Service) collectDiagnosticsLocked(programDir string) (diagnosticSummary, string, []diagnosticFailure, error) {
 	st := s.licenseStatusLocked()
-	sum := diagnosticSummary{CreatedAt: Now(), AppVersion: AppVersion, OS: osVersion(), Arch: runtime.GOARCH, LicenseMode: st.Mode, SoftwareID: st.SoftwareID, TrialUsed: st.TrialUsed, TrialLimit: st.TrialLimit, ClaudeVersion: ClaudeVersion, ImageLines: []diagnosticLine{}, LLMLines: []diagnosticLine{}, Health: []diagnosticHealth{}, Tasks: map[string]int{}, Runs: map[string]int{}, Skills: []diagnosticSkill{}}
+	sum := diagnosticSummary{CreatedAt: Now(), AppVersion: AppVersion, OS: osVersion(), Arch: runtime.GOARCH, LicenseMode: st.Mode, SoftwareID: st.SoftwareID, TrialUsed: st.TrialUsed, TrialLimit: st.TrialLimit, ClaudeVersion: ClaudeVersion, ImageLines: []diagnosticLine{}, LLMLines: []diagnosticLine{}, Health: []diagnosticHealth{}, Tasks: map[string]int{}, Runs: map[string]int{}, Skills: []diagnosticSkill{}, VideoLines: []diagnosticLine{}, ClipsByStatus: map[string]int{}}
+	// The clips the trial has used, also after activation or expiry.
+	if p := s.lic.profile; p != nil && st.HasVideoLine {
+		sum.VideoTrialLimit = p.TrialVideoClips
+		sum.VideoTrialUsed, _ = s.videoTrialCountLocked()
+	}
+	clips, e := s.listVideoTasks()
+	if e != nil {
+		return sum, "", nil, e
+	}
+	for _, t := range clips {
+		sum.ClipsByStatus[t.Status]++
+	}
 	if programDir != "" {
 		if b, e := os.ReadFile(filepath.Join(programDir, "version.json")); e == nil {
 			var v map[string]any
@@ -136,7 +154,8 @@ func (s *Service) collectDiagnosticsLocked(programDir string) (diagnosticSummary
 		names[c.ID] = c.Name
 		line := diagnosticLine{Name: c.Name, Model: c.Model, Managed: c.Managed, HasKey: c.Credential != ""}
 		if c.Kind == kindVideo {
-			continue // not an image line (a 视频服务 has no health check)
+			sum.VideoLines = append(sum.VideoLines, line) // no health check for a 视频服务
+			continue
 		}
 		if c.Kind == "llm" {
 			line.Verified = c.Capabilities.Tools
@@ -225,8 +244,10 @@ func (s *Service) redactorLocked(conns []Connection, lang string) func(string) s
 	}
 	secrets := s.store.savedSecrets()
 	address := i18n.T(lang, "data.diagnostics.lineAddress")
+	// The hosted edition's own lines also without their port or their scheme.
+	provider := s.store.providerAddresses(lang)
 	return func(text string) string {
-		text = redactText(text, secrets, lang)
+		text = provider.known(redactText(text, secrets, lang))
 		for _, h := range hosts {
 			text = strings.ReplaceAll(text, h, address)
 		}

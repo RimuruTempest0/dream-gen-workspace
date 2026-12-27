@@ -2,6 +2,7 @@
   "zh-CN": {
     "speech.err.text": "朗读的文字要在 1 到 {max} 个字之间。",
     "speech.err.voice": "没有这个声音。",
+    "speech.err.hosted": "托管版暂不提供朗读和语音识别。",
     "speech.err.input": "这段内容没法发去朗读：可能太长，或没有可读的文字。",
     "speech.err.recording.format": "录音的格式读不了，没有发出。",
     "speech.err.recording.long": "一段录音最长 {seconds} 秒，没有发出。",
@@ -21,6 +22,7 @@
   "en": {
     "speech.err.text": "Text to read must be 1 to {max} characters.",
     "speech.err.voice": "There is no such voice.",
+    "speech.err.hosted": "The hosted edition does not include reading aloud or speech recognition for now.",
     "speech.err.input": "This cannot be sent to be read aloud: it may be too long, or have no text to read.",
     "speech.err.recording.format": "The recording’s format cannot be read; nothing was sent.",
     "speech.err.recording.long": "A recording can be at most {seconds} seconds; nothing was sent.",
@@ -40,6 +42,7 @@
   "vi": {
     "speech.err.text": "Văn bản cần đọc phải từ 1 đến {max} ký tự.",
     "speech.err.voice": "Không có giọng đọc này.",
+    "speech.err.hosted": "Bản dịch vụ hiện chưa có chức năng đọc thành tiếng và nhận dạng giọng nói.",
     "speech.err.input": "Không thể gửi nội dung này để đọc: có thể quá dài hoặc không có chữ để đọc.",
     "speech.err.recording.format": "Không đọc được định dạng bản ghi âm; chưa gửi gì.",
     "speech.err.recording.long": "Mỗi bản ghi âm dài tối đa {seconds} giây; chưa gửi gì.",
@@ -59,6 +62,7 @@
   "ja": {
     "speech.err.text": "読み上げる文章は 1～{max} 文字にしてください。",
     "speech.err.voice": "その声はありません。",
+    "speech.err.hosted": "ホスト版では、今のところ読み上げと音声認識は使えません。",
     "speech.err.input": "この内容は読み上げに送れません。長すぎるか、読める文字がない可能性があります。",
     "speech.err.recording.format": "録音の形式を読み取れないため、送信していません。",
     "speech.err.recording.long": "録音は {seconds} 秒までです。送信していません。",
@@ -78,6 +82,7 @@
   "ko": {
     "speech.err.text": "읽을 글은 1자에서 {max}자 사이여야 합니다.",
     "speech.err.voice": "그런 목소리는 없습니다.",
+    "speech.err.hosted": "호스팅판에서는 아직 소리 내어 읽기와 음성 인식을 사용할 수 없습니다.",
     "speech.err.input": "이 내용은 읽기로 보낼 수 없습니다. 너무 길거나 읽을 글이 없을 수 있습니다.",
     "speech.err.recording.format": "녹음 형식을 읽을 수 없어 보내지 않았습니다.",
     "speech.err.recording.long": "녹음은 최대 {seconds}초입니다. 보내지 않았습니다.",

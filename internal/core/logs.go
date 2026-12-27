@@ -30,7 +30,35 @@ var logURLPattern = regexp.MustCompile(`https?://[^\s"<>]+`)
 func (st *Store) safeLogText(text string) string {
 	// Compare with saved secrets before persisting. No raw request/response bodies
 	// or credential configuration is sent to the log writer.
-	return redactLogText(text, st.savedSecrets(), st.language())
+	lang := st.language()
+	return truncateLogText(st.providerAddresses(lang).known(redactText(text, st.savedSecrets(), lang)))
+}
+
+// providerAddresses hides the addresses of the licence's lines (image, language
+// model and video) in the hosted edition, whose customer is shown no service of
+// the provider's: in what is written to the log, and in what is read from it,
+// which may have been written by an older version. In the other editions the
+// addresses are the person's own and help them: it then changes nothing. A
+// hosted licence has these lines in any of its states, and they are gone with
+// its file (releaseHostedLocked).
+func (st *Store) providerAddresses(lang string) mcpScrubber {
+	c := mcpScrubber{lang: lang}
+	if productLine == "" {
+		return c
+	}
+	addresses := []string{}
+	connections, _ := List[Connection](st, "connection")
+	for _, x := range connections {
+		if x.Managed != "" {
+			addresses = append(addresses, x.BaseURL)
+		}
+	}
+	c.hosts = addressPatterns(addresses)
+	// A certificate error names the hosts of the certificate, and a connection
+	// error the number it dialled: the provider's too.
+	c.certs = len(c.hosts) > 0
+	c.numbers = c.certs
+	return c
 }
 
 // savedSecrets returns the plain text of every saved connection key and of the
@@ -212,5 +240,13 @@ func (s *Service) ListLogs(level, source, keyword string, offset, limit int) (Lo
 		}
 		page.Items = append(page.Items, entry)
 	}
-	return page, rows.Err()
+	if e = rows.Err(); e != nil {
+		return page, e
+	}
+	rows.Close()
+	hide := s.store.providerAddresses(s.Language())
+	for i := range page.Items {
+		page.Items[i].Message = hide.known(page.Items[i].Message)
+	}
+	return page, nil
 }

@@ -1765,6 +1765,29 @@ test("one 结果未知 stop tells each group its own truth: shots still being as
   ).not.toContain("没有自动重发");
 });
 
+test("in the hosted edition a stopped run never sends the customer to a video model of their own", () => {
+  const stops = [
+    { at: "clips", why: "unknown", shots: [3], checkingShots: [] },
+    { at: "clips", why: "lost", shots: [3] },
+    { at: "clips", why: "model", model: "video" },
+  ] as const;
+  for (const stop of stops) {
+    const open = autoStopText(zh as never, stop as never);
+    const hosted = autoStopText(zh as never, stop as never, true);
+    expect(hosted, stop.why).not.toContain("后台");
+    expect(hosted, stop.why).not.toBe(open);
+    expect(hosted, stop.why).toContain("提供方");
+  }
+  // The other stops read the same in both.
+  for (const stop of [
+    { at: "images", why: "lost", shots: [2] },
+    { at: "split", why: "model", model: "llm" },
+  ] as const)
+    expect(autoStopText(zh as never, stop as never, true)).toBe(
+      autoStopText(zh as never, stop as never),
+    );
+});
+
 test("继续 tells clips that are only asked about apart from clips being made, and the words promise nothing", () => {
   const clips = clipStates(
     { requestID: "r1", state: "unknown", watching: true, resends: 1 },

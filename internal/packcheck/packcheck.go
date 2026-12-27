@@ -37,7 +37,8 @@ var vendor = []string{"runtime/", "agent/claude-code/claude.exe", "ffmpeg/ffmpeg
 type marker struct {
 	kind     string
 	value    []byte
-	ownFiles bool // only searched in files this project produces
+	ownFiles bool   // only searched in files this project produces
+	record   string // the local profile record it came from, "" for a secret
 }
 
 const customerFile = "customer.dat"
@@ -50,26 +51,36 @@ type Secret struct {
 }
 
 type Options struct {
-	// DataDir is the developer's own data directory; its connections must not ship.
-	DataDir string
+	// DataDirs are the developer's own data directories (one per local profile);
+	// the connections of none of them may ship.
+	DataDirs []Data
 	// CustomerFile allows customer.dat at the package root (customer packages).
 	CustomerFile bool
 	// Secrets must not appear anywhere in the package in plain text.
 	Secrets []Secret
 }
 
+// Data is one data directory whose connections must not ship.
+type Data struct {
+	Dir string
+	// Record names the local profile record that led here, for the findings; ""
+	// when the caller has only the folder.
+	Record string
+}
+
 // Check returns findings; an empty list means the package is clean.
 func Check(archive string, o Options) ([]string, error) {
 	var markers []marker
-	if o.DataDir != "" {
-		var e error
-		if markers, e = connectionMarkers(o.DataDir); e != nil {
+	for _, data := range o.DataDirs {
+		m, e := connectionMarkers(data)
+		if e != nil {
 			return nil, e
 		}
+		markers = append(markers, m...)
 	}
 	for _, s := range o.Secrets {
 		if v := strings.TrimSpace(s.Value); len(v) >= 6 {
-			markers = append(markers, marker{s.Kind, []byte(v), false}, marker{s.Kind, utf16le(v), false})
+			markers = append(markers, marker{kind: s.Kind, value: []byte(v)}, marker{kind: s.Kind, value: utf16le(v)})
 		}
 	}
 	return check(archive, markers, o)
@@ -104,8 +115,12 @@ func check(archive string, markers []marker, o Options) ([]string, error) {
 		if e != nil {
 			return nil, fmt.Errorf("%s: %w", name, e)
 		}
-		for _, kind := range found {
-			findings = append(findings, fmt.Sprintf("%s found in %s", kind, name))
+		for _, h := range found {
+			finding := fmt.Sprintf("%s found in %s", h.kind, name)
+			if h.record != "" {
+				finding += " (from " + h.record + ")"
+			}
+			findings = append(findings, finding)
 		}
 	}
 	return findings, nil
@@ -129,8 +144,27 @@ func isVendor(name string) bool {
 	return false
 }
 
+// Readable reads the connections of a data directory as Check would, so that a
+// caller can refuse an unreadable one before it spends time on a build.
+func Readable(dir string) error {
+	_, e := connectionMarkers(Data{Dir: dir})
+	return e
+}
+
+// connectionKind is what a finding calls a connection of this kind.
+func connectionKind(kind string) string {
+	switch kind {
+	case "llm":
+		return "LLM connection"
+	case "", "image":
+		return "image relay connection"
+	}
+	return kind + " connection" // "video connection"
+}
+
 // connectionMarkers reads the connections read-only; the app may be running.
-func connectionMarkers(root string) ([]marker, error) {
+func connectionMarkers(data Data) ([]marker, error) {
+	root := data.Dir
 	db, e := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(root, "app.db"))+"?mode=ro")
 	if e != nil {
 		return nil, e
@@ -144,7 +178,7 @@ func connectionMarkers(root string) ([]marker, error) {
 	var markers []marker
 	add := func(kind, v string, ownFiles bool) {
 		if v = strings.TrimSpace(v); len(v) >= 6 {
-			markers = append(markers, marker{kind, []byte(v), ownFiles}, marker{kind, utf16le(v), ownFiles})
+			markers = append(markers, marker{kind, []byte(v), ownFiles, data.Record}, marker{kind, utf16le(v), ownFiles, data.Record})
 		}
 	}
 	for rows.Next() {
@@ -156,10 +190,7 @@ func connectionMarkers(root string) ([]marker, error) {
 		if e = json.Unmarshal([]byte(body), &c); e != nil {
 			return nil, e
 		}
-		label := "image relay connection"
-		if c.Kind == "llm" {
-			label = "LLM connection"
-		}
+		label := connectionKind(c.Kind)
 		add(label+" name", c.Name, true)
 		base := strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 		add(label+" address", strings.TrimPrefix(strings.TrimPrefix(base, "https://"), "http://"), false)
@@ -175,7 +206,7 @@ func connectionMarkers(root string) ([]marker, error) {
 		} else if e != nil {
 			return nil, e
 		}
-		markers = append(markers, marker{label + " encrypted key", sealed, false})
+		markers = append(markers, marker{label + " encrypted key", sealed, false, data.Record})
 		if plain, e := core.Unprotect(sealed); e == nil {
 			add(label+" API key", string(plain), false)
 		}
@@ -192,8 +223,11 @@ func utf16le(s string) []byte {
 	return b.Bytes()
 }
 
+// hit is one finding in an entry: a kind of value, and whose it is.
+type hit struct{ kind, record string }
+
 // scan streams one entry, keeping an overlap so a value split across reads is found.
-func scan(f *zip.File, markers []marker) ([]string, error) {
+func scan(f *zip.File, markers []marker) ([]hit, error) {
 	if len(markers) == 0 {
 		return nil, nil
 	}
@@ -206,15 +240,17 @@ func scan(f *zip.File, markers []marker) ([]string, error) {
 	for _, m := range markers {
 		longest = max(longest, len(m.value))
 	}
-	seen := map[string]bool{}
+	seen := map[hit]bool{}
+	var found []hit
 	buf := make([]byte, 0, 4<<20+longest)
 	chunk := make([]byte, 4<<20)
 	for {
 		n, e := rc.Read(chunk)
 		buf = append(buf, chunk[:n]...)
 		for _, m := range markers {
-			if !seen[m.kind] && bytes.Contains(buf, m.value) {
-				seen[m.kind] = true
+			if h := (hit{m.kind, m.record}); !seen[h] && bytes.Contains(buf, m.value) {
+				seen[h] = true
+				found = append(found, h)
 			}
 		}
 		if len(buf) > longest {
@@ -226,9 +262,5 @@ func scan(f *zip.File, markers []marker) ([]string, error) {
 			return nil, e
 		}
 	}
-	var kinds []string
-	for k := range seen {
-		kinds = append(kinds, k)
-	}
-	return kinds, nil
+	return found, nil
 }

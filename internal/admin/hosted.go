@@ -52,6 +52,8 @@ type HostedSource struct {
 	At      string `json:"at"` // when that version was built
 	// Blocked is why no package can be made now, or "".
 	Blocked string `json:"blocked"`
+	// LocalTest marks a newest build that never goes into a package: Blocked says why.
+	LocalTest bool `json:"localTest,omitempty"`
 	// VideoSince is the minimum mass-market version required for video lines.
 	VideoSince string `json:"videoSince,omitempty"`
 	// VideoBlocked is why a customer with video lines cannot be packaged now, or "".
@@ -73,6 +75,10 @@ func (a *Admin) hostedProgramLocked() (CreativeRelease, string, error) {
 	}
 	if newest.Version == "" {
 		return newest, "", errors.New("还没有构建过大众版。请先到“发布大众版”构建一版，托管版的包用它的程序组装")
+	}
+	// A ledger written by an older tool can hold one (this one builds none).
+	if localTestVersion(newest.Version) {
+		return newest, "", errors.New(hostedRefusal(newest.Version))
 	}
 	if versionLess(newest.Version, HostedSince) {
 		return newest, "", fmt.Errorf("最新构建的大众版是 %s，它的程序还不认授权文件。托管版需要 %s 或更高的版本，请先到“发布大众版”构建", newest.Version, HostedSince)
@@ -96,7 +102,7 @@ func (a *Admin) HostedSource() HostedSource {
 		return HostedSource{Blocked: "请先在“设置与签名密钥”中选择软件源码目录", VideoSince: HostedVideoSince}
 	}
 	r, _, e := a.hostedProgramLocked()
-	s := HostedSource{Version: r.Version, At: r.At, VideoSince: HostedVideoSince}
+	s := HostedSource{Version: r.Version, At: r.At, VideoSince: HostedVideoSince, LocalTest: r.Version != "" && localTestVersion(r.Version)}
 	if e != nil {
 		s.Blocked = e.Error()
 	} else if versionLess(r.Version, HostedVideoSince) {
@@ -107,7 +113,7 @@ func (a *Admin) HostedSource() HostedSource {
 
 // buildHosted puts the hosted package of a mass-market user together: the
 // program files of version as built for the line, plus the user's customer.dat.
-func (a *Admin) buildHosted(_ context.Context, customerID, version string, localDataDir string, log func(string)) (Delivery, error) {
+func (a *Admin) buildHosted(_ context.Context, customerID, version string, log func(string)) (Delivery, error) {
 	a.mu.Lock()
 	c, e := a.customerLocked(customerID)
 	if e != nil {
@@ -137,7 +143,12 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	if hasVideo && versionLess(built.Version, HostedVideoSince) {
 		return Delivery{}, errors.New(hostedVideoVersionError(built.Version))
 	}
+	local, e := readLocalData(repo)
+	if e != nil {
+		return Delivery{}, e
+	}
 	log(fmt.Sprintf("组装托管版的包：大众版 %s 的程序（构建于 %s）加这位顾客的授权文件，不重新构建。", built.Version, built.At))
+	log(local.note())
 	out := filepath.Join(repo, "release", "customers", softwareID)
 	if e = os.MkdirAll(out, 0o755); e != nil {
 		return Delivery{}, e
@@ -147,8 +158,8 @@ func (a *Admin) buildHosted(_ context.Context, customerID, version string, local
 	if e = writeZipWith(program, zipPath, programEntries, map[string][]byte{license.FileName: profile}); e != nil {
 		return Delivery{}, e
 	}
-	log("检查交付包中没有明文 Key 和本机连接 …")
-	findings, e := packcheck.Check(zipPath, packcheck.Options{DataDir: localDataDir, CustomerFile: true, Secrets: secrets})
+	log("检查交付包中没有明文 Key 和本机配置的连接 …")
+	findings, e := packcheck.Check(zipPath, packcheck.Options{DataDirs: local.dirs, CustomerFile: true, Secrets: secrets})
 	if e == nil && len(findings) > 0 {
 		e = errors.New(strings.Join(findings, "；"))
 	}

@@ -70,8 +70,8 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 		t.Fatal(e)
 	}
 	_ = os.WriteFile(filepath.Join(repo, "scripts", "build.ps1"), []byte("# qa"), 0o644)
-	_ = os.WriteFile(filepath.Join(repo, "wails.json"), []byte(`{"info":{"productVersion":"0.9.4"}}`), 0o644)
-	_ = os.WriteFile(filepath.Join(repo, "docs", "CHANGELOG.md"), []byte("## 0.9.4\n\nQA notes\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "wails.json"), []byte(`{"info":{"productVersion":"0.9.20"}}`), 0o644)
+	_ = os.WriteFile(filepath.Join(repo, "docs", "CHANGELOG.md"), []byte("## 0.9.20\n\nQA notes\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("release/\n"), 0o644)
 	for _, args := range [][]string{
 		{"init", "-q", "-b", admin.CreativeBranch},
@@ -93,7 +93,7 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 	if e = a.SetRepoRoot(repo); e != nil {
 		t.Fatal(e)
 	}
-	rel, e := a.BuildCreative(context.Background(), "0.9.4", "QA notes", "QA notes EN", qaBuilder{}, "", func(string) {})
+	rel, e := a.BuildCreative(context.Background(), "0.9.20", "QA notes", "QA notes EN", qaBuilder{}, func(string) {})
 	if e != nil {
 		t.Fatalf("BuildCreative: %v", e)
 	}
@@ -142,7 +142,7 @@ func TestQABuilderProducesPackcheckCleanCreativeAndHostedVideoPackages(t *testin
 	if _, e = a.AutoAssignVideo(cust.ID); e != nil {
 		t.Fatal(e)
 	}
-	deliv, e := a.BuildPackage(context.Background(), cust.ID, "0.9.4", "", func(string) {})
+	deliv, e := a.BuildPackage(context.Background(), cust.ID, "0.9.20", func(string) {})
 	if e != nil {
 		t.Fatalf("BuildPackage: %v", e)
 	}

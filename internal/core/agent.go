@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -252,6 +253,9 @@ func (s *Service) validateAgentInput(in AgentInput) (Connection, []SkillRecord, 
 func (s *Service) StartAgentAnalysis(in AgentInput) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		return "", errors.New(msg)
+	}
 	if e := s.agentBusy(); e != nil {
 		return "", e
 	}
@@ -283,6 +287,9 @@ func (s *Service) StartAgentAnalysis(in AgentInput) (string, error) {
 func (s *Service) ContinueAgentAnalysis(in AgentContinuation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if msg := s.licenseBlockMessageLocked(); msg != "" {
+		return errors.New(msg)
+	}
 	if e := s.agentBusy(); e != nil {
 		return e
 	}
@@ -420,7 +427,13 @@ func (s *Service) continueAgent(r AgentRun, instruction string) {
 			}
 			relaunch := ""
 			if !wasCanceled && s.ctx.Err() == nil {
-				relaunch = autoContinueLocked(s.Language(), &current)
+				// An automatic run goes on by itself, but not with a licence that
+				// lets nothing be spent: it ends, and says why.
+				if msg := s.licenseBlockMessageLocked(); msg == "" {
+					relaunch = autoContinueLocked(s.Language(), &current)
+				} else if current.Status == "failed" {
+					current.Error = msg
+				}
 			}
 			// Do not overwrite a run saved atomically with its submitted batch.
 			if current.BatchID == "" {

@@ -44,7 +44,7 @@ func TestBackendCatalogComplete(t *testing.T) {
 var messageCallers = map[string]int{"msg": 0, "fail": 0, "msgCtx": 1, "failCtx": 1, "T": 1, "Fail": 0, "Msg": 0, "bootMsg": 0}
 
 // backendSources are the Go packages whose messages come from the catalogs.
-var backendSources = []string{"../core", "../..", "../update", "../license"}
+var backendSources = []string{"../core", "../..", "../update", "../license", "../ffmpegpack"}
 
 // TestBackendMessageCalls reads the Go sources: every message call names a
 // key in the catalog with exactly its placeholders, and every catalog key is

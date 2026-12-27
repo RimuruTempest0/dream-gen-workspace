@@ -76,6 +76,7 @@ func main() {
 	}
 	root := filepath.Dir(exe)
 	core.CleanupUpdates(root)
+	writeManuals(root)
 	data := filepath.Join(root, "data")
 	if path := savedDataPath(root); path != "" {
 		data = path
@@ -156,7 +157,7 @@ func launch(root, data string) {
 			port, _ := ctx.Value("assetserverport").(string)
 			runtime.WindowExecJS(ctx, returnToApp(port))
 		},
-		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, DragAndDrop: &options.DragAndDrop{}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
+		OnShutdown: app.shutdown, OnBeforeClose: app.beforeClose, Bind: []interface{}{app}, ErrorFormatter: app.pageError, DragAndDrop: &options.DragAndDrop{}, Windows: &windows.Options{WebviewBrowserPath: runtimePath, WebviewUserDataPath: cache, Theme: windowTheme(s.Appearance()), CustomTheme: titleBarTheme()}})
 	if e != nil {
 		fatal(bootMsg("app.boot.failed", "error", e))
 	}

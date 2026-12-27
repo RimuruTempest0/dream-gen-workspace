@@ -37,6 +37,9 @@
     "video.log.checkFailed": "第 {attempt} 次提交的片段查询失败（连续第 {n} 次），{seconds} 秒后再查，不会重发：{reason}",
     "video.log.failover": "主线路 {from} 未扣费失败（{reason}），已自动切换至备用线路 {to} 重试",
     "video.err.watchEnded": "等了 {hours} 小时仍没有这个片段的结果，程序不再查询，也不会自动重发。可能已被扣费，请到视频模型的后台确认。",
+    "video.check.console": "到视频模型的后台确认",
+    "video.check.ownConsole": "到视频模型的后台确认",
+    "video.check.provider": "联系提供方确认",
     "video.log.trialResendStopped": "视频试用片段额度已用完，停止自动重发（原原因：{reason}）",
     "video.err.trialResendStopped": "{reason}（视频试用额度已用完，已停止自动重发）"
   },
@@ -78,6 +81,9 @@
     "video.log.checkFailed": "Looking up the clip of attempt {attempt} failed ({n} in a row); asking again in {seconds} s, nothing is resent: {reason}",
     "video.log.failover": "Primary line {from} failed without charge ({reason}); automatically switched to backup line {to} and retrying",
     "video.err.watchEnded": "No result for this clip after {hours} hours. The program stops asking and does not send it again by itself. It may have been charged; check the video model's console.",
+    "video.check.console": "the video model's console",
+    "video.check.ownConsole": "the video model's own console",
+    "video.check.provider": "with your provider",
     "video.log.trialResendStopped": "Video trial clip allowance is used up; automatic resend stopped (original reason: {reason})",
     "video.err.trialResendStopped": "{reason} (video trial allowance used up; automatic resend stopped)"
   },
@@ -119,6 +125,9 @@
     "video.log.checkFailed": "Tra cứu clip của lần gửi {attempt} thất bại (liên tiếp lần {n}); sẽ hỏi lại sau {seconds} giây, không gửi lại: {reason}",
     "video.log.failover": "Tuyến chính {from} thất bại không tính phí ({reason}); đã tự động chuyển sang tuyến dự phòng {to} để thử lại",
     "video.err.watchEnded": "Đã {hours} giờ vẫn chưa có kết quả của clip này. Chương trình ngừng hỏi và không tự gửi lại. Có thể đã bị tính phí; hãy kiểm tra trang quản trị của mô hình video.",
+    "video.check.console": "trang quản trị của mô hình video",
+    "video.check.ownConsole": "trang quản trị của mô hình video",
+    "video.check.provider": "với nhà cung cấp",
     "video.log.trialResendStopped": "Đã dùng hết hạn mức clip video dùng thử; đã dừng tự động gửi lại (lý do ban đầu: {reason})",
     "video.err.trialResendStopped": "{reason} (đã hết hạn mức dùng thử video; đã dừng tự động gửi lại)"
   },
@@ -160,6 +169,9 @@
     "video.log.checkFailed": "{attempt} 回目のクリップの確認に失敗しました（{n} 回連続）。{seconds} 秒後にもう一度確認します。再送はしません：{reason}",
     "video.log.failover": "主回線 {from} が未課金で失敗しました（{reason}）。予備回線 {to} に自動切替して再試行します",
     "video.err.watchEnded": "{hours} 時間待ってもこのクリップの結果が出ませんでした。確認を打ち切り、自動での再送もしません。課金されている可能性があるため、動画モデルの管理画面で確認してください。",
+    "video.check.console": "動画モデルの管理画面で",
+    "video.check.ownConsole": "動画モデルの管理画面で",
+    "video.check.provider": "提供元に",
     "video.log.trialResendStopped": "動画の試用クリップ枠を使い切ったため自動再送を停止しました（元の理由：{reason}）",
     "video.err.trialResendStopped": "{reason}（動画の試用枠を使い切ったため自動再送を停止しました）"
   },
@@ -201,6 +213,9 @@
     "video.log.checkFailed": "{attempt}번째 전송의 클립 조회에 실패했습니다({n}번 연속). {seconds}초 뒤에 다시 조회하며 다시 보내지는 않습니다: {reason}",
     "video.log.failover": "주 회선 {from}이(가) 요금 청구 없이 실패했습니다({reason}). 예비 회선 {to}(으)로 자동 전환하여 다시 시도합니다",
     "video.err.watchEnded": "{hours}시간이 지나도 이 클립의 결과가 없습니다. 조회를 멈추며 자동으로 다시 보내지도 않습니다. 요금이 청구되었을 수 있으니 동영상 모델의 콘솔에서 확인하세요.",
+    "video.check.console": "동영상 모델의 콘솔에서",
+    "video.check.ownConsole": "동영상 모델의 콘솔에서",
+    "video.check.provider": "제공업체에",
     "video.log.trialResendStopped": "동영상 체험 클립 한도를 모두 써서 자동 재전송을 멈췄습니다(원래 이유: {reason})",
     "video.err.trialResendStopped": "{reason} (동영상 체험 한도를 모두 써서 자동 재전송을 멈췄습니다)"
   }

@@ -45,11 +45,16 @@ type Service struct {
 	rewording map[string]bool
 	// sampleChecks marks samples the LLM is checking.
 	sampleChecks map[string]bool
+	// upgradeCopyFailed is why the copy before an update was not made, until the
+	// program has said so (upgrade_copy.go); guarded by mu.
+	upgradeCopyFailed error
 	// lic is the customer licence (empty in developer mode).
 	lic licenseState
 	// programDir is the program folder that holds customer.dat (set by LoadLicense).
 	programDir string
 	upd        updateState
+	// comp is the download of the film component; see component.go.
+	comp componentState
 	// llmCallsSaved counts LLM call records written; old ones are pruned now and then.
 	llmCallsSaved int
 	workers       sync.WaitGroup
@@ -144,6 +149,7 @@ func (s *Service) Dispose() {
 	s.waitDrafts()
 	s.waitAssist()
 	s.waitAudio()
+	s.waitComponent()
 	s.store.Close()
 }
 func (s *Service) StopForExit() { s.mu.Lock(); s.paused = true; s.mu.Unlock(); s.cancel() }
@@ -163,6 +169,8 @@ func (s *Service) StopAllQueued() {
 }
 func NewService(root string) (*Service, error) {
 	started := Now()
+	// Before the data folder is opened: nothing is migrated or written yet.
+	copied, copyError := copyBeforeUpgrade(root, time.Now())
 	st, e := Open(root)
 	if e != nil {
 		return nil, e
@@ -189,6 +197,7 @@ func NewService(root string) (*Service, error) {
 	s.lang.Store(lang)
 	s.appearance.Store(appearance)
 	st.lang = s.Language
+	s.reportUpgradeCopy(copied, copyError)
 	tasks, e := List[Task](st, "task")
 	if e != nil {
 		st.Close()
@@ -276,6 +285,10 @@ func NewService(root string) (*Service, error) {
 		cancel()
 		return nil, e
 	}
+	// Last of all, when the start has come up: a failed copy is not noted by a
+	// start that never does (and a new folder's note, written earlier, would make
+	// it look used).
+	recordProgramVersion(st)
 	_ = st.appendLog("info", "app", "", s.msg("log.started"))
 	return s, nil
 }
@@ -295,6 +308,7 @@ func (s *Service) Close() {
 	s.waitDrafts()
 	s.waitAssist()
 	s.waitAudio()
+	s.waitComponent()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.store.Close()

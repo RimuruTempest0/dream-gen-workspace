@@ -786,6 +786,7 @@ export namespace core {
 	export class AssistSettings {
 	    available: boolean;
 	    blocked: string;
+	    hosted?: boolean;
 	    lines: AssistLine[];
 	    lineID: string;
 	    speech: string;
@@ -801,6 +802,7 @@ export namespace core {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
 	        this.blocked = source["blocked"];
+	        this.hosted = source["hosted"];
 	        this.lines = this.convertValues(source["lines"], AssistLine);
 	        this.lineID = source["lineID"];
 	        this.speech = source["speech"];
@@ -1887,6 +1889,30 @@ export namespace core {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.cardID = source["cardID"];
 	        this.requestID = source["requestID"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ComponentStatus {
+	    present: boolean;
+	    offer: boolean;
+	    from?: string;
+	    size?: number;
+	    stage?: string;
+	    downloaded?: number;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ComponentStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.present = source["present"];
+	        this.offer = source["offer"];
+	        this.from = source["from"];
+	        this.size = source["size"];
+	        this.stage = source["stage"];
+	        this.downloaded = source["downloaded"];
 	        this.error = source["error"];
 	    }
 	}

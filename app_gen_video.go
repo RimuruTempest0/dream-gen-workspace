@@ -12,7 +12,8 @@ import (
 
 // PlanCardClip is free: what the card would send and what it would cost.
 func (a *App) PlanCardClip(canvasID, cardID string) (core.CardClipPlan, error) {
-	return a.service.PlanCardClip(canvasID, cardID)
+	answer, e := a.service.PlanCardClip(canvasID, cardID)
+	return shown(a, answer), e
 }
 
 // GenerateCardClip queues the paid request the person confirmed; token is the

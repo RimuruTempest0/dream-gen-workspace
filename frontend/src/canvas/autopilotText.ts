@@ -12,7 +12,12 @@ const list = (t: Translate, shots: number[] = []) =>
   shots.join(t("canvas.next.sep"));
 
 /** Where it stopped and why, in the step's own words ("停在出图：镜头 3 出图失败"). */
-export function autoStopText(t: Translate, stop: AutoStop): string {
+export function autoStopText(
+  t: Translate,
+  stop: AutoStop,
+  // 托管版: no video model of the customer's own to add or to look into.
+  hosted = false,
+): string {
   // "More shots than confirmed" is a stop of the split, even though the card has gone on to the pictures.
   const at = stop.why === "more" ? "split" : stop.at;
   const step = t(`canvas.step.name.${at === "split" ? "shots" : at}` as const);
@@ -38,9 +43,12 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
       why = withError(t("canvas.auto.why.paused", { n: list(t, stop.shots) }));
       break;
     case "model":
-      why = t("canvas.auto.why.model", {
-        model: t(`canvas.auto.model.${stop.model ?? "llm"}` as const),
-      });
+      why =
+        hosted && stop.model === "video"
+          ? t("canvas.clips.hostedNoVideo")
+          : t("canvas.auto.why.model", {
+              model: t(`canvas.auto.model.${stop.model ?? "llm"}` as const),
+            });
       break;
     case "failed":
       why = withError(
@@ -61,7 +69,12 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
         parts.push(
           (stop.resends ?? 0) > 0
             ? t("canvas.auto.why.unknown", { n, resends: stop.resends ?? 0 })
-            : t("canvas.auto.why.unknownNoResend", { n }),
+            : t(
+                hosted
+                  ? "canvas.auto.why.unknownNoResendHosted"
+                  : "canvas.auto.why.unknownNoResend",
+                { n },
+              ),
         );
       }
       if (stop.checkingShots?.length)
@@ -80,9 +93,11 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
       break;
     case "lost":
       why = t(
-        stop.at === "clips"
-          ? "canvas.auto.why.lostClip"
-          : "canvas.auto.why.lostImage",
+        stop.at !== "clips"
+          ? "canvas.auto.why.lostImage"
+          : hosted
+            ? "canvas.auto.why.lostClipHosted"
+            : "canvas.auto.why.lostClip",
         { n: list(t, stop.shots) },
       );
       break;
@@ -102,7 +117,7 @@ export function autoStopText(t: Translate, stop: AutoStop): string {
       why = withError(t("canvas.auto.why.film"));
       break;
     case "ffmpeg":
-      why = t("canvas.film.noFFmpeg");
+      why = t("component.auto.why");
       break;
     case "stuck":
       why = t("canvas.auto.why.stuck", { n: list(t, stop.shots) });

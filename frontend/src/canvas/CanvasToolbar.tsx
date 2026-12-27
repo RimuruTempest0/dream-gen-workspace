@@ -54,6 +54,8 @@ export type CanvasToolbarProps = {
   deletableCount: number;
   busy: boolean;
   arrangeBlocked?: ToolbarState["arrangeBlocked"];
+  /** The hosted edition: no 音频生成. */
+  hosted: boolean;
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
@@ -176,6 +178,7 @@ export function CanvasToolbar({
   deletableCount,
   busy,
   arrangeBlocked,
+  hosted,
   stageWidth,
   zoomWidth,
   onAction,
@@ -190,6 +193,7 @@ export function CanvasToolbar({
         deletableCount,
         busy,
         arrangeBlocked,
+        hosted,
       }),
     [
       pointerMode,
@@ -199,6 +203,7 @@ export function CanvasToolbar({
       deletableCount,
       busy,
       arrangeBlocked,
+      hosted,
     ],
   );
 
