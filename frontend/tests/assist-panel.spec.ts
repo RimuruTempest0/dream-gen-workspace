@@ -2558,11 +2558,22 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
         const thinkingBox = await boxNow();
         // (A third line would be some 22 px; two lines of words round to a
         // pixel more than two empty ones.)
-        const sameBox = async (state: string) =>
+        const sameBox = async (state: string) => {
           expect(
             Math.abs((await boxNow()) - thinkingBox),
             `${what} ${state}`,
           ).toBeLessThan(3);
+          if (!shots) return;
+          fs.mkdirSync(shots, { recursive: true });
+          await panel()
+            .locator(".assist-foot")
+            .screenshot({
+              path: path.join(
+                shots,
+                `assist-box-${lang}-${width}-${state}.png`,
+              ),
+            });
+        };
         for (const [n, purpose, options] of [
           [1, "ask", ["甲", "乙"]],
           [2, "ask", []],
