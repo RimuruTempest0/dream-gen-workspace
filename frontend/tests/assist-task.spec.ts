@@ -14,6 +14,7 @@ import {
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 import { openAdjust, openStep } from "./script-card";
 import { callsSettled, motionSettled } from "./settle";
 
@@ -684,6 +685,8 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
   requests.length = 0;
   let controls: SeenControl[] = [];
   script = [
+    // (Importing is an entry of the 图片 menu: it is opened first.)
+    press("图片"),
     (seen) => {
       controls = seen.controls;
       const back = seen.controls.find((c) => c.name === "返回画布列表")!;
@@ -714,8 +717,12 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
     personOnly: true,
   });
   // What has a tool of its own, or would take the selection, is not listed.
+  // (An entry of a menu is named with the line under it.)
   for (const name of ["图片生成", "视频生成", "添加文字稿", "新建分组"])
-    expect(controls.map((c) => c.name)).not.toContain(name);
+    expect(
+      controls.filter((c) => c.name.startsWith(name)),
+      name,
+    ).toEqual([]);
   // Nor what would take back or move the person's work, move the view, or
   // open a text for typing.
   for (const name of [
@@ -737,13 +744,39 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
     false,
   );
   expect(controls.some((c) => c.name === "发送")).toBe(false);
-  expect(resultsOf(requests[1])).toEqual([
+  expect(resultsOf(requests[1])).toEqual(['{"ok":true}']);
+  expect(resultsOf(requests[2])).toEqual([
     "refused: only the person can press this",
     "refused: only the person can press this",
   ]);
-  expect(resultsOf(requests[2])[0]).toBe("declined");
+  expect(resultsOf(requests[3])[0]).toBe("declined");
   await expect(panel().locator(".assist-action.is-refused")).toHaveCount(2);
   await expect(panel()).toContainText("只能由你来点");
+});
+
+test("the assistant opens the 图片 menu: 从作品添加 leaves the person's selection, and the menu goes", async () => {
+  await open([image("a", 0, 0, 40)]);
+  requests.length = 0;
+  await card("a").click({ position: { x: 14, y: 14 } });
+  await expect(card("a")).toHaveClass(/is-selected/);
+  const escape: Step = () => ({ calls: [["press_key", { key: "Escape" }]] });
+  script = [
+    // Its own menu, which it can also shut again.
+    press("图片"),
+    escape,
+    press("图片"),
+    press(/^从作品添加/),
+    escape,
+    () => ({ text: "看过了。" }),
+  ];
+  await say("打开作品列表看看");
+  await said("看过了");
+  await finished();
+  for (const i of [1, 2, 3, 4, 5])
+    expect(resultsOf(requests[i]), `step ${i}`).toEqual(['{"ok":true}']);
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
+  await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
+  await expect(card("a")).toHaveClass(/is-selected/);
 });
 
 test("a control that opens a confirmation waits for the person, and a plain one is pressed", async () => {
@@ -804,14 +837,8 @@ test("a window of the canvas: filled in, its paid button refused, closed with Es
   requests.length = 0;
   let window: Seen | undefined;
   script = [
-    (seen) => ({
-      calls: [
-        [
-          "press",
-          { control: seen.controls.find((c) => c.name === "生成图片")!.id },
-        ],
-      ],
-    }),
+    press("图片"),
+    press(/^一次生成多张/),
     (seen) => {
       window = seen;
       const field = seen.controls.find((c) => c.role === "textbox")!;
@@ -834,11 +861,11 @@ test("a window of the canvas: filled in, its paid button refused, closed with Es
   expect(
     window!.controls.find((c) => /^生成 \d+ 张/.test(c.name)),
   ).toMatchObject({ personOnly: true });
-  expect(resultsOf(requests[2])).toEqual([
+  expect(resultsOf(requests[3])).toEqual([
     '{"ok":true}',
     "refused: only the person can press this",
   ]);
-  expect(resultsOf(requests[3])).toEqual(['{"ok":true}']);
+  expect(resultsOf(requests[4])).toEqual(['{"ok":true}']);
   await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
   expect((await stored()).cards).toHaveLength(1);
   expect(pictures).toBe(0);
@@ -1000,10 +1027,7 @@ test("a window the person opened stays theirs, and Enter presses nothing kept fr
   script = [first.step, () => ({ text: "那是你的窗口。" })];
   await say("把窗口关掉");
   await first.arrived;
-  await page
-    .locator(".canvas-toolbar")
-    .getByRole("button", { name: "生成图片" })
-    .click();
+  await addPicture(page, "一次生成多张");
   const prompt = page.locator(".ant-modal textarea").first();
   await prompt.fill("我自己写的提示词");
   first.release();
@@ -1540,7 +1564,7 @@ test("a clock running in a window does not hide that nothing changes", async () 
     await new Promise((r) => setTimeout(r, 200));
     return refused(seen, results);
   };
-  script = [press("生成图片"), first.step, later, later];
+  script = [press("图片"), press(/^一次生成多张/), first.step, later, later];
   await say("打开生成图片窗口");
   await first.arrived;
   // A seconds counter, as 帮我写旁白 shows while it waits.
@@ -1557,7 +1581,7 @@ test("a clock running in a window does not hide that nothing changes", async () 
   first.release();
   await said("同一步做了几次都没有变化");
   await finished();
-  expect(requests).toHaveLength(4);
+  expect(requests).toHaveLength(5);
   await page.evaluate(() =>
     clearInterval((window as unknown as Record<string, any>).__clock),
   );

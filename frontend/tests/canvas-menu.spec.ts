@@ -13,6 +13,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 import { openAdjust, openStep } from "./script-card";
 import { motionSettled } from "./settle";
 
@@ -563,7 +564,7 @@ test("no menu while a button drags or a window is open; a full canvas says so", 
   await page.mouse.up({ button: "right" });
   await expect(menu()).toHaveCount(0);
   await page.mouse.up();
-  await toolbar().getByRole("button", { name: "生成图片" }).click();
+  await addPicture(page, "一次生成多张");
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
   // (Not from its text: there the key opens the browser's own menu.)
   await dialog().locator(".ant-modal-close").focus();
@@ -624,7 +625,7 @@ test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pic
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog()).toBeHidden();
-  await toolbar().getByRole("button", { name: "生成图片" }).click();
+  await addPicture(page, "一次生成多张");
   await confirm();
   await saved();
   byMiddle((await stored()).generations![1].slots[0]);
@@ -649,7 +650,7 @@ test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pic
     .toBe(true);
   await page.keyboard.press("Escape");
   await expect(dialog()).toBeHidden();
-  await toolbar().getByRole("button", { name: "从作品添加" }).click();
+  await addPicture(page, "从作品添加");
   await dialog().locator(".canvas-pick").first().click();
   await dialog().locator(".ant-btn-primary").click();
   await expect(cards()).toHaveCount(3);
@@ -754,7 +755,7 @@ test("an item that is off is reached by the arrows, says why and does nothing", 
         w.__done = () => resolve([]);
       }) as never;
   });
-  await toolbar().getByRole("button", { name: "导入本机图片" }).click();
+  await addPicture(page, "导入本机图片");
   await stage().focus();
   await page.keyboard.press("Shift+F10");
   for (let i = 0; i < ADD.indexOf("导入本机图片"); i++)

@@ -14,6 +14,7 @@ import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
 import { COMPOSER_REST } from "../src/canvas/gen";
+import { addPicture } from "./picture-menu";
 import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
@@ -545,7 +546,7 @@ test("linked by the handle, by letting go on blank, by Alt-drop, by the bar; ref
   await reset({ cards: [image("i1", 0, 0, 0), image("i2", 1, 0, 160)] });
   await card("i1").click();
   await card("i2").click({ modifiers: ["Shift"] });
-  await tool("图片生成").click();
+  await addPicture(page, "图片生成");
   await expect(kindCard("imagegen")).toHaveCount(1);
   expect((await links()).map((l) => l.split(">")[0])).toEqual(["i1", "i2"]);
 });

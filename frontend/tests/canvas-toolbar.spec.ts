@@ -15,6 +15,7 @@ import {
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { addPicture, pictureButton, pictureMenu } from "./picture-menu";
 import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
@@ -169,14 +170,11 @@ test("the buttons come in three groups, and delete shows only with a selection",
     "重做",
     "居中聚焦",
     "整理画布",
-    "导入本机图片",
     "|",
     "添加文字稿",
-    "从作品添加",
-    "图片生成",
+    "图片",
     "视频生成",
     "音频生成",
-    "生成图片",
     "新建分组",
     "|",
     "生成设置",
@@ -188,14 +186,11 @@ test("the buttons come in three groups, and delete shows only with a selection",
     "重做",
     "居中聚焦",
     "整理画布",
-    "导入本机图片",
     "|",
     "添加文字稿",
-    "从作品添加",
-    "图片生成",
+    "图片",
     "视频生成",
     "音频生成",
-    "生成图片",
     "新建分组",
     "|",
     "生成设置",
@@ -261,7 +256,7 @@ test("a press shows on the button, and the bars step back until the pointer is o
     button.locator("svg").evaluate((el) => getComputedStyle(el).scale);
   const colour = (el: Locator) => el.evaluate((e) => getComputedStyle(e).color);
   const buttons = [
-    toolbar().getByRole("button", { name: "从作品添加" }),
+    pictureButton(page),
     page.locator(".canvas-zoom").getByRole("button", { name: "放大" }),
   ];
   try {
@@ -400,12 +395,15 @@ test("delete shows with a selection, takes the cards away, and one undo brings t
 });
 
 test("keys pressed right after a window starts to open do not reach the cards behind it", async () => {
-  for (const name of ["生成设置", "生成图片"]) {
+  for (const open of [
+    () => toolbar().getByRole("button", { name: "生成设置" }).click(),
+    () => addPicture(page, "一次生成多张"),
+  ]) {
     await cards().first().click();
     await expect(cards().first()).toHaveClass(/is-selected/);
     const before = await cards().first().boundingBox();
     // No wait: the window animates open while the focus is still on the button.
-    await toolbar().getByRole("button", { name }).click();
+    await open();
     await page.keyboard.press("Escape");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("Delete");
@@ -442,18 +440,130 @@ test("新建分组 with two cards selected wraps them, and one undo takes the gr
   await page.keyboard.press("Escape");
 });
 
-test("从作品添加 and 生成图片 open their windows, 导入本机图片 asks the program for files", async () => {
-  const bar = toolbar();
+const ENTRIES = ["从作品添加", "导入本机图片", "图片生成", "一次生成多张"];
+const items = () => pictureMenu(page).getByRole("menuitem");
+
+test("图片 opens a menu of four entries above the bar, and the mouse closes it", async () => {
+  const button = pictureButton(page);
+  await expect(button).toHaveAccessibleName("图片");
+  await expect(button).toHaveAttribute("aria-haspopup", "menu");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  // Its tooltip is up before the press: it does not stay over the menu.
+  await button.hover();
+  await expect(page.getByRole("tooltip")).toContainText("图片");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.locator(".ant-tooltip:not(.ant-tooltip-hidden)"),
+  ).toHaveCount(0);
+  await expect(items()).toHaveCount(4);
+  for (const [i, name] of ENTRIES.entries()) {
+    await expect(items().nth(i)).toHaveAccessibleName(new RegExp(`^${name}`));
+    // An icon, the name, and a line that says what it does.
+    await expect(items().nth(i).locator("svg")).toBeVisible();
+    await expect(items().nth(i).locator(".canvas-picture-note")).toHaveText(
+      /.{6,}/,
+    );
+  }
+  await motionSettled(page);
+  const menu = (await pictureMenu(page).boundingBox())!;
+  const bar = (await toolbar().boundingBox())!;
+  const at = (await button.boundingBox())!;
+  expect(menu.y + menu.height).toBeLessThanOrEqual(bar.y);
+  expect(
+    Math.abs(menu.x + menu.width / 2 - (at.x + at.width / 2)),
+  ).toBeLessThanOrEqual(1);
+  // A second press on the button closes it, and so does a press elsewhere.
+  await button.click();
+  await expect(pictureMenu(page)).toHaveCount(0);
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
+  await expect(pictureMenu(page)).toHaveCount(1);
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await page.mouse.click(stage.x + 40, stage.y + 40);
+  await expect(pictureMenu(page)).toHaveCount(0);
+});
+
+test("the keyboard opens the 图片 menu, walks it and leaves it, and the selection stays", async () => {
+  await cards().first().click();
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  const button = pictureButton(page);
+  await button.focus();
+  for (const [key, first] of [
+    ["Enter", 0],
+    ["Space", 0],
+    ["ArrowUp", 3],
+  ] as const) {
+    await page.keyboard.press(key);
+    await expect(items().nth(first), key).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(pictureMenu(page)).toHaveCount(0);
+    await expect(button).toBeFocused();
+    // The Escape stayed in the menu.
+    await expect(cards().first()).toHaveClass(/is-selected/);
+  }
+  // Reached by Tab, its tooltip is up: the menu still takes the first Escape.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tooltip")).toContainText("图片");
+  await page.keyboard.press("Enter");
+  await expect(items().first()).toBeFocused();
+  await expect(
+    page.locator(".ant-tooltip:not(.ant-tooltip-hidden)"),
+  ).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await expect(items().nth(1)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(items().nth(3)).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(items().first()).toBeFocused();
+  // Delete is not for the cards while the menu has the keyboard.
+  await page.keyboard.press("Delete");
+  await expect(cards()).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  await expect(cards().first()).toHaveClass(/is-selected/);
+  // Enter chooses; the window it opens gives the keyboard back to the button.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toContainText("从作品添加图片");
+  await expect(pictureMenu(page)).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => !!document.activeElement?.closest(".ant-modal-wrap")),
+    )
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
+  await expect(button).toBeFocused();
+  // Tab goes on from the button.
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(pictureMenu(page)).toHaveCount(0);
+  await expect(
+    toolbar().getByRole("button", { name: "视频生成" }),
+  ).toBeFocused();
+  await page.locator(".canvas-stage").focus();
+  await page.keyboard.press("Escape");
+});
+
+test("从作品添加 and 一次生成多张 open their windows, 图片生成 adds a card, 导入本机图片 asks the program for files", async () => {
   const close = async () => {
     await page.locator(".ant-modal-wrap:visible .ant-modal-close").click();
     await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
   };
-  await bar.getByRole("button", { name: "从作品添加" }).click();
+  await addPicture(page, "从作品添加");
   await expect(page.getByRole("dialog")).toContainText("从作品添加图片");
   await close();
-  await bar.getByRole("button", { name: "生成图片" }).click();
+  await addPicture(page, "一次生成多张");
   await expect(page.getByRole("dialog")).toContainText("生成图片");
   await close();
+  await addPicture(page, "图片生成");
+  await expect(cards()).toHaveCount(3);
+  // The new card is selected, with its prompt ready to be written.
+  await expect(page.getByRole("textbox", { name: "画面提示词" })).toBeFocused();
+  await toolbar().getByRole("button", { name: "撤销" }).click();
+  await expect(cards()).toHaveCount(2);
   // The system's file dialog is not shown here: the call is counted instead.
   await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
@@ -466,7 +576,7 @@ test("从作品添加 and 生成图片 open their windows, 导入本机图片 as
     }) as never;
   });
   try {
-    await bar.getByRole("button", { name: "导入本机图片" }).click();
+    await addPicture(page, "导入本机图片");
     await expect
       .poll(() =>
         page.evaluate(
@@ -481,6 +591,53 @@ test("从作品添加 and 生成图片 open their windows, 导入本机图片 as
       window.go!.main!.App!.ImportFiles = w.__importReal as never;
     });
   }
+});
+
+test("while an import runs the 图片 button turns, and only importing waits", async () => {
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>;
+    const app = window.go!.main!.App!;
+    w.__importCalls = 0;
+    w.__importReal = app.ImportFiles;
+    app.ImportFiles = (() => {
+      (w.__importCalls as number)++;
+      return new Promise((resolve) => {
+        w.__importDone = () => resolve([]);
+      });
+    }) as never;
+  });
+  const button = pictureButton(page);
+  try {
+    await addPicture(page, "导入本机图片");
+    await expect(button).toHaveClass(/is-busy/);
+    await expect(button).toBeEnabled();
+    await button.click();
+    const off = items().nth(1);
+    await expect(off).toHaveAttribute("aria-disabled", "true");
+    await expect(off).toContainText("另一项操作正在进行，做完再导入");
+    for (const i of [0, 2, 3])
+      await expect(items().nth(i)).not.toHaveAttribute("aria-disabled");
+    // It is reached, and does nothing.
+    await expect(items().first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(off).toBeFocused();
+    await page.keyboard.press("Enter");
+    await off.click({ force: true });
+    await expect(pictureMenu(page)).toHaveCount(1);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __importCalls: number }).__importCalls,
+      ),
+    ).toBe(1);
+    await page.keyboard.press("Escape");
+  } finally {
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__importDone?.();
+      window.go!.main!.App!.ImportFiles = w.__importReal;
+    });
+  }
+  await expect(button).not.toHaveClass(/is-busy/);
 });
 
 test("the keyboard reaches every button in order and Space or Enter presses it", async () => {
@@ -638,6 +795,16 @@ test("the bar looks as specified in dark and light, and passes axe", async () =>
     expect(zoom.y + zoom.height / 2).toBe(bar.y + bar.height / 2);
     await motionSettled(page);
     await shot(`toolbar-rest-${mode}.png`);
+    // The 图片 menu, open.
+    await pictureButton(page).click();
+    await motionSettled(page);
+    await shot(`picture-menu-${mode}.png`);
+    const inMenu = await new AxeBuilder({ page })
+      .include(".canvas-picture-menu")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(inMenu.violations).toEqual([]);
+    await page.keyboard.press("Escape");
     // Dark panel in the dark appearance, light panel in the light one.
     const [r, g, b] = (look.bg.match(/[\d.]+/g) ?? []).map(Number);
     const lum = (r + g + b) / 3;
@@ -733,6 +900,24 @@ test("a narrow window keeps the bar centred as long as it can, then scrolls it s
     expect(last.x + last.width).toBeLessThanOrEqual(narrow.x + narrow.width);
     expect(await zoomBox()).toEqual(zoom);
     await shot("toolbar-narrow.png");
+
+    // The menu of a button in the scrolled bar stays inside the stage.
+    for (const scroll of [0, 10000]) {
+      await toolbar().evaluate((el, to) => {
+        el.scrollLeft = to;
+      }, scroll);
+      await pictureButton(page).click();
+      await expect(items()).toHaveCount(4);
+      await motionSettled(page);
+      const menu = (await pictureMenu(page).boundingBox())!;
+      expect(menu.x).toBeGreaterThanOrEqual(stage.x);
+      expect(menu.x + menu.width).toBeLessThanOrEqual(stage.x + stage.width);
+      expect(menu.y).toBeGreaterThanOrEqual(stage.y);
+      expect(menu.y + menu.height).toBeLessThanOrEqual(narrow.y);
+      if (!scroll) await shot("picture-menu-narrow.png");
+      await page.keyboard.press("Escape");
+      await expect(pictureMenu(page)).toHaveCount(0);
+    }
   } finally {
     await session.send("Emulation.clearDeviceMetricsOverride");
     await session.detach();

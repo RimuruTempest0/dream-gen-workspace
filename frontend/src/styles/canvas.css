@@ -811,7 +811,8 @@
     color var(--motion-instant) var(--ease-out),
     opacity var(--motion-instant) var(--ease-out);
 }
-.canvas-toolbar-btn:hover {
+.canvas-toolbar-btn:hover,
+.canvas-toolbar-btn[aria-expanded="true"] {
   background: var(--toolbarHover);
 }
 .canvas-toolbar-btn:focus-visible {
@@ -883,6 +884,7 @@
   .canvas-toolbar:not(:hover, :has(:focus-visible))
     .canvas-toolbar-btn:not(
       [aria-disabled="true"],
+      [aria-expanded="true"],
       .is-pressed,
       .is-danger,
       .canvas-mode-btn
@@ -3909,6 +3911,13 @@
 .canvas-menu .ant-menu .ant-menu-item.canvas-menu-is-off {
   color: var(--muted);
   cursor: default;
+}
+/* The toolbar's 图片 menu (PictureMenu places it, above the bar): under each
+   name, what it does. */
+.canvas-picture-note {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
 }
 @media (forced-colors: active) {
   .canvas-menu {

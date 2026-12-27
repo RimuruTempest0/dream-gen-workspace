@@ -12,6 +12,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 
 test.describe.configure({ mode: "serial" });
 
@@ -381,10 +382,7 @@ test("let go on blank: only what can follow, made linked, as one undo step", asy
   await items().first().click();
   await dialog.locator(".ant-modal-close").click();
   await expect(dialog).toBeHidden();
-  await page
-    .locator(".canvas-toolbar")
-    .getByRole("button", { name: "从作品添加" })
-    .click();
+  await addPicture(page, "从作品添加");
   await dialog.locator(".canvas-pick").first().click();
   await dialog.locator(".ant-modal-footer .ant-btn-primary").click();
   await expect(cards()).toHaveCount(5);
