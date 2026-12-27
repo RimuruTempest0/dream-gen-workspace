@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { callsSettled, motionSettled } from "./settle";
 import { addPicture } from "./picture-menu";
+import { installFakeSession } from "./assist-fake-session";
 test.describe.configure({ mode: "serial" });
 // A whole run (a split, pictures, clips and a film) is longer than the usual 45 seconds.
 test.setTimeout(240000);
@@ -1331,6 +1332,28 @@ const selectedCards = () =>
   page
     .locator(".canvas-card.is-selected")
     .evaluateAll((els) => els.map((el) => el.getAttribute("data-card")));
+/** The canvas's 成片 card, already there: a run does not add one (and go to it). */
+async function addFilmCard(id: string) {
+  const canvas = await go<{ cards: Stored[] } & Record<string, unknown>>(
+    "GetCanvas",
+    id,
+  );
+  await go("SaveCanvas", {
+    ...canvas,
+    cards: [
+      ...canvas.cards,
+      {
+        id: "f1",
+        kind: "film",
+        x: 1216,
+        y: 0,
+        w: 380,
+        h: 640,
+        scriptID: "s1",
+      },
+    ],
+  });
+}
 /** A run that is held with its clips asked for, and its film not yet begun. */
 async function heldAtClips(name: string) {
   reset();
@@ -1343,9 +1366,87 @@ async function heldAtClips(name: string) {
   return id;
 }
 
+/**
+ * As heldAtClips, on a canvas with a second 文字稿 (s2, one shot) left of the
+ * first, both in the window.
+ */
+async function heldBesideAnother(name: string) {
+  reset();
+  knob.videoHeld = true;
+  const id = await makeCanvas(name, { shots: 2, picked: true });
+  await addFilmCard(id);
+  const canvas = await go<{ cards: Stored[] } & Record<string, unknown>>(
+    "GetCanvas",
+    id,
+  );
+  await go("SaveCanvas", {
+    ...canvas,
+    cards: [
+      ...canvas.cards,
+      { id: "s2", kind: "script", x: -440, y: 0, w: 380, h: 448, text: SCRIPT },
+      {
+        id: "g1",
+        kind: "shot",
+        x: -440,
+        y: 700,
+        w: 340,
+        h: 520,
+        scriptID: "s2",
+        order: 1,
+        narration: "旁白一。",
+        visual: "画面一：清晨的海边",
+        seconds: 4,
+      },
+    ],
+    viewport: { x: 468, y: 24, k: 1 },
+  });
+  await page.goto(`http://wails.localhost/#/canvas/${id}`);
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await callsSettled(page);
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await page.locator('[data-card="s1"] [data-auto-start]').click();
+  await confirmStart();
+  await expect.poll(() => seen.video, { timeout: 30000 }).toBe(2);
+}
+
+/**
+ * As heldAtClips, with a stand-in for the assistant's conversation (the panel's
+ * own windows open only when it is ready). It is read when the canvas is drawn,
+ * so the canvas is gone to from the list, with no reload.
+ */
+async function heldWithAssistant(name: string) {
+  reset();
+  knob.videoHeld = true;
+  const id = await makeCanvas(name, { shots: 2, picked: true });
+  await addFilmCard(id);
+  const line = (
+    await go<{ id: string; kind: string }[]>("ListConnections")
+  ).find((c) => c.kind === "llm")!;
+  await go("SetAssistSettings", {
+    lineID: line.id,
+    voice: "",
+    speak: true,
+    consent: true,
+  });
+  await page.goto("http://wails.localhost/#/canvas");
+  await expect(listHeading()).toBeVisible();
+  await page.evaluate(installFakeSession);
+  await page.evaluate((id) => {
+    window.location.hash = `#/canvas/${id}`;
+  }, id);
+  await start().click();
+  await confirmStart();
+  await expect.poll(() => seen.video, { timeout: 30000 }).toBe(2);
+}
+
 test("a run that ends while 选画风, the canvas menu or 历史对话 is open leaves it open, with the view and the keyboard", async () => {
   for (const what of ["选画风", "画布菜单", "历史对话"]) {
-    await heldAtClips(`开着${what}做完`);
+    // 选画风 is opened on another 文字稿: the run's own card opens the run's
+    // step each time that moves on, which takes its own 选画风 with it.
+    if (what === "选画风") await heldBesideAnother(`开着${what}做完`);
+    else if (what === "历史对话") await heldWithAssistant(`开着${what}做完`);
+    else await heldAtClips(`开着${what}做完`);
     const surface = page.locator(
       what === "选画风"
         ? ".doc-look-pop"
@@ -1353,21 +1454,17 @@ test("a run that ends while 选画风, the canvas menu or 历史对话 is open l
           ? ".canvas-menu"
           : ".assist-history",
     );
-    if (what === "选画风") {
-      // (The button is on the label line of 人物与画风's own step.)
-      await scriptCard()
-        .locator('[data-step="look"] [data-step-toggle]')
-        .click();
-      await motionSettled(scriptCard());
-      await scriptCard().locator("[data-look-open]").click();
-    } else if (what === "画布菜单")
+    if (what === "选画风")
+      // (人物与画风 is the step the other card is at: its button is there.)
+      await page.locator('[data-card="s2"] [data-look-open]').click();
+    else if (what === "画布菜单")
       await page
         .locator(".canvas-stage")
         .click({ button: "right", position: { x: 200, y: 600 } });
     else {
       await page.locator("[data-assist-toggle]").click();
       await motionSettled(page);
-      await page.locator(".assist-history-button").click();
+      await page.locator(".assist-history-button").click({ timeout: 15000 });
     }
     const keyboardInIt = () =>
       surface.evaluate((el) => el.contains(document.activeElement));
@@ -1389,8 +1486,10 @@ test("a run that ends while 选画风, the canvas menu or 历史对话 is open l
     expect(await selectedCards(), what).toEqual(marked);
     await page.keyboard.press("Escape");
     await expect(surface).toBeHidden();
-    // The switch is as it was found, for the tests after this one.
-    if (what === "历史对话") await page.locator("[data-assist-toggle]").click();
+    // The switch is as it was found, for the tests after this one. (The
+    // notice, which stays, lies over it: the press is sent to it.)
+    if (what === "历史对话")
+      await page.locator("[data-assist-toggle]").dispatchEvent("click");
   }
 });
 
@@ -1424,25 +1523,7 @@ test("a 成片 card deleted during a run comes back to a busy customer without m
   reset();
   knob.videoHeld = true;
   const id = await makeCanvas("删了成片卡片", { shots: 2, picked: true });
-  const canvas = await go<{ cards: Stored[] } & Record<string, unknown>>(
-    "GetCanvas",
-    id,
-  );
-  await go("SaveCanvas", {
-    ...canvas,
-    cards: [
-      ...canvas.cards,
-      {
-        id: "f1",
-        kind: "film",
-        x: 1216,
-        y: 0,
-        w: 380,
-        h: 640,
-        scriptID: "s1",
-      },
-    ],
-  });
+  await addFilmCard(id);
   await open(id);
   await start().click();
   await confirmStart();
