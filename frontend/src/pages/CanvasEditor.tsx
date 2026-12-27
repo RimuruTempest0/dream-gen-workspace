@@ -4319,14 +4319,23 @@ function Editor({
     [assistSession, assist.open],
   );
   // The header's switch: what it says, and what a hidden panel holds up.
-  const assistHeld = useAssistHeld(assistSession);
+  const assistHeld = useAssistHeld(assistSession, assist.open);
   const assistStill = assist.live && !assist.open ? assistHeld : "";
+  const assistSays =
+    assistStill &&
+    t(
+      assistStill === "news"
+        ? "assist.mode.news"
+        : `assist.phase.${assistStill}`,
+    );
   const assistLabel = !assist.live
     ? t("assist.mode.start")
     : !assistStill
       ? t("assist.mode.on")
-      : `${t("assist.mode.on")} · ${t(`assist.phase.${assistStill}`)}`;
-  const assistWaiting = assistStill === "asking" ? assistLabel : "";
+      : `${t("assist.mode.on")} · ${assistSays}`;
+  // What is said once, by the status element: a question, or an answer.
+  const assistWaiting =
+    assistStill === "asking" || assistStill === "news" ? assistLabel : "";
   const assistToggle = useRef<HTMLButtonElement>(null);
   // 结束协作. The turn is stopped before the microphone goes, so that one note
   // says it; a confirmation already open and a paid request already confirmed
@@ -4493,7 +4502,7 @@ function Editor({
                 {assistStill && narrow ? (
                   <span>
                     <span className="sr-only">{`${t("assist.mode.on")} · `}</span>
-                    {t(`assist.phase.${assistStill}`)}
+                    {assistSays}
                   </span>
                 ) : (
                   assistLabel

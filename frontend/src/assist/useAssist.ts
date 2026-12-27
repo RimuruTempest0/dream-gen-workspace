@@ -24,7 +24,7 @@ import {
   type AssistPointer,
   type PointerHome,
 } from "./AssistPointer";
-import type { AssistSession, AssistSettings } from "./contract";
+import type { AssistItem, AssistSession, AssistSettings } from "./contract";
 import {
   arrowTip,
   OVERLAY_QUERY,
@@ -266,18 +266,42 @@ export function useAssistPointer(
   return { host: setHost, pointer };
 }
 
-/** Why the conversation stands still, for the header's button while the panel
- * is hidden (it is not opened for them): a question or a permission waits for
- * the person, or the turn is paused. */
-export function useAssistHeld(session: AssistSession | null) {
+/** What a hidden panel holds up, for the header's button (it is not opened for
+ * them): a question or a permission waits for the person, the turn is paused,
+ * or, the turn over, the list holds what the panel has not shown ("news"). */
+export function useAssistHeld(session: AssistSession | null, open: boolean) {
+  // The list as it was while the panel was last open, or, for a conversation
+  // first met with the panel hidden, as it was then.
+  const seen = useRef<{ of: AssistSession; items: AssistItem[] } | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    const keep = () => {
+      seen.current = { of: session, items: session.getState().items };
+    };
+    // Open: at every change. Hidden: once, after the panel has let go, so that
+    // what closing it adds (the microphone's note) is no news. (Declared before
+    // the store below, which must find this done.)
+    keep();
+    return open ? session.subscribe(keep) : undefined;
+  }, [session, open]);
   const subscribe = useCallback(
     (changed: () => void) =>
       session ? session.subscribe(changed) : () => undefined,
     [session],
   );
   return useSyncExternalStore(subscribe, () => {
-    const phase = session?.getState().phase;
-    return phase === "asking" || phase === "paused" ? phase : "";
+    if (!session) return "";
+    const { phase, items } = session.getState();
+    if (phase === "asking" || phase === "paused") return phase;
+    const kept = seen.current;
+    // (An emptied list, a conversation deleted on the way out, holds no reply.)
+    return !open &&
+      phase === "ready" &&
+      items.length &&
+      kept?.of === session &&
+      kept.items !== items
+      ? "news"
+      : "";
   });
 }
 

@@ -158,8 +158,9 @@
   height: 16px;
 }
 /* Collaboration is on: a still dot (only the stage's frame breathes). With the
-   panel hidden it also marks a question that waits (a halo) and a paused turn;
-   the words say the same. */
+   panel hidden it also marks a question that waits (a halo), a paused turn
+   (an amber square) and an answer not yet seen (a ring, with a gap); the words
+   say the same. */
 .canvas-assist-live {
   width: 8px;
   height: 8px;
@@ -172,6 +173,11 @@
 .canvas-assist-live[data-held="paused"] {
   border-radius: 1px;
   background: var(--warning);
+}
+/* (An outline, so that the gap shows whatever the button is painted with.) */
+.canvas-assist-live[data-held="news"] {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 /* 结束协作, before it: quieter than the switch. */
 .canvas-assist-end {
@@ -1537,6 +1543,9 @@
   .canvas-assist-live {
     forced-color-adjust: none;
     background: CanvasText;
+  }
+  .canvas-assist-live[data-held="news"] {
+    outline-color: CanvasText;
   }
   .assist-pointer-body path,
   .assist-home path {
