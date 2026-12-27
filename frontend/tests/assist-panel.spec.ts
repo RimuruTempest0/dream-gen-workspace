@@ -54,6 +54,8 @@ const resize = (width: number, height: number) =>
 
 const panel = () => page.locator(".assist-panel");
 const toggle = () => page.locator("[data-assist-toggle]");
+/** The key that keeps the once-only line about kept chats away. */
+const TOLD = "assist-history-told";
 const box = () => panel().locator("textarea.assist-input");
 const sendButton = () => panel().locator(".assist-send");
 const head = () => panel().locator(".assist-head");
@@ -68,6 +70,13 @@ const button = (name: string) =>
   panel().getByRole("button", { name, exact: true });
 /** The panel's own way out: collaboration stays on. */
 const HIDE = "收起面板";
+/** The 对话 switch: its name, and the word that can be seen on it. */
+const talk = () => button("语音对话");
+const talkWord = () =>
+  panel().locator(".assist-talk [data-word]").filter({ visible: true });
+const historyButton = () => button("历史对话");
+const historyBox = () => panel().locator(".assist-history");
+const rows = () => historyBox().locator(".assist-chat");
 const endButton = () => page.locator(".canvas-assist-end");
 const kept = () =>
   page.evaluate(() => sessionStorage.getItem("canvas-assist-open"));
@@ -115,6 +124,9 @@ async function open(
     id?: string;
     drawn?: number | "any";
     view?: { x: number; y: number; k: number };
+    /** The once-only line about kept chats: true, as to someone who has not
+     * read it; "keep", as it was left; else read. */
+    notice?: true | "keep";
   } = {},
 ) {
   const id = opts.id ?? canvasID;
@@ -123,10 +135,15 @@ async function open(
   await callsSettled(page);
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
-  await page.evaluate((hidden) => {
-    if (hidden) sessionStorage.setItem("canvas-assist-open", "hidden");
-    else sessionStorage.removeItem("canvas-assist-open");
-  }, !!opts.hidden);
+  await page.evaluate(
+    ({ hidden, notice, TOLD }) => {
+      if (hidden) sessionStorage.setItem("canvas-assist-open", "hidden");
+      else sessionStorage.removeItem("canvas-assist-open");
+      if (notice === true) localStorage.removeItem(TOLD);
+      else if (!notice) localStorage.setItem(TOLD, "1");
+    },
+    { hidden: !!opts.hidden, notice: opts.notice, TOLD },
+  );
   // The view is kept with the canvas: put it back where every check starts.
   const saved = await go<Record<string, unknown>>("GetCanvas", id);
   const viewport = opts.view ?? { x: 40, y: 60, k: 1 };
@@ -376,11 +393,17 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
     speak: true,
     consent: false,
   });
-  await open();
+  await open({ notice: true });
   await expect(panel()).toContainText("开始之前");
   await expect(panel()).toContainText("“QA 语言模型”");
-  for (const term of ["发给谁、发什么", "费用", "花钱由你决定", "对话不保存"])
+  for (const term of [
+    "发给谁、发什么",
+    "费用",
+    "花钱由你决定",
+    "对话保存在这台电脑上",
+  ])
     await expect(panel().getByText(term, { exact: true })).toBeVisible();
+  await expect(panel()).toContainText("语音对话开着时");
   await expect(box()).toHaveCount(0);
   const start = button("开始使用");
   await expect(start).toHaveAttribute("data-assist-person", "true");
@@ -391,6 +414,11 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   await expect(box()).toBeFocused();
   expect((await settings()).consent).toBe(true);
   await expect(phase()).toHaveText("等待指令");
+  // Who agreed to these words has just read them: the line never comes.
+  await expect(panel().locator(".assist-told")).toHaveCount(0);
+  expect(await page.evaluate((key) => localStorage.getItem(key), TOLD)).toBe(
+    "1",
+  );
 });
 
 test("the welcome's three ideas fill the box and send nothing", async () => {
@@ -420,7 +448,7 @@ test("the welcome's three ideas fill the box and send nothing", async () => {
 
 test("with no stand-in the real conversation is mounted: what is sent is shown, and a service that fails is said", async () => {
   await open({ fake: false });
-  await expect(button("麦克风")).not.toHaveAttribute("aria-disabled", "true");
+  await expect(talk()).not.toHaveAttribute("aria-disabled", "true");
   await box().fill("帮我整理一下");
   await page.keyboard.press("Enter");
   // (This spec's service answers 404 to everything.)
@@ -599,29 +627,50 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   await expect(box()).toBeFocused();
 });
 
-test("the microphone and reading aloud; the settings window", async () => {
+test("语音对话 and reading aloud; the settings window", async () => {
   await consent();
   await open();
-  const mic = button("麦克风");
+  const mic = talk();
+  const tip = () => panel().locator(".ant-tooltip:visible");
   await expect(mic).toHaveAttribute("aria-pressed", "false");
+  await expect(talkWord()).toHaveText("对话");
+  await expect(panel().locator(".assist-levels i")).toHaveCount(0);
+  await mic.hover();
+  await expect(tip()).toHaveText("语音对话：直接说，说完自动发送");
+  const at = await mic.boundingBox();
+  await shot("dark-talk-off");
   await mic.click();
   expect(await lastCall()).toEqual(["setMic", true]);
   await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await expect(talkWord()).toHaveText("对话中");
+  await expect(tip()).toHaveText("结束语音对话");
   await expect(phase()).toHaveText("正在听");
   await expect(panel().locator(".assist-levels i")).toHaveCount(3);
+  // The pill is where it was and as wide: nothing moved at the press.
+  expect(await mic.boundingBox()).toEqual(at);
   // The bars keep their place and are scaled (the fake level is 0.7).
   const bar = panel().locator(".assist-levels i").nth(1);
   await expect(bar).toHaveCSS("height", "14px");
   await expect(bar).toHaveCSS("transform", /^matrix\(1, 0, 0, 0\.785/);
+  await shot("dark-talk-on");
   await mic.click();
   expect(await lastCall()).toEqual(["setMic", false]);
+  // With no room for the word the pill is its icon; the name stays.
+  const foot = panel().locator(".assist-box-foot");
+  await foot.evaluate((el) => (el.style.width = "240px"));
+  await expect(talkWord()).toHaveCount(0);
+  await expect.poll(async () => (await mic.boundingBox())!.width).toBe(30);
+  await expect(mic).toHaveAccessibleName("语音对话");
+  await shot("dark-talk-icon-only");
+  await foot.evaluate((el) => (el.style.width = ""));
+  await expect(talkWord()).toHaveText("对话");
   // Words being written down are shown where they will land, in the list.
   await set({ transcribing: true });
   await expect(
     panel().locator(".assist-scroll .assist-transcribing"),
   ).toHaveText("正在识别…");
   await set({ transcribing: false });
-  // A closed panel keeps no open microphone.
+  // A closed panel keeps no voice chat going.
   await mic.click();
   await button(HIDE).click();
   expect(await lastCall()).toEqual(["setMic", false]);
@@ -654,6 +703,11 @@ test("the microphone and reading aloud; the settings window", async () => {
   await expect(window2).toBeHidden();
   await expect(open2).toBeFocused();
   await open2.click();
+  // (The window takes the keyboard to its first field when it has finished
+  // opening, which would close a list opened before that.)
+  await expect(
+    window2.getByRole("combobox", { name: "语言模型" }),
+  ).toBeFocused();
   const pickOption = async (field: string, option: string) => {
     // (The select's own field lies under the shown value.)
     await window2
@@ -685,7 +739,7 @@ test("the microphone and reading aloud; the settings window", async () => {
   await expect.poll(async () => (await settings()).lineID).toBe(lineA);
 });
 
-test("a service without speech turns the microphone and reading off, and says why", async () => {
+test("a service without speech turns 语音对话 and reading off, and says why", async () => {
   await go("SetAssistSettings", {
     lineID: lineB,
     voice: "",
@@ -702,7 +756,7 @@ test("a service without speech turns the microphone and reading off, and says wh
   expect((await settings()).speech).toBe("no");
   await open();
   const why = "这个语言模型服务没有语音功能，请打字";
-  for (const name of ["麦克风", "朗读"]) {
+  for (const name of ["语音对话", "朗读"]) {
     // The one before has gone, so what is seen is this button's own.
     await box().focus();
     await page.mouse.move(0, 0);
@@ -864,9 +918,11 @@ test("the pointer: glides, acts, rings, waits at the edge and parks; it cannot b
   const x = target.x + target.width / 2;
   const y = target.y + target.height / 2;
   await set({ phase: "acting", busy: true });
-  await expect(pointer()).toBeVisible();
+  // At home until it has somewhere to go.
   await expect(frame()).toHaveClass(/is-on/);
+  await expect(pointer()).toBeHidden();
   await pointerDo("moveTo", x, y, "把图片连到出图卡片");
+  await expect(pointer()).toBeVisible();
   const tip = async () => {
     const b = (await pointer().boundingBox())!;
     return { x: Math.round(b.x), y: Math.round(b.y) };
@@ -1361,11 +1417,580 @@ test("with reduced motion the pointer jumps and nothing breathes", async () => {
     // loop anywhere in the drawing; the frame still says the state.
     await expect(frame()).toHaveCSS("opacity", "1");
     await motionSettled(page);
-    expect(await animationsOf(".assist-layer")).toBe(0);
+    expect(await animationsOf(".assist-host")).toBe(0);
     await set({ phase: "paused", busy: false });
     await expect(frame()).toHaveCSS("opacity", "0.3");
     await motionSettled(page);
-    expect(await animationsOf(".assist-layer")).toBe(0);
+    expect(await animationsOf(".assist-host")).toBe(0);
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
+});
+
+// ---- the pointer's home (0.9.21) ----------------------------------------------
+
+const home = () => panel().locator(".assist-home");
+/** Shortens what the pointer waits after a turn, from the next turn's end. */
+const waits = (times: { words?: number; dim?: number; home?: number }) =>
+  page.evaluate((times) => {
+    (window as unknown as FakeWindow).__assistPanelQA!.times = times;
+  }, times);
+/** The end of a turn, with what is waited out after it from the start. */
+async function turnOver() {
+  await set({ phase: "thinking", busy: true });
+  await set({ phase: "ready", busy: false });
+}
+const tipOf = async () => {
+  const b = (await pointer().boundingBox())!;
+  return { x: Math.round(b.x), y: Math.round(b.y) };
+};
+const middleOf = async (id: string) => {
+  const b = (await card(id).boundingBox())!;
+  return {
+    x: Math.round(b.x + b.width / 2),
+    y: Math.round(b.y + b.height / 2),
+  };
+};
+/** Moves the pointer and reads, in the same moment, where it is drawn: where
+ * the glide starts from. */
+const setOff = (to: { x: number; y: number }) =>
+  page.evaluate((to) => {
+    const el = document.querySelector<HTMLElement>(
+      ".assist-host .assist-pointer",
+    )!;
+    const body = el.querySelector(".assist-pointer-body")!;
+    const before = el.getBoundingClientRect();
+    const stood = { hidden: el.hidden, x: before.left, y: before.top };
+    void (window as unknown as FakeWindow).__assistPanelQA!.pointer.moveTo(
+      to.x,
+      to.y,
+      "看这里",
+    );
+    const at = el.getBoundingClientRect();
+    const middle = (selector: string) => {
+      const r = document.querySelector(selector)?.getBoundingClientRect();
+      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const svg = document
+      .querySelector(".assist-home svg")
+      ?.getBoundingClientRect();
+    return {
+      stood,
+      x: at.left,
+      y: at.top,
+      width: body.getBoundingClientRect().width,
+      mark: getComputedStyle(el.querySelector(".assist-pointer-badge")!)
+        .opacity,
+      words: getComputedStyle(el.querySelector(".assist-intent")!).opacity,
+      small: el.classList.contains("is-small"),
+      dim: el.classList.contains("is-dim"),
+      travelling: el
+        .getAnimations()
+        .some(
+          (a) =>
+            "transform" in (a.effect as KeyframeEffect).getKeyframes()[0] &&
+            a.playState !== "finished",
+        ),
+      // The home drawing's tip, and the middle of the switch's mark.
+      home: svg && {
+        x: svg.left + (svg.width * 2) / 22,
+        y: svg.top + (svg.height * 2) / 24,
+        width: svg.width,
+      },
+      mode: middle("[data-assist-toggle] .canvas-assist-icon")!,
+    };
+  }, to);
+/** Where the glide under way ends, in the window. */
+const headsFor = () =>
+  pointer().evaluate((el) => {
+    const host = el.closest(".assist-host")!.getBoundingClientRect();
+    const to = new DOMMatrix((el as HTMLElement).style.transform);
+    return {
+      x: host.left + to.m41,
+      y: host.top + to.m42,
+      clip: getComputedStyle(el.parentElement!).overflow,
+    };
+  });
+/** Notes whether a flight to or from home is ever begun from here on. */
+const watchFlights = () =>
+  pointer().evaluate((el) => {
+    const w = window as unknown as { __flew: boolean };
+    w.__flew = false;
+    new MutationObserver(() => {
+      if (el.classList.contains("is-small")) w.__flew = true;
+    }).observe(el, { attributes: true });
+  });
+const flew = () =>
+  page.evaluate(() => (window as unknown as { __flew: boolean }).__flew);
+const near = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+  expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
+};
+/** Resolves in the frame in which the flight home has begun: it lasts less
+ * than a second, too short for a check that looks again now and then. */
+const flying = () =>
+  page.waitForFunction(() =>
+    document
+      .querySelector(".assist-host .assist-pointer")
+      ?.classList.contains("is-small"),
+  );
+/** Resolves once the flight home has visibly left where it started. */
+const underWay = () =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let from: DOMRect | undefined;
+        const look = () => {
+          const el = document.querySelector(".assist-host .assist-pointer")!;
+          if (el.classList.contains("is-small")) {
+            const at = el.getBoundingClientRect();
+            from ??= at;
+            if (Math.hypot(at.x - from.x, at.y - from.y) > 12) return resolve();
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+/** Keeps where the pointer is drawn in the frame it begins to fade out; null
+ * while it has not. */
+const watchFade = () =>
+  pointer().evaluate((el) => {
+    const w = window as unknown as { __faded: { x: number; y: number } | null };
+    w.__faded = null;
+    new MutationObserver(() => {
+      if (w.__faded || !el.classList.contains("is-leaving")) return;
+      const at = el.getBoundingClientRect();
+      w.__faded = { x: Math.round(at.x), y: Math.round(at.y) };
+    }).observe(el, { attributes: true });
+  });
+const fadedAt = () =>
+  page.evaluate(
+    () =>
+      (window as unknown as { __faded: { x: number; y: number } | null })
+        .__faded,
+  );
+
+test("the pointer waits at home beside the name, sets out from it, stays after the turn, dims and glides back", async () => {
+  await consent();
+  try {
+    for (const [width, height] of [
+      [1440, 860],
+      [800, 600],
+    ]) {
+      await resize(width, height);
+      await open();
+      await expect(home()).toBeVisible();
+      await expect(home()).toHaveAttribute("aria-hidden", "true");
+      await expect(home()).not.toHaveClass(/is-away/);
+      expect(await home().evaluate((el) => (el as HTMLElement).tabIndex)).toBe(
+        -1,
+      );
+      // Beside the name, on its line, and the head no higher for it.
+      const name = (await head().locator("h2").boundingBox())!;
+      const drawing = (await home().locator("svg").boundingBox())!;
+      expect(drawing.width).toBeCloseTo(18, 1);
+      expect(drawing.x).toBeGreaterThanOrEqual(name.x + name.width);
+      expect(
+        Math.abs(drawing.y + drawing.height / 2 - (name.y + name.height / 2)),
+      ).toBeLessThan(2);
+      expect((await head().boundingBox())!.height).toBeLessThan(56);
+      await home().hover();
+      await expect(page.getByRole("tooltip")).toHaveText(
+        "协作鼠标在这里待命，助手动手时从这里出发",
+      );
+      await page.mouse.move(10, 300);
+
+      // It stays at home while the assistant only thinks or talks.
+      await set({ phase: "thinking", busy: true });
+      await expect(frame()).toHaveClass(/is-on/);
+      await expect(pointer()).toBeHidden();
+      await set({ phase: "acting", busy: true });
+      await expect(pointer()).toBeHidden();
+      await expect(home()).not.toHaveClass(/is-away/);
+      await shot(`dark-home-${width}`);
+
+      // Its first move: from exactly on the drawing, at its size, no mark.
+      // (The text card: over a narrow canvas the panel lies over the picture.)
+      const to = await middleOf("story");
+      const start = await setOff(to);
+      expect(start.stood.hidden).toBe(true);
+      near(start, start.home!);
+      expect(start.width).toBeCloseTo(start.home!.width, 1);
+      expect(start.mark).toBe("0");
+      // Nor its words, over the panel's head: they come on the way.
+      expect(start.words).toBe("0");
+      expect(start.travelling).toBe(true);
+      await expect(home()).toHaveClass(/is-away/);
+      await expect.poll(tipOf).toEqual(to);
+      await expect(page.locator(".assist-intent")).toHaveCSS("opacity", "1");
+      await expect(page.locator(".assist-pointer-body")).toHaveCSS(
+        "scale",
+        "none",
+      );
+      await expect(page.locator(".assist-pointer-badge")).toHaveCSS(
+        "opacity",
+        "1",
+      );
+
+      // The turn over, it stays; only its words go (the program's own waits).
+      await set({ phase: "ready", busy: false });
+      await expect(page.locator(".assist-intent")).toHaveText("");
+      await expect(pointer()).toBeVisible();
+      await expect(pointer()).not.toHaveClass(/is-dim/);
+      await expect(pointer()).toHaveCSS("opacity", "1");
+      expect(await tipOf()).toEqual(to);
+      await home().hover();
+      await expect(page.getByRole("tooltip")).toHaveText(
+        "协作鼠标在画布上，闲下来会回到这里",
+      );
+      await page.mouse.move(10, 300);
+      await shot(`dark-resting-${width}`);
+
+      await waits({ words: 100, dim: 300, home: 60000 });
+      await turnOver();
+      await expect(pointer()).toHaveClass(/is-dim/);
+      await expect(pointer()).toHaveCSS("opacity", "0.45");
+      await shot(`dark-dimmed-${width}`);
+
+      // Long idle: home, at full strength, shrinking, and across the panel.
+      await waits({ words: 100, dim: 100, home: 500 });
+      await turnOver();
+      await flying();
+      const going = await headsFor();
+      expect(going.clip).toBe("visible");
+      await expect(pointer()).not.toHaveClass(/is-dim/);
+      await expect(home()).toHaveClass(/is-away/);
+      const tip = await home()
+        .locator("svg")
+        .evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            x: r.left + (r.width * 2) / 22,
+            y: r.top + (r.height * 2) / 24,
+          };
+        });
+      near(going, tip);
+      await expect(pointer()).toBeHidden();
+      await expect(home()).not.toHaveClass(/is-away/);
+    }
+  } finally {
+    await resize(1440, 860);
+  }
+});
+
+test("new work wakes the resting pointer where it stands, and turns it round on its way home", async () => {
+  await consent();
+  await open();
+  const pic = await middleOf("pic");
+  const story = await middleOf("story");
+  await waits({ words: 100, dim: 200, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", pic.x, pic.y);
+  await expect.poll(tipOf).toEqual(pic);
+  await set({ phase: "ready", busy: false });
+  await expect(pointer()).toHaveClass(/is-dim/);
+  // Thinking is not work on the canvas: it rests on.
+  await set({ phase: "thinking", busy: true });
+  await expect(pointer()).toHaveClass(/is-dim/);
+  await set({ phase: "acting", busy: true });
+  await expect(pointer()).not.toHaveClass(/is-dim/);
+  await expect(pointer()).toHaveCSS("opacity", "1");
+  expect(await tipOf()).toEqual(pic);
+  // A move goes on from where it stands.
+  await set({ phase: "ready", busy: false });
+  await expect(pointer()).toHaveClass(/is-dim/);
+  const on = await setOff(story);
+  expect(on.dim).toBe(false);
+  near(on, on.stood);
+  await expect.poll(tipOf).toEqual(story);
+
+  // On its way home a move turns it round from where it is drawn.
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await underWay();
+  const turned = await setOff(pic);
+  expect(turned.stood.hidden).toBe(false);
+  near(turned, turned.stood);
+  expect(turned.small).toBe(false);
+  await expect.poll(tipOf).toEqual(pic);
+  await expect(home()).toHaveClass(/is-away/);
+  await page.waitForTimeout(1200);
+  await expect(pointer()).toBeVisible();
+
+  // Acting, with nowhere named to go, also calls it back onto the stage.
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await underWay();
+  await set({ phase: "acting", busy: true });
+  await expect(pointer()).not.toHaveClass(/is-small/);
+  const host = (await page.locator(".assist-host").boundingBox())!;
+  await expect
+    .poll(async () => (await tipOf()).x)
+    .toBeLessThanOrEqual(host.x + host.width);
+  await page.waitForTimeout(1200);
+  await expect(pointer()).toBeVisible();
+  await expect(home()).toHaveClass(/is-away/);
+});
+
+test("at rest the pointer goes with the canvas, under the stage's edge and back", async () => {
+  await consent();
+  await open();
+  const host = (await page.locator(".assist-host").boundingBox())!;
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  const to = await middleOf("pic");
+  await pointerDo("moveTo", to.x, to.y);
+  await expect.poll(tipOf).toEqual(to);
+  await set({ phase: "ready", busy: false });
+  /** How far the tip is from the picture's middle, as shares of the card. */
+  const off = async () => {
+    const c = (await card("pic").boundingBox())!;
+    const t = (await pointer().boundingBox())!;
+    return Math.max(
+      Math.abs((t.x - c.x) / c.width - 0.5),
+      Math.abs((t.y - c.y) / c.height - 0.5),
+    );
+  };
+  const drag = async (dx: number, dy: number) => {
+    const from = { x: host.x + 30, y: host.y + host.height - 200 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  const before = (await card("pic").boundingBox())!;
+  await drag(120, 40);
+  await expect
+    .poll(async () => (await card("pic").boundingBox())!.x)
+    .toBeCloseTo(before.x + 120, 0);
+  await expect.poll(off).toBeLessThan(0.02);
+  // A zoom too, in every frame of its glide and not only where it ends.
+  const strayed = page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const el = document.querySelector(".assist-host .assist-pointer")!;
+        const picture = document.querySelector('[data-card="pic"]')!;
+        const until = performance.now() + 800;
+        let worst = 0;
+        const look = () => {
+          const c = picture.getBoundingClientRect();
+          const t = el.getBoundingClientRect();
+          worst = Math.max(
+            worst,
+            Math.abs((t.left - c.left) / c.width - 0.5),
+            Math.abs((t.top - c.top) / c.height - 0.5),
+          );
+          if (performance.now() < until) requestAnimationFrame(look);
+          else resolve(worst);
+        };
+        look();
+      }),
+  );
+  await page.getByRole("button", { name: "放大", exact: true }).click();
+  expect(await strayed).toBeLessThan(0.02);
+  await expect
+    .poll(async () => (await card("pic").boundingBox())!.width)
+    .toBeGreaterThan(before.width * 1.1);
+  await motionSettled(page);
+  await expect.poll(off).toBeLessThan(0.02);
+
+  // Past the edge it is not drawn (nor over the panel), its place kept.
+  const far = host.x + host.width + 40 - (await tipOf()).x;
+  await drag(far, 0);
+  await expect(pointer()).toHaveClass(/is-off/);
+  await expect(pointer()).toBeHidden();
+  await expect(home()).toHaveClass(/is-away/);
+  await drag(-far, 0);
+  await expect(pointer()).toBeVisible();
+  await expect.poll(off).toBeLessThan(0.02);
+  await expect(page.locator(".assist-flight")).toHaveCSS("overflow", "hidden");
+
+  // While it only thinks too: the cards may be moved under it then.
+  await set({ phase: "thinking", busy: true });
+  await drag(-60, -20);
+  await expect.poll(off).toBeLessThan(0.02);
+  await drag(far + 60, 0);
+  await expect(pointer()).toHaveClass(/is-off/);
+  await drag(-far - 60, 0);
+  await expect(pointer()).toBeVisible();
+  await expect.poll(off).toBeLessThan(0.02);
+  // And a narrower window does not push it off what it points at.
+  await drag(host.x + host.width - 10 - (await tipOf()).x, 0);
+  const view = await page.evaluate(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+  await resize(view.w - 60, view.h);
+  await expect(pointer()).toHaveClass(/is-off/);
+  await resize(view.w, view.h);
+  await expect(pointer()).not.toHaveClass(/is-off/);
+  await expect.poll(off).toBeLessThan(0.02);
+  await set({ phase: "ready", busy: false });
+  expect(await off()).toBeLessThan(0.02);
+
+  // Left out there, it is simply at home when its time comes: no flight.
+  await drag(far, 0);
+  await expect(pointer()).toHaveClass(/is-off/);
+  await watchFlights();
+  await waits({ words: 100, dim: 100, home: 400 });
+  await turnOver();
+  await expect(home()).not.toHaveClass(/is-away/);
+  await expect(pointer()).toBeHidden();
+  expect(await flew()).toBe(false);
+});
+
+test("with the panel hidden it sets out from the header's switch and fades into it", async () => {
+  await consent();
+  await open({ hidden: true });
+  await expect(panel()).toHaveCount(0);
+  const to = await middleOf("pic");
+  await set({ phase: "acting", busy: true });
+  const start = await setOff(to);
+  expect(start.stood.hidden).toBe(true);
+  near(start, start.mode);
+  expect(start.mark).toBe("0");
+  await expect.poll(tipOf).toEqual(to);
+  await shot("dark-hidden-resting");
+
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  near(await headsFor(), start.mode);
+  // It fades as it arrives there.
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".assist-host .assist-pointer")
+      ?.classList.contains("is-leaving"),
+  );
+  await expect(pointer()).toBeHidden();
+
+  // Out again, and the panel shown: the drawing says it is on the canvas.
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", to.x, to.y);
+  await toggle().click();
+  await expect(home()).toHaveClass(/is-away/);
+});
+
+test("paused it stays as it is; 结束协作 fades it out where it is", async () => {
+  await consent();
+  await open();
+  await waits({ words: 100, dim: 300, home: 600 });
+  const to = await middleOf("pic");
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", to.x, to.y);
+  await expect.poll(tipOf).toEqual(to);
+  await set({ phase: "paused", busy: false });
+  await expect(pointer()).toHaveCSS("opacity", "0.56");
+  await page.waitForTimeout(1200);
+  await expect(pointer()).toBeVisible();
+  await expect(pointer()).not.toHaveClass(/is-dim/);
+  await expect(home()).toHaveClass(/is-away/);
+  expect(await tipOf()).toEqual(to);
+  // Stopped there, the waits begin again. (Home late enough that the dim one
+  // is seen.)
+  await waits({ words: 100, dim: 300, home: 60000 });
+  await set({ phase: "ready", busy: false });
+  await expect(pointer()).toHaveClass(/is-dim/);
+
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  await watchFlights();
+  await watchFade();
+  await endButton().click();
+  await expect(panel()).toHaveCount(0);
+  await expect(pointer()).toBeHidden();
+  expect(await flew()).toBe(false);
+  near((await fadedAt())!, to);
+  await toggle().click();
+  await expect(home()).toBeVisible();
+  await expect(home()).not.toHaveClass(/is-away/);
+});
+
+test("taken over before it is on the canvas, it goes back home", async () => {
+  await consent();
+  await open();
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  const to = await middleOf("story");
+  await set({ phase: "acting", busy: true });
+  // (In one go: it is still on the home drawing, off the canvas.)
+  await page.evaluate((to) => {
+    const w = window as unknown as FakeWindow;
+    void w.__assistPanelQA!.pointer.moveTo(to.x, to.y, "看这里");
+    w.__assistPanelQA!.pointer.takeover();
+    w.__fake.set({ phase: "paused", busy: false });
+  }, to);
+  await expect(toast()).toContainText("你已接管");
+  await expect(pointer()).toBeHidden();
+  await expect(home()).not.toHaveClass(/is-away/);
+});
+
+test("a home that goes during the flight is not landed on; with none in sight it fades where it is", async () => {
+  await consent();
+  await open();
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  const to = await middleOf("story");
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", to.x, to.y);
+  await expect.poll(tipOf).toEqual(to);
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  await watchFade();
+  // The panel is put away on the way there: no drawing to land on.
+  await page.evaluate(
+    (close) => (document.querySelector(close) as HTMLElement).click(),
+    CLOSE,
+  );
+  await expect(pointer()).toBeHidden();
+  expect(await fadedAt()).not.toBeNull();
+
+  // Neither the drawing nor the switch's mark: it is simply there, at its
+  // resting place, and later leaves from where it stands.
+  await open({ hidden: true });
+  await page
+    .locator("[data-assist-toggle] .canvas-assist-icon")
+    .evaluate((el) => ((el as HTMLElement).style.display = "none"));
+  const host = (await page.locator(".assist-host").boundingBox())!;
+  const pic = await middleOf("pic");
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  const start = await setOff(pic);
+  expect(start.stood.hidden).toBe(true);
+  expect(start.small).toBe(false);
+  near(start, { x: host.x + host.width - 96, y: host.y + host.height * 0.42 });
+  await expect.poll(tipOf).toEqual(pic);
+  await watchFlights();
+  await watchFade();
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await expect(pointer()).toBeHidden();
+  expect(await flew()).toBe(false);
+  near((await fadedAt())!, pic);
+});
+
+test("with reduced motion the pointer is there or not there, and its home still says which", async () => {
+  await consent();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    await open();
+    await waits({ words: 100, dim: 100, home: 500 });
+    const to = await middleOf("pic");
+    await set({ phase: "acting", busy: true });
+    const start = await setOff(to);
+    // At once where it points, whole: no glide, no growing.
+    near(start, to);
+    expect(start.travelling).toBe(false);
+    expect(start.small).toBe(false);
+    expect(start.mark).toBe("1");
+    await expect(home()).toHaveClass(/is-away/);
+    await watchFlights();
+    await set({ phase: "ready", busy: false });
+    await expect(home()).not.toHaveClass(/is-away/);
+    await expect(pointer()).toBeHidden();
+    expect(await flew()).toBe(false);
   } finally {
     await page.emulateMedia({ reducedMotion: null });
   }
@@ -1453,9 +2078,9 @@ test("the panel slides in and out, the layout changing once; what it holds goes 
   ).toBe(0);
   expect(await widths()).toEqual([full - 380]);
 
-  // Out: the stage is whole under it at once, and the microphone and the
+  // Out: the stage is whole under it at once, and the voice chat and the
   // reading are let go at the press, with the panel still on its way.
-  await button("麦克风").click();
+  await talk().click();
   await panel().evaluate((el) => (el.dataset.qa = "first"));
   await page.evaluate(
     () => ((window as unknown as FakeWindow).__fake.calls.length = 0),
@@ -1703,13 +2328,17 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
 
         // The first typed letter brings 停止 and pushes nothing along.
         await set({ phase: "thinking", busy: true });
-        const before = [await at(".assist-mic"), await at(".assist-speak")];
+        const before = [await at(".assist-talk"), await at(".assist-speak")];
         await box().fill("改");
         await expect(panel().locator(".assist-stop")).toBeVisible();
         expect(
-          [await at(".assist-mic"), await at(".assist-speak")],
+          [await at(".assist-talk"), await at(".assist-speak")],
           what,
         ).toEqual(before);
+        // Everything of the row on one line, with the word on the pill.
+        await expect(talkWord(), what).toHaveCount(1);
+        expect(await oneLine(), what).toBe(true);
+        expect(await clipped(), what).toEqual([]);
         // Words being written down do not move the box.
         const foot = await at(".assist-box");
         await set({ transcribing: true });
@@ -1720,12 +2349,29 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
           await shot("dark-over-800-listening");
         }
         await set({ transcribing: false });
-        // The microphone's icon stays under the press that opens it.
-        const icon = await at(".assist-mic > svg");
-        await panel().locator(".assist-mic").click();
+        // The pill stays under the press that opens the voice chat.
+        const pill = await at(".assist-talk");
+        const picture = async (state: string) => {
+          if (!shots) return;
+          await page.mouse.move(10, 10);
+          await motionSettled(panel());
+          await panel()
+            .locator(".assist-foot")
+            .screenshot({
+              path: path.join(
+                shots,
+                `assist-foot-${lang}-${width}-${state}.png`,
+              ),
+            });
+        };
+        await picture("off-typed");
+        await panel().locator(".assist-talk").click();
         await expect(panel().locator(".assist-levels")).toBeVisible();
-        expect(await at(".assist-mic > svg"), what).toEqual(icon);
-        await panel().locator(".assist-mic").click();
+        expect(await at(".assist-talk"), what).toEqual(pill);
+        await expect(talkWord(), what).toHaveCount(1);
+        expect(await oneLine(), what).toBe(true);
+        await picture("on");
+        await panel().locator(".assist-talk").click();
         await box().fill("");
       }
     }
@@ -1908,6 +2554,7 @@ test("opened and worked by the keyboard alone", async () => {
     if (name) reached.add(name);
   }
   for (const name of [
+    "历史对话",
     "新对话",
     "协作助手设置",
     HIDE,
@@ -1916,7 +2563,7 @@ test("opened and worked by the keyboard alone", async () => {
     "pictures",
     "给协作助手的话",
     "语言模型",
-    "麦克风",
+    "语音对话",
     "朗读",
     "发送",
   ])
@@ -1926,6 +2573,21 @@ test("opened and worked by the keyboard alone", async () => {
   await expect(panel()).toHaveCount(0);
   await expect(toggle()).toBeFocused();
 });
+
+/** Whether the controls under the box stand in one line. */
+const oneLine = () =>
+  panel()
+    .locator(".assist-box-foot")
+    .evaluate((row) => {
+      const middles = Array.from(row.children, (c) => {
+        const r = c.getBoundingClientRect();
+        return r.top + r.height / 2;
+      });
+      return (
+        Math.max(...middles) - Math.min(...middles) <= 1 &&
+        row.scrollWidth <= row.clientWidth
+      );
+    });
 
 /** Elements of the panel that stick out of it or cut their own words. */
 const clipped = () =>
@@ -2332,7 +2994,7 @@ const useLine = (lineID: string) =>
 test("an open microphone goes off when the line turns out to have no speech, and can always be switched off", async () => {
   await useLine(await newLine("QA 语音试验"));
   await open();
-  const mic = button("麦克风");
+  const mic = talk();
   await mic.click();
   await expect(mic).toHaveAttribute("aria-pressed", "true");
   // The first reading finds that the service has no speech (404).
@@ -2650,5 +3312,648 @@ test("with the panel over the canvas, the view's own moves keep cards out from u
     await callsSettled(page);
     await go("DeleteCanvas", id);
     await go("DeleteCanvas", empty);
+  }
+});
+
+/** A canvas of its own, so that kept conversations of other cases do not get in
+ * the way; gone afterwards. */
+async function onFreshCanvas(
+  name: string,
+  check: (id: string) => Promise<void>,
+) {
+  const id = (await go<{ id: string }>("CreateCanvas", name)).id;
+  try {
+    await check(id);
+  } finally {
+    await page.goto("http://wails.localhost/#/canvas");
+    await callsSettled(page);
+    await go("DeleteCanvas", id);
+  }
+}
+
+const chats = (id: string) =>
+  go<{ id: string; title: string; count: number }[]>("AssistChats", id);
+
+/** A kept conversation, written as the panel writes it. */
+const keep = (canvasID: string, words: string, reply = "好的。") =>
+  go<{ id: string }>("SaveAssistChat", {
+    id: "",
+    canvasID,
+    title: words,
+    count: 2,
+    items: JSON.stringify([
+      { kind: "user", id: "i1", text: words },
+      { kind: "assistant", id: "i2", text: reply },
+    ]),
+  });
+
+test("历史对话 opens and closes by mouse and keyboard, the focus back on its button", async () => {
+  await consent();
+  await onFreshCanvas("历史 开关 QA", async (id) => {
+    await open({ id, drawn: 0 });
+    await expect(historyButton()).toHaveAttribute("aria-expanded", "false");
+    await historyButton().click();
+    await expect(historyBox()).toBeVisible();
+    await expect(historyButton()).toHaveAttribute("aria-expanded", "true");
+    await expect(historyBox()).toContainText(
+      "还没有历史对话。和助手聊过的内容会自动保存在这台电脑上。",
+    );
+    await expect(historyBox()).toContainText(
+      "只保存在这台电脑上，每块画布留最近 30 段。",
+    );
+    // No tooltip lies over the open window.
+    await expect(panel().locator(".ant-tooltip:visible")).toHaveCount(0);
+    await shot("dark-history-empty");
+    // A press outside closes it.
+    await box().click();
+    await expect(historyBox()).toBeHidden();
+
+    await historyButton().focus();
+    await page.keyboard.press("Enter");
+    await expect(historyBox()).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(historyBox()).toBeHidden();
+    await expect(historyButton()).toBeFocused();
+    // With nothing to reach in it, Tab comes back to the button.
+    await page.keyboard.press("Enter");
+    await expect(historyBox()).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(historyBox()).toBeHidden();
+    await expect(historyButton()).toBeFocused();
+
+    // With rows: the first takes the keyboard, Tab past either end leaves.
+    await keep(id, "第一段对话");
+    await keep(id, "第二段对话");
+    await page.keyboard.press("Enter");
+    const first = rows().first().locator(".assist-chat-open");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(historyBox()).toBeHidden();
+    await expect(historyButton()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(first).toBeFocused();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    await expect(
+      historyBox().getByRole("button", { name: "删除“第一段对话”" }),
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(historyBox()).toBeHidden();
+    await expect(historyButton()).toBeFocused();
+    // Opened and taken up by the keyboard alone.
+    await page.keyboard.press("Enter");
+    await expect(first).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(historyBox()).toBeHidden();
+    await expect(box()).toBeFocused();
+    await expect(panel().getByRole("log")).toContainText("第二段对话");
+  });
+});
+
+test("a conversation that was held is listed, another one opened, 当前 marked", async () => {
+  await consent();
+  await onFreshCanvas("历史 打开 QA", async (id) => {
+    await open({ id, drawn: 0 });
+    const log = panel().getByRole("log");
+    await push(
+      { kind: "user", id: "u1", text: "帮我搭一条\n做视频的画布" },
+      { kind: "assistant", id: "a1", text: "先问你几件事。" },
+      {
+        kind: "action",
+        id: "t1",
+        tool: "arrange",
+        label: "整理画布",
+        state: "running",
+      },
+    );
+    await button("新对话").click();
+    await push(
+      { kind: "user", id: "u2", text: "把这段故事拆成镜头" },
+      { kind: "assistant", id: "a2", text: "好的，故事是什么？" },
+    );
+    // The one in the panel is written before the list is read.
+    await historyButton().click();
+    await expect(rows().locator(".assist-chat-title")).toHaveText([
+      "把这段故事拆成镜头",
+      "帮我搭一条 做视频的画布",
+    ]);
+    const here = rows().first();
+    await expect(here).toContainText("当前");
+    await expect(here).toContainText("2 条消息");
+    await expect(here.locator(".assist-chat-open")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    await expect(here.locator(".assist-chat-open")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await expect(rows().nth(1)).not.toContainText("当前");
+    // The one that is shown cannot be pressed.
+    await here.locator(".assist-chat-open").click({ force: true });
+    await expect(historyBox()).toBeVisible();
+
+    await rows().nth(1).locator(".assist-chat-open").click();
+    await expect(historyBox()).toBeHidden();
+    await expect(box()).toBeFocused();
+    expect(await lastCall()).toEqual(["restore", 3]);
+    await expect(log.locator(".assist-user")).toContainText("做视频的画布");
+    await expect(log).toContainText("先问你几件事。");
+    // What was under way then counts as not finished; all of it was said before.
+    await expect(log.locator(".assist-action.is-failed")).toContainText(
+      "整理画布",
+    );
+    await expect(panel().locator(".assist-item.is-new")).toHaveCount(0);
+    await historyButton().click();
+    await expect(rows().nth(1)).toContainText("当前");
+    // Reading one did not move it up.
+    await expect(rows().locator(".assist-chat-title")).toHaveText([
+      "把这段故事拆成镜头",
+      "帮我搭一条 做视频的画布",
+    ]);
+    expect((await chats(id)).map((c) => c.count)).toEqual([2, 2]);
+    await page.keyboard.press("Escape");
+
+    // 新对话 and leaving the canvas keep them.
+    await button("新对话").click();
+    await expect(panel()).toContainText("从一个想法开始");
+    await open({ id, drawn: 0 });
+    await historyButton().click();
+    await expect(rows()).toHaveCount(2);
+    await expect(rows().filter({ hasText: "当前" })).toHaveCount(0);
+  });
+});
+
+test("the real conversation is kept, taken up again, and the next message goes through", async () => {
+  await consent();
+  await onFreshCanvas("历史 真实 QA", async (id) => {
+    await open({ id, drawn: 0, fake: false });
+    const log = panel().getByRole("log");
+    await box().fill("帮我看看这块画布");
+    await page.keyboard.press("Enter");
+    // (This spec's service answers 404 to everything.)
+    const failed = log.locator(".assist-note.is-error");
+    await expect(failed).toHaveCount(1);
+    const why = (await failed.textContent())!;
+    await button("新对话").click();
+    await expect(log.locator(".assist-item")).toHaveCount(0);
+    await historyButton().click();
+    await expect(rows().locator(".assist-chat-title")).toHaveText([
+      "帮我看看这块画布",
+    ]);
+    await rows().locator(".assist-chat-open").click();
+    await expect(log.locator(".assist-item")).toHaveCount(2);
+    await box().fill("接着做");
+    await page.keyboard.press("Enter");
+    // The same answer as before: the program took the history.
+    await expect(failed).toHaveCount(2);
+    await expect(failed.last()).toHaveText(why);
+    await historyButton().click();
+    await expect(rows()).toHaveCount(1);
+    await expect(rows()).toContainText("当前");
+    await page.keyboard.press("Escape");
+  });
+});
+
+test("deleting takes two presses in the row; the one in the panel empties it", async () => {
+  await consent();
+  await onFreshCanvas("历史 删除 QA", async (id) => {
+    for (const words of ["甲的对话", "乙的对话", "丙的对话"])
+      await keep(id, words);
+    await open({ id, drawn: 0 });
+    await historyButton().click();
+    await expect(rows()).toHaveCount(3);
+    // (The window grows out of its button: measured once it is whole.)
+    await motionSettled(panel());
+    const row = rows().filter({ hasText: "丙的对话" });
+    const bin = row.getByRole("button", { name: "删除“丙的对话”" });
+    const yes = row.getByRole("button", { name: "删除", exact: true });
+    const no = row.getByRole("button", { name: "取消" });
+    const height = (await row.boundingBox())!.height;
+    // Escape takes it back, and only that.
+    await bin.click();
+    await expect(no).toBeFocused();
+    expect((await row.boundingBox())!.height).toBe(height);
+    await shot("dark-history-delete-step");
+    await page.keyboard.press("Escape");
+    await expect(yes).toHaveCount(0);
+    await expect(bin).toBeFocused();
+    await expect(historyBox()).toBeVisible();
+    // So does leaving the row.
+    await bin.click();
+    await page.mouse.move(10, 10);
+    await expect(yes).toHaveCount(0);
+    // And 取消, which stands where the bin was.
+    await bin.click();
+    const at = (await no.boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await expect(yes).toHaveCount(0);
+    expect(await chats(id)).toHaveLength(3);
+    // By the keyboard: the focus goes on to the row that takes its place.
+    await bin.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Tab");
+    await expect(yes).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(rows()).toHaveCount(2);
+    await expect(
+      rows().filter({ hasText: "乙的对话" }).locator(".assist-chat-open"),
+    ).toBeFocused();
+    expect((await chats(id)).map((c) => c.title)).toEqual([
+      "乙的对话",
+      "甲的对话",
+    ]);
+    // The one in the panel takes the panel's list with it.
+    await rows()
+      .filter({ hasText: "甲的对话" })
+      .locator(".assist-chat-open")
+      .click();
+    await expect(panel().getByRole("log")).toContainText("甲的对话");
+    await expect(historyBox()).toBeHidden();
+    await historyButton().click();
+    // (Pressed while the window is still growing, a row would then move from
+    // under the pointer, which takes its question back.)
+    await motionSettled(panel());
+    for (const words of ["甲的对话", "乙的对话"]) {
+      const one = rows().filter({ hasText: words });
+      await one.getByRole("button", { name: `删除“${words}”` }).click();
+      await one.getByRole("button", { name: "删除", exact: true }).click();
+      await expect(one).toHaveCount(0);
+      if (words === "甲的对话") {
+        await expect(panel().locator(".assist-welcome")).toBeVisible();
+        await expect(panel().locator(".assist-item")).toHaveCount(0);
+      }
+    }
+    await expect(historyBox()).toContainText("还没有历史对话");
+    await expect(historyBox()).toBeVisible();
+    expect(await chats(id)).toEqual([]);
+  });
+});
+
+/** One call of a bound method stood in for: "refuse" fails it, "hold" keeps it
+ * back until `letGo()`. The calls after it are the program's own again. */
+const standIn = (name: string, how: "refuse" | "hold") =>
+  page.evaluate(
+    ({ name, how }) => {
+      const app = window.go!.main!.App as unknown as Record<
+        string,
+        (...a: unknown[]) => Promise<unknown>
+      >;
+      const w = window as unknown as { __letGo?: () => void };
+      const real = app[name];
+      app[name] = async (...args) => {
+        app[name] = real;
+        if (how === "refuse") throw new Error("磁盘读不出");
+        await new Promise<void>((done) => (w.__letGo = done));
+        return real(...args);
+      };
+    },
+    { name, how },
+  );
+const letGo = async () => {
+  await page.evaluate(() =>
+    (window as unknown as { __letGo: () => void }).__letGo(),
+  );
+  await callsSettled(page);
+};
+
+test("历史对话 says what failed, shows what loads, and never loses the keyboard to the canvas", async () => {
+  await consent();
+  await onFreshCanvas("历史 失败 QA", async (id) => {
+    // A selected card: a Delete that reached the canvas would take it.
+    const saved = await go<Record<string, unknown>>("GetCanvas", id);
+    await go("SaveCanvas", {
+      ...saved,
+      cards: [
+        {
+          id: "story",
+          kind: "script",
+          x: 0,
+          y: 0,
+          w: 300,
+          h: 354,
+          text: "清晨。",
+        },
+      ],
+    });
+    const gone = await keep(id, "甲的对话");
+    await keep(id, "乙的对话");
+    await open({ id, drawn: 1 });
+    await card("story").click({ position: { x: 14, y: 10 } });
+    const keyboardInside = () =>
+      page.evaluate(() => !!document.activeElement?.closest(".assist-history"));
+    const notice = (words: string) =>
+      page.locator(".ant-notification-notice").filter({ hasText: words });
+
+    // The list cannot be read.
+    await standIn("AssistChats", "refuse");
+    await historyButton().focus();
+    await page.keyboard.press("Enter");
+    await expect(historyBox()).toContainText("没能读出历史对话");
+    await expect(historyBox()).toContainText("磁盘读不出");
+    const retry = historyBox().getByRole("button", { name: "重试" });
+    await expect(retry).toBeFocused();
+    await shot("dark-history-failed");
+    // 重试 goes away at its own press: the keyboard waits on the window.
+    await standIn("AssistChats", "hold");
+    await page.keyboard.press("Enter");
+    await expect(historyBox()).toContainText("正在载入");
+    await expect(historyBox()).toBeFocused();
+    await page.keyboard.press("Delete");
+    await letGo();
+    await expect(rows().first().locator(".assist-chat-open")).toBeFocused();
+    await expect(cards()).toHaveCount(1);
+
+    // One that is gone: its row goes, the keyboard stays in the window.
+    await go("DeleteAssistChat", id, gone.id);
+    await rows()
+      .filter({ hasText: "甲的对话" })
+      .locator(".assist-chat-open")
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(notice("没能打开这段对话")).toBeVisible();
+    await expect(rows()).toHaveCount(1);
+    await expect.poll(keyboardInside).toBe(true);
+    await page.keyboard.press("Delete");
+    await expect(cards()).toHaveCount(1);
+    await expect(panel().locator(".assist-item")).toHaveCount(0);
+
+    // A removal that fails keeps the row and says why.
+    const bin = rows().getByRole("button", { name: "删除“乙的对话”" });
+    await standIn("DeleteAssistChat", "refuse");
+    await bin.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    await expect(notice("没能删除这段对话")).toContainText("磁盘读不出");
+    await expect(rows()).toHaveCount(1);
+    await expect(bin).toBeFocused();
+
+    // While one is read its row says so. Closing the window lets it go.
+    await standIn("AssistChat", "hold");
+    await rows().locator(".assist-chat-open").focus();
+    await page.keyboard.press("Enter");
+    await expect(rows()).toContainText("正在打开…");
+    await shot("dark-history-opening");
+    await page.keyboard.press("Escape");
+    await expect(historyBox()).toBeHidden();
+    await letGo();
+    await expect(panel().locator(".assist-item")).toHaveCount(0);
+    await historyButton().focus();
+    await page.keyboard.press("Enter");
+    await expect(rows()).toHaveCount(1);
+    await expect(rows()).not.toContainText("正在打开");
+    await expect(rows()).not.toContainText("当前");
+
+    // A bin pressed while the window is still growing keeps its question.
+    await page.keyboard.press("Escape");
+    await expect(historyBox()).toBeHidden();
+    await historyButton().click();
+    await bin.evaluate((el: HTMLElement) => el.click());
+    await motionSettled(panel());
+    await expect(rows().getByRole("button", { name: "取消" })).toBeFocused();
+    await page.keyboard.press("Escape");
+
+    // Waited for, it opens.
+    await standIn("AssistChat", "hold");
+    await rows().locator(".assist-chat-open").click();
+    await expect(rows()).toContainText("正在打开…");
+    await letGo();
+    await expect(historyBox()).toBeHidden();
+    await expect(panel().getByRole("log")).toContainText("乙的对话");
+    await expect(cards()).toHaveCount(1);
+  });
+});
+
+test("the line about kept chats is shown until 知道了, and nothing moves when it goes", async () => {
+  await consent();
+  await onFreshCanvas("历史 提示 QA", async (id) => {
+    const line = panel().locator(".assist-told");
+    await open({ id, drawn: 0, notice: true });
+    await expect(line).toContainText(
+      "新：对话现在会保存在这台电脑上，可在“历史对话”里删除。",
+    );
+    await shot("dark-history-line");
+    // Not read yet, it is there again the next time.
+    await open({ id, drawn: 0, notice: "keep" });
+    await expect(line).toBeVisible();
+    const title = panel().locator(".assist-welcome-title");
+    const at = await title.boundingBox();
+    await line.getByRole("button", { name: "知道了" }).click();
+    await expect(line).toBeHidden();
+    await expect(box()).toBeFocused();
+    expect(await title.boundingBox()).toEqual(at);
+    await button(HIDE).click();
+    await expect(panel()).toHaveCount(0);
+    await toggle().click();
+    await expect(panel().locator(".assist-welcome")).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await open({ id, drawn: 0, notice: "keep" });
+    await expect(panel().locator(".assist-welcome")).toBeVisible();
+    await expect(line).toHaveCount(0);
+
+    // Over a long conversation it stays at the top of the list, and its going
+    // moves nothing either.
+    await open({ id, drawn: 0, notice: true });
+    await push(
+      ...Array.from({ length: 30 }, (_, i) => ({
+        kind: "assistant",
+        id: `a${i}`,
+        text: `第 ${i + 1} 句。`,
+      })),
+    );
+    const list = (await panel().locator(".assist-scroll").boundingBox())!;
+    await expect(line).toBeInViewport();
+    expect((await line.boundingBox())!.y).toBeCloseTo(list.y, 0);
+    await shot("dark-history-line-long");
+    // A long conversation scrolls in its own place: the page never does.
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight,
+      ),
+    ).toBeLessThanOrEqual(0);
+    const last = panel().locator(".assist-item").last();
+    await motionSettled(panel());
+    const before = await last.boundingBox();
+    await line.getByRole("button", { name: "知道了" }).click();
+    await expect(line).toBeHidden();
+    expect(await last.boundingBox()).toEqual(before);
+    // Its empty place goes with the list it stood over: another one taken up…
+    await keep(id, "另一段对话");
+    await historyButton().click();
+    await rows()
+      .filter({ hasText: "另一段对话" })
+      .locator(".assist-chat-open")
+      .click();
+    await expect(line).toHaveCount(0);
+    // …or a list that begins where the welcome stood.
+    await open({ id, drawn: 0, notice: true });
+    await line.getByRole("button", { name: "知道了" }).click();
+    await expect(line).toBeHidden();
+    await push({ kind: "user", id: "u1", text: "开始" });
+    await expect(line).toHaveCount(0);
+  });
+});
+
+test("历史对话 in both themes, docked and over the canvas, with no accessibility violations", async () => {
+  test.setTimeout(90000);
+  await consent();
+  try {
+    await onFreshCanvas("历史 外观 QA", async (id) => {
+      for (const words of [
+        "帮我搭一条做视频的画布。动手前先和我确认：主题是什么、大约多长。",
+        "把一段故事拆成镜头",
+        "做几张图片素材",
+        "整理一下画布",
+      ])
+        await keep(id, words);
+      for (const mode of ["dark", "light"] as const) {
+        await go("SetAppearance", mode);
+        for (const [width, height] of [
+          [1440, 860],
+          [800, 600],
+        ]) {
+          const what = `${mode}-${width}`;
+          await resize(width, height);
+          await open({ id, drawn: 0, notice: true });
+          await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+          const axe = async (state: string) => {
+            await motionSettled(panel());
+            const found = await new AxeBuilder({ page })
+              .include(".assist-panel")
+              .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+              .analyze();
+            expect(found.violations, `${what} ${state}`).toEqual([]);
+          };
+          await axe("line");
+          await shot(`${what}-history-line`);
+          await panel().getByRole("button", { name: "知道了" }).click();
+          await expect(panel().locator(".assist-told")).toBeHidden();
+          await historyButton().click();
+          await expect(rows()).toHaveCount(4);
+          await rows().first().locator(".assist-chat-open").click();
+          await historyButton().click();
+          await expect(rows().first()).toContainText("当前");
+          await rows().nth(2).hover();
+          // Whole within the panel, on the screen.
+          await motionSettled(panel());
+          const window_ = (await panel()
+            .locator(".ant-popover:visible")
+            .boundingBox())!;
+          const side = (await panel().boundingBox())!;
+          expect(window_.x, what).toBeGreaterThanOrEqual(side.x);
+          expect(window_.x + window_.width, what).toBeLessThanOrEqual(
+            side.x + side.width,
+          );
+          expect(window_.y + window_.height, what).toBeLessThanOrEqual(height);
+          expect(await clipped(), what).not.toContain("DIV.assist-history");
+          await axe("rows");
+          await shot(`${what}-history-rows`);
+          await rows()
+            .nth(1)
+            .getByRole("button", { name: /^删除“/ })
+            .click();
+          await axe("delete step");
+          await shot(`${what}-history-delete`);
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
+          await expect(historyBox()).toBeHidden();
+          await talk().click();
+          await page.mouse.move(10, 10);
+          await axe("talking");
+          await shot(`${what}-history-talking`);
+          await talk().click();
+        }
+      }
+      // Many of them scroll within the window.
+      await go("SetAppearance", "dark");
+      await resize(800, 600);
+      for (let i = 0; i < 30; i++) await keep(id, `第 ${i + 1} 段对话`);
+      await open({ id, drawn: 0 });
+      await historyButton().click();
+      await expect(rows()).toHaveCount(30);
+      const scrolls = historyBox().locator(".assist-history-list");
+      expect(
+        await scrolls.evaluate((el) => el.scrollHeight > el.clientHeight + 100),
+      ).toBe(true);
+      await motionSettled(panel());
+      const window_ = (await panel()
+        .locator(".ant-popover:visible")
+        .boundingBox())!;
+      expect(window_.y + window_.height).toBeLessThanOrEqual(600);
+      await shot("dark-800-history-30");
+    });
+    // The window in the other languages.
+    await resize(800, 600);
+    await onFreshCanvas("历史 语言 QA", async (id) => {
+      await keep(id, "整理画布");
+      // The fullest row there is: the one in the panel, its count two figures.
+      await go("SaveAssistChat", {
+        id: "",
+        canvasID: id,
+        title: "分镜",
+        count: 12,
+        items: JSON.stringify(
+          Array.from({ length: 12 }, (_, i) => ({
+            kind: i % 2 ? "assistant" : "user",
+            id: `i${i}`,
+            text: i ? "好。" : "分镜",
+          })),
+        ),
+      });
+      /** Every row's second line is whole and stops before what stands at the
+       * row's end, as does the 当前 mark. */
+      const rowsWhole = async (what: string) => {
+        for (const row of await rows().all()) {
+          const end = (await row
+            .locator(".assist-chat-delete, .assist-chat-yes")
+            .boundingBox())!;
+          const found = await row.evaluate((li) => {
+            const meta = li.querySelector(".assist-chat-meta")!;
+            const parts = li.querySelectorAll(
+              ".assist-chat-meta > *, .assist-chat-here",
+            );
+            return {
+              over: meta.scrollWidth - meta.clientWidth,
+              right: Math.max(
+                ...Array.from(parts, (p) => p.getBoundingClientRect().right),
+              ),
+            };
+          });
+          expect(found.over, what).toBeLessThanOrEqual(1);
+          expect(found.right, what).toBeLessThanOrEqual(end.x);
+        }
+      };
+      for (const lang of ["zh-CN", "en", "vi", "ja", "ko"]) {
+        await go("SetInterfaceLanguage", lang);
+        await open({ id, drawn: 0, notice: true });
+        await expect(panel().locator(".assist-told")).toBeVisible();
+        expect(await clipped(), `${lang} line`).toEqual([]);
+        await panel().locator(".assist-history-button").click();
+        await expect(rows()).toHaveCount(2);
+        await motionSettled(panel());
+        await rows().first().locator(".assist-chat-open").click();
+        await expect(historyBox()).toBeHidden();
+        await panel().locator(".assist-history-button").click();
+        await expect(rows().first().locator(".assist-chat-here")).toBeVisible();
+        await motionSettled(panel());
+        expect(await clipped(), `${lang} history`).toEqual([]);
+        await rowsWhole(`${lang} history`);
+        await shot(`dark-800-history-${lang}`);
+        for (const nth of [1, 0]) {
+          const row = rows().nth(nth);
+          await row.locator(".assist-chat-delete").click();
+          await expect(row.locator(".assist-chat-yes")).toBeVisible();
+          await motionSettled(panel());
+          expect(await clipped(), `${lang} delete`).toEqual([]);
+          await rowsWhole(`${lang} delete ${nth}`);
+          await shot(`dark-800-history-${lang}-delete${nth ? "-other" : ""}`);
+          await page.keyboard.press("Escape");
+        }
+      }
+    });
+  } finally {
+    await go("SetInterfaceLanguage", "zh-CN");
+    await go("SetAppearance", "dark");
+    await resize(1440, 860);
   }
 });

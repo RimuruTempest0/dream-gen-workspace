@@ -275,6 +275,9 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   }
 
   function update(id: string, patch: Partial<AssistItem>) {
+    // A turn that was ended (reset, restore) may still report on an item that
+    // is gone: the list then stays the one it is, so nothing writes it anew.
+    if (!items.some((item) => item.id === id)) return;
     items = items.map((item) =>
       item.id === id ? ({ ...item, ...patch } as AssistItem) : item,
     );

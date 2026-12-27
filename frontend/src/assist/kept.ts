@@ -140,7 +140,7 @@ export function wordsOf(items: readonly AssistItem[]): AssistTurn[] {
       role: "user",
       text: clampRunes(text, ASSIST_LIMITS.message),
     });
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     if (item.kind === "user") asked(item.text);
     else if (item.kind === "assistant") said(item.text);
     else if (
@@ -150,8 +150,13 @@ export function wordsOf(items: readonly AssistItem[]): AssistTurn[] {
       item.answer?.trim()
     ) {
       said(item.question);
+      // An answer typed or spoken also stands as the person's message right
+      // after the question: it is not said twice.
+      const next = items[i + 1];
+      const repeated =
+        next?.kind === "user" && next.text.trim() === item.answer.trim();
       // (Not when the question came before any message: it was not kept.)
-      if (turns.length) asked(item.answer);
+      if (turns.length && !repeated) asked(item.answer);
     }
   }
   return trimTurns(turns);

@@ -8,7 +8,12 @@
 import type { AssistItem, AssistState } from "../src/assist/contract";
 
 export type FakeWindow = {
-  __assistPanelQA?: { session?: unknown; pointer?: any };
+  __assistPanelQA?: {
+    session?: unknown;
+    pointer?: any;
+    /** What the pointer waits after a turn, shortened (assist/panelLogic.ts). */
+    times?: { words?: number; dim?: number; home?: number };
+  };
   __fake: {
     calls: unknown[][];
     state: AssistState;
@@ -77,6 +82,14 @@ export function installFakeSession() {
       reset() {
         calls.push(["reset"]);
         set({ items: [], phase: "ready", busy: false });
+      },
+      restore(kept: AssistItem[]) {
+        calls.push(["restore", kept.length]);
+        set({
+          items: kept.map((item) => ({ ...item, id: `kept${n++}` })),
+          phase: "ready",
+          busy: false,
+        });
       },
       async setMic(on: boolean) {
         calls.push(["setMic", on]);

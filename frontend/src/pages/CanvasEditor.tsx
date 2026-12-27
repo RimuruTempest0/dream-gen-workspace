@@ -140,7 +140,7 @@ import { useElementWidth } from "../canvas/useElementWidth";
 import { noteCanvasOpened } from "./CanvasList";
 import { AssistPanel } from "../assist/AssistPanel";
 import type { AssistPointer } from "../assist/AssistPointer";
-import { useAssistSession } from "../assist/useAssistSession";
+import { useAssistChats, useAssistSession } from "../assist/useAssistSession";
 import { useAssistBridge } from "../canvas/useAssistBridge";
 import { openSurfaces } from "../assist/controls";
 import { freeStage } from "../assist/panelLogic";
@@ -1139,6 +1139,8 @@ function Editor({
       moved: useCallback(() => {
         armSettle();
         saver.markDirty();
+        // The resting 协作鼠标 goes with every frame: the view state lags behind.
+        pointerRef.current?.follow(view.current);
       }, [armSettle, saver.markDirty]),
       commit: useCallback(() => setShown(view.current), []),
     });
@@ -4323,7 +4325,14 @@ function Editor({
     scripted: assist.scripted,
     refresh: assist.refresh,
   });
-  const assistPointer = useAssistPointer(assistSession, assist.live, dragging);
+  // (With the canvas, not the panel: written also while the panel is hidden.)
+  const assistChats = useAssistChats(initial.id, assistSession);
+  const assistPointer = useAssistPointer(
+    assistSession,
+    assist.live,
+    dragging,
+    shown,
+  );
   pointerRef.current = assistPointer.pointer;
   // (The panel says this itself when it is out; a panel remembered as hidden is
   // never mounted, so the conversation is told from here too.)
@@ -4851,6 +4860,7 @@ function Editor({
         <AssistPanel
           assist={assist}
           session={assistSession}
+          chats={assistChats}
           pointer={assistPointer.pointer}
           overlay={assistOver}
           onShow={showCards}

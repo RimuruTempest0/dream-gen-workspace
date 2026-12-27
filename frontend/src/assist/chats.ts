@@ -42,6 +42,8 @@ export type ChatKeeper = {
   list(): Promise<ChatSummary[]>;
   /** Shows a kept conversation in the panel, to read or go on with. */
   open(id: string): Promise<void>;
+  /** Lets go of an open() that is still being read: it shows nothing. */
+  cancelOpen(): void;
   /** Forgets one. The one in the panel takes the panel's list with it. */
   remove(id: string): Promise<void>;
   /** Writes what waits, and stops. */
@@ -77,6 +79,9 @@ export function createChatKeeper({
   // The session is being handed a kept list: that is no change to write.
   let quiet = false;
   let disposed = false;
+  // Which open() was asked last: an earlier one that reads slower, one that
+  // 新对话 overtook or one that was let go (cancelOpen) shows nothing.
+  let asked = 0;
   const listeners = new Set<() => void>();
   const tell = () => {
     for (const listener of [...listeners]) listener();
@@ -123,6 +128,7 @@ export function createChatKeeper({
     if (quiet || disposed) return;
     if (!items.length) {
       // 新对话: what was said last is written, and the next is another one.
+      asked++;
       void flush();
       talk = { id: "" };
       tell();
@@ -148,11 +154,15 @@ export function createChatKeeper({
     },
     async open(id) {
       if (!id || id === talk.id) return;
+      const mine = ++asked;
       await flush();
       const items = keptItems(JSON.parse(await store.load(canvasID, id)));
-      if (disposed) return;
-      // What came while it was read belongs to the conversation that is left.
-      await flush();
+      if (disposed || mine !== asked) return;
+      // A record nothing can be read from would empty the panel without a word.
+      if (!items.length) throw new Error("");
+      // What came while it was read belongs to the conversation that is left:
+      // taken now, so that the next change cannot take its place.
+      void flush();
       quiet = true;
       try {
         session.restore(items);
@@ -163,28 +173,44 @@ export function createChatKeeper({
       talk = { id };
       tell();
     },
+    cancelOpen() {
+      asked++;
+    },
     async remove(id) {
       if (!id) return;
-      if (id === talk.id) {
-        // Nothing of it is written any more, and the panel starts anew.
-        talk.gone = true;
-        clearTimeout(timer);
-        timer = undefined;
-        waiting = null;
-        await writes;
+      if (id !== talk.id) {
+        // A write of it that still waits would bring it back.
+        await flush();
         await store.remove(canvasID, id);
-        quiet = true;
-        try {
-          session.reset();
-        } finally {
-          quiet = false;
-        }
-        seen = session.getState().items;
-        talk = { id: "" };
-        tell();
         return;
       }
-      await store.remove(canvasID, id);
+      // Nothing of it is written any more, and the panel starts anew.
+      const forgotten = talk;
+      forgotten.gone = true;
+      clearTimeout(timer);
+      timer = undefined;
+      waiting = null;
+      try {
+        await writes;
+        await store.remove(canvasID, id);
+      } catch (error) {
+        // It is still there, and goes on being kept, with what came meanwhile.
+        forgotten.gone = false;
+        const items = session.getState().items;
+        if (forgotten === talk) write(forgotten, items);
+        throw error;
+      }
+      // (新对话 while it was being forgotten: the panel is another one by now.)
+      if (forgotten !== talk) return;
+      quiet = true;
+      try {
+        session.reset();
+      } finally {
+        quiet = false;
+      }
+      seen = session.getState().items;
+      talk = { id: "" };
+      tell();
     },
     dispose() {
       if (disposed) return;
