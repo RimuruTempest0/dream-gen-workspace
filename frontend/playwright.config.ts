@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 export default defineConfig({
   testDir: "tests",
+  // The QA window at 100% and at one size, on any display.
+  globalSetup: "./tests/desktop-screen.ts",
   workers: 1,
   // One failure stops a run; PW_MAX_FAILURES=0 lets an integration run go on and
   // list them all.
