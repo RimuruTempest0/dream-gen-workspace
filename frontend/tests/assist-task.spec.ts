@@ -1375,6 +1375,11 @@ test("the drawn pointer goes to the card it works on, takes no pointer events an
   expect(where).toEqual({ inside: true, canvas: true, events: [] });
   after.release();
   await finished();
+  // The turn over, it stays on the card (its words gone), and its home beside
+  // the panel's name says that it is out.
+  await expect(pointer()).not.toContainText("看这里");
+  await expect(pointer()).toBeVisible();
+  await expect(panel().locator(".assist-home")).toHaveClass(/is-away/);
 });
 
 /** A 文字稿 that is split into three shots (stacked, so that all are drawn). */

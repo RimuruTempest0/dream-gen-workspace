@@ -88,7 +88,9 @@
     "assist.settings.voiceMale": "男声",
     "assist.settings.speak": "朗读助手的话",
     "assist.settings.failed": "没能保存设置",
-    "assist.pointer.takeover": "你已接管 · AI 已暂停"
+    "assist.pointer.takeover": "你已接管 · AI 已暂停",
+    "assist.pointer.home": "协作鼠标在这里待命，助手动手时从这里出发",
+    "assist.pointer.away": "协作鼠标在画布上，闲下来会回到这里"
   },
   "en": {
     "assist.title": "AI assist",
@@ -179,7 +181,9 @@
     "assist.settings.voiceMale": "Male",
     "assist.settings.speak": "Read its words aloud",
     "assist.settings.failed": "The setting was not saved",
-    "assist.pointer.takeover": "You took over · AI paused"
+    "assist.pointer.takeover": "You took over · AI paused",
+    "assist.pointer.home": "The assistant's pointer waits here and starts from here when it gets to work",
+    "assist.pointer.away": "The assistant's pointer is on the canvas; it comes back here when idle"
   },
   "vi": {
     "assist.title": "Trợ lý AI",
@@ -270,7 +274,9 @@
     "assist.settings.voiceMale": "Giọng nam",
     "assist.settings.speak": "Đọc to lời trợ lý",
     "assist.settings.failed": "Chưa lưu được cài đặt",
-    "assist.pointer.takeover": "Bạn đã tiếp quản · AI tạm dừng"
+    "assist.pointer.takeover": "Bạn đã tiếp quản · AI tạm dừng",
+    "assist.pointer.home": "Con trỏ của trợ lý chờ ở đây và xuất phát từ đây khi bắt tay vào làm",
+    "assist.pointer.away": "Con trỏ của trợ lý đang ở trên canvas; khi rảnh sẽ quay về đây"
   },
   "ja": {
     "assist.title": "AI アシスト",
@@ -361,7 +367,9 @@
     "assist.settings.voiceMale": "男性の声",
     "assist.settings.speak": "言葉を読み上げる",
     "assist.settings.failed": "設定を保存できませんでした",
-    "assist.pointer.takeover": "あなたが操作を引き継ぎました · AI は一時停止"
+    "assist.pointer.takeover": "あなたが操作を引き継ぎました · AI は一時停止",
+    "assist.pointer.home": "アシスタントのポインターはここで待機し、作業を始めるときにここから出ます",
+    "assist.pointer.away": "アシスタントのポインターはキャンバス上にあります。手が空くとここに戻ります"
   },
   "ko": {
     "assist.title": "AI 도우미",
@@ -452,6 +460,8 @@
     "assist.settings.voiceMale": "남성 목소리",
     "assist.settings.speak": "도우미의 말 읽어 주기",
     "assist.settings.failed": "설정을 저장하지 못했습니다",
-    "assist.pointer.takeover": "직접 조작해서 AI가 일시정지됨"
+    "assist.pointer.takeover": "직접 조작해서 AI가 일시정지됨",
+    "assist.pointer.home": "도우미 포인터가 여기서 대기하다가 작업할 때 여기서 출발합니다",
+    "assist.pointer.away": "도우미 포인터가 캔버스에 있습니다. 한가해지면 여기로 돌아옵니다"
   }
 }

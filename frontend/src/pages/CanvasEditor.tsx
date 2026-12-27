@@ -1113,6 +1113,8 @@ function Editor({
       moved: useCallback(() => {
         armSettle();
         saver.markDirty();
+        // The resting 协作鼠标 goes with every frame: the view state lags behind.
+        pointerRef.current?.follow(view.current);
       }, [armSettle, saver.markDirty]),
       commit: useCallback(() => setShown(view.current), []),
     });
@@ -4091,7 +4093,12 @@ function Editor({
     scripted: assist.scripted,
     refresh: assist.refresh,
   });
-  const assistPointer = useAssistPointer(assistSession, assist.live, dragging);
+  const assistPointer = useAssistPointer(
+    assistSession,
+    assist.live,
+    dragging,
+    shown,
+  );
   pointerRef.current = assistPointer.pointer;
   // (The panel says this itself when it is out; a panel remembered as hidden is
   // never mounted, so the conversation is told from here too.)

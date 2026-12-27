@@ -32,6 +32,7 @@ import { useI18n } from "../i18n";
 import { motion } from "../tokens";
 import { useLineNames } from "../ui";
 import { AssistComposer } from "./AssistComposer";
+import { AssistHome } from "./AssistHome";
 import {
   AssistDisclosure,
   AssistUnavailable,
@@ -317,7 +318,10 @@ function Panel({
           {/* The state stands under the name, so that no word of it, in any
               language, can push the buttons onto a row of their own. */}
           <div>
-            <h2>{t("assist.title")}</h2>
+            <div className="assist-name">
+              <h2>{t("assist.title")}</h2>
+              {ready && <AssistHome pointer={pointer} />}
+            </div>
             {ready && (
               <span className="assist-phase" data-phase={state.phase}>
                 {t(`assist.phase.${state.phase}`)}
