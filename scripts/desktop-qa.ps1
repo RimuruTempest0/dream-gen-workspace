@@ -3,13 +3,22 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
 $env:GOPATH = Join-Path $projectRoot '.tools\gopath'
 $env:GOCACHE = Join-Path $projectRoot '.tools\gocache'
-$qaModule = Join-Path $projectRoot '.tools\qa-webview2'
-if (-not (Test-Path $qaModule)) {
+# The QA copy of the webview module gives the browser two more arguments: the debug port Playwright
+# connects to, and a page drawn at 100% whatever the scale of the display is. The specs count device
+# pixels (which picture size a card asks for, a hairline, a step of the wheel), so at 125% some of
+# them fail; an environment variable cannot do this, the module passes its own arguments. The folder
+# has a name of its own: .tools is shared, and a checkout with the older script keeps its module
+# (.tools\qa-webview2, which the admin tool's QA also uses).
+$qaModule = Join-Path $projectRoot '.tools\qa-webview2-100'
+$qaArgs = ' --remote-debugging-port=9223 --force-device-scale-factor=1'
+$chromiumPath = Join-Path $qaModule 'pkg\edge\chromium.go'
+if (-not (Test-Path $chromiumPath) -or -not (Get-Content -LiteralPath $chromiumPath -Raw).Contains($qaArgs)) {
+    if (Test-Path $qaModule) { Remove-Item -LiteralPath $qaModule -Recurse -Force }
     Copy-Item -LiteralPath (Join-Path $env:GOPATH 'pkg\mod\github.com\wailsapp\go-webview2@v1.0.22') -Destination $qaModule -Recurse
-    $chromiumPath = Join-Path $qaModule 'pkg\edge\chromium.go'
     Set-ItemProperty -LiteralPath $chromiumPath -Name IsReadOnly -Value $false
     $text = Get-Content -LiteralPath $chromiumPath -Raw
-    $text = $text.Replace('browserArgs := strings.Join(e.AdditionalBrowserArgs, " ")', 'browserArgs := strings.Join(e.AdditionalBrowserArgs, " ") + " --remote-debugging-port=9223"')
+    $text = $text.Replace('browserArgs := strings.Join(e.AdditionalBrowserArgs, " ")', 'browserArgs := strings.Join(e.AdditionalBrowserArgs, " ") + "' + $qaArgs + '"')
+    if (-not $text.Contains($qaArgs)) { throw 'The webview module no longer has the line the QA arguments are added to (pkg\edge\chromium.go)' }
     Set-Content -LiteralPath $chromiumPath -Value $text -Encoding utf8
 }
 Copy-Item -LiteralPath 'go.mod' -Destination '.tools\desktop-qa.mod' -Force
