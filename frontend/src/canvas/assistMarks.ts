@@ -6,7 +6,7 @@
 // stays as it is. Pure.
 import type { AddKind } from "./menu";
 import type { SelectionBarActionId } from "./selectionBar";
-import type { ToolbarButtonId } from "./toolbar";
+import type { PictureEntryId, ToolbarButtonId } from "./toolbar";
 
 export type AssistMark =
   | { "data-assist-person": true }
@@ -24,14 +24,19 @@ export const TOOLBAR_MARKS: Partial<Record<ToolbarButtonId, AssistMark>> = {
   arrange: skip,
   // It moves the view.
   focus: skip,
-  import: person,
   addScript: skip,
-  pick: { "data-assist-add": "pick" },
-  imagegen: skip,
   videogen: skip,
   audiogen: skip,
   group: skip,
   delete: person,
+};
+
+/** The entries of the toolbar's 图片 menu. The button that opens it, and 一次
+ * 生成多张 (a window with its own paid button), are the assistant's to press. */
+export const PICTURE_MARKS: Partial<Record<PictureEntryId, AssistMark>> = {
+  pick: { "data-assist-add": "pick" },
+  import: person,
+  imagegen: skip,
 };
 
 /** The selection bar, and the right-click menu of a card. */

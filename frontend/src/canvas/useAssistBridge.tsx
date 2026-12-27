@@ -907,8 +907,13 @@ function makePage(deps: () => AssistBridgeDeps) {
       return no(t("assistWorld.why.person"));
     if (isOff(el)) return no(t("assistWorld.why.off"));
     if (el === deps().stage.current) return no(t("assistWorld.why.gone"));
-    // The selection bar and a card's menu act on what is selected.
-    if (el.closest(".canvas-selection-bar, .canvas-menu")) {
+    // The selection bar and a card's menu act on what is selected. (The 图片
+    // menu only adds.)
+    if (
+      el.closest(
+        ".canvas-selection-bar, .canvas-menu:not(.canvas-picture-menu)",
+      )
+    ) {
       const busy = inUse();
       if ([...deps().live.current.selected].some((c) => busy.has(c)))
         return no(t("assistWorld.why.inUse"));

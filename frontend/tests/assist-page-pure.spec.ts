@@ -14,6 +14,7 @@ import { typeOn } from "../src/assist/typing";
 import {
   ACTION_MARKS,
   ADD_MARKS,
+  PICTURE_MARKS,
   TOOLBAR_MARKS,
 } from "../src/canvas/assistMarks";
 import {
@@ -52,7 +53,7 @@ test("the canvas's own buttons that delete or write outside are the person's", (
   const person = { "data-assist-person": true };
   for (const mark of [
     TOOLBAR_MARKS.delete,
-    TOOLBAR_MARKS.import,
+    PICTURE_MARKS.import,
     ACTION_MARKS.delete,
     ACTION_MARKS.ungroup,
     ACTION_MARKS.save,
@@ -64,7 +65,7 @@ test("the canvas's own buttons that delete or write outside are the person's", (
   for (const mark of [
     TOOLBAR_MARKS.mode,
     TOOLBAR_MARKS.addScript,
-    TOOLBAR_MARKS.imagegen,
+    PICTURE_MARKS.imagegen,
     TOOLBAR_MARKS.videogen,
     TOOLBAR_MARKS.audiogen,
     TOOLBAR_MARKS.group,
@@ -77,7 +78,10 @@ test("the canvas's own buttons that delete or write outside are the person's", (
     ADD_MARKS.imagegen,
   ])
     expect(mark).toEqual({ "data-assist-skip": true });
-  expect(TOOLBAR_MARKS.pick).toEqual({ "data-assist-add": "pick" });
+  expect(PICTURE_MARKS.pick).toEqual({ "data-assist-add": "pick" });
+  // The 图片 button and 一次生成多张 are the assistant's to press.
+  expect(TOOLBAR_MARKS.picture).toBeUndefined();
+  expect(PICTURE_MARKS.generate).toBeUndefined();
 });
 
 const doc = (cards: CanvasCard[], links: Doc["links"] = []): Doc => ({
