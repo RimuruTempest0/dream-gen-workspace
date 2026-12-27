@@ -41,13 +41,16 @@ func (a *App) AssistTranscribe(requestID, wavBase64 string) (string, error) {
 // 历史对话: what the panel showed of a canvas's conversations, kept in this
 // computer's data (internal/core/assist_chat.go).
 func (a *App) AssistChats(canvasID string) ([]core.AssistChatSummary, error) {
-	return a.service.AssistChats(canvasID)
+	list, e := a.service.AssistChats(canvasID)
+	return shown(a, list), e
 }
 func (a *App) AssistChat(canvasID, id string) (core.AssistChat, error) {
-	return a.service.AssistChat(canvasID, id)
+	chat, e := a.service.AssistChat(canvasID, id)
+	return shown(a, chat), e
 }
 func (a *App) SaveAssistChat(chat core.AssistChat) (core.AssistChatSummary, error) {
-	return a.service.SaveAssistChat(chat)
+	kept, e := a.service.SaveAssistChat(chat)
+	return shown(a, kept), e
 }
 func (a *App) DeleteAssistChat(canvasID, id string) error {
 	return a.service.DeleteAssistChat(canvasID, id)
