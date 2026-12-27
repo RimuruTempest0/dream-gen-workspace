@@ -1371,3 +1371,62 @@ test("half of what was said could not be written down: the rest goes, and it say
   expect(h.step().input.turns).toEqual([{ role: "user", text: "in red" }]);
   expect(h.state().speechError).toBe("cannot hear");
 });
+
+test("a kept conversation is taken up: the next message goes on from its words", async () => {
+  const h = harness();
+  await h.send("add a card");
+  await h.step().reply(uses("", ["add_card"]));
+  const kept: AssistItem[] = [
+    { kind: "user", id: "i1", text: "old question" },
+    { kind: "assistant", id: "i2", text: "old answer" },
+    {
+      kind: "action",
+      id: "i3",
+      tool: "arrange",
+      label: "tidied",
+      state: "done",
+    },
+  ];
+  h.session.restore(kept);
+  await settle();
+  expect(h.state()).toMatchObject({ phase: "ready", busy: false, steps: 0 });
+  // The list as kept, under ids of this session's own.
+  expect(h.items()).toMatchObject(
+    kept.map(({ id: _, ...item }) => item as Record<string, unknown>),
+  );
+  const restored = h.items().map((i) => i.id);
+  await h.send("and now?");
+  expect(h.step().input.turns).toEqual([
+    { role: "user", text: "old question" },
+    { role: "assistant", blocks: [{ type: "text", text: "old answer" }] },
+    { role: "user", text: "and now?" },
+  ]);
+  await h.step().reply(says("Now this."));
+  // New items get ids that meet none of the restored ones.
+  const all = h.items().map((i) => i.id);
+  expect(all.slice(0, restored.length)).toEqual(restored);
+  expect(new Set(all).size).toBe(restored.length + 2);
+  expect(h.problems).toEqual([]);
+});
+
+test("what an ended turn still reports leaves the list as it is", async () => {
+  const acting = deferred<AssistOutcome>();
+  const h = harness({ run: () => acting.promise, graceMs: 1 });
+  await h.send("press it");
+  await h.step().reply(uses("", ["press"]));
+  h.session.restore([{ kind: "user", id: "k1", text: "kept" }]);
+  const taken = h.items();
+  await new Promise((r) => setTimeout(r, 20));
+  acting.resolve({ ok: true, content: "done", label: "pressed" });
+  await settle();
+  // (The same list, not an equal one: what listens would write it anew.)
+  expect(h.items()).toBe(taken);
+  // The same for a wait that was under way.
+  await h.send("watch");
+  await h.step().reply(uses("", ["wait", { seconds: 5, reason: "video" }]));
+  h.session.reset();
+  const empty = h.items();
+  await settle();
+  expect(h.items()).toBe(empty);
+  expect(h.problems).toEqual([]);
+});

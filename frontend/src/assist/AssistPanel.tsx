@@ -1,8 +1,8 @@
 // The 「AI 协作」 panel (0.9.18) at the right of the canvas: its header (what the
-// assistant is doing, 暂停, 新对话, settings, close), what is shown before there is
-// a conversation, the conversation and the box to type or speak into. It draws a
-// session's state (assist/contract.ts) and hands it what the person does; it
-// keeps no conversation of its own.
+// assistant is doing, 暂停, 历史对话, 新对话, settings, close), what is shown before
+// there is a conversation, the conversation and the box to type or speak into. It
+// draws a session's state (assist/contract.ts) and hands it what the person
+// does; it keeps no conversation of its own.
 //
 // Keys and pastes inside it stay inside (the canvas listens on the document), and
 // everything it opens is drawn inside it (data-assist-ui), so that a press there
@@ -32,14 +32,19 @@ import { useI18n } from "../i18n";
 import { motion } from "../tokens";
 import { useLineNames } from "../ui";
 import { AssistComposer } from "./AssistComposer";
+import { AssistHistoryMenu } from "./AssistHistoryMenu";
 import {
   AssistDisclosure,
+  AssistHistoryNotice,
   AssistUnavailable,
   AssistWelcome,
+  markToldOfHistory,
+  toldOfHistory,
 } from "./AssistIntro";
 import { AssistItemView } from "./AssistList";
 import type { AssistPointer } from "./AssistPointer";
 import { AssistSettingsMenu } from "./AssistSettingsMenu";
+import type { ChatKeeper } from "./chats";
 import type { AssistSession, AssistState } from "./contract";
 import { atEnd, canPause } from "./panelLogic";
 import type { Assist, AssistPrefs } from "./useAssist";
@@ -74,6 +79,8 @@ function useSessionState(session: AssistSession | null) {
 type PanelProps = {
   assist: Assist;
   session: AssistSession | null;
+  /** 历史对话 of this canvas; it goes on writing while the panel is away. */
+  chats: ChatKeeper | null;
   /** The drawn pointer on the stage: told when the person takes over. */
   pointer: AssistPointer | null;
   /** The window is narrow: the panel lies over the canvas. */
@@ -102,6 +109,7 @@ export function AssistPanel(props: PanelProps) {
 function Panel({
   assist,
   session,
+  chats,
   pointer,
   overlay,
   onShow,
@@ -117,6 +125,13 @@ function Panel({
   const [slides] = useState(() => wantFocus.current);
   // What had been said when it was drawn: only what comes after fades in.
   const [there] = useState(() => new Set(state.items.map((i) => i.id)));
+  // So was all of a kept conversation that is being taken up again.
+  const takingUp = useRef(false);
+  if (takingUp.current) for (const item of state.items) there.add(item.id);
+  // The line about kept chats: shown, fading away where it stands, or gone.
+  const [told, setTold] = useState<"new" | "read" | "none">(() =>
+    toldOfHistory() ? "none" : "new",
+  );
   const [draft, setDraftState] = useState(assist.draft.current);
   const setDraft = (value: string) => {
     assist.draft.current = value;
@@ -225,6 +240,18 @@ function Panel({
     return () => watch.disconnect();
   }, [ready]);
 
+  /** A kept conversation into the panel, shown from its end. */
+  const takeUp = async (id: string) => {
+    takingUp.current = true;
+    try {
+      await chats!.open(id);
+    } finally {
+      takingUp.current = false;
+    }
+    suggested.current = "";
+    toEnd();
+  };
+
   const send = () => {
     const text = draft.trim();
     // (No conversation only in the first frame of the page: the words stay.)
@@ -275,6 +302,8 @@ function Panel({
           onStart={() => {
             setStarting(true);
             wantFocus.current = true;
+            markToldOfHistory();
+            setTold("none");
             void persist({ consent: true }).finally(() => setStarting(false));
           }}
         />
@@ -356,6 +385,12 @@ function Panel({
                 </button>
               </Tooltip>
             )}
+            <AssistHistoryMenu
+              chats={chats}
+              disabled={!ready}
+              onOpen={takeUp}
+              onOpened={focusComposer}
+            />
             <Tooltip title={t("assist.new")}>
               <button
                 type="button"
@@ -366,6 +401,8 @@ function Panel({
                   session?.reset();
                   suggested.current = "";
                   setDraft("");
+                  // The list is another one: the faded line's place may close.
+                  if (told === "read") setTold("none");
                   toEnd();
                   focusComposer();
                 }}
@@ -419,6 +456,16 @@ function Panel({
             }}
           >
             {body()}
+            {ready && told !== "none" && (
+              <AssistHistoryNotice
+                gone={told === "read"}
+                onOk={() => {
+                  markToldOfHistory();
+                  setTold("read");
+                  focusComposer();
+                }}
+              />
+            )}
             {ready && !state.items.length && (
               <AssistWelcome
                 onPick={(prompt) => {
