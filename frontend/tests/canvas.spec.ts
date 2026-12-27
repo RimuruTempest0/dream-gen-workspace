@@ -2795,6 +2795,11 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
         })),
       ),
     );
+    // From the whole canvas and at rest, like every other zoom here: straight
+    // after the pan the wheel has at times met a view still settling, and what
+    // was timed then was not the zoom.
+    await fitAll();
+    await page.waitForTimeout(800);
     slow.push(
       await measure("all 100 in view, CPU 4x slower (zoom, 60 ticks)", (step) =>
         wheel(step, 60),
@@ -2923,11 +2928,29 @@ test("100 images on one canvas: panning and zooming stay smooth", async () => {
     expect(r.p95, `${r.label}: p95 frame gap (ms)`).toBeLessThan(25);
     expect(r.longest, `${r.label}: longest task (ms)`).toBeLessThan(100);
   }
-  // On the slower CPU a stall must still not freeze the page.
+  // On the slower CPU a stall must still not freeze the page. The 60 ms were
+  // set on a 144 Hz screen (35 measured). A faster screen asks for more frames
+  // a second, and slowed four times the page is busy drawing frames alone: at
+  // about 200 frames a second 0.9.20 and 0.9.21 both measure 61 to 73 ms in the
+  // zoom, and one frame's time at full speed. There the limit keeps the same
+  // kind of room above what is measured.
+  const frameMs = results[0].p50;
+  const slowLimit = frameMs >= 6.5 ? 60 : 100;
+  console.log(
+    `PERF slower CPU: p95 limit ${slowLimit} ms (a frame every ${frameMs} ms)`,
+  );
   for (const r of slow) {
-    expect(r.p95, `${r.label}: p95 frame gap (ms)`).toBeLessThan(60);
+    expect(r.p95, `${r.label}: p95 frame gap (ms)`).toBeLessThan(slowLimit);
     expect(r.longest, `${r.label}: longest task (ms)`).toBeLessThan(250);
   }
+  // And the slowed zoom is the zoom: it laid the page out at least as long as
+  // the same wheel steps did at full speed (a wheel that found the view busy
+  // times something else, and passes for no reason).
+  const laidOut = (r: (typeof results)[number]) => (r.layoutPct / 100) * r.ms;
+  expect(
+    laidOut(slow[1]),
+    `${slow[1].label}: time in layout (ms)`,
+  ).toBeGreaterThan(laidOut(results[1]));
   await page.evaluate(() => {
     (window as unknown as { __rec: boolean }).__rec = false;
   });
