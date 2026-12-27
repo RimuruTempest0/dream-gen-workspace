@@ -7,7 +7,8 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { t, type MessageKey } from "../i18n";
 import type { AssistPointer } from "./AssistPointer";
-import { createAssistBackend } from "./backend";
+import { createAssistBackend, createChatStore } from "./backend";
+import { createChatKeeper, type ChatKeeper } from "./chats";
 import type {
   AssistBackend,
   AssistSession,
@@ -87,4 +88,28 @@ export function useAssistSession({
     };
   }, [canvasID, world, qc, faked]);
   return scripted ?? session;
+}
+
+/** 历史对话 of a canvas: what its conversation shows is written down while the
+ * canvas is open (the panel shown or not), and the panel lists and reopens what
+ * was kept. */
+export function useAssistChats(
+  canvasID: string,
+  session: AssistSession | null,
+): ChatKeeper | null {
+  const [keeper, setKeeper] = useState<ChatKeeper | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    const made = createChatKeeper({
+      canvasID,
+      session,
+      store: createChatStore(),
+    });
+    setKeeper(made);
+    return () => {
+      made.dispose();
+      setKeeper(null);
+    };
+  }, [canvasID, session]);
+  return keeper;
 }
