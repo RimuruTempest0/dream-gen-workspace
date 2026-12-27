@@ -83,6 +83,14 @@ export function installFakeSession() {
         calls.push(["reset"]);
         set({ items: [], phase: "ready", busy: false });
       },
+      restore(kept: AssistItem[]) {
+        calls.push(["restore", kept.length]);
+        set({
+          items: kept.map((item) => ({ ...item, id: `kept${n++}` })),
+          phase: "ready",
+          busy: false,
+        });
+      },
       async setMic(on: boolean) {
         calls.push(["setMic", on]);
         set({

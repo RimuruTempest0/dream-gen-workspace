@@ -432,6 +432,9 @@
   min-height: 0;
 }
 .assist-scroll {
+  /* What is laid out apart from the list (the words for a screen reader) stays
+     inside it: else a long conversation makes the whole page scroll. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -861,21 +864,51 @@
   display: inline-flex;
   flex: none;
 }
-.assist-mic {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+/* 语音对话: a labelled pill (对话, 对话中), quiet until it is on. */
+.assist-talk {
+  box-sizing: border-box;
   width: auto;
   min-width: 30px;
-  /* The icon is 7px from the right edge with the level bars and without. */
-  padding: 0 7px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* The two faces in one place: as wide as the wider of them, on or off. */
+.assist-talk-faces {
+  display: grid;
+  justify-items: center;
+}
+.assist-talk-faces > span {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 5px;
+}
+.assist-talk-faces > .is-other {
+  visibility: hidden;
+}
+/* No room for the word: the icon alone (the name is the button's own). The word
+   is still measured, out of sight. */
+.assist-talk.is-icon-only {
+  position: relative;
+  width: 30px;
+  padding: 0;
+}
+.assist-talk.is-icon-only [data-word] {
+  position: absolute;
+  visibility: hidden;
 }
 .assist-levels {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 2px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 /* Scaled, not resized: the level changes many times a second. */
 .assist-levels i {
@@ -1017,6 +1050,200 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 28px;
+}
+
+/* ---- 历史对话 ---- */
+.assist-history {
+  width: 288px;
+}
+/* Loading, empty and a short list stand equally tall: nothing jumps when the
+   list arrives. */
+.assist-history-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 104px;
+}
+.assist-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(372px, 50vh);
+  margin: 0 -4px;
+  /* (Room for the rows' focus outlines.) */
+  padding: 2px 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.assist-chat {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  border-radius: 8px;
+  transition: background-color var(--motion-instant) var(--ease-out);
+}
+/* (The window floats on the raised ground, which in 暗 is --soft itself: the
+   rows' grounds are a step of the text's colour over it.) */
+.assist-chat.is-current {
+  background: color-mix(in srgb, var(--elevated), var(--text) 7%);
+}
+.assist-chat-open {
+  flex: 1;
+  min-width: 0;
+  /* (Nothing of a row runs under the buttons at its end.) */
+  overflow: hidden;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.assist-chat-open[aria-disabled="true"] {
+  cursor: default;
+}
+.assist-chat-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.assist-chat-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assist-chat-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.assist-chat-meta svg {
+  animation: assist-spin 1s linear infinite;
+}
+.assist-chat-here {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+}
+/* (On the soft ground the muted words would be faint.) */
+.assist-chat.is-current .assist-chat-here,
+.assist-chat.is-current .assist-chat-meta {
+  color: var(--text);
+}
+.assist-chat-ask {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  animation: fade-in var(--motion-instant) var(--ease-out);
+}
+.assist-chat-ask .assist-chip {
+  min-height: 28px;
+  background: var(--elevated);
+}
+.assist-chat-ask .assist-chat-yes {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+@media (hover: hover) {
+  .assist-chat:hover {
+    background: color-mix(in srgb, var(--elevated), var(--text) 7%);
+  }
+  .assist-chat:hover .assist-chat-meta {
+    color: var(--text);
+  }
+  /* The row is on the hover's ground: its bin goes a step further. */
+  .assist-chat .assist-chat-delete:hover {
+    background: color-mix(in srgb, var(--elevated), var(--text) 14%);
+  }
+  .assist-chat-ask .assist-chip:hover {
+    background: color-mix(in srgb, var(--elevated), var(--text) 7%);
+  }
+  .assist-chat-ask .assist-chat-yes:hover {
+    background: color-mix(in srgb, var(--elevated), var(--danger) 14%);
+  }
+}
+.assist-chat-open:active:not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--elevated), var(--text) 14%);
+}
+.assist-history-say {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.assist-history-say p {
+  margin: 0;
+}
+/* Usually there at once: the words only show when it takes a while. */
+.assist-history-say.is-loading {
+  animation: fade-in var(--motion-base) var(--ease-out) 300ms backwards;
+}
+.assist-history-foot {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .assist-chat-meta svg {
+    animation: none;
+  }
+}
+
+/* ---- the line that says once that chats are now kept ----
+   It stays at the top of the list; pressed, it fades and keeps its place, so
+   that nothing under it moves. */
+.assist-told {
+  position: sticky;
+  z-index: 1;
+  top: -16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -16px -16px 16px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    visibility var(--motion-base);
+}
+.assist-told p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.assist-told.is-gone {
+  opacity: 0;
+  visibility: hidden;
 }
 
 /* ---- the drawn pointer, the ring, the note and the stage frame ----

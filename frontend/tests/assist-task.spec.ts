@@ -396,6 +396,8 @@ async function open(
     // (Kept by the web view from run to run: a test that stopped half way must
     // not leave the minimap folded for the next one.)
     localStorage.removeItem("canvas-minimap-collapsed");
+    // (The once-only line about kept chats is the panel spec's.)
+    localStorage.setItem("assist-history-told", "1");
   });
   const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", {
@@ -983,7 +985,7 @@ test("结束协作 with a held turn and an open microphone leaves one note", asy
   script = [first.step];
   await say("看看画布");
   await first.arrived;
-  const mic = panel().getByRole("button", { name: "麦克风", exact: true });
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
   await mic.click();
   await expect(mic).toHaveAttribute("aria-pressed", "true");
   await page.evaluate(
@@ -1648,7 +1650,7 @@ test("speech: what is said is sent and marked, the reply is read; a service with
   await open();
   requests.length = 0;
   spoken.length = 0;
-  const mic = panel().getByRole("button", { name: "麦克风", exact: true });
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
   const speak = panel().getByRole("button", { name: "朗读", exact: true });
   await expect(speak).toHaveAttribute("aria-pressed", "true");
   await mic.click();

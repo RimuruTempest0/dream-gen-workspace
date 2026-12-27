@@ -138,7 +138,7 @@ import { useElementWidth } from "../canvas/useElementWidth";
 import { noteCanvasOpened } from "./CanvasList";
 import { AssistPanel } from "../assist/AssistPanel";
 import type { AssistPointer } from "../assist/AssistPointer";
-import { useAssistSession } from "../assist/useAssistSession";
+import { useAssistChats, useAssistSession } from "../assist/useAssistSession";
 import { useAssistBridge } from "../canvas/useAssistBridge";
 import { freeStage } from "../assist/panelLogic";
 import {
@@ -4093,6 +4093,8 @@ function Editor({
     scripted: assist.scripted,
     refresh: assist.refresh,
   });
+  // (With the canvas, not the panel: written also while the panel is hidden.)
+  const assistChats = useAssistChats(initial.id, assistSession);
   const assistPointer = useAssistPointer(
     assistSession,
     assist.live,
@@ -4625,6 +4627,7 @@ function Editor({
         <AssistPanel
           assist={assist}
           session={assistSession}
+          chats={assistChats}
           pointer={assistPointer.pointer}
           overlay={assistOver}
           onShow={showCards}

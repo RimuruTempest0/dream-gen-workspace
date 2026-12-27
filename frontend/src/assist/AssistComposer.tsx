@@ -1,10 +1,17 @@
-// The box at the foot of the panel: what is typed, the language model, the
-// microphone with its level, reading aloud, and sending (停止 while a turn runs
-// and nothing is typed).
-import { forwardRef, useId, type ReactElement } from "react";
+// The box at the foot of the panel: what is typed, the language model, 语音对话
+// (对话, with the level while it is on), reading aloud, and sending (停止 while a
+// turn runs and nothing is typed).
+import {
+  forwardRef,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { Input, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ArrowUp, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, AudioLines, Square, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
 import { ASSIST_LIMITS } from "./contract";
 import { clampMessage, messageLength, sendsOnKey } from "./panelLogic";
@@ -39,6 +46,37 @@ function Tip({
 
 /** How high each of the three level bars goes, of the loudest. */
 const BARS = [0.65, 1, 0.8];
+
+/** What the row needs beside the pill's word (assist.css): the model's name not
+ * cut to a stub (88), 停止 (30, counted also while it is not there, so that the
+ * first typed letter changes nothing), reading aloud (30), sending (34), the
+ * pill without the word (41) and the gaps (16). */
+const BESIDE_WORD = 88 + 30 + 30 + 34 + 41 + 16;
+
+/** Whether the pill has room for its word; false: it is its icon alone. */
+function useWordFits() {
+  const row = useRef<HTMLDivElement>(null);
+  const word = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const width = row.current!.clientWidth;
+      // (The word keeps its width while it is not shown.)
+      const words = word.current!.querySelectorAll<HTMLElement>("[data-word]");
+      const widest = Math.max(...[...words].map((w) => w.offsetWidth));
+      // (A panel that is not laid out has no width to judge by.)
+      if (width) setFits(width >= BESIDE_WORD + widest);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(row.current!);
+    // The words change with the language.
+    for (const w of word.current!.querySelectorAll("[data-word]"))
+      watch.observe(w);
+    return () => watch.disconnect();
+  }, []);
+  return { row, word, fits };
+}
 
 export type AssistComposerProps = {
   value: string;
@@ -75,9 +113,11 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
     const micBlocked = mic ? "" : micOff;
-    const micTip =
-      micBlocked || t(mic ? "assist.composer.micOn" : "assist.composer.micOff");
+    const talkTip =
+      micBlocked ||
+      t(mic ? "assist.composer.talkStop" : "assist.composer.talkStart");
     const micWhy = useId();
+    const { row, word, fits } = useWordFits();
     const speakWhy = useId();
     const speakTip =
       speakOff ||
@@ -118,7 +158,7 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
             })}
           </p>
         )}
-        <div className="assist-box-foot">
+        <div ref={row} className="assist-box-foot">
           <Select
             variant="borderless"
             size="small"
@@ -143,11 +183,13 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               </button>
             </Tooltip>
           )}
-          <Tip title={micTip} off={micBlocked} id={micWhy}>
+          <Tip title={talkTip} off={micBlocked} id={micWhy}>
             <button
               type="button"
-              className="assist-icon assist-mic"
-              aria-label={t("assist.composer.mic")}
+              className={
+                "assist-icon assist-talk" + (fits ? "" : " is-icon-only")
+              }
+              aria-label={t("assist.composer.talk")}
               aria-pressed={mic}
               aria-disabled={micBlocked ? true : undefined}
               aria-describedby={micBlocked ? micWhy : undefined}
@@ -155,24 +197,28 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
                 if (!micBlocked) props.onMic();
               }}
             >
-              {/* Left of the icon, so that the icon stays under the press. */}
-              {mic && (
-                <span className="assist-levels" aria-hidden="true">
-                  {BARS.map((top, i) => (
-                    <i
-                      key={i}
-                      style={{
-                        transform: `scaleY(${(3 + Math.round(props.micLevel * top * 11)) / 14})`,
-                      }}
-                    />
-                  ))}
+              {/* Both faces lie in one place, the other one unseen: the pill is
+                  as wide on as off, and nothing moves at the press. */}
+              <span ref={word} className="assist-talk-faces">
+                <span className={mic ? "is-other" : undefined}>
+                  <AudioLines size={16} aria-hidden="true" />
+                  <span data-word>{t("assist.composer.talkWord")}</span>
                 </span>
-              )}
-              {mic ? (
-                <Mic size={16} aria-hidden="true" />
-              ) : (
-                <MicOff size={16} aria-hidden="true" />
-              )}
+                <span className={mic ? undefined : "is-other"}>
+                  <span className="assist-levels" aria-hidden="true">
+                    {mic &&
+                      BARS.map((top, i) => (
+                        <i
+                          key={i}
+                          style={{
+                            transform: `scaleY(${(3 + Math.round(props.micLevel * top * 11)) / 14})`,
+                          }}
+                        />
+                      ))}
+                  </span>
+                  <span data-word>{t("assist.composer.talkLive")}</span>
+                </span>
+              </span>
             </button>
           </Tip>
           <Tip title={speakTip} off={speakOff} id={speakWhy}>

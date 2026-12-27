@@ -1,6 +1,7 @@
 // What the panel shows before there is a conversation: that it cannot be used and
 // why, what is sent where (until the person agrees), and the welcome with three
-// ideas to start from.
+// ideas to start from. And the one line that tells earlier users that chats are
+// now kept.
 import { Link } from "react-router-dom";
 import { Button } from "antd";
 import { BookOpen, Film, Images, Unplug } from "lucide-react";
@@ -26,6 +27,43 @@ const TERMS: [MessageKey, MessageKey][] = [
   ["assist.disclosure.moneyTitle", "assist.disclosure.money"],
   ["assist.disclosure.saveTitle", "assist.disclosure.save"],
 ];
+
+// Those who agreed before chats were kept read that they were not: they are told
+// once. Whoever agrees to the words above has just read it.
+const TOLD_KEY = "assist-history-told";
+
+export function toldOfHistory(): boolean {
+  try {
+    return localStorage.getItem(TOLD_KEY) === "1";
+  } catch {
+    return true;
+  }
+}
+
+export function markToldOfHistory() {
+  try {
+    localStorage.setItem(TOLD_KEY, "1");
+  } catch {}
+}
+
+export function AssistHistoryNotice({
+  gone,
+  onOk,
+}: {
+  /** It was read: it fades out where it stands. */
+  gone: boolean;
+  onOk: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className={"assist-told" + (gone ? " is-gone" : "")}>
+      <p>{t("assist.history.notice")}</p>
+      <button type="button" className="assist-chip" onClick={onOk}>
+        {t("assist.history.noticeOk")}
+      </button>
+    </div>
+  );
+}
 
 export function AssistDisclosure({
   line,
