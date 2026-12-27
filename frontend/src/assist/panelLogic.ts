@@ -154,6 +154,43 @@ export function restPoint(size: Size): Point {
   return clampPoint({ x: size.w - 96, y: size.h * 0.42 }, size);
 }
 
+/** After a turn (ms): when its words and ring go, when it dims, and when it
+ * goes home. */
+export type PointerTimes = { words: number; dim: number; home: number };
+export const POINTER_TIMES: PointerTimes = {
+  words: 900,
+  dim: 5000,
+  home: 45000,
+};
+
+/** A place of the stage that rests on the canvas, after the view has moved
+ * from `before` to `view`. */
+export function carried(p: Point, before: View, view: View): Point {
+  const by = view.k / before.k;
+  return {
+    x: view.x + (p.x - before.x) * by,
+    y: view.y + (p.y - before.y) * by,
+  };
+}
+
+/** Whether a tip there is on the stage. */
+export const onStage = (p: Point, size: Size) =>
+  p.x >= 0 && p.y >= 0 && p.x <= size.w && p.y <= size.h;
+
+/** The arrow's tip in a drawing of it shown in this box (its own box is 22 by
+ * 24 with the tip at 2,2). */
+export function arrowTip(box: {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}): Point {
+  return {
+    x: box.left + (box.width * 2) / 22,
+    y: box.top + (box.height * 2) / 24,
+  };
+}
+
 // ---- showing cards (the 看看 chip) ---------------------------------------------
 
 /** The view that shows these cards (unchanged when they are all in sight), and

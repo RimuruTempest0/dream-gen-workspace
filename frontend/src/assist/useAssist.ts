@@ -5,6 +5,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,9 +19,18 @@ import { useHosted } from "../License";
 import type { Size, View } from "../canvas/geometry";
 import type { History } from "../canvas/history";
 import { VIEW_MS } from "../canvas/useZoomGlide";
-import { createPointer, type AssistPointer } from "./AssistPointer";
+import {
+  createPointer,
+  type AssistPointer,
+  type PointerHome,
+} from "./AssistPointer";
 import type { AssistSession, AssistSettings } from "./contract";
-import { OVERLAY_QUERY, showPlan } from "./panelLogic";
+import {
+  arrowTip,
+  OVERLAY_QUERY,
+  showPlan,
+  type PointerTimes,
+} from "./panelLogic";
 
 /** What SetAssistSettings takes: all four, every time. */
 export type AssistPrefs = Pick<
@@ -37,8 +47,13 @@ type Shown = "" | "hidden" | "1";
 const SHOWN_MS = 2400;
 
 // Desktop QA only (a program built for it has ResetDesktopQA): a spec hands in a
-// scripted conversation, and gets the pointer to move it itself.
-type QA = { session?: AssistSession; pointer?: AssistPointer };
+// scripted conversation, gets the pointer to move it itself, and may shorten
+// what the pointer waits after a turn.
+type QA = {
+  session?: AssistSession;
+  pointer?: AssistPointer;
+  times?: Partial<PointerTimes>;
+};
 const qa = (): QA | undefined =>
   window.go?.main?.App?.ResetDesktopQA
     ? (window as unknown as { __assistPanelQA?: QA }).__assistPanelQA
@@ -158,20 +173,50 @@ export function useAssistOverlay() {
   return useSyncExternalStore(watchOverlay, () => overlayQuery().matches);
 }
 
+/** The element's box, when some of it is in the window. */
+function inSight(selector: string): DOMRect | null {
+  const r = document.querySelector(selector)?.getBoundingClientRect();
+  return r &&
+    r.width > 0 &&
+    r.right > 0 &&
+    r.bottom > 0 &&
+    r.left < window.innerWidth &&
+    r.top < window.innerHeight
+    ? r
+    : null;
+}
+
+/** Where the pointer's home is now: the drawing beside the panel's name, or,
+ * the panel hidden, the mark on the header's switch. */
+function findHome(): PointerHome | null {
+  const drawing = inSight(".assist-panel:not(.is-leaving) .assist-home svg");
+  if (drawing) return { ...arrowTip(drawing), drawn: true };
+  const mark = inSight("[data-assist-toggle] .canvas-assist-icon");
+  return (
+    mark && {
+      x: mark.left + mark.width / 2,
+      y: mark.top + mark.height / 2,
+      drawn: false,
+    }
+  );
+}
+
 /** The drawn pointer in the element given to `host`, its phase following the
  * conversation's (so the frame and the pointer are right with the panel closed
  * too). `live` lights the frame; `dragging`: the person is moving the view or
- * cards, which takes the ring away. */
+ * cards, which takes the ring away; `view`: the canvas's, which carries the
+ * pointer while it rests. */
 export function useAssistPointer(
   session: AssistSession | null,
   live: boolean,
   dragging: boolean,
+  view: View,
 ) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [pointer, setPointer] = useState<AssistPointer | null>(null);
   useEffect(() => {
     if (!host) return;
-    const made = createPointer(host);
+    const made = createPointer(host, findHome, () => qa()?.times);
     setPointer(made);
     const hook = qa();
     if (hook) hook.pointer = made;
@@ -193,6 +238,8 @@ export function useAssistPointer(
     return session.subscribe(read);
   }, [session, pointer]);
   useEffect(() => pointer?.setLive(live), [pointer, live]);
+  // In the frame that moves the cards, so that it does not trail them.
+  useLayoutEffect(() => pointer?.follow(view), [pointer, view]);
   // The ring marks a place on the stage and does not travel with it: the
   // person's own pan, zoom or drag takes it away. (看看 moves the view itself,
   // so this goes by what the person does, not by the view moving.)

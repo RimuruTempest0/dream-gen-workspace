@@ -654,6 +654,11 @@ test("the microphone and reading aloud; the settings window", async () => {
   await expect(window2).toBeHidden();
   await expect(open2).toBeFocused();
   await open2.click();
+  // (The window gives its first field the keyboard once it is open: a list
+  // opened before that would be closed again by it.)
+  await expect(
+    window2.getByRole("combobox", { name: "语言模型" }),
+  ).toBeFocused();
   const pickOption = async (field: string, option: string) => {
     // (The select's own field lies under the shown value.)
     await window2
@@ -864,9 +869,11 @@ test("the pointer: glides, acts, rings, waits at the edge and parks; it cannot b
   const x = target.x + target.width / 2;
   const y = target.y + target.height / 2;
   await set({ phase: "acting", busy: true });
-  await expect(pointer()).toBeVisible();
+  // At home until it has somewhere to go.
   await expect(frame()).toHaveClass(/is-on/);
+  await expect(pointer()).toBeHidden();
   await pointerDo("moveTo", x, y, "把图片连到出图卡片");
+  await expect(pointer()).toBeVisible();
   const tip = async () => {
     const b = (await pointer().boundingBox())!;
     return { x: Math.round(b.x), y: Math.round(b.y) };
@@ -1361,11 +1368,434 @@ test("with reduced motion the pointer jumps and nothing breathes", async () => {
     // loop anywhere in the drawing; the frame still says the state.
     await expect(frame()).toHaveCSS("opacity", "1");
     await motionSettled(page);
-    expect(await animationsOf(".assist-layer")).toBe(0);
+    expect(await animationsOf(".assist-host")).toBe(0);
     await set({ phase: "paused", busy: false });
     await expect(frame()).toHaveCSS("opacity", "0.3");
     await motionSettled(page);
-    expect(await animationsOf(".assist-layer")).toBe(0);
+    expect(await animationsOf(".assist-host")).toBe(0);
+  } finally {
+    await page.emulateMedia({ reducedMotion: null });
+  }
+});
+
+// ---- the pointer's home (0.9.21) ----------------------------------------------
+
+const home = () => panel().locator(".assist-home");
+/** Shortens what the pointer waits after a turn, from the next turn's end. */
+const waits = (times: { words?: number; dim?: number; home?: number }) =>
+  page.evaluate((times) => {
+    (window as unknown as FakeWindow).__assistPanelQA!.times = times;
+  }, times);
+/** The end of a turn, with what is waited out after it from the start. */
+async function turnOver() {
+  await set({ phase: "thinking", busy: true });
+  await set({ phase: "ready", busy: false });
+}
+const tipOf = async () => {
+  const b = (await pointer().boundingBox())!;
+  return { x: Math.round(b.x), y: Math.round(b.y) };
+};
+const middleOf = async (id: string) => {
+  const b = (await card(id).boundingBox())!;
+  return {
+    x: Math.round(b.x + b.width / 2),
+    y: Math.round(b.y + b.height / 2),
+  };
+};
+/** Moves the pointer and reads, in the same moment, where it is drawn: where
+ * the glide starts from. */
+const setOff = (to: { x: number; y: number }) =>
+  page.evaluate((to) => {
+    const el = document.querySelector<HTMLElement>(
+      ".assist-host .assist-pointer",
+    )!;
+    const body = el.querySelector(".assist-pointer-body")!;
+    const before = el.getBoundingClientRect();
+    const stood = { hidden: el.hidden, x: before.left, y: before.top };
+    void (window as unknown as FakeWindow).__assistPanelQA!.pointer.moveTo(
+      to.x,
+      to.y,
+      "看这里",
+    );
+    const at = el.getBoundingClientRect();
+    const middle = (selector: string) => {
+      const r = document.querySelector(selector)?.getBoundingClientRect();
+      return r && { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    };
+    const svg = document
+      .querySelector(".assist-home svg")
+      ?.getBoundingClientRect();
+    return {
+      stood,
+      x: at.left,
+      y: at.top,
+      width: body.getBoundingClientRect().width,
+      mark: getComputedStyle(el.querySelector(".assist-pointer-badge")!)
+        .opacity,
+      words: getComputedStyle(el.querySelector(".assist-intent")!).opacity,
+      small: el.classList.contains("is-small"),
+      dim: el.classList.contains("is-dim"),
+      travelling: el
+        .getAnimations()
+        .some(
+          (a) =>
+            "transform" in (a.effect as KeyframeEffect).getKeyframes()[0] &&
+            a.playState !== "finished",
+        ),
+      // The home drawing's tip, and the middle of the switch's mark.
+      home: svg && {
+        x: svg.left + (svg.width * 2) / 22,
+        y: svg.top + (svg.height * 2) / 24,
+        width: svg.width,
+      },
+      mode: middle("[data-assist-toggle] .canvas-assist-icon")!,
+    };
+  }, to);
+/** Where the glide under way ends, in the window. */
+const headsFor = () =>
+  pointer().evaluate((el) => {
+    const host = el.closest(".assist-host")!.getBoundingClientRect();
+    const to = new DOMMatrix((el as HTMLElement).style.transform);
+    return {
+      x: host.left + to.m41,
+      y: host.top + to.m42,
+      clip: getComputedStyle(el.parentElement!).overflow,
+    };
+  });
+/** Notes whether a flight to or from home is ever begun from here on. */
+const watchFlights = () =>
+  pointer().evaluate((el) => {
+    const w = window as unknown as { __flew: boolean };
+    w.__flew = false;
+    new MutationObserver(() => {
+      if (el.classList.contains("is-small")) w.__flew = true;
+    }).observe(el, { attributes: true });
+  });
+const flew = () =>
+  page.evaluate(() => (window as unknown as { __flew: boolean }).__flew);
+const near = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+  expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1);
+};
+/** Resolves in the frame in which the flight home has begun: it lasts less
+ * than a second, too short for a check that looks again now and then. */
+const flying = () =>
+  page.waitForFunction(() =>
+    document
+      .querySelector(".assist-host .assist-pointer")
+      ?.classList.contains("is-small"),
+  );
+
+test("the pointer waits at home beside the name, sets out from it, stays after the turn, dims and glides back", async () => {
+  await consent();
+  try {
+    for (const [width, height] of [
+      [1440, 860],
+      [800, 600],
+    ]) {
+      await resize(width, height);
+      await open();
+      await expect(home()).toBeVisible();
+      await expect(home()).toHaveAttribute("aria-hidden", "true");
+      await expect(home()).not.toHaveClass(/is-away/);
+      expect(await home().evaluate((el) => (el as HTMLElement).tabIndex)).toBe(
+        -1,
+      );
+      // Beside the name, on its line, and the head no higher for it.
+      const name = (await head().locator("h2").boundingBox())!;
+      const drawing = (await home().locator("svg").boundingBox())!;
+      expect(drawing.width).toBeCloseTo(18, 1);
+      expect(drawing.x).toBeGreaterThanOrEqual(name.x + name.width);
+      expect(
+        Math.abs(drawing.y + drawing.height / 2 - (name.y + name.height / 2)),
+      ).toBeLessThan(2);
+      expect((await head().boundingBox())!.height).toBeLessThan(56);
+      await home().hover();
+      await expect(page.getByRole("tooltip")).toHaveText(
+        "协作鼠标在这里待命，助手动手时从这里出发",
+      );
+      await page.mouse.move(10, 300);
+
+      // It stays at home while the assistant only thinks or talks.
+      await set({ phase: "thinking", busy: true });
+      await expect(frame()).toHaveClass(/is-on/);
+      await expect(pointer()).toBeHidden();
+      await set({ phase: "acting", busy: true });
+      await expect(pointer()).toBeHidden();
+      await expect(home()).not.toHaveClass(/is-away/);
+      await shot(`dark-home-${width}`);
+
+      // Its first move: from exactly on the drawing, at its size, no mark.
+      // (The text card: over a narrow canvas the panel lies over the picture.)
+      const to = await middleOf("story");
+      const start = await setOff(to);
+      expect(start.stood.hidden).toBe(true);
+      near(start, start.home!);
+      expect(start.width).toBeCloseTo(start.home!.width, 1);
+      expect(start.mark).toBe("0");
+      // Nor its words, over the panel's head: they come on the way.
+      expect(start.words).toBe("0");
+      expect(start.travelling).toBe(true);
+      await expect(home()).toHaveClass(/is-away/);
+      await expect.poll(tipOf).toEqual(to);
+      await expect(page.locator(".assist-intent")).toHaveCSS("opacity", "1");
+      await expect(page.locator(".assist-pointer-body")).toHaveCSS(
+        "scale",
+        "none",
+      );
+      await expect(page.locator(".assist-pointer-badge")).toHaveCSS(
+        "opacity",
+        "1",
+      );
+
+      // The turn over, it stays; only its words go (the program's own waits).
+      await set({ phase: "ready", busy: false });
+      await expect(page.locator(".assist-intent")).toHaveText("");
+      await expect(pointer()).toBeVisible();
+      await expect(pointer()).not.toHaveClass(/is-dim/);
+      await expect(pointer()).toHaveCSS("opacity", "1");
+      expect(await tipOf()).toEqual(to);
+      await home().hover();
+      await expect(page.getByRole("tooltip")).toHaveText(
+        "协作鼠标在画布上，闲下来会回到这里",
+      );
+      await page.mouse.move(10, 300);
+      await shot(`dark-resting-${width}`);
+
+      await waits({ words: 100, dim: 300, home: 60000 });
+      await turnOver();
+      await expect(pointer()).toHaveClass(/is-dim/);
+      await expect(pointer()).toHaveCSS("opacity", "0.45");
+      await shot(`dark-dimmed-${width}`);
+
+      // Long idle: home, at full strength, shrinking, and across the panel.
+      await waits({ words: 100, dim: 100, home: 500 });
+      await turnOver();
+      await flying();
+      const going = await headsFor();
+      expect(going.clip).toBe("visible");
+      await expect(pointer()).not.toHaveClass(/is-dim/);
+      await expect(home()).toHaveClass(/is-away/);
+      const tip = await home()
+        .locator("svg")
+        .evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            x: r.left + (r.width * 2) / 22,
+            y: r.top + (r.height * 2) / 24,
+          };
+        });
+      near(going, tip);
+      await expect(pointer()).toBeHidden();
+      await expect(home()).not.toHaveClass(/is-away/);
+    }
+  } finally {
+    await resize(1440, 860);
+  }
+});
+
+test("new work wakes the resting pointer where it stands, and turns it round on its way home", async () => {
+  await consent();
+  await open();
+  const pic = await middleOf("pic");
+  const story = await middleOf("story");
+  await waits({ words: 100, dim: 200, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", pic.x, pic.y);
+  await expect.poll(tipOf).toEqual(pic);
+  await set({ phase: "ready", busy: false });
+  await expect(pointer()).toHaveClass(/is-dim/);
+  // Thinking is not work on the canvas: it rests on.
+  await set({ phase: "thinking", busy: true });
+  await expect(pointer()).toHaveClass(/is-dim/);
+  await set({ phase: "acting", busy: true });
+  await expect(pointer()).not.toHaveClass(/is-dim/);
+  await expect(pointer()).toHaveCSS("opacity", "1");
+  expect(await tipOf()).toEqual(pic);
+  // A move goes on from where it stands.
+  await set({ phase: "ready", busy: false });
+  await expect(pointer()).toHaveClass(/is-dim/);
+  const on = await setOff(story);
+  expect(on.dim).toBe(false);
+  near(on, on.stood);
+  await expect.poll(tipOf).toEqual(story);
+
+  // On its way home a move turns it round from where it is drawn.
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  // (Well within the flight, which takes over half a second from here.)
+  await page.waitForTimeout(150);
+  const turned = await setOff(pic);
+  expect(turned.stood.hidden).toBe(false);
+  near(turned, turned.stood);
+  expect(turned.small).toBe(false);
+  await expect.poll(tipOf).toEqual(pic);
+  await expect(home()).toHaveClass(/is-away/);
+  await page.waitForTimeout(1200);
+  await expect(pointer()).toBeVisible();
+
+  // Acting, with nowhere named to go, also calls it back onto the stage.
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  await page.waitForTimeout(150);
+  await set({ phase: "acting", busy: true });
+  await expect(pointer()).not.toHaveClass(/is-small/);
+  const host = (await page.locator(".assist-host").boundingBox())!;
+  await expect
+    .poll(async () => (await tipOf()).x)
+    .toBeLessThanOrEqual(host.x + host.width);
+  await page.waitForTimeout(1200);
+  await expect(pointer()).toBeVisible();
+  await expect(home()).toHaveClass(/is-away/);
+});
+
+test("at rest the pointer goes with the canvas, under the stage's edge and back", async () => {
+  await consent();
+  await open();
+  const host = (await page.locator(".assist-host").boundingBox())!;
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  const to = await middleOf("pic");
+  await pointerDo("moveTo", to.x, to.y);
+  await expect.poll(tipOf).toEqual(to);
+  await set({ phase: "ready", busy: false });
+  /** How far the tip is from the picture's middle, as shares of the card. */
+  const off = async () => {
+    const c = (await card("pic").boundingBox())!;
+    const t = (await pointer().boundingBox())!;
+    return Math.max(
+      Math.abs((t.x - c.x) / c.width - 0.5),
+      Math.abs((t.y - c.y) / c.height - 0.5),
+    );
+  };
+  const drag = async (dx: number, dy: number) => {
+    const from = { x: host.x + 30, y: host.y + host.height - 200 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + dx, from.y + dy, { steps: 6 });
+    await page.mouse.up();
+  };
+  const before = (await card("pic").boundingBox())!;
+  await drag(120, 40);
+  await expect
+    .poll(async () => (await card("pic").boundingBox())!.x)
+    .toBeCloseTo(before.x + 120, 0);
+  await expect.poll(off).toBeLessThan(0.02);
+  // A zoom too.
+  await page.getByRole("button", { name: "放大", exact: true }).click();
+  await expect
+    .poll(async () => (await card("pic").boundingBox())!.width)
+    .toBeGreaterThan(before.width * 1.1);
+  await motionSettled(page);
+  await expect.poll(off).toBeLessThan(0.02);
+
+  // Past the edge it is not drawn (nor over the panel), its place kept.
+  const far = host.x + host.width + 40 - (await tipOf()).x;
+  await drag(far, 0);
+  await expect(pointer()).toHaveClass(/is-off/);
+  await expect(pointer()).toBeHidden();
+  await expect(home()).toHaveClass(/is-away/);
+  await drag(-far, 0);
+  await expect(pointer()).toBeVisible();
+  await expect.poll(off).toBeLessThan(0.02);
+  await expect(page.locator(".assist-flight")).toHaveCSS("overflow", "hidden");
+
+  // Left out there, it is simply at home when its time comes: no flight.
+  await drag(far, 0);
+  await expect(pointer()).toHaveClass(/is-off/);
+  await watchFlights();
+  await waits({ words: 100, dim: 100, home: 400 });
+  await turnOver();
+  await expect(home()).not.toHaveClass(/is-away/);
+  await expect(pointer()).toBeHidden();
+  expect(await flew()).toBe(false);
+});
+
+test("with the panel hidden it sets out from the header's switch and fades into it", async () => {
+  await consent();
+  await open({ hidden: true });
+  await expect(panel()).toHaveCount(0);
+  const to = await middleOf("pic");
+  await set({ phase: "acting", busy: true });
+  const start = await setOff(to);
+  expect(start.stood.hidden).toBe(true);
+  near(start, start.mode);
+  expect(start.mark).toBe("0");
+  await expect.poll(tipOf).toEqual(to);
+  await shot("dark-hidden-resting");
+
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  near(await headsFor(), start.mode);
+  // It fades as it arrives there.
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".assist-host .assist-pointer")
+      ?.classList.contains("is-leaving"),
+  );
+  await expect(pointer()).toBeHidden();
+
+  // Out again, and the panel shown: the drawing says it is on the canvas.
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", to.x, to.y);
+  await toggle().click();
+  await expect(home()).toHaveClass(/is-away/);
+});
+
+test("paused it stays as it is; 结束协作 fades it out where it is", async () => {
+  await consent();
+  await open();
+  await waits({ words: 100, dim: 300, home: 600 });
+  const to = await middleOf("pic");
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", to.x, to.y);
+  await expect.poll(tipOf).toEqual(to);
+  await set({ phase: "paused", busy: false });
+  await expect(pointer()).toHaveCSS("opacity", "0.56");
+  await page.waitForTimeout(1200);
+  await expect(pointer()).toBeVisible();
+  await expect(pointer()).not.toHaveClass(/is-dim/);
+  await expect(home()).toHaveClass(/is-away/);
+  expect(await tipOf()).toEqual(to);
+  await set({ phase: "ready", busy: false });
+  await expect(pointer()).toHaveClass(/is-dim/);
+
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  await watchFlights();
+  await endButton().click();
+  await expect(panel()).toHaveCount(0);
+  await expect(pointer()).toBeHidden();
+  expect(await flew()).toBe(false);
+  await toggle().click();
+  await expect(home()).toBeVisible();
+  await expect(home()).not.toHaveClass(/is-away/);
+});
+
+test("with reduced motion the pointer is there or not there, and its home still says which", async () => {
+  await consent();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    await open();
+    await waits({ words: 100, dim: 100, home: 500 });
+    const to = await middleOf("pic");
+    await set({ phase: "acting", busy: true });
+    const start = await setOff(to);
+    // At once where it points, whole: no glide, no growing.
+    near(start, to);
+    expect(start.travelling).toBe(false);
+    expect(start.small).toBe(false);
+    expect(start.mark).toBe("1");
+    await expect(home()).toHaveClass(/is-away/);
+    await watchFlights();
+    await set({ phase: "ready", busy: false });
+    await expect(home()).not.toHaveClass(/is-away/);
+    await expect(pointer()).toBeHidden();
+    expect(await flew()).toBe(false);
   } finally {
     await page.emulateMedia({ reducedMotion: null });
   }
