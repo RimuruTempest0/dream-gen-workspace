@@ -1,5 +1,5 @@
-// 画布: which lineage lines a selection shows and how one is drawn, tested
-// without a window.
+// 画布: which lineage lines show, which of them a selection lights and how one
+// is drawn, tested without a window.
 import { test, expect } from "@playwright/test";
 import type { CanvasCard } from "../src/api";
 import type { Rect } from "../src/canvas/geometry";
@@ -45,29 +45,31 @@ const cards: CanvasCard[] = [
   { ...box, id: "g1", kind: "group" },
 ];
 const families = (...ids: string[]) => lineageFamilies(cards, new Set(ids));
-const first = { script: "s1", shots: ["h1", "h2"], film: "f1" };
-
-test("the script, one of its shots and its final video show the same family", () => {
-  for (const id of ["s1", "h1", "h2", "f1"])
-    expect(families(id)).toEqual([first]);
-});
-
-test("several cards: each script once, different scripts together", () => {
-  expect(families("s1", "h1", "h2", "f1")).toEqual([first]);
-  expect(families("h1", "h3", "i1")).toEqual([
-    first,
+/** The three families of the canvas above, those of these scripts lit. */
+const every = (...lit: string[]) =>
+  [
+    { script: "s1", shots: ["h1", "h2"], film: "f1" },
     { script: "s2", shots: ["h3"] },
-  ]);
-});
-
-test("nothing selected, a picture, a group or an unsplit script: nothing", () => {
-  expect(families()).toEqual([]);
-  expect(families("i1", "g1", "gone", "unsplit")).toEqual([]);
-  expect(families("filmed")).toEqual([
     { script: "filmed", shots: [], film: "f4" },
-  ]);
+  ].map((f) => ({ ...f, lit: lit.includes(f.script) }));
+
+test("every script with shots or a final video has its family, selected or not", () => {
+  expect(families()).toEqual(every());
+  // A picture, a group, a gone card or an unsplit script lights nothing.
+  expect(families("i1", "g1", "gone", "unsplit")).toEqual(every());
+  // A shot and a final video whose script is gone belong to no family.
   const lost = [shot("h", "none", 1), film("f", "none")];
   expect(lineageFamilies(lost, new Set(["h", "f"]))).toEqual([]);
+});
+
+test("the script, one of its shots or its final video lights the same family", () => {
+  for (const id of ["s1", "h1", "h2", "f1"])
+    expect(families(id)).toEqual(every("s1"));
+  for (const id of ["filmed", "f4"])
+    expect(families(id)).toEqual(every("filmed"));
+  // Several cards: each script once, different scripts together.
+  expect(families("s1", "h1", "h2", "f1")).toEqual(every("s1"));
+  expect(families("h1", "h3", "i1")).toEqual(every("s1", "s2"));
 });
 
 test("hundreds of shots: one family, two arrows", () => {
@@ -110,7 +112,7 @@ const layout = (shots: number, moved: Record<string, Partial<Rect>> = {}) => {
   for (const [id, to] of Object.entries(moved))
     rects[id] = { ...box, ...rects[id], ...to };
   return {
-    family: [{ script: "s", shots: ids, film: "f" }],
+    family: [{ script: "s", shots: ids, film: "f", lit: true }],
     // Every card with a place; `x` is one outside the family.
     cards: Object.keys(rects).map(
       (id): CanvasCard => ({ ...box, id, kind: "image", assetID: "a" }),
@@ -261,6 +263,82 @@ test("rings: one round the block of shots at every zoom, none round a selected c
   expect([blockOut(1), blockOut(0.3)]).toEqual([8, 20]);
   for (const zoom of [0.3, 0.45, 1, 2])
     expect(blockOut(zoom) * zoom - 1).toBeGreaterThan(4);
+});
+
+/** The same canvas, its family worked out from the selection. */
+const chosen = (l: ReturnType<typeof layout>, selected: string[]) => {
+  const [{ shots }] = l.family;
+  const all: CanvasCard[] = [
+    script("s"),
+    ...shots.map((id, i) => shot(id, "s", i + 1)),
+    film("f", "s"),
+    ...l.cards.filter((c) => c.id === "x" || c.id === "y"),
+  ];
+  const set = new Set(selected);
+  return lineageDrawing(lineageFamilies(all, set), all, l.at, set, 1);
+};
+
+test("nothing selected: the arrows are there, quiet, and no ring is", () => {
+  for (const l of [
+    layout(0),
+    layout(6),
+    // With a card among the shots, where a lit family has a ring each.
+    layout(6, { x: { x: 1300, y: 800 } }),
+  ]) {
+    const rest = chosen(l, []);
+    expect(rest.rings).toEqual([]);
+    expect(rest.arrows.length).toBeGreaterThan(0);
+    expect(rest.arrows.every((a) => !a.lit)).toBe(true);
+    const lit = chosen(l, ["s"]);
+    expect(lit.rings.length).toBeGreaterThan(0);
+    expect(lit.arrows.every((a) => a.lit)).toBe(true);
+  }
+});
+
+test("selecting a card moves no arrow", () => {
+  for (const zoom of [0.15, 1, 3])
+    for (const l of [
+      layout(0),
+      layout(1),
+      layout(6),
+      layout(6, { x: { x: 1300, y: 800 } }),
+    ]) {
+      const ends = (selected: string[], lit: boolean) =>
+        lineageDrawing(
+          [{ ...l.family[0], lit }],
+          l.cards,
+          l.at,
+          new Set(selected),
+          zoom,
+        ).arrows.map(({ from, to, d, head }) => ({ from, to, d, head }));
+      const rest = ends([], false);
+      for (const id of ["s", "f", ...l.family[0].shots])
+        expect(ends([id], true), id).toEqual(rest);
+    }
+});
+
+test("two scripts, one lit: rings round its cards only, its arrows last", () => {
+  const rects: Record<string, Rect> = {
+    s: { x: 0, y: 0, w: 380, h: 448 },
+    h: { x: 436, y: 0, w: 340, h: 600 },
+    t: { x: 0, y: 2000, w: 380, h: 448 },
+    k: { x: 436, y: 2000, w: 340, h: 600 },
+  };
+  const all = [script("s"), script("t"), shot("h", "s", 1), shot("k", "t", 1)];
+  const set = new Set(["s"]);
+  const drawn = lineageDrawing(
+    lineageFamilies(all, set),
+    all,
+    (id) => rects[id],
+    set,
+    1,
+  );
+  expect(drawn.rings.map((r) => r.id)).toEqual(["s:shots"]);
+  // The lit one is the first script's, and is still drawn above the other.
+  expect(drawn.arrows.map((a) => [a.from, a.lit])).toEqual([
+    ["t", false],
+    ["s", true],
+  ]);
 });
 
 test("a card among the shots: a ring each, and arrows to the nearest shot", () => {

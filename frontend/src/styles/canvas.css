@@ -2103,23 +2103,33 @@
     opacity: 1;
   }
 }
-/* Lineage (文字稿 → 镜头 → 成片) of the selection: dotted rings round the cards
-   of a script and dotted arrows between them, unlike a link (straight, solid or
-   dashed). Never pressed. The zoom is a scale on .canvas-layer, outside this
-   svg, so what keeps its size on screen is divided by --k. */
+/* Lineage (文字稿 → 镜头 → 成片): dotted arrows from a script to its shots and
+   on to its 成片 card, unlike a link (straight, solid or dashed). Always there,
+   quietly; the family of a selected card is lit (data-lit) and has dotted rings
+   round its cards. Never pressed. The zoom is a scale on .canvas-layer, outside
+   this svg, so what keeps its size on screen is divided by --k. */
 .canvas-lineage {
+  --lineage-ink: var(--muted);
   pointer-events: none;
+}
+/* At rest: nearer to the wall than any link, and thinner. The dots keep their
+   places, so lighting a family only brings them up. */
+.canvas-lineage > g:not([data-lit]) {
+  --lineage-ink: color-mix(in srgb, var(--muted) 62%, var(--background));
 }
 .canvas-lineage path,
 .canvas-lineage rect {
   fill: none;
-  stroke: var(--muted);
+  stroke: var(--lineage-ink);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .canvas-lineage-line {
   stroke-width: calc(3px / var(--k));
   stroke-dasharray: 0 calc(7px / var(--k));
+}
+.canvas-lineage > g:not([data-lit]) > .canvas-lineage-line {
+  stroke-width: calc(2.5px / var(--k));
 }
 .canvas-lineage rect {
   stroke-width: calc(2px / var(--k));
@@ -2129,6 +2139,9 @@
 .canvas-lineage-head {
   stroke-width: 2px;
   scale: min(2.4, 1 / var(--k));
+}
+.canvas-lineage > g:not([data-lit]) .canvas-lineage-head {
+  stroke-width: 1.5px;
 }
 @media (forced-colors: active) {
   .canvas-lineage path,

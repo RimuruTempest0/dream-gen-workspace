@@ -1,44 +1,45 @@
-// What the lineage of the selection (文字稿 → 镜头 → 成片) draws. Pure: nothing
+// What the lineage of the scripts (文字稿 → 镜头 → 成片) draws. Pure: nothing
 // here is saved, and none of it is a link.
 //
-// Dotted rings say which cards belong together: one round the 文字稿, one round
-// the block of its shots, one round the 成片 card. While some other card sits
-// among the shots, a ring round the block would take it in, so each shot gets
-// its own. At most two arrows per script say which came from which: 文字稿 to
-// the shots and the shots to the 成片 card.
+// At most two arrows per script say which came from which: 文字稿 to the shots
+// and the shots to the 成片 card. Every script with shots or a 成片 card has
+// them all the time, quietly. The family of a selected card is lit: its arrows
+// are drawn stronger, and dotted rings say which cards belong together: one
+// round the 文字稿, one round the block of its shots, one round the 成片 card.
+// While some other card sits among the shots, a ring round the block would take
+// it in, so each shot gets its own.
 import type { CanvasCard } from "../api";
 import type { Rect } from "./geometry";
 import { boundsOfCards } from "./script";
 
-export type Family = { script: string; shots: string[]; film?: string };
+export type Family = {
+  script: string;
+  shots: string[];
+  film?: string;
+  /** One of its cards is selected. */
+  lit: boolean;
+};
 
 /**
- * The family of every selected 文字稿, 镜头 or 成片 card, each once. A script
- * with no shots and no 成片 card has nothing to show and is left out.
+ * The family of every 文字稿 on the canvas. A script with no shots and no 成片
+ * card has nothing to show and is left out.
  */
 export function lineageFamilies(
   cards: Iterable<CanvasCard>,
   selected: ReadonlySet<string>,
 ): Family[] {
-  if (!selected.size) return [];
   const all = [...cards];
-  const wanted = new Set<string>();
-  for (const c of all) {
-    if (!selected.has(c.id)) continue;
-    if (c.kind === "script") wanted.add(c.id);
-    else if (c.kind === "shot" || c.kind === "film") wanted.add(c.scriptID);
-  }
-  if (!wanted.size) return [];
   const families = new Map<string, Family>();
   for (const c of all)
-    if (c.kind === "script" && wanted.has(c.id))
-      families.set(c.id, { script: c.id, shots: [] });
+    if (c.kind === "script")
+      families.set(c.id, { script: c.id, shots: [], lit: selected.has(c.id) });
   for (const c of all) {
-    if (c.kind === "shot") families.get(c.scriptID)?.shots.push(c.id);
-    else if (c.kind === "film") {
-      const f = families.get(c.scriptID);
-      if (f) f.film = c.id;
-    }
+    if (c.kind !== "shot" && c.kind !== "film") continue;
+    const f = families.get(c.scriptID);
+    if (!f) continue;
+    if (c.kind === "shot") f.shots.push(c.id);
+    else f.film = c.id;
+    if (selected.has(c.id)) f.lit = true;
   }
   return [...families.values()].filter((f) => f.shots.length || f.film);
 }
@@ -142,6 +143,8 @@ export type LineageArrow = {
   d: string;
   /** Null when the line is shorter than the arrowhead. */
   head: LineageHead | null;
+  /** Its family has a selected card. */
+  lit: boolean;
 };
 
 /**
@@ -149,13 +152,15 @@ export type LineageArrow = {
  * `cards` is everything on the canvas: a card outside the family (a group frame
  * aside) with its centre inside the block of shots is among them.
  *
- * Rings: the 文字稿, the shots and the 成片 card, but not round a selected card
- * (its selection outline marks it). The shots share one ring round their block;
- * with a card among them, one each instead. Arrows: script → shots → 成片
- * (script → 成片 while there are no shots), between the block, or with a card
- * among them the shot nearest the other end. They end on the rings; a pair that
- * overlaps gets no arrow, the rings carry it. Nor does one whose tip would be
- * under a card outside the family: it would read as pointing at that card.
+ * Rings: of the lit families only, round the 文字稿, the shots and the 成片 card,
+ * but not round a selected card (its selection outline marks it). The shots
+ * share one ring round their block; with a card among them, one each instead.
+ * Arrows: of every family, script → shots → 成片 (script → 成片 while there are
+ * no shots), between the block, or with a card among them the shot nearest the
+ * other end. They end where the rings run, drawn or not, so selecting a card
+ * moves nothing. A pair that overlaps gets no arrow. Nor does one whose tip
+ * would be under a card outside the family: it would read as pointing at that
+ * card. The arrows of the lit families come last, to be drawn above the others.
  */
 export function lineageDrawing(
   families: Family[],
@@ -168,12 +173,9 @@ export function lineageDrawing(
   const things = [...cards].filter((c) => c.kind !== "group");
   const rings: LineageRing[] = [];
   const arrows: LineageArrow[] = [];
-  const ring = (id: string) => {
-    if (!selected.has(id)) rings.push({ id, rect: grow(at(id), out) });
-  };
   type End = { id: string; rect: Rect; block?: boolean };
   const card = (id: string): End => ({ id, rect: grow(at(id), out) });
-  const arrow = (from: End, to: End, others: CanvasCard[]) => {
+  const arrow = (from: End, to: End, others: CanvasCard[], lit: boolean) => {
     const p = lineagePath(
       from.rect,
       to.rect,
@@ -187,9 +189,13 @@ export function lineageDrawing(
       to: to.id,
       d: p.d,
       head: p.length >= size ? p.head : null,
+      lit,
     });
   };
-  for (const { script, shots, film } of families) {
+  for (const { script, shots, film, lit } of families) {
+    const ring = (id: string) => {
+      if (lit && !selected.has(id)) rings.push({ id, rect: grow(at(id), out) });
+    };
     ring(script);
     const own = new Set([script, film, ...shots]);
     const others = things.filter((c) => !own.has(c.id));
@@ -197,7 +203,7 @@ export function lineageDrawing(
     if (!block) {
       if (film) {
         ring(film);
-        arrow(card(script), card(film), others);
+        arrow(card(script), card(film), others, lit);
       }
       continue;
     }
@@ -211,7 +217,7 @@ export function lineageDrawing(
       block: true,
     };
     if (mixed) shots.forEach(ring);
-    else rings.push(whole);
+    else if (lit) rings.push(whole);
     if (film) ring(film);
     const nearest = (to: string): End => {
       if (!mixed) return whole;
@@ -220,9 +226,10 @@ export function lineageDrawing(
         shots.reduce((a, b) => (apart(at(b), r) < apart(at(a), r) ? b : a)),
       );
     };
-    arrow(card(script), nearest(script), others);
-    if (film) arrow(nearest(film), card(film), others);
+    arrow(card(script), nearest(script), others, lit);
+    if (film) arrow(nearest(film), card(film), others, lit);
   }
+  arrows.sort((a, b) => Number(a.lit) - Number(b.lit));
   return { rings, arrows };
 }
 
