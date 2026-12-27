@@ -1761,6 +1761,9 @@ test("paused it stays as it is; 结束协作 fades it out where it is", async ()
   await expect(pointer()).not.toHaveClass(/is-dim/);
   await expect(home()).toHaveClass(/is-away/);
   expect(await tipOf()).toEqual(to);
+  // Stopped there, the waits begin again. (Home late enough that the dim one
+  // is seen.)
+  await waits({ words: 100, dim: 300, home: 60000 });
   await set({ phase: "ready", busy: false });
   await expect(pointer()).toHaveClass(/is-dim/);
 
