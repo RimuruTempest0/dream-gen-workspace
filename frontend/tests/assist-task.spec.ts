@@ -1262,7 +1262,9 @@ test("takeover: pressing the card being worked on pauses; 继续 looks again; el
   // The person presses on the very card.
   await card("s").click({ position: { x: 14, y: 10 } });
   await expect(phase()).toHaveText("已暂停");
-  await expect(log()).toContainText("你已接管，AI 已暂停。");
+  await expect(log()).toContainText(
+    "你已接管，AI 已暂停。改好后按“继续”，我接着做。",
+  );
   await expect(page.locator(".assist-host .assist-toast")).toContainText(
     "你已接管",
   );
@@ -1274,7 +1276,11 @@ test("takeover: pressing the card being worked on pauses; 继续 looks again; el
   expect(requests).toHaveLength(before + 1);
 
   script = [() => ({ text: "好，我接着看。" })];
-  await panel().getByRole("button", { name: "继续", exact: true }).click();
+  // (继续 is also where 发送 is; this one is the head's.)
+  await panel()
+    .locator(".assist-head")
+    .getByRole("button", { name: "继续", exact: true })
+    .click();
   await said("好，我接着看");
   await finished();
   const again = requests[requests.length - 1];

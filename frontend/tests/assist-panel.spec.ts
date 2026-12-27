@@ -217,6 +217,13 @@ const everything = () => [
     state: "failed",
   },
   {
+    kind: "action",
+    id: "t6",
+    tool: "move_cards",
+    label: "移动图片卡片",
+    state: "stopped",
+  },
+  {
     kind: "question",
     id: "q1",
     question: "画面想要哪种感觉？",
@@ -410,7 +417,7 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   await expect(start).toBeFocused();
   await shot("dark-disclosure");
   await start.click();
-  await expect(panel()).toContainText("从一个想法开始");
+  await expect(panel()).toContainText("接着做，或开始新的");
   await expect(box()).toBeFocused();
   expect((await settings()).consent).toBe(true);
   await expect(phase()).toHaveText("等待指令");
@@ -421,17 +428,23 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   );
 });
 
-test("the welcome's three ideas fill the box and send nothing", async () => {
+test("the welcome's three ideas fill the box and send nothing; on a canvas with a 文字稿 the first goes on with it", async () => {
   await consent();
   await open();
   await expect(panel()).toContainText("你好，我是协作助手");
+  await expect(panel().locator(".assist-welcome-title")).toHaveText(
+    "接着做，或开始新的",
+  );
   const ideas = panel().locator("[data-assist-idea]");
   await expect(ideas).toHaveCount(3);
   await expect(ideas.locator("strong")).toHaveText([
-    "搭一条做视频的画布",
+    "接着做这条视频",
     "把一段故事拆成镜头",
     "做几张图片素材",
   ]);
+  await expect(ideas.first().locator("span")).toHaveText(
+    "看看做到哪一步，再往下做",
+  );
   await shot("dark-welcome");
   await ideas.nth(1).click();
   await expect(box()).toBeFocused();
@@ -446,6 +459,69 @@ test("the welcome's three ideas fill the box and send nothing", async () => {
   ]);
 });
 
+test("a card never wipes typed words: they stay first, and only a card's own words give way", async () => {
+  await consent();
+  await open();
+  const idea = (id: string) =>
+    panel().locator(`[data-assist-idea="${id}"]`).click();
+  const goOn =
+    "看看这块画布上的视频做到哪一步了，告诉我下一步，然后帮我接着做。有几条视频时先问我接哪一条；要花钱的步骤留给我来点。";
+  const pictures =
+    "帮我做几张图片素材。先和我确认画什么、什么风格、比例和张数。";
+  await box().fill("主角是一只猫");
+  await idea("continue");
+  await expect(box()).toBeFocused();
+  await expect(box()).toHaveValue(`主角是一只猫\n${goOn}`);
+  await idea("pictures");
+  await expect(box()).toHaveValue(`主角是一只猫\n${pictures}`);
+  // Also after the panel was away: it still knows which words are the card's.
+  await button(HIDE).click();
+  await expect(panel()).toHaveCount(0);
+  await toggle().click();
+  await idea("continue");
+  await expect(box()).toHaveValue(`主角是一只猫\n${goOn}`);
+  expect(await calls()).toEqual([]);
+  // With words of the person in it, it is their message.
+  await page.keyboard.press("Enter");
+  expect(await lastCall()).toEqual(["send", `主角是一只猫\n${goOn}`, "typed"]);
+  await button("新对话").click();
+  // Words added after a card's are the person's: all of it stays.
+  await idea("pictures");
+  await page.keyboard.type("要暖色。");
+  await idea("continue");
+  await expect(box()).toHaveValue(`${pictures}要暖色。\n${goOn}`);
+});
+
+test("without a 文字稿 the welcome offers to begin, not to carry on", async () => {
+  await consent();
+  await onFreshCanvas("欢迎 QA", async (id) => {
+    const saved = await go<Record<string, unknown>>("GetCanvas", id);
+    await go("SaveCanvas", {
+      ...saved,
+      cards: [
+        {
+          id: "only",
+          kind: "image",
+          x: 0,
+          y: 0,
+          w: 240,
+          h: 180,
+          assetID: assets[0].id,
+        },
+      ],
+    });
+    await open({ id, drawn: 1 });
+    await expect(panel().locator(".assist-welcome-title")).toHaveText(
+      "从一个想法开始",
+    );
+    await expect(panel().locator("[data-assist-idea] strong")).toHaveText([
+      "搭一条做视频的画布",
+      "把一段故事拆成镜头",
+      "做几张图片素材",
+    ]);
+  });
+});
+
 test("with no stand-in the real conversation is mounted: what is sent is shown, and a service that fails is said", async () => {
   await open({ fake: false });
   await expect(talk()).not.toHaveAttribute("aria-disabled", "true");
@@ -456,7 +532,19 @@ test("with no stand-in the real conversation is mounted: what is sent is shown, 
   await expect(list.locator(".assist-user")).toContainText("帮我整理一下");
   await expect(list.locator(".assist-note.is-error")).toHaveCount(1);
   await expect(box()).toHaveValue("");
-  await expect(phase()).toHaveText("等待指令");
+  // The turn is paused, not over: 继续 is in the head and where 发送 was.
+  await expect(phase()).toHaveText("已暂停");
+  await expect(
+    head().getByRole("button", { name: "继续", exact: true }),
+  ).toBeVisible();
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+  await shot("dark-failed");
+  // It sends the same words once more; the service still fails.
+  await page.waitForTimeout(700);
+  await sendButton().click();
+  await expect(list.locator(".assist-note.is-error")).toHaveCount(2);
+  await expect(list.locator(".assist-user")).toHaveCount(1);
+  await expect(phase()).toHaveText("已暂停");
 });
 
 test("Enter sends, Shift+Enter breaks the line, an input method keeps its Enter, 2000 at most", async () => {
@@ -543,22 +631,15 @@ test("every kind of item is shown, and questions and approvals are answered", as
     purpose: "ask",
     state: "open",
   });
-  await push(ask("q3"), ask("q4"), {
+  await push(ask("q3", ["下雨", "放晴"]), ask("q4"), {
     ...ask("q5"),
     purpose: "approve",
   });
+  // The card has no field of its own: an answer of one's own is typed below.
   const third = log.locator('[data-question="q3"]');
-  const own = third.getByRole("textbox", { name: "或者自己写" });
-  await own.fill("要下雨的感觉");
-  await own.dispatchEvent("keydown", {
-    key: "Enter",
-    keyCode: 229,
-    isComposing: true,
-    bubbles: true,
-  });
-  await expect(own).toBeVisible();
-  await own.press("Enter");
-  expect(await lastCall()).toEqual(["answer", "q3", "要下雨的感觉"]);
+  await expect(log.locator(".assist-card").getByRole("textbox")).toHaveCount(0);
+  await third.getByRole("button", { name: "放晴" }).click();
+  expect(await lastCall()).toEqual(["answer", "q3", "放晴"]);
   await log
     .locator('[data-question="q4"]')
     .getByRole("button", { name: "跳过" })
@@ -571,6 +652,59 @@ test("every kind of item is shown, and questions and approvals are answered", as
     .click();
   expect(await lastCall()).toEqual(["answer", "q5", ""]);
   await expect(log.locator('[data-question="q5"]')).toContainText("你没有允许");
+});
+
+test("a question is answered in the one box, which says so", async () => {
+  await consent();
+  await open();
+  const question = (
+    id: string,
+    purpose: "ask" | "approve",
+    options: string[],
+  ) => ({
+    kind: "question",
+    id,
+    question: `问题 ${id}`,
+    options,
+    purpose,
+    state: "open",
+  });
+  await push(
+    { kind: "user", id: "u1", text: "开始吧" },
+    question("c1", "ask", ["9:16", "16:9"]),
+  );
+  await box().focus();
+  await set({ phase: "asking", busy: true });
+  // The keyboard is not moved by the question.
+  await expect(box()).toBeFocused();
+  await expect(box()).toHaveAttribute(
+    "placeholder",
+    "在这里回答，或点上面的选项",
+  );
+  // With nothing typed the button stops the turn, as ever.
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
+  await page.keyboard.type("4:3");
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "send");
+  await expect(sendButton()).toHaveAccessibleName("回答");
+  await expect(panel().locator(".assist-stop")).toBeVisible();
+  await sendButton().hover();
+  await expect(panel().locator(".ant-tooltip:visible")).toHaveText("回答");
+  await box().press("Enter");
+  expect(await lastCall()).toEqual(["send", "4:3", "typed"]);
+
+  // The last open one is the one being asked.
+  await push(question("c2", "ask", []));
+  await expect(box()).toHaveAttribute("placeholder", "在这里回答");
+  await push(question("c3", "approve", ["允许", "不允许"]));
+  await expect(box()).toHaveAttribute(
+    "placeholder",
+    "点“允许”或“不允许”；说别的就先不做",
+  );
+  await box().fill("先等一下再说");
+  await expect(sendButton()).toHaveAccessibleName("发送");
+  await box().fill("");
+  await set({ phase: "thinking", busy: true });
+  await expect(box()).toHaveAttribute("placeholder", "继续说，我会按新的来");
 });
 
 test("the list follows what is new, and 回到最新 comes back to it", async () => {
@@ -616,15 +750,99 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   await expect(toast()).toHaveText("你已接管 · AI 已暂停");
   await expect(phase()).toHaveText("已暂停");
   await expect(pointer()).toHaveClass(/is-paused/);
+  // Paused with nothing typed, 继续 is where 发送 is.
+  const paused = "按“继续”接着做，或者告诉我要改什么";
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+  await expect(sendButton()).toHaveAccessibleName("继续");
+  await expect(sendButton()).not.toHaveAttribute("aria-disabled", "true");
+  await expect(box()).toHaveAttribute("placeholder", paused);
   await shot("dark-paused");
-  await head().getByRole("button", { name: "继续" }).click();
+  await box().fill("改成清晨");
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "send");
+  await expect(sendButton()).toHaveAccessibleName("发送");
+  await box().fill("");
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+  const before = (await calls()).length;
+  await box().press("Enter");
+  expect((await calls()).length).toBe(before);
+  // (Past the moment in which a press was still meant for what was there.)
+  await page.waitForTimeout(700);
+  await sendButton().click();
   expect(await lastCall()).toEqual(["resume"]);
   await expect(toast()).toHaveText("", { timeout: 4000 });
 
+  // A press meant for 停止, landing as the button becomes 继续, asks nothing.
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
+  const asked = (await calls()).length;
+  const pressed = await page.evaluate(async () => {
+    (window as unknown as FakeWindow).__fake.set({
+      phase: "paused",
+      busy: false,
+    });
+    await new Promise((r) => requestAnimationFrame(r));
+    const button = document.querySelector<HTMLElement>(".assist-send")!;
+    button.click();
+    return button.dataset.assistSend;
+  });
+  expect(pressed).toBe("resume");
+  expect((await calls()).length).toBe(asked);
+  // The head's 继续 is there as well, and has no such wait.
+  await head().getByRole("button", { name: "继续" }).click();
+  expect(await lastCall()).toEqual(["resume"]);
+
   await button("新对话").click();
   expect(await lastCall()).toEqual(["reset"]);
-  await expect(panel()).toContainText("从一个想法开始");
+  await expect(panel()).toContainText("接着做，或开始新的");
   await expect(box()).toBeFocused();
+});
+
+test("a stopped step says 已停下 and is not drawn as a failure, in both themes", async () => {
+  await consent();
+  try {
+    for (const mode of ["light", "dark"] as const) {
+      await go("SetAppearance", mode);
+      await open();
+      await expect(page.locator("html")).toHaveAttribute("data-mode", mode);
+      await shot(`${mode}-welcome-started`);
+      await push(...everything().slice(0, 7));
+      const log = panel().getByRole("log");
+      const stopped = log.locator(".assist-action.is-stopped");
+      await expect(stopped.locator(".assist-action-state")).toHaveText(
+        "已停下",
+      );
+      await expect(stopped.locator(".assist-action-state")).toBeVisible();
+      const colour = (of: string) =>
+        log.locator(of).evaluate((el) => getComputedStyle(el).color);
+      const danger = await colour(".assist-action.is-failed > svg");
+      for (const part of ["> svg", ".assist-action-state"])
+        expect(
+          await colour(`.assist-action.is-stopped ${part}`),
+          `${mode} ${part}`,
+        ).not.toBe(danger);
+      // As quiet as the row's own words.
+      expect(await colour(".assist-action.is-stopped > svg")).toBe(
+        await colour(".assist-action.is-stopped"),
+      );
+      await shot(`${mode}-stopped`);
+      await push({
+        kind: "note",
+        id: "down",
+        tone: "error",
+        text: "语言模型服务暂时不可用，请稍后再试。",
+      });
+      await set({ phase: "paused", busy: false });
+      await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+      await shot(`${mode}-paused`);
+      // A question with options, then one that needs a yes or a no.
+      await push(everything()[7]);
+      await set({ phase: "asking", busy: true });
+      await shot(`${mode}-asking`);
+      await push(everything()[8]);
+      await shot(`${mode}-approving`);
+    }
+  } finally {
+    await go("SetAppearance", "dark");
+  }
 });
 
 test("语音对话 and reading aloud; the settings window", async () => {
@@ -824,7 +1042,7 @@ test("keys and pastes in the panel never reach the canvas", async () => {
         }),
       );
     }, selector);
-  await paste('.assist-panel [data-assist-idea="video"]');
+  await paste('.assist-panel [data-assist-idea="continue"]');
   await page.waitForTimeout(300);
   await expect(cards()).toHaveCount(2);
   // (The same paste on the canvas does make a card: the check means something.)
@@ -2326,6 +2544,63 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
           }
         }
 
+        // The box is as tall while it waits for an answer, or is paused, as
+        // while it thinks: every placeholder fits its two lines. (A field is
+        // sized when its words change, not its placeholder: typing and
+        // emptying it lays the placeholder out.)
+        const boxNow = async () => {
+          await box().fill("改");
+          await box().fill("");
+          await motionSettled(panel());
+          return (await at(".assist-box")).height;
+        };
+        await set({ phase: "thinking", busy: true });
+        const thinkingBox = await boxNow();
+        // (A third line would be some 22 px; two lines of words round to a
+        // pixel more than two empty ones.)
+        const sameBox = async (state: string) => {
+          expect(
+            Math.abs((await boxNow()) - thinkingBox),
+            `${what} ${state}`,
+          ).toBeLessThan(3);
+          if (!shots) return;
+          fs.mkdirSync(shots, { recursive: true });
+          await panel()
+            .locator(".assist-foot")
+            .screenshot({
+              path: path.join(
+                shots,
+                `assist-box-${lang}-${width}-${state}.png`,
+              ),
+            });
+        };
+        for (const [n, purpose, options] of [
+          [1, "ask", ["甲", "乙"]],
+          [2, "ask", []],
+          [3, "approve", ["甲", "乙"]],
+        ] as const) {
+          await push({
+            kind: "question",
+            id: `h${n}`,
+            question: "问题",
+            options,
+            purpose,
+            state: "open",
+          });
+          await set({ phase: "thinking", busy: true });
+          const running = await at(".assist-box");
+          await set({ phase: "asking" });
+          // At the press of the phase alone, and with the placeholder laid out.
+          expect(await at(".assist-box"), `${what} h${n}`).toEqual(running);
+          await sameBox(`h${n}`);
+        }
+        await set({ phase: "paused", busy: false });
+        await expect(sendButton()).toHaveAttribute(
+          "data-assist-send",
+          "resume",
+        );
+        await sameBox("paused");
+
         // The first typed letter brings 停止 and pushes nothing along.
         await set({ phase: "thinking", busy: true });
         const before = [await at(".assist-talk"), await at(".assist-speak")];
@@ -2340,6 +2615,7 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
         expect(await oneLine(), what).toBe(true);
         expect(await clipped(), what).toEqual([]);
         // Words being written down do not move the box.
+        await motionSettled(panel());
         const foot = await at(".assist-box");
         await set({ transcribing: true });
         await expect(panel().locator(".assist-transcribing")).toBeVisible();
@@ -2558,7 +2834,7 @@ test("opened and worked by the keyboard alone", async () => {
     "新对话",
     "协作助手设置",
     HIDE,
-    "video",
+    "continue",
     "story",
     "pictures",
     "给协作助手的话",
@@ -3458,8 +3734,8 @@ test("a conversation that was held is listed, another one opened, 当前 marked"
     expect(await lastCall()).toEqual(["restore", 3]);
     await expect(log.locator(".assist-user")).toContainText("做视频的画布");
     await expect(log).toContainText("先问你几件事。");
-    // What was under way then counts as not finished; all of it was said before.
-    await expect(log.locator(".assist-action.is-failed")).toContainText(
+    // What was under way then was cut off; all of it was said before.
+    await expect(log.locator(".assist-action.is-stopped")).toContainText(
       "整理画布",
     );
     await expect(panel().locator(".assist-item.is-new")).toHaveCount(0);

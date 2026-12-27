@@ -1,6 +1,7 @@
 // The box at the foot of the panel: what is typed, the language model, 语音对话
 // (对话, with the level while it is on), reading aloud, and sending (停止 while a
-// turn runs and nothing is typed).
+// turn runs and nothing is typed, 继续 while it is paused and nothing is typed).
+// An answer to the assistant's question is typed here too.
 import {
   forwardRef,
   useId,
@@ -11,7 +12,14 @@ import {
 } from "react";
 import { Input, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ArrowUp, AudioLines, Square, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowUp,
+  AudioLines,
+  Play,
+  Square,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useI18n } from "../i18n";
 import { ASSIST_LIMITS } from "./contract";
 import { clampMessage, messageLength, sendsOnKey } from "./panelLogic";
@@ -43,6 +51,10 @@ function Tip({
     </Tooltip>
   );
 }
+
+/** A press this soon after the button became 继续 was meant for what it was
+ * before (停止, most of all): it sends no request. */
+const RESUME_GUARD_MS = 600;
 
 /** How high each of the three level bars goes, of the loudest. */
 const BARS = [0.65, 1, 0.8];
@@ -84,6 +96,13 @@ export type AssistComposerProps = {
   onSend: () => void;
   onStop: () => void;
   busy: boolean;
+  /** The turn is paused: with nothing typed the main button is 继续. */
+  paused: boolean;
+  onResume: () => void;
+  /** The open question's purpose while the assistant waits for its answer
+   * ("": it does not), and whether it offers options. */
+  asking: "" | "ask" | "approve";
+  options: boolean;
   lines: { value: string; label: string }[];
   lineID: string;
   onLine: (id: string) => void;
@@ -101,15 +120,41 @@ export type AssistComposerProps = {
 export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
   function AssistComposer(props, ref) {
     const { t } = useI18n();
-    const { value, busy, mic, speak, micOff, speakOff } = props;
+    const { value, busy, paused, asking, mic, speak, micOff, speakOff } = props;
     const typed = value.trim() !== "";
     const length = messageLength(value);
     // While a turn runs the one button stops it, until something is typed: then
-    // it sends (which steers), and a stop of its own stands beside it.
-    const stops = busy && !typed;
+    // it sends (which steers), and a stop of its own stands beside it. While it
+    // is paused the button goes on with it, until something is typed.
+    const resumes = paused && !typed;
+    const stops = !resumes && busy && !typed;
+    const does = resumes ? "resume" : stops ? "stop" : "send";
     const sendLabel = t(
-      stops ? "assist.composer.stop" : "assist.composer.send",
+      resumes
+        ? "assist.resume"
+        : stops
+          ? "assist.composer.stop"
+          : asking === "ask" && typed
+            ? "assist.question.send"
+            : "assist.composer.send",
     );
+    const placeholder = t(
+      paused
+        ? "assist.composer.placeholderPaused"
+        : asking === "approve"
+          ? "assist.composer.placeholderApprove"
+          : asking === "ask"
+            ? props.options
+              ? "assist.composer.placeholderChoose"
+              : "assist.composer.placeholderAnswer"
+            : busy
+              ? "assist.composer.placeholderRunning"
+              : "assist.composer.placeholder",
+    );
+    const resumable = useRef(0);
+    useLayoutEffect(() => {
+      if (resumes) resumable.current = performance.now();
+    }, [resumes]);
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
     const micBlocked = mic ? "" : micOff;
@@ -131,11 +176,7 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
           autoSize={{ minRows: 2, maxRows: 6 }}
           value={value}
           aria-label={t("assist.composer.label")}
-          placeholder={t(
-            busy
-              ? "assist.composer.placeholderRunning"
-              : "assist.composer.placeholder",
-          )}
+          placeholder={placeholder}
           onChange={(e) => props.onChange(clampMessage(e.target.value))}
           onKeyDown={(e) => {
             if (
@@ -244,15 +285,22 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
             <button
               type="button"
               className="assist-send"
-              data-assist-send={stops ? "stop" : "send"}
+              data-assist-send={does}
               aria-label={sendLabel}
-              aria-disabled={stops || typed ? undefined : true}
+              aria-disabled={resumes || stops || typed ? undefined : true}
               onClick={() => {
                 if (stops) props.onStop();
                 else if (typed) props.onSend();
+                else if (
+                  resumes &&
+                  performance.now() - resumable.current >= RESUME_GUARD_MS
+                )
+                  props.onResume();
               }}
             >
-              {stops ? (
+              {resumes ? (
+                <Play size={15} aria-hidden="true" />
+              ) : stops ? (
                 <Square size={13} aria-hidden="true" />
               ) : (
                 <ArrowUp size={17} aria-hidden="true" />
