@@ -3913,7 +3913,19 @@
   cursor: default;
 }
 /* The toolbar's 图片 menu (PictureMenu places it, above the bar): under each
-   name, what it does. */
+   name, what it does; the icon stands beside the name, and the two lines start
+   together. */
+.canvas-picture-menu .ant-menu .ant-menu-item {
+  display: flex;
+  align-items: flex-start;
+}
+.canvas-picture-menu .ant-menu .ant-menu-item .ant-menu-item-icon {
+  height: 1.5em;
+}
+.canvas-picture-menu .ant-menu .ant-menu-item .ant-menu-title-content {
+  flex: 1;
+  min-width: 0;
+}
 .canvas-picture-note {
   display: block;
   color: var(--muted);
