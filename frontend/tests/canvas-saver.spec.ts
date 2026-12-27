@@ -11,6 +11,9 @@ let stored = new Map<string, Canvas>();
 // What SaveCanvas does next: a delay, or errors to refuse with.
 let saveDelay = 0;
 let failures: string[] = [];
+// The same for RenameCanvas.
+let renameDelay = 0;
+let renameFailures: string[] = [];
 let pending: boolean[] = [];
 let pendingSeq: number[] = [];
 
@@ -22,6 +25,8 @@ function install() {
       App: {
         async SaveCanvas(doc: Canvas) {
           calls.push({ name: "SaveCanvas", args: [doc] });
+          // The program answers with the name as it was when the save ran.
+          const name = stored.get(doc.id)!.name;
           if (saveDelay) await new Promise((r) => setTimeout(r, saveDelay));
           const fail = failures.shift();
           if (fail) throw new Error(fail);
@@ -29,7 +34,17 @@ function install() {
           if (doc.revision !== now.revision)
             throw new Error("[canvas-conflict] changed elsewhere");
           const next = { ...now, ...doc, revision: now.revision + 1 };
-          stored.set(doc.id, next);
+          // The name is the canvas's, not the page's.
+          stored.set(doc.id, { ...next, name: now.name });
+          return { ...next, name };
+        },
+        async RenameCanvas(id: string, to: string) {
+          calls.push({ name: "RenameCanvas", args: [id, to] });
+          if (renameDelay) await new Promise((r) => setTimeout(r, renameDelay));
+          const fail = renameFailures.shift();
+          if (fail) throw new Error(fail);
+          const next = { ...stored.get(id)!, name: to.trim() };
+          stored.set(id, next);
           return next;
         },
         async GetCanvas(id: string) {
@@ -80,6 +95,8 @@ test.beforeEach(async () => {
   stored = new Map();
   saveDelay = 0;
   failures = [];
+  renameDelay = 0;
+  renameFailures = [];
   pending = [];
   pendingSeq = [];
 });
@@ -317,5 +334,71 @@ test("a deleted canvas that is still open says why, and does not hold the progra
   expect(p.job.unsaved()).toBe(false);
   expect(pending.at(-1)).toBe(false);
   expect(await flushAllCanvases()).toBe(true);
+  p.job.detach();
+});
+
+test("a rename waits for a save under way, and the new name stays", async () => {
+  const p = await page("c1");
+  saveDelay = 80;
+  p.change({ cards: [card(1)] });
+  await sleep(40);
+  expect(p.job.state).toBe("saving");
+  let told = 0;
+  p.job.subscribe(() => told++);
+  await p.job.rename("  海边 ");
+  expect(calls.map((c) => c.name)).toEqual(["SaveCanvas", "RenameCanvas"]);
+  expect(p.job.base.name).toBe("海边");
+  expect(p.job.base.revision).toBe(2);
+  expect(p.job.state).toBe("saved");
+  expect(told).toBeGreaterThan(0);
+  p.job.detach();
+});
+
+test("a save that ran across a rename keeps the newer name", async () => {
+  const p = await page("c2");
+  renameDelay = 30;
+  saveDelay = 90;
+  const renamed = p.job.rename("new");
+  // The save starts while the rename is out, and is answered after it, with
+  // the name it found.
+  p.change({ cards: [card(1)] });
+  const saving = p.job.flush();
+  await renamed;
+  expect(p.job.base.name).toBe("new");
+  expect(await saving).toBe("saved");
+  expect(p.job.base.name).toBe("new");
+  expect(p.job.base.revision).toBe(2);
+  p.job.detach();
+});
+
+test("a rename alone does not make the job unsaved", async () => {
+  const p = await page("c3");
+  await p.job.rename("new");
+  expect(p.job.base.name).toBe("new");
+  expect(p.job.base.revision).toBe(1);
+  expect(p.job.state).toBe("saved");
+  expect(p.job.unsaved()).toBe(false);
+  expect(pending).toEqual([]);
+  await sleep(40); // the debounce: nothing is sent
+  expect(calls.map((c) => c.name)).toEqual(["RenameCanvas"]);
+  // What was not saved stays so.
+  p.change({ cards: [card(2)] });
+  await p.job.rename("newer");
+  expect(p.job.unsaved()).toBe(true);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("c3")!.name).toBe("newer");
+  expect(p.job.base.name).toBe("newer");
+  p.job.detach();
+});
+
+test("a refused rename leaves the name and the job as they were", async () => {
+  const p = await page("c4");
+  const before = p.job.base;
+  renameFailures = ["refused"];
+  await expect(p.job.rename("new")).rejects.toThrow("refused");
+  expect(p.job.base).toBe(before);
+  expect(p.job.state).toBe("saved");
+  expect(p.job.unsaved()).toBe(false);
+  expect(p.job.error).toBe("");
   p.job.detach();
 });

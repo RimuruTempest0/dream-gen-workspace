@@ -56,6 +56,8 @@ export type CanvasToolbarProps = {
   arrangeBlocked?: ToolbarState["arrangeBlocked"];
   /** The hosted edition: no 音频生成. */
   hosted: boolean;
+  /** A 文字稿 is selected: a delete takes its shots and final video with it. */
+  scriptSelected?: boolean;
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
@@ -67,10 +69,12 @@ type ButtonView = {
   icon: (item: ToolbarButton) => LucideIcon;
   /** The name a screen reader reads. */
   label: (item: ToolbarButton) => string;
-  /** The name in the tooltip when it is not the label: what a click does. */
+  /** The first line of the tooltip when it is not the label. */
   tip?: (item: ToolbarButton) => string;
   /** A second, muted line in the tooltip. */
-  note?: MessageKey;
+  note?: (item: ToolbarButton) => string;
+  /** The key stands after the second line: it does what that line says. */
+  keyInNote?: boolean;
   className?: string;
   data?: (item: ToolbarButton) => Record<string, string>;
 };
@@ -81,13 +85,19 @@ const plain = (
   extra: Partial<ButtonView> = {},
 ): ButtonView => ({ icon: () => icon, label: () => t(name), ...extra });
 
+/** What a drag on the blank canvas does: in box select, or without it. */
+const modeName = (selecting: boolean) =>
+  t(selecting ? "canvas.toolbar.select" : "canvas.toolbar.hand");
+
 const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   // A toggle: its name stays, aria-pressed says whether box select is on, the
-  // icon is the mode now and the tooltip names the mode a click switches to.
+  // icon is the mode now; the tooltip says the mode now, then what a click does.
   mode: {
     icon: (i) => (i.pressed ? MousePointer2 : Hand),
     label: () => t("canvas.toolbar.select"),
-    tip: (i) => t(i.pressed ? "canvas.toolbar.hand" : "canvas.toolbar.select"),
+    tip: (i) => t("canvas.toolbar.now", { name: modeName(!!i.pressed) }),
+    note: (i) => t("canvas.toolbar.next", { name: modeName(!i.pressed) }),
+    keyInNote: true,
     className: "canvas-mode-btn",
     data: (i) => ({ "data-pointer-mode": i.pressed ? "select" : "hand" }),
   },
@@ -113,7 +123,7 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
     ...plain(Trash2, "canvas.remove"),
     label: (i) => t("canvas.removeCards", { count: i.count ?? 0 }),
     tip: () => t("canvas.remove"),
-    note: "canvas.removeNote",
+    note: () => t("canvas.removeNote"),
     className: "canvas-remove",
   },
 };
@@ -173,6 +183,7 @@ export function CanvasToolbar({
   busy,
   arrangeBlocked,
   hosted,
+  scriptSelected,
   stageWidth,
   zoomWidth,
   onAction,
@@ -258,19 +269,33 @@ export function CanvasToolbar({
     const view = VIEWS[item.id];
     const label = view.label(item);
     const Icon = view.icon(item);
-    const reason = item.reason
-      ? t(`canvas.arrange.blocked.${item.reason}`)
-      : undefined;
+    // What would hold up 整理画布; a button that only wants a card selected
+    // holds no edit open (below).
+    const blocked =
+      item.reason && item.reason !== "selection" ? item.reason : undefined;
+    const reason = blocked
+      ? t(`canvas.arrange.blocked.${blocked}`)
+      : item.reason
+        ? t("canvas.toolbar.needSelection")
+        : undefined;
+    const note =
+      item.id === "delete" && scriptSelected
+        ? t("canvas.removeNoteScript")
+        : view.note?.(item);
+    const key = item.shortcut ? (
+      <span className="canvas-toolbar-key">{item.shortcut}</span>
+    ) : null;
     const tip = (
       <>
         <div>
           {view.tip ? view.tip(item) : label}
-          {item.shortcut ? (
-            <span className="canvas-toolbar-key">{item.shortcut}</span>
-          ) : null}
+          {view.keyInNote ? null : key}
         </div>
-        {view.note ? (
-          <div className="canvas-toolbar-note">{t(view.note)}</div>
+        {note ? (
+          <div className="canvas-toolbar-note">
+            {note}
+            {view.keyInNote ? key : null}
+          </div>
         ) : null}
         {reason ? <div className="canvas-toolbar-note">{reason}</div> : null}
       </>
@@ -320,7 +345,7 @@ export function CanvasToolbar({
           aria-disabled={item.enabled ? undefined : true}
           // Pressing a button that says "not while a card is being edited"
           // must not end that edit.
-          onMouseDown={reason ? (e) => e.preventDefault() : undefined}
+          onMouseDown={blocked ? (e) => e.preventDefault() : undefined}
           aria-pressed={item.pressed}
           aria-keyshortcuts={item.shortcut ? ariaKey(item.shortcut) : undefined}
           {...view.data?.(item)}

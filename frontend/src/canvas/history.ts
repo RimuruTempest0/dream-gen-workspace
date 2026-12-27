@@ -42,6 +42,24 @@ export function redo(h: History): History {
   };
 }
 
+/**
+ * Where a step stands, for the toast that offers to take it back: still the
+ * last one ("undo"), taken back already ("undone"), or followed by other
+ * changes ("changed").
+ */
+export type StepState = "undo" | "undone" | "changed";
+
+/** Where the delete of the cards `ids` stands. */
+export function removeStep(h: History, ids: readonly string[]): StepState {
+  const cardsOf = (d: Doc) => new Set(d.cards.map((c) => c.id));
+  const now = cardsOf(h.present);
+  if (ids.every((id) => now.has(id))) return "undone";
+  const last = h.past[h.past.length - 1];
+  if (!last || ids.some((id) => now.has(id))) return "changed";
+  const before = cardsOf(last);
+  return ids.every((id) => before.has(id)) ? "undo" : "changed";
+}
+
 /** The present changed again as part of the same step (a run of arrow-key nudges). */
 export function amend(h: History, next: Doc): History {
   return { ...h, present: next, future: [] };

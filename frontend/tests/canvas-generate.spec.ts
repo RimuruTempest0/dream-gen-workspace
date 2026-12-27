@@ -218,7 +218,7 @@ test.afterAll(async () => {
 test("一次生成多张 of the toolbar's 图片 menu opens a window with the defaults", async () => {
   await addPicture(page, "一次生成多张");
   await expect(dialog()).toBeVisible();
-  await expect(dialog()).toContainText("生成图片");
+  await expect(dialog()).toContainText("一次生成多张");
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
   // 2 images, the canvas's 画面比例, nothing selected so nothing to take along.
   await expect(dialog().getByLabel("张数")).toHaveValue("2");
@@ -727,32 +727,25 @@ test("the places and the window read right in five languages and both appearance
       .analyze();
     expect(results.violations, `places ${mode}`).toEqual([]);
   }
-  // `entry`: the 图片 menu's name for it; `title`: the window's.
-  const labels: Record<
-    string,
-    { entry: string; title: string; ok: string; slot: string }
-  > = {
+  // `entry`: the 图片 menu's name for it, and the window's title.
+  const labels: Record<string, { entry: string; ok: string; slot: string }> = {
     en: {
       entry: "Generate several at once",
-      title: "Generate image",
       ok: "Generate 2",
       slot: "Generating",
     },
     vi: {
       entry: "Tạo nhiều ảnh một lần",
-      title: "Tạo ảnh",
       ok: "Tạo 2 ảnh",
       slot: "Đang tạo",
     },
     ja: {
       entry: "まとめて複数枚生成",
-      title: "画像を生成",
       ok: "2 枚生成",
       slot: "生成中",
     },
     ko: {
       entry: "한 번에 여러 장 생성",
-      title: "이미지 생성",
       ok: "2장 생성",
       slot: "생성 중",
     },
@@ -763,7 +756,7 @@ test("the places and the window read right in five languages and both appearance
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(slots().first()).toContainText(want.slot);
     await addPicture(page, want.entry);
-    await expect(dialog()).toContainText(want.title);
+    await expect(dialog().locator(".ant-modal-title")).toHaveText(want.entry);
     await expect(dialog().getByRole("button", { name: want.ok })).toBeVisible();
     await page.waitForTimeout(500); // the window has finished opening
     const results = await new AxeBuilder({ page })

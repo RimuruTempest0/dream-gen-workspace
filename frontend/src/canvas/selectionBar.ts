@@ -118,7 +118,8 @@ export function deriveSelectionBarActions(
           ...pictureActions(card),
           {
             id: "generate",
-            labelKey: "canvas.generateImage",
+            // It opens the window of the 图片 menu's fourth entry: one name.
+            labelKey: "canvas.picture.many",
             icon: "generate",
           },
           COPY_ACTION,

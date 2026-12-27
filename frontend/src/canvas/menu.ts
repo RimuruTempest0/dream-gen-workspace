@@ -14,14 +14,24 @@ export type AddKind =
   | "generate"
   | "group";
 
-const ADD_ITEMS: ReadonlyArray<{ kind: AddKind; labelKey: MessageKey }> = [
+const ADD_ITEMS: ReadonlyArray<{
+  kind: AddKind;
+  labelKey: MessageKey;
+  /** A second line that says what it does. */
+  noteKey?: MessageKey;
+}> = [
   { kind: "script", labelKey: "canvas.addScript" },
   { kind: "imagegen", labelKey: "canvas.make.imagegen" },
   { kind: "videogen", labelKey: "canvas.make.videogen" },
   { kind: "audiogen", labelKey: "canvas.make.audiogen" },
   { kind: "pick", labelKey: "canvas.add" },
   { kind: "import", labelKey: "canvas.import" },
-  { kind: "generate", labelKey: "canvas.generateImage" },
+  // The window of the 图片 menu's fourth entry, under the same name and words.
+  {
+    kind: "generate",
+    labelKey: "canvas.picture.many",
+    noteKey: "canvas.picture.manyNote",
+  },
   { kind: "group", labelKey: "canvas.addGroup" },
 ];
 
