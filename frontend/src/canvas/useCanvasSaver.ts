@@ -59,6 +59,8 @@ export type Saver = {
   markDirty: () => void;
   /** Save now (when something changed); resolves to the state it ended in. */
   flush: () => Promise<SaveState>;
+  /** Give the canvas this name; rejects when the program refuses it. */
+  rename: (name: string) => Promise<void>;
   /**
    * Give up what is unsaved (the customer chose to), so nothing retries. The job
    * stays usable: if the customer then goes on (a cancelled close), the next
@@ -104,6 +106,8 @@ export class SaveJob {
   private epoch = 0;
   private inflightEpoch = 0;
   private tries = 0;
+  /** Renames answered: a save that ran across one must keep the newer name. */
+  private renames = 0;
   private inflight: Promise<void> | null = null;
   private timer: number | undefined;
   private listeners = new Set<() => void>();
@@ -213,12 +217,14 @@ export class SaveJob {
     this.failed = false;
     try {
       const prevName = this.base.name;
+      const renames = this.renames;
       const saved = await call<Canvas>("SaveCanvas", doc);
-      this.base = saved;
+      this.base =
+        renames === this.renames ? saved : { ...saved, name: this.base.name };
       this.error = "";
       this.tries = 0;
       void this.qc.invalidateQueries({ queryKey: ["canvases"] });
-      if (saved.name !== prevName) {
+      if (this.base.name !== prevName) {
         for (const l of [...this.listeners]) l();
       }
     } catch (e) {
@@ -293,6 +299,20 @@ export class SaveJob {
       new Promise<SaveState>((r) => window.setTimeout(() => r(this.state), ms)),
     ]);
   }
+
+  /**
+   * The canvas's name is not part of the document: it is changed on its own,
+   * after a save that is under way, and says nothing about what is unsaved.
+   */
+  readonly rename = async (name: string): Promise<void> => {
+    while (this.inflight) await this.inflight;
+    const answer = await call<Canvas>("RenameCanvas", this.base.id, name);
+    this.renames++;
+    this.base = { ...this.base, name: answer.name };
+    for (const l of [...this.listeners]) l();
+    void this.qc.invalidateQueries({ queryKey: ["canvases"] });
+    void this.qc.invalidateQueries({ queryKey: ["projects"] });
+  };
 
   readonly discard = () => {
     // Not a latch: the customer may change their mind (the close is cancelled by
@@ -396,6 +416,7 @@ export function useCanvasSaver(
     latest: job.latest,
     markDirty: job.markDirty,
     flush: job.flush,
+    rename: job.rename,
     discard: job.discard,
     unsaved: () => job.unsaved(),
   };

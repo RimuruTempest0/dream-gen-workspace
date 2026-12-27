@@ -61,6 +61,13 @@ test("toolbarItems makes focus available only with a selection", () => {
   ).toBe(true);
 });
 
+test("toolbarItems says why focus is off: no card is selected", () => {
+  expect(button(toolbarItems(IDLE), "focus").reason).toBe("selection");
+  expect(
+    button(toolbarItems({ ...IDLE, selectedCount: 1 }), "focus").reason,
+  ).toBeUndefined();
+});
+
 test("toolbarItems adds a separator and the delete button only for deletable selected cards", () => {
   expect(shape(toolbarItems(IDLE))).not.toContain("delete");
   // Cards are selected but none of them can be deleted: no delete button.

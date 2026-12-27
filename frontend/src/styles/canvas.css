@@ -227,6 +227,79 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The editor's title is a button, and the field it is renamed in; both look like
+   the title. The box reaches 6px past the words on each side (the edge and the
+   ground): at the start the margin takes it back, so the words stand where plain
+   ones would; at the end most of it stays, clear of the saved mark. */
+.canvas-title-box {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline: -6px -2px;
+}
+.canvas-title-box .canvas-title {
+  max-width: calc(34vw + 12px);
+  /* The focus ring is outside the box. */
+  overflow: visible;
+}
+.canvas-title > button,
+.canvas-title > input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: inherit;
+  margin: 0;
+  padding: 0 5px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--motion-instant) var(--ease-out);
+}
+.canvas-title > button {
+  cursor: text;
+}
+.canvas-title > button:hover {
+  background: var(--soft);
+}
+.canvas-title > button:focus-visible,
+.canvas-title > input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+/* As wide as what is typed, with room for a short name to grow. */
+.canvas-title > input {
+  width: auto;
+  min-width: min(12em, 24vw);
+  border-color: var(--border);
+  field-sizing: content;
+}
+.canvas-title > input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+/* Why the name was refused: under the field, over the canvas. */
+.canvas-title-error {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 8px);
+  left: 0;
+  width: max-content;
+  max-width: min(320px, 60vw);
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+}
 .canvas-bar-sep,
 .canvas-zoom-sep {
   align-self: stretch;
@@ -835,7 +908,8 @@
 .canvas-toolbar-btn.is-pressed {
   color: var(--toolbarActiveText);
 }
-.canvas-toolbar-btn.is-danger {
+/* Red only under the pointer or the keyboard: at rest it is as its neighbours. */
+.canvas-toolbar-btn.is-danger:is(:hover, :focus-visible) {
   color: var(--danger);
 }
 /* A press is a step past the hover (in 明 the hover already has the pressed
@@ -886,7 +960,6 @@
       [aria-disabled="true"],
       [aria-expanded="true"],
       .is-pressed,
-      .is-danger,
       .canvas-mode-btn
     ),
   .canvas-zoom:not(:hover, :has(:focus-visible)) .ant-btn {
@@ -931,6 +1004,10 @@
   margin-top: 2px;
   opacity: 0.7;
   font-size: 12px;
+}
+/* (A key in the second line is as faint as the line, not fainter still.) */
+.canvas-toolbar-note .canvas-toolbar-key {
+  opacity: 1;
 }
 /* The contextual bar over the selection (0.9.11). */
 .canvas-selection-bar {
@@ -978,6 +1055,11 @@
 }
 .canvas-selection-bar .ant-btn.is-active {
   background: var(--soft);
+  color: var(--text);
+}
+/* Red only under the pointer or the keyboard, as on the canvas tiles. */
+.canvas-selection-bar
+  .ant-btn.ant-btn-dangerous:not(:hover):not(:focus-visible) {
   color: var(--text);
 }
 /* ---- 看大图 and 保存到电脑 (0.9.16) ---- */
@@ -1458,6 +1540,9 @@
 }
 .canvas-bar.is-narrow .canvas-title {
   max-width: 22vw;
+}
+.canvas-bar.is-narrow .canvas-title-box .canvas-title {
+  max-width: calc(22vw + 12px);
 }
 
 /* ---- 文字稿 and 镜头 cards (0.9.1) ----
@@ -3929,14 +4014,17 @@
 /* The toolbar's 图片 menu (PictureMenu places it, above the bar): under each
    name, what it does; the icon stands beside the name, and the two lines start
    together. */
-.canvas-picture-menu .ant-menu .ant-menu-item {
+.canvas-picture-menu .ant-menu .ant-menu-item,
+.canvas-menu .ant-menu .ant-menu-item.canvas-menu-has-note {
   display: flex;
   align-items: flex-start;
 }
-.canvas-picture-menu .ant-menu .ant-menu-item .ant-menu-item-icon {
+.canvas-picture-menu .ant-menu .ant-menu-item .ant-menu-item-icon,
+.canvas-menu .ant-menu .canvas-menu-has-note .ant-menu-item-icon {
   height: 1.5em;
 }
-.canvas-picture-menu .ant-menu .ant-menu-item .ant-menu-title-content {
+.canvas-picture-menu .ant-menu .ant-menu-item .ant-menu-title-content,
+.canvas-menu .ant-menu .canvas-menu-has-note .ant-menu-title-content {
   flex: 1;
   min-width: 0;
 }

@@ -14,7 +14,7 @@ import {
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { addPicture } from "./picture-menu";
+import { addPicture, pictureButton } from "./picture-menu";
 import { openAdjust, openStep } from "./script-card";
 import { callsSettled, motionSettled } from "./settle";
 
@@ -781,6 +781,35 @@ test("the assistant opens the 图片 menu: 从作品添加 leaves the person's s
   await expect(card("a")).toHaveClass(/is-selected/);
 });
 
+test("a 图片 menu the person opened is not shut by the assistant's press; its own it may shut", async () => {
+  await open([image("a", 0, 0, 40)]);
+  requests.length = 0;
+  const first = held(press("图片"));
+  script = [first.step, () => ({ text: "看过了。" })];
+  await say("打开作品列表看看");
+  await first.arrived;
+  // The person opens the menu meanwhile.
+  await pictureButton(page).click();
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(1);
+  first.release();
+  await said("看过了");
+  await finished();
+  expect(resultsOf(requests[1])[0]).toContain("这个窗口或菜单是你打开的");
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(1);
+  await page.locator(".canvas-picture-menu [role=menuitem]").first().focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
+
+  requests.length = 0;
+  script = [press("图片"), press("图片"), () => ({ text: "又关上了。" })];
+  await say("自己打开再关上");
+  await said("又关上了");
+  await finished();
+  for (const i of [1, 2])
+    expect(resultsOf(requests[i]), `step ${i}`).toEqual(['{"ok":true}']);
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
+});
+
 test("a control that opens a confirmation waits for the person, and a plain one is pressed", async () => {
   await open([
     note("s", 0, 0, "一段已经写好的旁白。"),
@@ -858,7 +887,7 @@ test("a window of the canvas: filled in, its paid button refused, closed with Es
   await say("打开生成图片窗口看看");
   await said("窗口关上了");
   await finished();
-  expect(window!.dialog).toEqual({ title: "生成图片", personOnly: false });
+  expect(window!.dialog).toEqual({ title: "一次生成多张", personOnly: false });
   expect(window!.controls.every((c) => c.where !== "toolbar")).toBe(true);
   expect(
     window!.controls.find((c) => /^生成 \d+ 张/.test(c.name)),

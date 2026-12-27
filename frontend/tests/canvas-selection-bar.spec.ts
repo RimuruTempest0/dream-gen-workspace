@@ -7,6 +7,7 @@ import {
   expect,
   chromium,
   type Browser,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -463,5 +464,61 @@ test("selection bar supports 5 languages, light/dark modes, and passes axe-core"
       .analyze();
     expect(axe.violations).toEqual([]);
     await shot(`selection-bar-${mode}.png`);
+  }
+});
+
+test("删除 is as muted as the buttons beside it, and red only under the pointer or the keyboard", async () => {
+  const colour = (el: Locator) => el.evaluate((e) => getComputedStyle(e).color);
+  const bar = page.locator(".canvas-selection-bar");
+  const del = bar.getByRole("button", { name: "删除" });
+  const copy = bar.getByRole("button", { name: "复制" });
+  /** Red by its channels: antd's own shade under the pointer differs a little. */
+  const red = (what: string) =>
+    expect
+      .poll(
+        async () => {
+          const [r, g, b] = (await colour(del)).match(/[\d.]+/g)!.map(Number);
+          return r - Math.max(g, b) > 40;
+        },
+        { message: what },
+      )
+      .toBe(true);
+  for (const mode of ["light", "dark"] as const) {
+    await go("SetAppearance", mode);
+    await page.reload();
+    await page.locator(".canvas-stage").waitFor();
+    await page.locator('[data-card="img-1"]').click();
+    await expect(bar).toHaveCSS("opacity", "1");
+    const stage = (await page.locator(".canvas-stage").boundingBox())!;
+    const away = () => page.mouse.move(stage.x + 8, stage.y + 8);
+    const same = (what: string) =>
+      expect
+        .poll(async () => (await colour(del)) === (await colour(copy)), {
+          message: `${mode}: ${what}`,
+        })
+        .toBe(true);
+    await away();
+    await motionSettled(bar);
+    await same("pointer away");
+    await shot(`selection-delete-rest-${mode}.png`);
+    await copy.hover();
+    await motionSettled(page);
+    await same("pointer on the bar");
+    await del.hover();
+    await red(`${mode}: pointer on it`);
+    await motionSettled(page);
+    await shot(`selection-delete-hover-${mode}.png`);
+    await away();
+    await same("pointer gone again");
+    await copy.focus();
+    await page.keyboard.press("Tab");
+    await expect(del).toBeFocused();
+    await red(`${mode}: keyboard on it`);
+    await motionSettled(page);
+    await shot(`selection-delete-focus-${mode}.png`);
+    const axe = await new AxeBuilder({ page })
+      .include(".canvas-selection-bar")
+      .analyze();
+    expect(axe.violations).toEqual([]);
   }
 });

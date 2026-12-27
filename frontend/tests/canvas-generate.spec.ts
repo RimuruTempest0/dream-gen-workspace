@@ -218,7 +218,7 @@ test.afterAll(async () => {
 test("一次生成多张 of the toolbar's 图片 menu opens a window with the defaults", async () => {
   await addPicture(page, "一次生成多张");
   await expect(dialog()).toBeVisible();
-  await expect(dialog()).toContainText("生成图片");
+  await expect(dialog()).toContainText("一次生成多张");
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
   // 2 images, the canvas's 画面比例, nothing selected so nothing to take along.
   await expect(dialog().getByLabel("张数")).toHaveValue("2");

@@ -49,8 +49,8 @@ export type ToolbarButton = {
   danger?: boolean;
   /** The 图片 button while a transfer is under way: it shows it. */
   busy?: boolean;
-  /** Why the button is off, said with it. */
-  reason?: ToolbarState["arrangeBlocked"];
+  /** Why the button is off, said with it ("selection": no card is selected). */
+  reason?: ToolbarState["arrangeBlocked"] | "selection";
   /** The delete button: how many cards it takes. */
   count?: number;
   /** The key shown (faint) after the name in the tooltip. */
@@ -79,7 +79,9 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     }),
     button("undo", state.canUndo, { shortcut: "Ctrl+Z" }),
     button("redo", state.canRedo, { shortcut: "Ctrl+Y" }),
-    button("focus", state.selectedCount > 0),
+    button("focus", state.selectedCount > 0, {
+      reason: state.selectedCount > 0 ? undefined : "selection",
+    }),
     button("arrange", !state.arrangeBlocked, { reason: state.arrangeBlocked }),
     separator("add"),
     button("addScript"),
