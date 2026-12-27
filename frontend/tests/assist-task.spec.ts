@@ -686,6 +686,9 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
   await open([gen("g", 200, 80, { prompt: "一盏灯" }), note("s", 560, 40, "")]);
   requests.length = 0;
   let controls: SeenControl[] = [];
+  const then = held((seen) => ({
+    calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
+  }));
   script = [
     // (Importing is an entry of the 图片 menu: it is opened first.)
     press("图片"),
@@ -700,12 +703,25 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
         ],
       };
     },
-    (seen) => ({
-      calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
-    }),
+    then.step,
     () => ({ text: "好的，不生成了。" }),
   ];
   await say("返回列表，再导入图片，然后生成");
+  // The pointer has gone to what is theirs to press, and rings it.
+  await then.arrived;
+  await expect(pointer()).toContainText("这个由你来点");
+  await expect(ring()).toBeVisible();
+  const entry = (await page
+    .locator(".canvas-picture-menu")
+    .getByText("导入本机图片")
+    .boundingBox())!;
+  const around = (await ring().boundingBox())!;
+  expect(around.x).toBeLessThan(entry.x + entry.width / 2);
+  expect(around.x + around.width).toBeGreaterThan(entry.x + entry.width / 2);
+  expect(around.y).toBeLessThan(entry.y + entry.height / 2);
+  expect(around.y + around.height).toBeGreaterThan(entry.y + entry.height / 2);
+  await shot("light-zh-yours-to-press");
+  then.release();
   await expect(confirm()).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(new RegExp(canvasID));
   await no().click();
@@ -752,8 +768,15 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
     "refused: only the person can press this",
   ]);
   expect(resultsOf(requests[3])[0]).toBe("declined");
-  await expect(panel().locator(".assist-action.is-refused")).toHaveCount(2);
-  await expect(panel()).toContainText("只能由你来点");
+  const refused = panel().locator(".assist-action.is-refused");
+  await expect(refused).toHaveCount(2);
+  // Each row names the control and says once whose it is.
+  for (const row of await refused.all()) {
+    const words = (await row.textContent())!;
+    expect(words.split("只能由你来点"), words).toHaveLength(2);
+    expect(words).toMatch(/“.+”/);
+  }
+  await shot("light-zh-refused-rows");
 });
 
 test("the assistant opens the 图片 menu: 从作品添加 leaves the person's selection, and the menu goes", async () => {
@@ -1618,6 +1641,29 @@ test("a question asked while the panel is closed is said on its button", async (
   await panel().getByRole("button", { name: "不允许", exact: true }).click();
   await said("那就留着");
   await finished();
+});
+
+test("an answer that arrives while the panel is closed is said on its button", async () => {
+  await open([image("a", 0, 0, 40)]);
+  requests.length = 0;
+  const last = held(() => ({ text: "这张图可以直接用。" }));
+  script = [last.step];
+  await say("看看这张图");
+  await last.arrived;
+  await panel().getByRole("button", { name: "收起面板" }).click();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中");
+  last.release();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中 · 有新回复");
+  await expect(toggle()).toHaveText("AI 协作中 · 有新回复");
+  await expect(page.locator("[data-assist-waiting]")).toHaveText(
+    "AI 协作中 · 有新回复",
+  );
+  await expect(panel()).toHaveCount(0);
+  await shot("light-zh-new-reply");
+  await toggle().click();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中");
+  await expect(page.locator("[data-assist-waiting]")).toHaveText("");
+  await expect(log()).toContainText("这张图可以直接用");
 });
 
 test("closing the panel stops the reading aloud", async () => {

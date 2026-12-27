@@ -1097,6 +1097,75 @@ test("the pointer travels calmly and halts where it is drawn when the person tak
   await expect(toast()).toHaveText("");
 });
 
+test("once it thinks, the pointer's words go with the ring of the act", async () => {
+  await consent();
+  await open();
+  const words = page.locator(".assist-intent");
+  const at = (await card("pic").boundingBox())!;
+  const around = {
+    left: at.x,
+    top: at.y,
+    width: at.width,
+    height: at.height,
+  };
+  const goTo = (said: string) =>
+    pointerDo("moveTo", at.x + 30, at.y + 30, said);
+  /** An act under way: its words, and a ring that lasts `ms`. */
+  const actOn = async (said: string, ms?: number) => {
+    await set({ phase: "acting", busy: true });
+    await pointerDo("ring", null);
+    await expect(ring()).toBeHidden();
+    await goTo(said);
+    if (ms) await pointerDo("ring", around, "", ms);
+  };
+  const think = () => set({ phase: "thinking", busy: true });
+
+  // While it acts they stay, ring or none.
+  await actOn("正在点“整理画布”", 300);
+  await expect(ring()).toBeHidden();
+  await page.waitForTimeout(1900);
+  await expect(words).toHaveText("正在点“整理画布”");
+
+  // Thinking: they last as long as the ring, and no longer.
+  await actOn("正在写文字稿 1", 1200);
+  await think();
+  await expect(ring()).toBeVisible();
+  await expect(words).toHaveText("正在写文字稿 1");
+  await expect(ring()).toBeHidden();
+  await expect(words).toBeHidden();
+  await expect(words).toHaveText("");
+  // The pointer itself stays where it was.
+  await expect(pointer()).toBeVisible();
+
+  // What is said after that keeps its own words when the old ring goes.
+  await actOn("正在调整出图卡片 1的选项", 900);
+  await think();
+  await goTo("看这里");
+  await expect(ring()).toBeHidden();
+  await page.waitForTimeout(400);
+  await expect(words).toHaveText("看这里");
+
+  // No ring to go with: a moment more.
+  await actOn("正在填写“镜头数”");
+  await think();
+  await page.waitForTimeout(900);
+  await expect(words).toHaveText("正在填写“镜头数”");
+  await expect(words).toHaveText("", { timeout: 2000 });
+
+  // New words, or the next phase, end that wait.
+  await actOn("正在点“图片”");
+  await think();
+  await goTo("看这里");
+  await page.waitForTimeout(1900);
+  await expect(words).toHaveText("看这里");
+  await actOn("正在点“生成”");
+  await think();
+  await set({ phase: "acting", busy: true });
+  await page.waitForTimeout(1900);
+  await expect(words).toHaveText("正在点“生成”");
+  await shot("dark-pointer-pressing");
+});
+
 test("no frame and no 协作中 before the person has agreed", async () => {
   await consent();
   await go("SetAssistSettings", {
@@ -1342,6 +1411,93 @@ test("the frame says the state; hiding the panel keeps it, 结束协作 takes it
     await go("SetAppearance", "dark");
     await resize(1440, 860);
   }
+});
+
+test("an answer that comes to a hidden panel is said on the header's switch", async () => {
+  await consent();
+  await open();
+  const news = "AI 协作中 · 有新回复";
+  const status = page.locator("[data-assist-waiting]");
+  const dot = toggle().locator(".canvas-assist-live");
+  const nothing = async () => {
+    await expect(toggle()).toHaveText("AI 协作中");
+    await expect(dot).toHaveAttribute("data-held", "");
+    await expect(status).toHaveText("");
+  };
+  const said = async () => {
+    await expect(toggle()).toHaveText(news);
+    await expect(toggle()).toHaveAccessibleName(news);
+    await expect(dot).toHaveAttribute("data-held", "news");
+    await expect(status).toHaveText(news);
+  };
+  const turn = async (phase: "acting" | "ready") =>
+    set({ phase, busy: phase !== "ready" });
+
+  // With the panel out, what comes is read there.
+  await push({ kind: "user", id: "u1", text: "帮我看看这张图" });
+  await nothing();
+  await turn("acting");
+  await button(HIDE).click();
+  await nothing();
+  await push({ kind: "assistant", id: "a1", text: "看好了，可以直接用。" });
+  // (Not while the turn still runs.)
+  await nothing();
+  await turn("ready");
+  await said();
+  // Neither opened for it, nor a note over the canvas.
+  await expect(panel()).toHaveCount(0);
+  await expect(toast()).toHaveText("");
+  // A new turn takes it back, and its end says it again.
+  await turn("acting");
+  await nothing();
+  await turn("ready");
+  await said();
+  // Opened: it has been seen.
+  await toggle().click();
+  await expect(panel()).toBeVisible();
+  await expect(toggle()).toHaveText("AI 协作中");
+  await expect(status).toHaveText("");
+  // Hidden again with nothing new, also after a turn that added nothing.
+  await button(HIDE).click();
+  await nothing();
+  await turn("acting");
+  await turn("ready");
+  await nothing();
+
+  // What hiding the panel itself writes (the real conversation notes a
+  // sentence cut off by the microphone going) is no news.
+  await toggle().click();
+  await expect(panel()).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as FakeWindow;
+    w.__assistPanelQA!.session.setMic = async () => {
+      // (Only as the panel closes.)
+      if (document.querySelector(".assist-panel:not(.is-leaving)")) return;
+      w.__fake.push({
+        kind: "note",
+        id: "n1",
+        tone: "info",
+        text: "语音对话已关闭",
+      });
+    };
+  });
+  await set({ mic: true });
+  await button(HIDE).click();
+  await expect(panel()).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      (window as unknown as FakeWindow).__fake.state.items.map((i) => i.id),
+    ),
+  ).toContain("n1");
+  await nothing();
+
+  // A canvas opened with the panel hidden starts from what it holds then.
+  await open({ hidden: true });
+  await turn("acting");
+  await turn("ready");
+  await nothing();
+  await push({ kind: "assistant", id: "a2", text: "图片做好了。" });
+  await said();
 });
 
 test("a note from the assistant stands below a banner at the top of the stage", async () => {
@@ -2733,6 +2889,20 @@ test("the switch stands at the header's right end, in one row in five languages"
           (await toggle().textContent())!,
         );
         if (lang === "vi" && width === 800) await picture("header-vi-800");
+        // Then an answer that has come to it.
+        await set({ phase: "ready", busy: false });
+        await push({ kind: "assistant", id: "a1", text: "好了。" });
+        await expect(toggle().locator(".canvas-assist-live")).toHaveAttribute(
+          "data-held",
+          "news",
+        );
+        await expect(toggle()).toContainText(`${words} · `);
+        await headerHolds(`${lang} ${width} news`);
+        await expect(page.locator("[data-assist-waiting]")).toHaveText(
+          (await toggle().textContent())!,
+        );
+        if (width === 800 && ["en", "vi", "ja"].includes(lang))
+          await picture(`header-${lang}-800-news`);
       }
     }
     await go("SetInterfaceLanguage", "zh-CN");
@@ -2754,6 +2924,10 @@ test("the switch stands at the header's right end, in one row in five languages"
         await set({ phase: "asking", busy: true });
         await expect(toggle()).toContainText("等你回答");
         await picture(`header-${mode}-${width}-waiting`);
+        await set({ phase: "ready", busy: false });
+        await push({ kind: "assistant", id: "a1", text: "好了。" });
+        await expect(toggle()).toContainText("有新回复");
+        await picture(`header-${mode}-${width}-news`);
       }
       // The panel out: the switch says so.
       await resize(1440, 860);
