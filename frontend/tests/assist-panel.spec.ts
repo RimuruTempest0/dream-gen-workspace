@@ -2551,10 +2551,18 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
         const boxNow = async () => {
           await box().fill("改");
           await box().fill("");
+          await motionSettled(panel());
           return (await at(".assist-box")).height;
         };
         await set({ phase: "thinking", busy: true });
         const thinkingBox = await boxNow();
+        // (A third line would be some 22 px; two lines of words round to a
+        // pixel more than two empty ones.)
+        const sameBox = async (state: string) =>
+          expect(
+            Math.abs((await boxNow()) - thinkingBox),
+            `${what} ${state}`,
+          ).toBeLessThan(3);
         for (const [n, purpose, options] of [
           [1, "ask", ["甲", "乙"]],
           [2, "ask", []],
@@ -2573,15 +2581,14 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
           await set({ phase: "asking" });
           // At the press of the phase alone, and with the placeholder laid out.
           expect(await at(".assist-box"), `${what} h${n}`).toEqual(running);
-          // (A third line would be some 22 px: less than one is rounding.)
-          expect(await boxNow(), `${what} h${n}`).toBeCloseTo(thinkingBox, 0);
+          await sameBox(`h${n}`);
         }
         await set({ phase: "paused", busy: false });
         await expect(sendButton()).toHaveAttribute(
           "data-assist-send",
           "resume",
         );
-        expect(await boxNow(), `${what} paused`).toBeCloseTo(thinkingBox, 0);
+        await sameBox("paused");
 
         // The first typed letter brings 停止 and pushes nothing along.
         await set({ phase: "thinking", busy: true });
@@ -2597,6 +2604,7 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
         expect(await oneLine(), what).toBe(true);
         expect(await clipped(), what).toEqual([]);
         // Words being written down do not move the box.
+        await motionSettled(panel());
         const foot = await at(".assist-box");
         await set({ transcribing: true });
         await expect(panel().locator(".assist-transcribing")).toBeVisible();
