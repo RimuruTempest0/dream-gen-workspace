@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MutableRefObject,
   type ReactElement,
 } from "react";
 import { Input, Select, Tooltip } from "antd";
@@ -52,9 +53,9 @@ function Tip({
   );
 }
 
-/** A press this soon after the button became 继续 was meant for what it was
- * before (停止, most of all): it sends no request. */
-const RESUME_GUARD_MS = 600;
+/** A press as 停止 this soon after a press as 继续 was the second of a double
+ * click: the turn it resumed is not stopped. */
+const STOP_GUARD_MS = 400;
 
 /** How high each of the three level bars goes, of the loudest. */
 const BARS = [0.65, 1, 0.8];
@@ -99,6 +100,9 @@ export type AssistComposerProps = {
   /** The turn is paused: with nothing typed the main button is 继续. */
   paused: boolean;
   onResume: () => void;
+  /** When 继续 last came where another button was (the panel holds a press
+   * that soon after it). */
+  resumeSince: MutableRefObject<number>;
   /** The open question's purpose while the assistant waits for its answer
    * ("": it does not), and whether it offers options. */
   asking: "" | "ask" | "approve";
@@ -151,10 +155,11 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               ? "assist.composer.placeholderRunning"
               : "assist.composer.placeholder",
     );
-    const resumable = useRef(0);
+    // With the typed words gone 发送 becomes 继续 too: it counts from then.
     useLayoutEffect(() => {
-      if (resumes) resumable.current = performance.now();
+      if (resumes) props.resumeSince.current = performance.now();
     }, [resumes]);
+    const resumedAt = useRef(-Infinity);
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
     const micBlocked = mic ? "" : micOff;
@@ -289,13 +294,14 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               aria-label={sendLabel}
               aria-disabled={resumes || stops || typed ? undefined : true}
               onClick={() => {
-                if (stops) props.onStop();
-                else if (typed) props.onSend();
-                else if (
-                  resumes &&
-                  performance.now() - resumable.current >= RESUME_GUARD_MS
-                )
+                if (stops) {
+                  if (performance.now() - resumedAt.current >= STOP_GUARD_MS)
+                    props.onStop();
+                } else if (typed) props.onSend();
+                else if (resumes) {
+                  resumedAt.current = performance.now();
                   props.onResume();
+                }
               }}
             >
               {resumes ? (

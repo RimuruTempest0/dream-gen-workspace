@@ -655,6 +655,29 @@ test("after the canvas is opened again everything is still there", async () => {
   expect(await storedFilm()).toEqual(before);
 });
 
+test("a finished 成片 while the 成片组件 is absent: 导出 mp4 stays the one solid button", async () => {
+  // The program says it has no ffmpeg and offers the download (nothing is
+  // fetched here).
+  await go("StartTestComponent", `${root}/update`);
+  const reopen = async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(filmCard()).toBeVisible();
+  };
+  try {
+    await reopen();
+    const download = filmCard().locator("[data-component-download]");
+    await expect(download).toBeVisible();
+    await expect(download).not.toHaveClass(/ant-btn-primary/);
+    await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
+    await expect(makeButton("重拼")).toBeDisabled();
+  } finally {
+    await go("StopTestComponent");
+    await reopen();
+  }
+  await expect(makeButton("重拼")).toBeEnabled();
+});
+
 test("a clip that goes missing brings the steps and the plain buttons back", async () => {
   const whole = await stored();
   const reopen = async () => {

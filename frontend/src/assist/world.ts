@@ -93,6 +93,13 @@ function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Whether two rects of the window have any part in common. */
+const meets = (a: ClientRect, b: ClientRect) =>
+  a.left < b.left + b.width &&
+  b.left < a.left + a.width &&
+  a.top < b.top + b.height &&
+  b.top < a.top + a.height;
+
 const ABORTED = Symbol("aborted");
 
 /** The promise, or ABORTED as soon as the signal says so; what comes late is
@@ -739,7 +746,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
    * What only the person may press is shown to them: the pointer goes to it and
    * rings it, and the refusal stands. The control is not taken over, so their
    * press on it is no takeover. A secret field is left unmarked, and so is
-   * anything while a window is open.
+   * anything while a window is open, or off the stage (the header's buttons):
+   * no ring can be drawn there, and 这个 would mean nothing.
    */
   async function theirsToPress(
     op: Op,
@@ -749,10 +757,11 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const c = page.controls().find((x) => x.id === control);
     if (!c?.personOnly || c.secret || page.dialog()) return refusal;
     const rect = page.controlRect(control);
-    if (!rect) return refusal;
+    if (!rect || !meets(rect, page.area())) return refusal;
     await glideToRect(op, rect, t("assistWorld.intent.personOnly"));
     const there = page.controlRect(control);
-    if (!op.signal.aborted && there)
+    // (They may have pressed it on the way, and a window opened.)
+    if (!op.signal.aborted && there && !page.dialog())
       pointer()?.ring(there, "", WORLD_TIMES.pointing);
     return { ...refusal, ...(c.cardID ? { cards: [c.cardID] } : {}) };
   }

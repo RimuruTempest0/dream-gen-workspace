@@ -256,6 +256,9 @@ export const ScriptDoc = memo(function ScriptDoc({
   const autoLineID = useId();
   const autoWhy = autoRuns ? autoLineID : undefined;
   const autoOffered = auto?.state === "offer" && !auto.missing;
+  // 一键做成视频 is offered, or its 继续 is, as a solid button: one on a card, so
+  // the step's own (去挑图 included) is the quieter one.
+  const autoSolid = autoOffered || (auto?.state === "stopped" && !auto.missing);
   // Pictures wait to be picked: the way's button goes to the first of those shots.
   const toPick =
     main.kind === "blocked" && main.reason === "pick" ? main.shots : null;
@@ -490,7 +493,7 @@ export const ScriptDoc = memo(function ScriptDoc({
           {main.kind === "action" && action && (
             <Button
               size="small"
-              type={autoOffered ? "default" : "primary"}
+              type={autoSolid ? "default" : "primary"}
               disabled={rows[action].disabled}
               aria-describedby={rows[action].disabled ? autoWhy : undefined}
               tabIndex={tab}
@@ -523,7 +526,7 @@ export const ScriptDoc = memo(function ScriptDoc({
           {toPick && !autoRuns && (
             <Button
               size="small"
-              type={autoOffered ? "default" : "primary"}
+              type={autoSolid ? "default" : "primary"}
               tabIndex={tab}
               data-next-main="pick"
               // It moves the view and takes the keyboard: the person's. It picks

@@ -33,6 +33,8 @@ const clipBytes = fs.readFileSync(
 let browser: Browser, page: Page, server: http.Server, root: string;
 let canvasID = "";
 const problems: string[] = [];
+/** The picture requests while they are left unanswered (null: answered at once). */
+let heldImages: (() => void)[] | null = null;
 
 const SCRIPT =
   "清晨的海边，风很轻。她沿着沙滩慢慢走。“每一个清晨，都是重新开始的机会。”";
@@ -174,8 +176,10 @@ test.beforeAll(async () => {
           usage: { input_tokens: 300, output_tokens: 200 },
         });
       }
-      if (url.startsWith("/img/v1/images/"))
-        return reply(200, { data: [{ b64_json: fixture }] });
+      if (url.startsWith("/img/v1/images/")) {
+        const send = () => reply(200, { data: [{ b64_json: fixture }] });
+        return void (heldImages ? heldImages.push(send) : send());
+      }
       if (url.startsWith("/vid/v1")) {
         const rest = url.slice("/vid/v1".length);
         if (rest === "/videos" && req.method === "POST")
@@ -1151,6 +1155,71 @@ test("the 下一步 line and the notes on words: the time of a picture only when
   await go("SetInterfaceLanguage", "zh-CN");
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("after 停下 with pictures to pick, 继续一键做成视频 is the one solid button on the card", async () => {
+  const c = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    "停下以后挑图",
+  );
+  await go("SaveCanvas", {
+    ...c,
+    cards: [
+      {
+        id: "s1",
+        kind: "script",
+        x: 0,
+        y: 0,
+        w: 380,
+        h: 448,
+        text: SCRIPT,
+        splitAt: await go("ScriptFingerprint", SCRIPT),
+      },
+      ...[1, 2].map((i) => ({
+        id: `h${i}`,
+        kind: "shot",
+        x: 440 + (i - 1) * 360,
+        y: 0,
+        w: 340,
+        h: 600,
+        scriptID: "s1",
+        order: i,
+        narration: `旁白${i}。`,
+        visual: `画面${i}：清晨的海边，镜头缓缓推进`,
+        seconds: 4,
+      })),
+    ],
+    links: [],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  await page.goto(`http://wails.localhost/#/canvas/${c.id}`);
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  heldImages = [];
+  try {
+    await scriptCard().locator("[data-auto-start]").click();
+    await page.getByRole("dialog").locator(".ant-btn-primary").click();
+    // Stopped while the pictures are being made: what was sent still comes.
+    await expect.poll(() => heldImages!.length).toBeGreaterThan(0);
+    await scriptCard().locator("[data-auto-stop]").click();
+    await expect(scriptCard().locator("[data-auto-stopped]")).toBeVisible();
+  } finally {
+    const held = heldImages;
+    heldImages = null;
+    for (const send of held) send();
+  }
+  await expect(scriptCard().locator("[data-auto-wait]")).toHaveCount(0, {
+    timeout: 30000,
+  });
+  await expect(main()).toHaveAttribute("data-next-main", "pick", {
+    timeout: 30000,
+  });
+  const resume = scriptCard().locator("[data-auto-resume]");
+  await expect(resume).toHaveClass(/ant-btn-primary/);
+  await expect(main()).not.toHaveClass(/ant-btn-primary/);
+  await expect(scriptCard().locator(".ant-btn-primary")).toHaveCount(1);
+  await fits("stopped, with shots to pick");
+  await peek("stopped-pick.png");
 });
 
 test("no errors or warnings were logged while all of this was used", async () => {

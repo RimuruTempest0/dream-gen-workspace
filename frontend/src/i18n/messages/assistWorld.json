@@ -80,7 +80,7 @@
     "assistWorld.kind.audiogen": "audio generation card",
     "assistWorld.kind.group": "group",
     "assistWorld.intent.add": "Adding a card",
-    "assistWorld.intent.write": "Writing {name}",
+    "assistWorld.intent.write": "Writing on {name}",
     "assistWorld.intent.options": "Changing the options of {name}",
     "assistWorld.intent.connect": "Linking",
     "assistWorld.intent.disconnect": "Removing a link",

@@ -662,7 +662,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       state: "running",
     });
     await sleep(seconds * 1000, turn.abort.signal);
-    update(id, { state: "done" });
+    // A wait cut short is stopped, as every other interrupted row is.
+    update(id, { state: turn.abort.signal.aborted ? "stopped" : "done" });
     return result(
       call,
       turn.abort.signal.aborted

@@ -589,6 +589,34 @@ test("their press during the glide to what is theirs is no takeover", async () =
   expect(h.p.rings).toHaveLength(1);
 });
 
+test("what is theirs off the stage is not pointed at, and no ring under a window", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [theirs("c1", { name: "Back", where: "header" })];
+  // Above the stage, which begins at 50: no ring could be drawn there.
+  h.page.controlRect = () => ({ left: 120, top: 8, width: 32, height: 32 });
+  const out = await h.run("press", { control: "c1" });
+  expect(out).toEqual({
+    ok: false,
+    refused: true,
+    content: "refused: only the person can press this",
+    label: 'assistWorld.label.personOnly {"control":"Back"}',
+  });
+  expect(h.p.moves).toEqual([]);
+  expect(h.p.rings).toEqual([]);
+
+  // In the stage, and pressed by them on the way: a confirmation is open.
+  h.page.controlRect = () => ({ left: 500, top: 700, width: 40, height: 40 });
+  const arrive = deferred<void>();
+  h.p.pointer.moveTo = () => arrive.promise;
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  h.state.dialog = { title: "Leave?", personOnly: true };
+  arrive.resolve();
+  await run.promise;
+  expect(run.state.out).toMatchObject({ refused: true });
+  expect(h.p.rings).toEqual([]);
+});
+
 test("the moves of press, type_text, write_text and set_options carry the control's or card's name", async () => {
   const h = harness([gen("imagegen", "g")]);
   h.state.controls = [

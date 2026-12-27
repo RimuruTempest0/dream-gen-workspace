@@ -821,6 +821,21 @@ test("wait waits for the seconds asked and can be cut short", async () => {
   expect(h.problems).toEqual([]);
 });
 
+test("a wait the person cuts short reads stopped, not done", async () => {
+  for (const cut of ["pause", "stop"] as const) {
+    const h = harness();
+    await h.send("generate and watch");
+    await h.step().reply(uses("", ["wait", { seconds: 7, reason: "video" }]));
+    expect(h.of("action")).toMatchObject([{ state: "running" }]);
+    h.session[cut]();
+    await settle();
+    expect(h.of("action"), cut).toMatchObject([
+      { tool: "wait", state: "stopped" },
+    ]);
+    expect(h.problems).toEqual([]);
+  }
+});
+
 test("stop, pause and resume words in five languages ask the model nothing", async () => {
   for (const [pause, resume, stop] of [
     ["暂停。", "继续！", "停止"],

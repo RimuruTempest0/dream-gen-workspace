@@ -47,8 +47,12 @@ import { AssistItemView } from "./AssistList";
 import type { AssistPointer } from "./AssistPointer";
 import { AssistSettingsMenu } from "./AssistSettingsMenu";
 import type { ChatKeeper } from "./chats";
-import type { AssistSession, AssistState } from "./contract";
-import { atEnd, canPause, clampMessage } from "./panelLogic";
+import {
+  ASSIST_LIMITS,
+  type AssistSession,
+  type AssistState,
+} from "./contract";
+import { atEnd, canPause, clampMessage, messageLength } from "./panelLogic";
 import type { Assist, AssistPrefs } from "./useAssist";
 
 /** With no conversation mounted yet: nothing said, nothing running. */
@@ -63,6 +67,10 @@ const NOTHING: AssistState = {
   speechError: "",
   steps: 0,
 };
+
+/** A press this soon after a button became 继续 was meant for what it was
+ * before (停止 or 暂停, most of all): it sends no request. */
+const RESUME_GUARD_MS = 600;
 
 /** The phases that wait for the person. */
 const NEEDS_PERSON: AssistState["phase"][] = ["ready", "asking", "paused"];
@@ -146,9 +154,12 @@ function Panel({
     toldOfHistory() ? "none" : "new",
   );
   const [draft, setDraftState] = useState(assist.draft.current);
+  // A card's words did not fit after the typed ones: said until the box changes.
+  const [tooLong, setTooLong] = useState(false);
   const setDraft = (value: string) => {
     assist.draft.current = value;
     setDraftState(value);
+    setTooLong(false);
   };
   const [starting, setStarting] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -281,14 +292,20 @@ function Panel({
   };
 
   /** A card's words go into the box, after what the person typed there; the
-   * words of a card picked before give way. Nothing is sent. */
+   * words of a card picked before give way. Nothing is sent. Where both do not
+   * fit, the box stays as it is: half of a card's words would say another
+   * thing. */
   const pick = (prompt: string) => {
     const last = suggested.current;
     const typed = (
       last && draft.endsWith(last) ? draft.slice(0, -last.length) : draft
     ).trimEnd();
-    suggested.current = prompt;
-    setDraft(clampMessage(typed ? `${typed}\n${prompt}` : prompt));
+    const next = typed ? `${typed}\n${prompt}` : prompt;
+    if (typed && messageLength(next) > ASSIST_LIMITS.message) setTooLong(true);
+    else {
+      suggested.current = prompt;
+      setDraft(clampMessage(next));
+    }
     focusComposer();
   };
 
@@ -311,6 +328,16 @@ function Panel({
     void persist({ speak: on });
   };
   const paused = state.phase === "paused";
+  // When 继续 last took the place of another button: kept here for both 继续,
+  // the head's and the composer's.
+  const resumeSince = useRef(0);
+  useLayoutEffect(() => {
+    if (paused) resumeSince.current = performance.now();
+  }, [paused]);
+  const resume = () => {
+    if (performance.now() - resumeSince.current >= RESUME_GUARD_MS)
+      session?.resume();
+  };
   const streaming = state.items.some(
     (i) => i.kind === "assistant" && i.streaming,
   );
@@ -411,7 +438,7 @@ function Panel({
                   className="assist-pause"
                   aria-label={overlay ? pauseWords : undefined}
                   onClick={() => {
-                    if (paused) session.resume();
+                    if (paused) resume();
                     else {
                       pointer?.takeover();
                       session.pause();
@@ -572,6 +599,13 @@ function Panel({
                 {state.speechError}
               </p>
             )}
+            {tooLong && (
+              <p className="assist-line-note" role="alert">
+                {t("assistSession.note.tooLong", {
+                  max: ASSIST_LIMITS.message,
+                })}
+              </p>
+            )}
             <AssistComposer
               ref={composer}
               value={draft}
@@ -580,7 +614,8 @@ function Panel({
               onStop={() => session?.stop()}
               busy={state.busy}
               paused={paused}
-              onResume={() => session?.resume()}
+              onResume={resume}
+              resumeSince={resumeSince}
               asking={asking?.purpose ?? ""}
               options={!!asking?.options.length}
               lines={lines}

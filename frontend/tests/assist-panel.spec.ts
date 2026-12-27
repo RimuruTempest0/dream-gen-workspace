@@ -24,6 +24,9 @@ const shots = process.env.CANVAS_SHOTS;
 let browser: Browser, page: Page, screen: CDPSession;
 let server: http.Server;
 let port = 0;
+/** The language model's requests while they are left unanswered (null: every
+ * request is answered 404 at once). */
+let unanswered: http.ServerResponse[] | null = null;
 let canvasID = "";
 let assets: { id: string }[] = [];
 let lineA = "";
@@ -262,7 +265,9 @@ const everything = () => [
 ];
 
 test.beforeAll(async () => {
-  server = http.createServer((_, res) => {
+  server = http.createServer((req, res) => {
+    if (unanswered && req.url === "/llm/v1/messages")
+      return void unanswered.push(res);
     res.statusCode = 404;
     res.end("not found");
   });
@@ -481,6 +486,28 @@ test("a card never wipes typed words: they stay first, and only a card's own wor
   await idea("continue");
   await expect(box()).toHaveValue(`主角是一只猫\n${goOn}`);
   expect(await calls()).toEqual([]);
+  // A card whose words do not fit after the typed ones puts none of them in:
+  // half of them would say another thing. The box says why, until it changes.
+  const tooLong = panel().locator(".assist-foot .assist-line-note");
+  const long = "长".repeat(1990);
+  await box().fill(`${long}\n${goOn}`.slice(0, 1990));
+  const typed = await box().inputValue();
+  await idea("pictures");
+  await expect(box()).toBeFocused();
+  await expect(box()).toHaveValue(typed);
+  await expect(tooLong).toHaveText("一条消息最多 2,000 个字。");
+  await expect(tooLong).toHaveAttribute("role", "alert");
+  await shot("dark-idea-too-long");
+  await page.keyboard.press("Backspace");
+  await expect(tooLong).toHaveCount(0);
+  // The words of the card picked before are still known as its own.
+  await box().fill("");
+  await idea("pictures");
+  await box().fill(`${"长".repeat(1900)}\n${pictures}`);
+  await idea("continue");
+  await expect(box()).toHaveValue(`${"长".repeat(1900)}\n${goOn}`);
+  await expect(tooLong).toHaveCount(0);
+  await box().fill(`主角是一只猫\n${goOn}`);
   // With words of the person in it, it is their message.
   await page.keyboard.press("Enter");
   expect(await lastCall()).toEqual(["send", `主角是一只猫\n${goOn}`, "typed"]);
@@ -786,7 +813,22 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   });
   expect(pressed).toBe("resume");
   expect((await calls()).length).toBe(asked);
-  // The head's 继续 is there as well, and has no such wait.
+  // The head's 暂停 turns into 继续 in its place when a step fails, and waits
+  // the same moment: a press meant for 暂停 sends no request either.
+  const headPressed = await page.evaluate(async () => {
+    const fake = (window as unknown as FakeWindow).__fake;
+    fake.set({ phase: "thinking", busy: true });
+    await new Promise((r) => requestAnimationFrame(r));
+    const button = document.querySelector<HTMLElement>(".assist-pause")!;
+    const before = button.textContent;
+    fake.set({ phase: "paused", busy: false });
+    await new Promise((r) => requestAnimationFrame(r));
+    button.click();
+    return [before, button.textContent];
+  });
+  expect(headPressed).toEqual(["暂停", "继续"]);
+  expect((await calls()).length).toBe(asked);
+  await page.waitForTimeout(700);
   await head().getByRole("button", { name: "继续" }).click();
   expect(await lastCall()).toEqual(["resume"]);
 
@@ -794,6 +836,38 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   expect(await lastCall()).toEqual(["reset"]);
   await expect(panel()).toContainText("接着做，或开始新的");
   await expect(box()).toBeFocused();
+});
+
+test("a double click on 继续 leaves the turn it resumed running", async () => {
+  await consent();
+  await onFreshCanvas("继续 双击 QA", async (id) => {
+    await open({ id, drawn: 0, fake: false });
+    const log = panel().getByRole("log");
+    await box().fill("帮我整理一下");
+    await page.keyboard.press("Enter");
+    // (This spec's service answers 404: the turn is paused.)
+    await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+    await page.waitForTimeout(700);
+    unanswered = [];
+    try {
+      await sendButton().dblclick();
+      await expect.poll(() => unanswered!.length).toBe(1);
+      await page.waitForTimeout(600);
+      await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
+      await expect(sendButton()).toHaveAccessibleName("停止");
+      await expect(phase()).toHaveText("正在想");
+      await expect(log).not.toContainText("已停下");
+      expect(unanswered.length).toBe(1);
+      // Meant as 停止, later: it stops.
+      await sendButton().click();
+      await expect(log).toContainText("已停下");
+      await expect(phase()).toHaveText("等待指令");
+      await expect(head().getByRole("button", { name: "继续" })).toHaveCount(0);
+    } finally {
+      for (const res of unanswered) res.destroy();
+      unanswered = null;
+    }
+  });
 });
 
 test("a stopped step says 已停下 and is not drawn as a failure, in both themes", async () => {
@@ -1382,6 +1456,55 @@ test("once it thinks, the pointer's words go with the ring of the act", async ()
   await page.waitForTimeout(1900);
   await expect(words).toHaveText("正在点“生成”");
   await shot("dark-pointer-pressing");
+
+  // Waiting is as thinking: the words of the act go with its ring, or a moment
+  // later when it has none.
+  const wait = () => set({ phase: "waiting", busy: true });
+  const ask = () => set({ phase: "asking", busy: true });
+  await actOn("正在写文字稿 1", 900);
+  await wait();
+  await expect(words).toHaveText("正在写文字稿 1");
+  await expect(ring()).toBeHidden();
+  await expect(words).toHaveText("");
+  await actOn("正在点“生成”");
+  await wait();
+  await expect(words).toHaveText("", { timeout: 2500 });
+
+  // Asking: what was done is no longer said, under a question of another thing.
+  await actOn("正在填写“镜头数”", 900);
+  await pointerDo("act", "type");
+  await ask();
+  await expect(ring()).toBeHidden();
+  await expect(words).toHaveText("");
+  await actOn("正在点“图片”");
+  await pointerDo("act", "press");
+  await ask();
+  await expect(words).toHaveText("", { timeout: 2500 });
+  // A line drawn between two cards ends by pointing at the second one.
+  await actOn("连线");
+  await pointerDo("act", "drag");
+  await goTo("连线");
+  await pointerDo("act", "point");
+  await ask();
+  await expect(words).toHaveText("", { timeout: 2500 });
+
+  // Words that only point at what is asked about stay; the ring of the act
+  // before is not theirs, and takes nothing with it as it goes.
+  await actOn("正在点“生成”", 900);
+  await pointerDo("act", "press");
+  await goTo("要删除这里");
+  await ask();
+  await expect(ring()).toBeHidden();
+  await page.waitForTimeout(1900);
+  await expect(words).toHaveText("要删除这里");
+  // With a ring of their own, they stay as long as it does.
+  await actOn("看这里");
+  await pointerDo("act", "point");
+  await pointerDo("ring", around, "", 900);
+  await ask();
+  await expect(words).toHaveText("看这里");
+  await expect(ring()).toBeHidden();
+  await expect(words).toHaveText("");
 });
 
 test("no frame and no 协作中 before the person has agreed", async () => {
