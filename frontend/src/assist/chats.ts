@@ -42,6 +42,8 @@ export type ChatKeeper = {
   list(): Promise<ChatSummary[]>;
   /** Shows a kept conversation in the panel, to read or go on with. */
   open(id: string): Promise<void>;
+  /** Lets go of an open() that is still being read: it shows nothing. */
+  cancelOpen(): void;
   /** Forgets one. The one in the panel takes the panel's list with it. */
   remove(id: string): Promise<void>;
   /** Writes what waits, and stops. */
@@ -77,8 +79,8 @@ export function createChatKeeper({
   // The session is being handed a kept list: that is no change to write.
   let quiet = false;
   let disposed = false;
-  // Which open() was asked last: an earlier one that reads slower, or one that
-  // 新对话 overtook, shows nothing.
+  // Which open() was asked last: an earlier one that reads slower, one that
+  // 新对话 overtook or one that was let go (cancelOpen) shows nothing.
   let asked = 0;
   const listeners = new Set<() => void>();
   const tell = () => {
@@ -170,6 +172,9 @@ export function createChatKeeper({
       seen = session.getState().items;
       talk = { id };
       tell();
+    },
+    cancelOpen() {
+      asked++;
     },
     async remove(id) {
       if (!id) return;

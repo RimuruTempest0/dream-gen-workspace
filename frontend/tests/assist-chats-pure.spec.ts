@@ -380,6 +380,13 @@ test("a record that cannot be read leaves the panel as it is, and 新对话 over
   await late;
   expect(k.items()).toEqual([]);
   expect(k.keeper.current()).toBe("");
+  // One that is let go shows nothing either, whatever was done meanwhile.
+  const dropped = k.keeper.open("c1");
+  k.keeper.cancelOpen();
+  k.say(user("u3", "不等了"));
+  await dropped;
+  expect(k.items().map((i) => i.id)).toEqual(["u3"]);
+  expect(k.keeper.current()).toBe("");
 });
 
 test("leaving the canvas writes what waits, and nothing after", async () => {

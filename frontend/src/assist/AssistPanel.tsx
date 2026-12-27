@@ -249,8 +249,15 @@ function Panel({
       takingUp.current = false;
     }
     suggested.current = "";
+    // The list is another one: the faded line's place may close.
+    setTold((was) => (was === "read" ? "none" : was));
     toEnd();
   };
+  // So it may when the list empties (the one in the panel deleted) or begins.
+  const empty = !state.items.length;
+  useLayoutEffect(() => {
+    setTold((was) => (was === "read" ? "none" : was));
+  }, [empty]);
 
   const send = () => {
     const text = draft.trim();

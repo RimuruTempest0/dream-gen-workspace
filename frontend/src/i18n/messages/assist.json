@@ -192,7 +192,7 @@
     "assist.composer.transcribing": "Recognising…",
     "assist.composer.count": "{n} / {max}",
     "assist.history": "Past chats",
-    "assist.history.empty": "No past chats yet. What you say with the assistant is saved on this computer by itself.",
+    "assist.history.empty": "No past chats yet. Your chats with the assistant are saved on this computer automatically.",
     "assist.history.foot": "Saved on this computer only; each canvas keeps its latest 30.",
     "assist.history.count": "{n} messages",
     "assist.history.countOne": "{n} message",

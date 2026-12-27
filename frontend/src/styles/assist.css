@@ -1063,6 +1063,8 @@
 .assist-chat-open {
   flex: 1;
   min-width: 0;
+  /* (Nothing of a row runs under the buttons at its end.) */
+  overflow: hidden;
   padding: 6px 8px;
   border: 0;
   border-radius: 8px;
@@ -1075,8 +1077,13 @@
 .assist-chat-open[aria-disabled="true"] {
   cursor: default;
 }
+.assist-chat-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .assist-chat-title {
-  display: block;
+  min-width: 0;
   overflow: hidden;
   font-size: 13px;
   line-height: 20px;
@@ -1096,7 +1103,7 @@
   animation: assist-spin 1s linear infinite;
 }
 .assist-chat-here {
-  margin-left: 3px;
+  flex: none;
   padding: 0 6px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -1104,6 +1111,7 @@
   line-height: 16px;
 }
 /* (On the soft ground the muted words would be faint.) */
+.assist-chat.is-current .assist-chat-here,
 .assist-chat.is-current .assist-chat-meta {
   color: var(--text);
 }

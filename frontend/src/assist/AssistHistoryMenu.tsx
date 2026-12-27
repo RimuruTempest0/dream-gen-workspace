@@ -62,6 +62,8 @@ export function AssistHistoryMenu({
   shownNow.current = shown;
   // The newest reading of the list counts.
   const reading = useRef(0);
+  // The newest open counts, until the window is closed on it.
+  const taking = useRef(0);
   // Where the keyboard goes once what it was on has been drawn anew.
   const next = useRef("");
 
@@ -86,7 +88,14 @@ export function AssistHistoryMenu({
       if (panel)
         setShift(panel.getBoundingClientRect().right - EDGE - at.right);
       read();
-    } else setAsking("");
+    } else {
+      setAsking("");
+      // One that is still being read is let go: the person has gone on, and it
+      // must not take the panel's place under what they do next.
+      taking.current++;
+      chats?.cancelOpen();
+      setOpening("");
+    }
     setShown(open);
   };
   const close = () => {
@@ -101,9 +110,12 @@ export function AssistHistoryMenu({
     );
   const focusFirst = () =>
     (controls()[0] ?? box.current)?.focus({ preventScroll: true });
-  // The list arrived while the keyboard waited on the window itself.
+  // The list (or why there is none) arrived while the keyboard waited on the
+  // window itself, or what it was on has been drawn away (重试, a row that is
+  // gone): left on the page, Delete would reach the canvas's cards.
   useLayoutEffect(() => {
-    if (shown && box.current && document.activeElement === box.current)
+    const at = document.activeElement;
+    if (shown && box.current && (at === box.current || at === document.body))
       focusFirst();
   }, [list, failed]);
   useLayoutEffect(() => {
@@ -149,16 +161,16 @@ export function AssistHistoryMenu({
     if (opening || id === current) return;
     setOpening(id);
     setAsking("");
+    const mine = ++taking.current;
     onOpen(id).then(
       () => {
-        setOpening("");
-        // (Closed meanwhile: the person has gone on to something else.)
-        if (!shownNow.current) return;
+        // (Closed meanwhile: nothing was opened.)
+        if (mine !== taking.current) return;
         change(false);
         onOpened();
       },
       (error) => {
-        setOpening("");
+        if (mine === taking.current) setOpening("");
         notification.error({
           message: t("assist.history.openFailed"),
           description: errorText(error),
@@ -197,7 +209,16 @@ export function AssistHistoryMenu({
           aria-disabled={here || opening ? true : undefined}
           onClick={() => take(chat.id)}
         >
-          <span className="assist-chat-title">{chat.title}</span>
+          {/* The mark stands by the title: under it there is no room for it
+              beside the time and the count in every language. */}
+          <span className="assist-chat-name">
+            <span className="assist-chat-title">{chat.title}</span>
+            {here && (
+              <span className="assist-chat-here">
+                {t("assist.history.current")}
+              </span>
+            )}
+          </span>
           <span className="assist-chat-meta">
             {busy ? (
               <>
@@ -207,19 +228,19 @@ export function AssistHistoryMenu({
             ) : (
               <>
                 <span>{formatTime(chat.updatedAt)}</span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {t(
-                    chat.count === 1
-                      ? "assist.history.countOne"
-                      : "assist.history.count",
-                    { n: chat.count },
-                  )}
-                </span>
-                {here && (
-                  <span className="assist-chat-here">
-                    {t("assist.history.current")}
-                  </span>
+                {/* 删除 and 取消 take the room the count had. */}
+                {asking !== chat.id && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {t(
+                        chat.count === 1
+                          ? "assist.history.countOne"
+                          : "assist.history.count",
+                        { n: chat.count },
+                      )}
+                    </span>
+                  </>
                 )}
               </>
             )}
@@ -324,7 +345,8 @@ export function AssistHistoryMenu({
       open={shown}
       onOpenChange={change}
       afterOpenChange={(now) => {
-        if (now) focusFirst();
+        // (Not away from a row that was pressed while the window grew.)
+        if (now && !box.current?.contains(document.activeElement)) focusFirst();
       }}
     >
       <Tooltip title={shown ? "" : t("assist.history")}>
