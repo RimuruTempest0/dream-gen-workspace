@@ -16,6 +16,7 @@ import {
 } from "@ant-design/icons";
 import { useI18n, type MessageKey } from "../i18n";
 import type { CanvasFilmCard, FilmState } from "../api";
+import type { Tier } from "./geometry";
 import {
   NextSteps,
   Player,
@@ -59,6 +60,10 @@ export type FilmProps = {
   splitting: boolean;
   /** The 成片组件 on this computer (not given until the program has said). */
   component?: ComponentStatus;
+  /** The picture shown until the film is played, "" for none (filmPoster). */
+  poster: string;
+  /** The size of picture the card needs at this zoom. */
+  tier: Tier;
   ops: CardOps;
 };
 
@@ -168,6 +173,8 @@ export const FilmDoc = memo(function FilmDoc({
   states,
   splitting,
   component,
+  poster,
+  tier,
   ops,
 }: FilmProps) {
   const { t } = useI18n();
@@ -195,9 +202,14 @@ export const FilmDoc = memo(function FilmDoc({
   const canMake =
     !lacksComponent && !makingID && !splitting && stats.total > 0 && !lacking;
   // Making the film is the main button when the clips are all there (the step
-  // the script's own main button is for); before that it only waits.
+  // the script's own main button is for); before that it only waits. Once the
+  // way is over and a film is shown, what is left is to take it away: 导出 mp4
+  // is the main button, 重拼 a plain one, and the steps (all ticked) give their
+  // lines to the film. A clip that goes missing brings all of that back.
+  const made = chosen?.state === "done" && next?.current === null;
   const main = next?.main;
-  const isMain = !next || (main?.kind === "action" && main.action === "film");
+  const isMain =
+    !made && (!next || (main?.kind === "action" && main.action === "film"));
   const number = (id: string) => films.indexOf(id) + 1;
   return (
     <div className="doc doc-film">
@@ -225,6 +237,8 @@ export const FilmDoc = memo(function FilmDoc({
                 : noDownloadWords(component.from).film,
             )}
             tab={tab}
+            // A made film can be exported without it: one solid button.
+            quiet={made}
             onDownload={ops.componentDownload}
             onCancel={ops.componentCancel}
             after={() =>
@@ -422,6 +436,8 @@ export const FilmDoc = memo(function FilmDoc({
                   tab={tab}
                   className="doc-film-video"
                   buttonClass="doc-film-play"
+                  poster={poster}
+                  tier={tier === "thumb" ? "thumb" : "preview"}
                 />
               </div>
             </Entering>
@@ -470,6 +486,8 @@ export const FilmDoc = memo(function FilmDoc({
               <div className="doc-actions doc-film-export">
                 <Button
                   size="small"
+                  // Not while another is being made: that one is the wait.
+                  type={made && !makingID ? "primary" : "default"}
                   icon={<DownloadOutlined aria-hidden="true" />}
                   tabIndex={tab}
                   // Files of this computer are the person's.
@@ -543,7 +561,7 @@ export const FilmDoc = memo(function FilmDoc({
         })}
       </section>
       <footer className="doc-foot doc-next">
-        {next && <NextSteps next={next} />}
+        {next && next.current !== null && <NextSteps next={next} />}
         <div className="doc-status" />
         <div className="doc-actions">
           <Button

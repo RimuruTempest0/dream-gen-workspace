@@ -79,6 +79,7 @@ export function AutopilotBar({
   onStart,
   onStop,
   linkShown = false,
+  quiet = false,
   lineID,
   component,
   onDownload,
@@ -91,6 +92,11 @@ export function AutopilotBar({
   tab: number;
   /** The way to the missing model is on the card already (the step's own button says the same). */
   linkShown?: boolean;
+  /**
+   * The step has a button of its own to press: where the offer is only a way to
+   * a missing model, that link is not filled, so the step's button stays the one.
+   */
+  quiet?: boolean;
   /** The id of the running line (the buttons that rest meanwhile point at it). */
   lineID?: string;
   onStart: (id: string) => void;
@@ -124,12 +130,12 @@ export function AutopilotBar({
     focusNext.add(scriptID);
     onStart(scriptID);
   };
-  const link = (model: "llm" | "image" | "video") =>
+  const link = (model: "llm" | "image" | "video", calm = false) =>
     hosted && model === "video" ? (
       <NoVideoLine data-auto-model={model} />
     ) : (
       <Link
-        className="doc-main-link"
+        className={calm ? "doc-main-link is-quiet" : "doc-main-link"}
         to={modelTabPath(model)}
         tabIndex={tab}
         data-auto-model={model}
@@ -144,7 +150,7 @@ export function AutopilotBar({
       : false;
   if (part === "button") {
     if (auto.state !== "offer") return null;
-    if (auto.missing) return linkShown ? null : link(auto.missing);
+    if (auto.missing) return linkShown ? null : link(auto.missing, quiet);
     return (
       <Button
         size="small"

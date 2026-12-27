@@ -675,7 +675,7 @@ test("the models the steps still to do need: the 语言模型 for the split and 
   expect(missingModel(n([]), all)).toBeNull();
 });
 
-test("the card: the button is offered from 拆成镜头 on while something is left and nothing is under way", () => {
+test("the card: the button is offered from 拆成镜头 up to 生成片段 while nothing is under way", () => {
   const n = (cards: CanvasShotCard[], extra: Partial<NextStepInput> = {}) =>
     nextStepOf(stepInput({ shots: cards, ...extra }));
   expect(offeredAt(n([], { script: script({ text: "" }) }))).toBe(false); // 写旁白
@@ -683,7 +683,8 @@ test("the card: the button is offered from 拆成镜头 on while something is le
   expect(offeredAt(n([shot(1)]))).toBe(true);
   expect(offeredAt(n([cand(1)]))).toBe(true); // 挑图 is the button's own work
   expect(offeredAt(n([picked(1)]))).toBe(true);
-  expect(offeredAt(n([clipped(1)]))).toBe(true);
+  // Only 拼成片 is left: that step's own button is the whole way.
+  expect(offeredAt(n([clipped(1)]))).toBe(false);
   // Under way: not offered (the button is back when it is over).
   expect(offeredAt(n([], { splitting: true }))).toBe(false);
   expect(offeredAt(n([shot(1)], { makingImages: new Set(["h1"]) }))).toBe(
@@ -695,6 +696,22 @@ test("the card: the button is offered from 拆成镜头 on while something is le
   expect(offeredAt(n([clipped(1)], { makingFilm: true }))).toBe(false);
   // All made: nothing is left.
   expect(offeredAt(n([clipped(1)], { filmMade: true }))).toBe(false);
+});
+
+test("at 拼成片 nothing is offered, and a run that stopped or runs there is still shown", () => {
+  const next = nextStepOf(stepInput({ shots: [clipped(1)] }));
+  expect(next.current).toBe("film");
+  expect(autoViewOf(next, all, undefined)).toBeNull();
+  const failed = stopped(run(), { at: "film", why: "failed", error: "坏了" });
+  expect(autoViewOf(next, all, failed)).toMatchObject({
+    state: "stopped",
+    stop: { at: "film", why: "failed", error: "坏了" },
+    missing: null,
+  });
+  expect(autoViewOf(next, all, run())).toMatchObject({
+    state: "running",
+    at: "film",
+  });
 });
 
 test("what the card shows: offer, running with the step's own numbers, stopped with where and why", () => {

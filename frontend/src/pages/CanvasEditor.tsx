@@ -3875,7 +3875,7 @@ function Editor({
         ),
         splitting: splits.has(c.scriptID),
         component: component.status,
-        poster: faces ? filmPoster(shotsOf(cards, c.scriptID)) : "",
+        poster: filmPoster(shotsOf(cards, c.scriptID)),
       });
     }
     const node = (

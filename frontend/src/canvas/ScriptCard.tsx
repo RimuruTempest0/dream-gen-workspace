@@ -256,6 +256,12 @@ export const ScriptDoc = memo(function ScriptDoc({
   const autoLineID = useId();
   const autoWhy = autoRuns ? autoLineID : undefined;
   const autoOffered = auto?.state === "offer" && !auto.missing;
+  // Pictures wait to be picked: the way's button goes to the first of those shots.
+  const toPick =
+    main.kind === "blocked" && main.reason === "pick" ? main.shots : null;
+  // The step has a next move of its own (a button to press): a missing model
+  // that only 一键做成视频 needs is said quietly beside it.
+  const quiet = main.kind === "action" || !!toPick;
   const autoLink =
     !!auto &&
     (auto.state === "offer" || auto.state === "stopped") &&
@@ -391,7 +397,7 @@ export const ScriptDoc = memo(function ScriptDoc({
     return t("canvas.next.line", { what });
   };
 
-  /** The main button's row, in the step the way is at: what is under way, the shots that failed and the 下一步 line above; the words on how many shots (or which are left) and the one button (or why there is none) below. */
+  /** The main button's row, in the step the way is at: what is under way, the shots that failed and the 下一步 line above; the words on how many shots (or which are left, or still to pick) and the one button (or why there is none) below. */
   const mainRow = (
     <div className="doc-plan-foot" data-step-act>
       {run && run.what === "film" && (
@@ -454,6 +460,10 @@ export const ScriptDoc = memo(function ScriptDoc({
                 { shots: shots(main.missing) },
               )}
             </span>
+          ) : toPick ? (
+            <span data-next-pick>
+              {t("canvas.next.pick", { shots: shots(toPick) })}
+            </span>
           ) : (
             !line &&
             shotCount > 0 && (
@@ -469,6 +479,7 @@ export const ScriptDoc = memo(function ScriptDoc({
               scriptID={card.id}
               tab={tab}
               linkShown={autoLink}
+              quiet={quiet}
               onStart={ops.autoStart}
               onStop={ops.autoStop}
               component={component}
@@ -507,10 +518,21 @@ export const ScriptDoc = memo(function ScriptDoc({
                 {t(`canvas.next.model.${main.model}`)}
               </Link>
             ))}
-          {main.kind === "blocked" && main.reason === "pick" && (
-            <span className="doc-main-note" data-next-main="pick">
-              {t("canvas.next.pick", { shots: shots(main.shots) })}
-            </span>
+          {/* A run picks by itself and only passes through this state: a
+              button here would flash. */}
+          {toPick && !autoRuns && (
+            <Button
+              size="small"
+              type={autoOffered ? "default" : "primary"}
+              tabIndex={tab}
+              data-next-main="pick"
+              // It moves the view and takes the keyboard: the person's. It picks
+              // nothing and sends nothing.
+              data-assist-skip
+              onClick={() => ops.focusShot(card.id, toPick[0])}
+            >
+              {t("canvas.next.pickGo", { count: toPick.length })}
+            </Button>
           )}
           {main.kind === "busy" && (
             <span
@@ -903,6 +925,7 @@ export const ScriptDoc = memo(function ScriptDoc({
                 scriptID={card.id}
                 tab={tab}
                 linkShown={autoLink}
+                quiet={quiet}
                 onStart={ops.autoStart}
                 onStop={ops.autoStop}
                 component={component}

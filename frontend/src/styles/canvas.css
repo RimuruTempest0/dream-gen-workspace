@@ -1044,6 +1044,10 @@
   color: var(--text);
   font-size: 12px;
 }
+.canvas-viewer-done {
+  color: var(--muted);
+  font-size: 12px;
+}
 .image-viewer-modal .ant-btn[aria-disabled="true"]:not(.canvas-viewer-choose) {
   color: var(--muted);
   cursor: progress;
@@ -1892,6 +1896,14 @@
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
+/* Beside a step's own button (a model only 一键做成视频 needs): words to press,
+   not a second filled button. */
+.doc-main-link.is-quiet {
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+}
 .doc-main-note {
   display: inline-flex;
   align-items: center;
@@ -1902,10 +1914,6 @@
   color: var(--text);
   font-size: 12px;
   line-height: 1.4;
-}
-.doc-main-note[data-next-main="pick"] {
-  background: var(--warningBg);
-  color: var(--warning);
 }
 .doc-field-images .doc-label {
   flex-wrap: wrap;
@@ -1919,6 +1927,10 @@
   .doc-main-link {
     border: 1px solid LinkText;
     color: LinkText;
+  }
+  /* The quiet one is a link and looks like one: no box around it. */
+  .doc-main-link.is-quiet {
+    border: 0;
   }
   .doc-step.is-current {
     border-bottom-color: Highlight;
@@ -2465,6 +2477,49 @@
 .doc-clip-empty {
   color: var(--muted);
 }
+/* A finished clip or film before the press (Player, TextCards.tsx): its picture,
+   the button over it, and the sign and words on a ground of their own. */
+.doc-poster {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.doc-poster-picture {
+  position: absolute;
+  inset: 0;
+}
+/* The button covers the picture, so its 重试 could not be reached: the box
+   stands as it did before there was a picture. */
+.doc-poster .canvas-image-error {
+  display: none;
+}
+.doc-poster > button {
+  position: relative;
+  background: transparent;
+}
+.doc-poster-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--overlay);
+  color: var(--text);
+}
+.doc-poster .doc-poster-pill .anticon {
+  color: inherit;
+}
+/* The ring stays readable over any picture: a band of the same ground under it,
+   inside the box (which cuts off what is outside). */
+.doc-poster > button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 6px var(--overlay);
+}
 .doc-clip-video,
 .doc-clip-video video {
   display: block;
@@ -2776,6 +2831,13 @@
 .doc-film-play:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: -4px;
+}
+/* The film's picture stands where the film will: whole, on the soft ground. */
+.doc-film-frame .doc-poster {
+  background: var(--soft);
+}
+.doc-film-frame .doc-poster .canvas-image img {
+  object-fit: contain;
 }
 .doc-film-video,
 .doc-film-video video {
@@ -3435,6 +3497,15 @@
 }
 .doc .doc-film-play:active {
   background: color-mix(in srgb, var(--primary) 12%, var(--soft));
+}
+/* Over a picture the film's button keeps to a tint: the picture stays seen. */
+@media (hover: hover) {
+  .doc .doc-poster > .doc-film-play:hover {
+    background: color-mix(in srgb, var(--primary) 6%, transparent);
+  }
+}
+.doc .doc-poster > .doc-film-play:active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
 }
 .doc button.doc-thumb:active:not(:disabled, .is-chosen) {
   border-color: var(--primary);

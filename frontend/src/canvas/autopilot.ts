@@ -954,12 +954,18 @@ export function missingModel(
 }
 
 /**
- * Whether 一键做成视频 is offered on a card at this step: from 拆成镜头 on, while
- * something is left to do, and nothing is under way (the work of the manual way
- * finishes first; the button is back then).
+ * Whether 一键做成视频 is offered on a card at this step: from 拆成镜头 up to
+ * 生成片段, while nothing is under way (the work of the manual way finishes first;
+ * the button is back then). Where only 拼成片 is left, that step's own button is
+ * the whole way and the main one.
  */
 export function offeredAt(next: NextStep): boolean {
-  if (next.current === null || next.current === "script") return false;
+  if (
+    next.current === null ||
+    next.current === "script" ||
+    next.current === "film"
+  )
+    return false;
   if (next.main.kind === "busy" || next.running) return false;
   return true;
 }
