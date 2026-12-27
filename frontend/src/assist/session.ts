@@ -2,9 +2,10 @@
 // of the person goes to the language model, the reply is shown and read aloud,
 // its tool calls run one after another, their results go back with a fresh look
 // at the canvas, until a reply calls nothing. Ported from the reference's
-// assistSession.ts, adapted to tool turns. Nothing of the conversation is kept
-// anywhere but in memory here. Pure: the canvas is the AssistWorld, the Go side
-// the AssistBackend, sound the AssistVoice.
+// assistSession.ts, adapted to tool turns. The conversation is in memory here;
+// what the panel shows of it is written down beside it for 历史对话 (chats.ts),
+// and restore() takes such a record up again. Pure: the canvas is the
+// AssistWorld, the Go side the AssistBackend, sound the AssistVoice.
 //
 // A turn that is interrupted (a new message, pause, stop, the person speaking)
 // still writes a result for every tool call it was asked for, so the history
@@ -26,6 +27,7 @@ import {
   type AssistToolResult,
   type AssistTurn,
 } from "./contract";
+import { wordsOf } from "./kept";
 import { createSpeechQueue } from "./speechQueue";
 import {
   TOOL_RESULT_RUNES,
@@ -932,6 +934,21 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         dropVoice();
         history = [];
         items = [];
+        last = Promise.resolve();
+        paused = held = false;
+        steps = 0;
+        speechError = "";
+      });
+    },
+    restore(kept) {
+      if (disposed) return;
+      generation++;
+      atOnce(() => {
+        interrupt("end");
+        dropVoice();
+        // Ids of this session's own: what comes next must not meet one of them.
+        items = kept.map((item) => ({ ...item, id: nextID() }) as AssistItem);
+        history = wordsOf(items);
         last = Promise.resolve();
         paused = held = false;
         steps = 0;

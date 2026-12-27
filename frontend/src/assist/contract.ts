@@ -233,6 +233,10 @@ export interface AssistSession {
   resume(): void;
   /** A new conversation: forgets the turns and the list. */
   reset(): void;
+  /** Takes up a kept conversation (历史对话): the list as it was shown, and what
+   * the person and the assistant said as the history to go on from. Ends what
+   * runs, as reset() does. */
+  restore(items: AssistItem[]): void;
   setMic(on: boolean): Promise<void>;
   setSpeak(on: boolean): void;
   /** Whether the panel is there. While it is closed nothing is read aloud (what
