@@ -12,6 +12,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { addPicture } from "./picture-menu";
 import { openStep } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
@@ -61,13 +62,8 @@ async function fromMore(name: string) {
   await scriptCard().getByRole("button", { name: "更多" }).click();
   await page.getByRole("menuitem", { name }).click();
 }
-// The bottom toolbar's direct image buttons (0.9.11): "从作品添加", "生成图片", "导入本机图片".
-async function addImage(item: string) {
-  await page
-    .locator(".canvas-toolbar")
-    .getByRole("button", { name: item })
-    .click();
-}
+// An entry of the bottom toolbar's 图片 menu (0.9.21).
+const addImage = (item: string) => addPicture(page, item);
 // 显示全部卡片 in the zoom group (the toolbar has no such button).
 const fitAll = () =>
   page
