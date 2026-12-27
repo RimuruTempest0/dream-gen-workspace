@@ -186,6 +186,35 @@ func (s *Store) Delete(kind, id string) error {
 	return e
 }
 
+// ListUnder is List for the objects of a kind whose id begins with prefix (the
+// records that belong to one owner carry its id first). prefix is ASCII.
+func ListUnder[T any](s *Store, kind, prefix string) ([]T, error) {
+	rows, e := s.db.Query(`SELECT body FROM objects WHERE kind=? AND substr(id,1,?)=? ORDER BY created DESC,id`, kind, len(prefix), prefix)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		var b string
+		var v T
+		if e = rows.Scan(&b); e != nil {
+			return nil, e
+		}
+		if e = json.Unmarshal([]byte(b), &v); e != nil {
+			return nil, e
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// DeleteUnder removes the objects ListUnder would list.
+func (s *Store) DeleteUnder(kind, prefix string) error {
+	_, e := s.db.Exec(`DELETE FROM objects WHERE kind=? AND substr(id,1,?)=?`, kind, len(prefix), prefix)
+	return e
+}
+
 // Submit saves a new batch once per submission id: a repeated id returns the first
 // batch and saves nothing. records are saved in the same transaction.
 func (s *Store) Submit(id, batch string, tasks []Task, records ...storeRecord) (string, error) {

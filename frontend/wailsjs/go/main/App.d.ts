@@ -16,6 +16,10 @@ export function AnswerMCPRequest(arg1:string,arg2:string,arg3:boolean):Promise<v
 
 export function Appearance():Promise<string>;
 
+export function AssistChat(arg1:string,arg2:string):Promise<core.AssistChat>;
+
+export function AssistChats(arg1:string):Promise<Array<core.AssistChatSummary>>;
+
 export function AssistSettings():Promise<core.AssistSettings>;
 
 export function AssistSpeak(arg1:string,arg2:string,arg3:string):Promise<core.AssistSound>;
@@ -107,6 +111,8 @@ export function CreateCanvas(arg1:string):Promise<core.Canvas>;
 export function CurrentSmartProgress():Promise<core.SmartProgress>;
 
 export function Dashboard():Promise<core.Summary>;
+
+export function DeleteAssistChat(arg1:string,arg2:string):Promise<void>;
 
 export function DeleteCanvas(arg1:string):Promise<void>;
 
@@ -317,6 +323,8 @@ export function RetryDownload(arg1:string):Promise<void>;
 export function RetryFailedAgentImages(arg1:string):Promise<number>;
 
 export function RevealFilm(arg1:string):Promise<void>;
+
+export function SaveAssistChat(arg1:core.AssistChat):Promise<core.AssistChatSummary>;
 
 export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
 
