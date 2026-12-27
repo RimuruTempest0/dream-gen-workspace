@@ -2115,7 +2115,8 @@
 /* At rest: nearer to the wall than any link, and thinner. The dots keep their
    places, so lighting a family only brings them up. */
 .canvas-lineage > g:not([data-lit]) {
-  --lineage-ink: color-mix(in srgb, var(--muted) 62%, var(--background));
+  /* 3:1 on the paper, the least a mark that is always there should have. */
+  --lineage-ink: color-mix(in srgb, var(--muted) 75%, var(--background));
 }
 .canvas-lineage path,
 .canvas-lineage rect {
