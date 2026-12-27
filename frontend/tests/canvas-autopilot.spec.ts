@@ -47,6 +47,8 @@ const LONG_ERROR =
 const seen = { split: 0, clipPrompt: 0, image: 0, video: 0 };
 const knob = {
   imageDelay: 0,
+  /** The image service answers only when this resolves (a run held where it is). */
+  imageGate: null as Promise<void> | null,
   failImage: false,
   failVideo: false,
   /** The image service refuses the key (401): the program holds back the pictures still to come. */
@@ -74,6 +76,13 @@ const stop = () => scriptCard().locator("[data-auto-stop]");
 const running = () => scriptCard().locator("[data-auto-run]");
 const stopped = () => scriptCard().locator("[data-auto-stopped]");
 const dialog = () => page.getByRole("dialog");
+/** The notice that a film is made. */
+const filmNotice = () => page.locator(".canvas-film-notice");
+/** The question asked when the customer leaves while a run goes on. */
+const leaveAsk = () =>
+  dialog().filter({ hasText: "一键做成视频还没做完，要离开吗？" });
+const backButton = () => page.getByRole("button", { name: "返回画布列表" });
+const listHeading = () => page.getByRole("heading", { name: "画布", level: 1 });
 const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
@@ -93,6 +102,13 @@ async function shot(name: string, keep = false) {
   const dir = process.env.IW_SHOT_DIR ?? (keep ? docs : "");
   if (!dir) return;
   await scriptCard().screenshot({ path: path.join(dir, name) });
+}
+/** The window, only where IW_SHOT_DIR says. */
+async function windowShot(name: string) {
+  const dir = process.env.IW_SHOT_DIR;
+  if (!dir) return;
+  await motionSettled(page);
+  await page.screenshot({ path: path.join(dir, name) });
 }
 /** The confirmation itself, only where IW_SHOT_DIR says. */
 async function shotDialog(name: string) {
@@ -242,6 +258,8 @@ async function cancelHeld() {
     await go("CancelTask", t.id).catch(() => {});
 }
 async function open(id: string) {
+  // A run still going on the page that is left is stopped first (leaving asks about it).
+  if (await stop().count()) await stop().click();
   await page.goto(`http://wails.localhost/#/canvas/${id}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();
   await callsSettled(page);
@@ -324,6 +342,7 @@ test.beforeAll(async () => {
       if (url.startsWith("/img/v1/images/")) {
         seen.image++;
         if (knob.imageDelay) await sleep(knob.imageDelay);
+        if (knob.imageGate) await knob.imageGate;
         if (knob.refuseKey)
           return reply(401, { error: { message: "Invalid API key" } });
         if (knob.failImage)
@@ -385,6 +404,7 @@ test.afterAll(async () => {
   // Pictures and clips that were sent and left alone (停下, a failure) go on in the
   // program: the next spec starts when none is running (its reset says no before).
   knob.imageDelay = 0;
+  knob.imageGate = null;
   knob.failImage = false;
   knob.failVideo = false;
   knob.refuseKey = false;
@@ -546,6 +566,19 @@ test("a whole run, from the written narration to the made film: each thing once,
     timeout: 120000,
   });
   await expect(filmCards()).toHaveClass(/is-selected/);
+  // And it is said on screen, once, with nothing to press: the view is there already. The
+  // words are seen only (the page's announcer says them).
+  await expect(filmNotice()).toHaveCount(1);
+  await expect(filmNotice()).toContainText("成片做好了，已经移到成片卡片");
+  await expect(
+    filmNotice().locator(".ant-notification-notice-actions"),
+  ).toHaveCount(0);
+  await expect(
+    filmNotice().locator(
+      '.ant-notification-notice-message [aria-hidden="true"]',
+    ),
+  ).toHaveText("成片做好了，已经移到成片卡片");
+  await expect(filmNotice()).toHaveCount(0, { timeout: 10000 });
   // Each thing was asked for once: one split, two pictures for each of the 3 shots, one clip each.
   expect(seen.split).toBe(1);
   expect(seen.image).toBe(6);
@@ -1044,23 +1077,62 @@ test("while it runs the ways to cut the shots again are shut, and say why", asyn
   await page.waitForTimeout(6000);
 });
 
-test("leaving the canvas ends the run: what was sent goes on, nothing new is sent, and coming back starts nothing", async () => {
+/** Holds every picture until the returned function is called. */
+function holdPictures() {
+  let release = () => {};
+  knob.imageGate = new Promise<void>((r) => (release = r));
+  return () => {
+    knob.imageGate = null;
+    release();
+  };
+}
+
+test("leaving during a run asks first: staying keeps it going; leaving ends it: what was sent goes on, nothing new is sent, and coming back starts nothing", async () => {
   reset();
-  knob.imageDelay = 2500;
+  const release = holdPictures();
   const id = await makeCanvas("离开", { shots: 2 });
   await open(id);
   await start().click();
   await confirmStart();
   await expect(running()).toBeVisible();
   await expect.poll(() => seen.image, { timeout: 15000 }).toBeGreaterThan(0);
-  // Away to the list of canvases, while the pictures are still being made.
-  await page.goto("http://wails.localhost/#/canvas");
+  // The back button asks, and the stage stays. Staying has the keyboard.
+  await backButton().click();
+  await expect(leaveAsk()).toContainText(
+    "离开后，已经发出的会继续做，但不会开始下一步。回来可以再点一键做成视频，只做剩下的。",
+  );
+  const stay = leaveAsk().getByRole("button", { name: "留在画布" });
+  const leave = leaveAsk().getByRole("button", { name: "离开", exact: true });
+  await expect(stay).toBeFocused();
+  await expect(leave).not.toHaveClass(/ant-btn-dangerous/);
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await stay.click();
+  await expect(leaveAsk()).toHaveCount(0);
+  await expect(running()).toBeVisible();
+  await expect(backButton()).toBeFocused();
+  // The rail asks the same, and Escape means 留在画布.
+  await page.locator('.rail nav a[href$="/canvas"]').click();
+  await expect(stay).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(leaveAsk()).toHaveCount(0);
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await expect(running()).toBeVisible();
+  // So does the dialog's own close.
+  await backButton().click();
+  await leaveAsk().locator(".ant-modal-close").click();
+  await expect(leaveAsk()).toHaveCount(0);
+  await expect(running()).toBeVisible();
+  // 离开: away to the list of canvases, while the pictures are still being made.
+  await backButton().click();
+  await leave.click();
+  await expect(listHeading()).toBeVisible();
+  await expect(dialog()).toHaveCount(0);
+  release();
   await page.waitForTimeout(9000);
   // The pictures came (the program makes them), and no clip was asked for.
   expect(seen.clipPrompt).toBe(0);
   expect(seen.video).toBe(0);
   const count = seen.image;
-  knob.imageDelay = 0;
   await open(id);
   await expect(start()).toBeVisible();
   await expect(scriptCard().locator("[data-auto-state]")).toHaveCount(0);
@@ -1068,6 +1140,183 @@ test("leaving the canvas ends the run: what was sent goes on, nothing new is sen
   expect(seen.image).toBe(count);
   expect(seen.clipPrompt).toBe(0);
   expect(seen.video).toBe(0);
+});
+
+test("the browser's own back asks too, and a stopped run leaves without a question", async () => {
+  reset();
+  const release = holdPictures();
+  await makeCanvas("后退", { shots: 1 });
+  // In from the list, so that back is a step of the program's own.
+  await page.goto("http://wails.localhost/#/canvas");
+  await callsSettled(page);
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await page.locator(".canvas-tile-link", { hasText: "后退" }).click();
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  await page.goBack();
+  await expect(leaveAsk()).toBeVisible();
+  await expect(page.locator(".canvas-stage")).toBeVisible();
+  await leaveAsk().getByRole("button", { name: "留在画布" }).click();
+  await expect(leaveAsk()).toHaveCount(0);
+  await stop().click();
+  await expect(stopped()).toBeVisible();
+  await page.goBack();
+  await expect(listHeading()).toBeVisible();
+  await expect(dialog()).toHaveCount(0);
+  release();
+  await page.waitForTimeout(3000);
+});
+
+test("when the save then fails, 离开 goes on to the question about the unsaved changes", async () => {
+  reset();
+  const release = holdPictures();
+  const id = await makeCanvas("离开存不上", { shots: 1 });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect.poll(() => seen.image, { timeout: 15000 }).toBeGreaterThan(0);
+  await saved();
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as unknown as Record<string, unknown>;
+    (window as unknown as { realSave: unknown }).realSave = app.SaveCanvas;
+    app.SaveCanvas = () => Promise.reject("磁盘已满，写不进去");
+  });
+  // A change that cannot be saved: a shot nudged with the keyboard.
+  await shotCards().first().focus();
+  await page.keyboard.press(" ");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.locator(".canvas-status")).toContainText("保存失败", {
+    timeout: 8000,
+  });
+  await backButton().click();
+  await leaveAsk().getByRole("button", { name: "离开", exact: true }).click();
+  const unsaved = dialog().filter({ hasText: "有改动还没保存，仍要离开吗？" });
+  await expect(unsaved).toBeVisible();
+  await expect(leaveAsk()).toHaveCount(0);
+  await unsaved.getByRole("button", { name: "留在画布" }).click();
+  await expect(unsaved).toHaveCount(0);
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as unknown as Record<string, unknown>;
+    app.SaveCanvas = (window as unknown as { realSave: unknown }).realSave;
+  });
+  await page.getByRole("button", { name: "立即重试" }).click();
+  await saved();
+  // Asked again the next time, from the start.
+  await backButton().click();
+  await expect(leaveAsk()).toBeVisible();
+  await leaveAsk().getByRole("button", { name: "留在画布" }).click();
+  await stop().click();
+  release();
+  await page.waitForTimeout(3000);
+});
+
+test("a run that ends while the question is open takes the question with it, and the leaving goes on", async () => {
+  reset();
+  const id = await makeCanvas("问着就做完", { shots: 2, picked: true });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect(running()).toBeVisible();
+  await backButton().click();
+  await expect(leaveAsk()).toBeVisible();
+  await expect(listHeading()).toBeVisible({ timeout: 120000 });
+  await expect(dialog()).toHaveCount(0);
+  await expect(filmNotice()).toHaveCount(0);
+  expect(seen.video).toBe(2);
+});
+
+test("the question in both appearances, with the accessibility check", async () => {
+  for (const mode of ["light", "dark"]) {
+    reset();
+    const release = holdPictures();
+    await go("SetAppearance", mode);
+    const id = await makeCanvas(`离开前问一句 ${mode}`, { shots: 1 });
+    await open(id);
+    await start().click();
+    await confirmStart();
+    await expect(running()).toBeVisible();
+    await backButton().click();
+    await expect(
+      leaveAsk().getByRole("button", { name: "留在画布" }),
+    ).toBeFocused();
+    await axe(`leave during a run, ${mode}`);
+    await windowShot(`run-leave-ask-${mode}.png`);
+    await leaveAsk().getByRole("button", { name: "留在画布" }).click();
+    await stop().click();
+    release();
+    await page.waitForTimeout(3000);
+  }
+});
+
+test("a run that ends while a 画面说明 is being typed leaves the view and the keyboard there, and the notice goes to the film", async () => {
+  for (const mode of ["light", "dark"]) {
+    reset();
+    await go("SetAppearance", mode);
+    const id = await makeCanvas(`写着字做完 ${mode}`, {
+      shots: 2,
+      picked: true,
+    });
+    await open(id);
+    await start().click();
+    await confirmStart();
+    await expect(running()).toBeVisible();
+    // Once the clips are asked for, what is typed changes nothing of what was confirmed.
+    await expect.poll(() => seen.video, { timeout: 30000 }).toBe(2);
+    await shotCards().first().focus();
+    await page.keyboard.press("Enter");
+    const box = shotCards().first().locator("textarea");
+    await expect(box).toBeFocused();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("，海鸥飞过");
+    const layer = () =>
+      page.locator(".canvas-layer").evaluate((el) => el.style.transform);
+    const before = await layer();
+    // The film is made: said on screen, and nothing is taken.
+    await expect(filmNotice()).toContainText("成片做好了", { timeout: 120000 });
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue(/，海鸥飞过$/);
+    await expect(page.locator(".canvas-card.is-film.is-selected")).toHaveCount(
+      0,
+    );
+    expect(await layer()).toBe(before);
+    // Read once, by the notice itself.
+    await expect(
+      page.locator('.sr-only[role="status"]', {
+        hasText: "已经移到成片卡片",
+      }),
+    ).toHaveCount(0);
+    await windowShot(`run-film-ready-typing-${mode}.png`);
+    // It stays until it is pressed, and goes to the card.
+    await page.waitForTimeout(5000);
+    await filmNotice().getByRole("button", { name: "去看成片" }).click();
+    await expect(filmNotice()).toHaveCount(0);
+    await expect(filmCards()).toHaveClass(/is-selected/);
+    await expect(filmCards()).toBeFocused();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const s = document
+            .querySelector(".canvas-stage")!
+            .getBoundingClientRect();
+          const f = document
+            .querySelector(".canvas-card.is-film")!
+            .getBoundingClientRect();
+          return (
+            f.left >= s.left - 1 &&
+            f.top >= s.top - 1 &&
+            f.right <= s.right + 1 &&
+            f.bottom <= s.bottom + 1
+          );
+        }),
+      )
+      .toBe(true);
+    // What was typed is kept.
+    await saved();
+    const shotOne = (await stored(id)).find((c) => c.id === "h1")!;
+    expect(shotOne.visual).toContain("，海鸥飞过");
+  }
 });
 
 test("the shots are cut again by undoing the split: it stops, and never cuts them again by itself", async () => {
@@ -1454,19 +1703,25 @@ test("a run that finishes while the card is a face still moves the view to the f
   await expect(
     page.locator('.sr-only[role="status"]', { hasText: "成片做好了" }),
   ).toHaveText("成片做好了，已经移到成片卡片");
-  const inView = await page.evaluate(() => {
-    const s = document.querySelector(".canvas-stage")!.getBoundingClientRect();
-    const f = document
-      .querySelector(".canvas-card.is-film")!
-      .getBoundingClientRect();
-    return (
-      f.right > s.left &&
-      f.left < s.right &&
-      f.bottom > s.top &&
-      f.top < s.bottom
-    );
-  });
-  expect(inView).toBe(true);
+  // (The view glides there.)
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const s = document
+          .querySelector(".canvas-stage")!
+          .getBoundingClientRect();
+        const f = document
+          .querySelector(".canvas-card.is-film")!
+          .getBoundingClientRect();
+        return (
+          f.right > s.left &&
+          f.left < s.right &&
+          f.bottom > s.top &&
+          f.top < s.bottom
+        );
+      }),
+    )
+    .toBe(true);
   // The script card's line is gone (the run is over).
   await expect(faceRun()).toHaveCount(0);
 });

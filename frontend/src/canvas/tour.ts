@@ -150,15 +150,52 @@ export function revealView(
       y: top - rect.y * k,
     };
   }
+  return bringView(view, size, rect, room);
+}
+
+/** The room left between a card and what lies over a corner of the window. */
+const BESIDE = 12;
+
+/**
+ * Like revealView, but the zoom is never changed: on each axis the view slides
+ * the least that shows `rect` whole with `pad` around it and `below` under it.
+ * A rect too large for that room starts at the pad (its left or top edge).
+ * Where it would end under `over` (the minimap, in window pixels) it goes
+ * beside or above it, whichever is nearer and has the room. The same object
+ * comes back when nothing has to move.
+ */
+export function bringView(
+  view: View,
+  size: Size,
+  rect: Rect,
+  room: { pad: number; below: number },
+  over?: Rect,
+): View {
+  const { pad, below } = room;
+  if (size.w <= 0 || size.h <= 0) return view;
   const k = view.k;
   const left = rect.x * k + view.x;
   const right = left + rect.w * k;
   const top = rect.y * k + view.y;
   const bottom = top + rect.h * k + below;
   const slide = (lo: number, hi: number, min: number, max: number) =>
-    lo < min ? min - lo : hi > max ? max - hi : 0;
-  const dx = slide(left, right, pad, size.w - pad);
-  const dy = slide(top, bottom, pad, size.h - pad);
+    lo < min || hi - lo > max - min ? min - lo : hi > max ? max - hi : 0;
+  let dx = slide(left, right, pad, size.w - pad);
+  let dy = slide(top, bottom, pad, size.h - pad);
+  if (
+    over &&
+    right + dx > over.x &&
+    left + dx < over.x + over.w &&
+    top + dy + rect.h * k > over.y &&
+    top + dy < over.y + over.h
+  ) {
+    const aside = over.x - BESIDE - (right + dx);
+    const above = over.y - BESIDE - (top + dy + rect.h * k);
+    const fitsAside = left + dx + aside >= pad;
+    const fitsAbove = top + dy + above >= pad;
+    if (fitsAbove && (!fitsAside || above > aside)) dy += above;
+    else if (fitsAside) dx += aside;
+  }
   return dx === 0 && dy === 0
     ? view
     : { ...view, x: view.x + dx, y: view.y + dy };
