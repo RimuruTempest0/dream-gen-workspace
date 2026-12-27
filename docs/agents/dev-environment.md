@@ -42,6 +42,8 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1
   It waits for the shared lock `.tools\desktop-qa.lock`, builds `frontend\dist`, starts the QA app with isolated data (`scripts\desktop-qa.ps1`), runs Playwright, and stops the app and releases the lock on success or failure. No `-Specs` runs the full suite.
   - It needs an interactive `WinSta0\Default` desktop (WebView2 fails with `80070578` on sandboxed secondary desktops).
   - A subset run restores `docs/ui-test-results.json` and `docs/*.png`. After a full run, commit the regenerated files as their own commit.
+  - The QA window is the same on every display. Its page is drawn at 100% whatever the scale of the display is (`scripts\desktop-qa.ps1` builds the QA program with `--force-device-scale-factor=1`; its copy of the webview module is `.tools\qa-webview2-100`), and before the first spec `frontend\tests\desktop-screen.ts` makes the inside of the window 1424 x 881 real pixels (`QAPinWindow`, QA builds only). Never change the display's scale for a run. A window that is not at 100% stops the run with a message that says so; a spec that needs another scale or size sets it with `Emulation.setDeviceMetricsOverride` and clears it afterwards.
+  - `-Specs` takes a comma list with `-File` and with `-Command` alike.
 
 ## Branches & Local Profile Builds
 
