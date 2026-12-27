@@ -13,6 +13,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
@@ -464,10 +465,7 @@ test("what went wrong lies over the stage and moves nothing", async () => {
     }
     await shot("banner-800-panel");
     // A composer is out: it stands where the banner did, which goes to the top.
-    await page
-      .locator(".canvas-toolbar")
-      .getByRole("button", { name: "图片生成" })
-      .click();
+    await addPicture(page, "图片生成");
     const composer = page.locator(".canvas-composer");
     // (The view glides to the new card first; the composer waits for it.)
     await expect(composer).toHaveCSS("opacity", "1");

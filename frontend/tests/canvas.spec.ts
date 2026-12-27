@@ -15,6 +15,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture, pictureButton, pictureItem } from "./picture-menu";
 import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
@@ -123,7 +124,7 @@ const saved = () =>
   expect(page.locator(".canvas-status")).toHaveText("已保存", {
     timeout: 8000,
   });
-// The bottom floating toolbar's direct image buttons (0.9.11).
+// The bottom floating toolbar; its pictures come from the 图片 menu (0.9.21).
 const toolbar = () => page.locator(".canvas-toolbar");
 // 显示全部卡片 in the zoom group (the toolbar has no such button).
 const fitAll = () =>
@@ -131,9 +132,7 @@ const fitAll = () =>
     .getByRole("group", { name: "缩放" })
     .getByRole("button", { name: "显示全部卡片" })
     .click();
-async function addImage(item: string) {
-  await toolbar().getByRole("button", { name: item }).click();
-}
+const addImage = (item: string) => addPicture(page, item);
 async function stored() {
   return go<{
     revision: number;
@@ -262,8 +261,10 @@ test("an empty canvas offers two entries, reachable by keyboard and read by name
   await expect(entryScript()).toHaveAccessibleDescription(/.{4,}/);
   await expect(entryImages()).toHaveAccessibleDescription(/.{4,}/);
   // The bottom toolbar still has its buttons.
-  for (const name of ["从作品添加", "添加文字稿"])
-    await expect(toolbar().getByRole("button", { name })).toBeVisible();
+  for (const name of ["图片", "添加文字稿"])
+    await expect(
+      toolbar().getByRole("button", { name, exact: true }),
+    ).toBeVisible();
   // The keyboard reaches them in reading order.
   await page.locator(".canvas-stage").focus();
   await page.keyboard.press("Tab");
@@ -295,19 +296,16 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
     "重做",
     "居中聚焦",
     "整理画布 — 画布上还没有卡片",
-    "导入本机图片",
     "添加文字稿",
-    "从作品添加",
-    "图片生成",
+    "图片",
     "视频生成",
     "音频生成",
-    "生成图片",
     "新建分组",
     "生成设置",
   ]);
   await expect(toolbar().locator(".canvas-toolbar-sep")).toHaveCount(2);
-  const pickBtn = toolbar().getByRole("button", { name: "从作品添加" });
-  const importBtn = toolbar().getByRole("button", { name: "导入本机图片" });
+  const picture = pictureButton(page);
+  const importItem = pictureItem(page, "导入本机图片");
   // The system's file dialog is not shown here: an import waits until released.
   await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
@@ -318,8 +316,11 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
         w.__busyDone = () => resolve([]);
       }) as never;
   });
-  // Keyboard: Enter opens the picker, Esc closes it back onto the button.
-  await pickBtn.focus();
+  // Keyboard: Enter opens the menu and takes its first entry, the picker;
+  // Esc closes it back onto the button.
+  await picture.focus();
+  await page.keyboard.press("Enter");
+  await expect(pictureItem(page, "从作品添加")).toBeFocused();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("从作品添加图片")).toBeVisible();
@@ -330,17 +331,20 @@ test("the bottom toolbar has 3 groups of direct icon buttons and busy import dis
     .toBe(true);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(pickBtn).toBeFocused();
-  // While import runs, only import is disabled; other buttons remain enabled.
-  await importBtn.click();
-  await expect(importBtn).toBeDisabled();
-  await expect(pickBtn).toBeEnabled();
+  await expect(picture).toBeFocused();
+  // While import runs, only the import entry is off; the button stays usable.
+  await addImage("导入本机图片");
+  await expect(picture).toBeEnabled();
+  await picture.click();
+  await expect(importItem).toBeDisabled();
+  await expect(pictureItem(page, "从作品添加")).toBeEnabled();
   await page.evaluate(() => {
     const w = window as unknown as Record<string, () => void>;
     w.__busyDone();
     window.go!.main!.App!.ImportFiles = w.__busyReal as never;
   });
-  await expect(importBtn).toBeEnabled();
+  await expect(importItem).toBeEnabled();
+  await page.keyboard.press("Escape");
   await expect(entries()).toBeVisible();
 });
 
@@ -1436,26 +1440,46 @@ test("every text is in the language chosen, in the list and in the editor", asyn
   > = {
     en: {
       new: "New canvas",
-      add: "Add from works",
-      items: ["Add from works", "Generate image", "Import from this computer"],
+      add: "Images",
+      items: [
+        "Add from works",
+        "Import from this computer",
+        "Image generation",
+        "Generate several at once",
+      ],
       count: /2 cards/,
     },
     vi: {
       new: "Tạo canvas mới",
-      add: "Thêm từ tác phẩm",
-      items: ["Thêm từ tác phẩm", "Tạo ảnh", "Nhập ảnh từ máy"],
+      add: "Ảnh",
+      items: [
+        "Thêm từ tác phẩm",
+        "Nhập ảnh từ máy",
+        "Tạo hình ảnh",
+        "Tạo nhiều ảnh một lần",
+      ],
       count: /2 thẻ/,
     },
     ja: {
       new: "新しいキャンバス",
-      add: "作品から追加",
-      items: ["作品から追加", "画像を生成", "このパソコンから読み込む"],
+      add: "画像",
+      items: [
+        "作品から追加",
+        "このパソコンから読み込む",
+        "画像生成",
+        "まとめて複数枚生成",
+      ],
       count: /カード 2 枚/,
     },
     ko: {
       new: "새 캔버스",
-      add: "작품에서 추가",
-      items: ["작품에서 추가", "이미지 생성", "이 컴퓨터에서 가져오기"],
+      add: "이미지",
+      items: [
+        "작품에서 추가",
+        "이 컴퓨터에서 가져오기",
+        "그림 생성",
+        "한 번에 여러 장 생성",
+      ],
       count: /카드 2장/,
     },
   };
@@ -1477,14 +1501,21 @@ test("every text is in the language chosen, in the list and in the editor", asyn
     expect(listText).not.toMatch(han(lang));
     await page.locator(".canvas-tile-link").first().click();
     await expect(page.locator(".canvas-stage")).toBeVisible();
-    await expect(page.getByRole("button", { name: want.add })).toBeVisible();
+    await expect(
+      toolbar().getByRole("button", { name: want.add, exact: true }),
+    ).toBeVisible();
     const text = await page.locator(".canvas-editor").innerText();
     expect(text).not.toMatch(marker);
     // Only the canvas name (data) may be Chinese.
     expect(text.replace(/第二块/g, "")).not.toMatch(han(lang));
-    // The toolbar buttons that add images have their names in this language too.
+    // The 图片 menu's entries are in this language too, their lines included.
+    await pictureButton(page).click();
     for (const name of want.items)
-      await expect(toolbar().getByRole("button", { name })).toBeVisible();
+      await expect(pictureItem(page, name)).toBeVisible();
+    const inMenu = await page.locator(".canvas-picture-menu").innerText();
+    expect(inMenu).not.toMatch(marker);
+    expect(inMenu).not.toMatch(han(lang));
+    await page.keyboard.press("Escape");
     await expect(page.locator(".canvas-stage")).toHaveAttribute(
       "aria-label",
       /.+/,
@@ -2416,9 +2447,8 @@ test("the shortcuts are behind the ? button at every width, and in a narrow wind
     const help = page.getByRole("button", { name: "操作提示" });
     await expect(help).toBeVisible();
     // Bottom toolbar stays clear of ZoomControls and has tooltips.
-    const genBtn = toolbar().getByRole("button", { name: "生成图片" });
-    await genBtn.hover();
-    await expect(page.getByRole("tooltip")).toContainText("生成图片");
+    await pictureButton(page).hover();
+    await expect(page.getByRole("tooltip")).toContainText("图片");
     await expect(
       toolbar().getByRole("button", { name: /^删除所选/ }),
     ).toHaveCount(0);

@@ -22,11 +22,9 @@ import {
   MousePointer2,
   Redo2,
   Settings2,
-  Sparkles,
   Trash2,
   Type,
   Undo2,
-  Upload,
   type LucideIcon,
 } from "lucide-react";
 import { t, type MessageKey } from "../i18n";
@@ -34,12 +32,14 @@ import {
   toolbarItems,
   toolbarLayout,
   type PointerMode,
+  type ToolbarAction,
   type ToolbarButton,
   type ToolbarButtonId,
   type ToolbarItem,
   type ToolbarState,
 } from "./toolbar";
 import { GEN_ICONS } from "./GenGlyph";
+import { PictureMenu } from "./PictureMenu";
 import { useTabbed } from "./useTabbed";
 import { TOOLBAR_MARKS } from "./assistMarks";
 import { CANVAS_TIP } from "./tooltip";
@@ -59,7 +59,7 @@ export type CanvasToolbarProps = {
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
-  onAction: (id: ToolbarButtonId) => void;
+  onAction: (id: ToolbarAction) => void;
 };
 
 /** How a button looks and reads; what it is now comes from its item. */
@@ -97,22 +97,16 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   arrange: plain(LayoutGrid, "canvas.arrange.button", {
     data: () => ({ "data-arrange": "" }),
   }),
-  import: {
-    ...plain(Upload, "canvas.import"),
-    icon: (i) => (i.busy ? LoaderCircle : Upload),
-  },
   addScript: plain(Type, "canvas.addScript", {
     data: () => ({ "data-onboarding": "add-script" }),
   }),
-  pick: plain(ImageIcon, "canvas.add"),
-  imagegen: plain(GEN_ICONS.imagegen, "canvas.make.imagegen"),
+  // Opens the menu of the four ways to add pictures (PictureMenu).
+  picture: {
+    ...plain(ImageIcon, "canvas.picture"),
+    icon: (i) => (i.busy ? LoaderCircle : ImageIcon),
+  },
   videogen: plain(GEN_ICONS.videogen, "canvas.make.videogen"),
   audiogen: plain(GEN_ICONS.audiogen, "canvas.make.audiogen"),
-  // Beside 图片生成 (a card) the tooltip says how this one differs: a window that
-  // draws several pictures at once.
-  generate: plain(Sparkles, "canvas.generateImage", {
-    tip: () => t("canvas.make.manyTip"),
-  }),
   group: plain(Group, "canvas.addGroup"),
   settings: plain(Settings2, "canvas.imageSettings"),
   delete: {
@@ -218,6 +212,16 @@ export function CanvasToolbar({
   // The open tooltip was opened by focus: Escape then only closes it, and does
   // not also reach the canvas (which would drop the selection).
   const byFocus = useRef(false);
+  // The 图片 menu, when open: which of its entries takes the keyboard. No
+  // tooltip of the bar shows meanwhile: it would lie over the menu.
+  const [menu, setMenu] = useState<"first" | "last" | null>(null);
+  const picture = useRef<HTMLButtonElement>(null);
+  const openMenu = (start: "first" | "last") => {
+    // (An Escape is the menu's now.)
+    byFocus.current = false;
+    setTipFor(null);
+    setMenu(start);
+  };
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -276,12 +280,13 @@ export function CanvasToolbar({
     if (item.danger) classes.push("is-danger");
     if (item.pressed) classes.push("is-pressed");
     if (item.busy) classes.push("is-busy");
+    const opensMenu = item.id === "picture";
     return (
       <Tooltip
         key={item.id}
         title={tip}
         placement="top"
-        open={tipFor === item.id}
+        open={!menu && tipFor === item.id}
         onOpenChange={(open) => {
           // Under the pointer, or gone: either way not the keyboard's any more.
           if (open ? tipFor !== item.id : tipFor === item.id)
@@ -293,8 +298,22 @@ export function CanvasToolbar({
         {/* aria-disabled, not disabled: a disabled button gets no pointer
             events, so its tooltip could not show. */}
         <button
+          ref={opensMenu ? picture : undefined}
           type="button"
           className={classes.join(" ")}
+          aria-haspopup={opensMenu ? "menu" : undefined}
+          aria-expanded={opensMenu ? !!menu : undefined}
+          onKeyDown={
+            opensMenu
+              ? (e) => {
+                  // (Enter and Space are the button's own click.)
+                  if (e.key === "ArrowUp") openMenu("last");
+                  // A held Enter would open and shut it.
+                  else if (!(e.key === "Enter" && e.repeat)) return;
+                  e.preventDefault();
+                }
+              : undefined
+          }
           // The reason is part of the name: the tooltip takes over
           // aria-describedby, so a description would not be read.
           aria-label={reason ? `${label} — ${reason}` : label}
@@ -318,7 +337,10 @@ export function CanvasToolbar({
             setTipFor((now) => (now === item.id ? null : now));
           }}
           onClick={() => {
-            if (item.enabled) onAction(item.id);
+            if (item.id === "picture") {
+              if (menu) setMenu(null);
+              else openMenu("first");
+            } else if (item.enabled) onAction(item.id);
           }}
         >
           <Icon size={16} aria-hidden="true" />
@@ -328,16 +350,28 @@ export function CanvasToolbar({
   };
 
   return (
-    <div
-      className={className}
-      style={style}
-      role="toolbar"
-      aria-label={t("canvas.toolbar.label")}
-      data-nodrag
-    >
-      <div ref={trackRef} className="canvas-toolbar-track">
-        {items.map(render)}
+    <>
+      <div
+        className={className}
+        style={style}
+        role="toolbar"
+        aria-label={t("canvas.toolbar.label")}
+        data-nodrag
+      >
+        <div ref={trackRef} className="canvas-toolbar-track">
+          {items.map(render)}
+        </div>
       </div>
-    </div>
+      {menu && (
+        <PictureMenu
+          trigger={picture}
+          stageWidth={stageWidth}
+          busy={busy}
+          start={menu}
+          onChoose={onAction}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </>
   );
 }

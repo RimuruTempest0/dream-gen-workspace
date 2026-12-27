@@ -177,7 +177,7 @@ import {
 import { Minimap } from "../canvas/CanvasMinimap";
 import { CanvasOffscreen } from "../canvas/CanvasOffscreen";
 import { MINIMAP_STORAGE_KEY } from "../canvas/minimap";
-import { type PointerMode, type ToolbarButtonId } from "../canvas/toolbar";
+import { type PointerMode, type ToolbarAction } from "../canvas/toolbar";
 import {
   CanvasCardView,
   type FilmInfo,
@@ -4286,7 +4286,7 @@ function Editor({
     glideTo,
   });
 
-  const handleToolbarAction = (id: ToolbarButtonId) => {
+  const handleToolbarAction = (id: ToolbarAction) => {
     switch (id) {
       case "mode":
         setPointerMode((m) => (m === "hand" ? "select" : "hand"));
