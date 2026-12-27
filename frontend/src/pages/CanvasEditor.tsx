@@ -354,6 +354,8 @@ const SELECTION_QUIET_MS = 300;
 const BRING_ROOM = { pad: 24, below: 64 };
 /** The class of the notice that a film is made. */
 const FILM_NOTICE = "canvas-film-notice";
+/** The class of the question about leaving a run. */
+const RUN_ASK = "canvas-leave-run";
 
 // ---- the page: loads the canvas, then hands it to the editor -----------------
 
@@ -1063,8 +1065,13 @@ function Editor({
     let dead = false;
     void saver.flush().then((end) => {
       if (dead) return;
-      if (end === "saved") blocker.proceed();
-      else setAsking(true);
+      if (end === "saved") return blocker.proceed();
+      // A save that failed at once: the run's question is still closing, with
+      // the keyboard on its 离开. This question would hand it back to that
+      // button, which is gone by then, so it goes to the back button first.
+      if (document.activeElement?.closest(`.${RUN_ASK}`))
+        headerRef.current?.querySelector("button")?.focus();
+      setAsking(true);
     });
     return () => {
       dead = true;
@@ -2699,14 +2706,56 @@ function Editor({
   // ---- 成片: the card, the look-up, asking for a film, exporting ----
   // 成片做好了, on screen (one notice a script), taken down when the canvas is left.
   const filmNotices = useRef(new Set<string>());
+  // The scripts whose notice has the way to the film.
+  const filmOffers = useRef(new Set<string>());
+  // The press of 去看成片 that waits for a window to close.
+  const filmWait = useRef<number | undefined>(undefined);
+  // The canvas was left: an answer that comes after says nothing.
+  const left = useRef(false);
   useEffect(() => {
+    left.current = false;
     const shown = filmNotices.current;
     return () => {
+      left.current = true;
+      window.clearTimeout(filmWait.current);
       for (const key of shown) notification.destroy(key);
       // (A press on a notice that is on its way out is not heard.)
       shown.clear();
     };
   }, [notification]);
+  const dropFilmNotice = useCallback(
+    (scriptID: string) => {
+      const key = `film-ready-${scriptID}`;
+      filmNotices.current.delete(key);
+      filmOffers.current.delete(scriptID);
+      notification.destroy(key);
+    },
+    [notification],
+  );
+  // The way to the film has nothing left to lead to once the 成片 card or its
+  // script is gone, and nothing left to do once the card has been selected.
+  useEffect(() => {
+    for (const id of filmOffers.current)
+      if (!filmCardOf(doc.cards, id) || !doc.cards.some((c) => c.id === id))
+        dropFilmNotice(id);
+  }, [doc.cards, dropFilmNotice]);
+  useEffect(() => {
+    for (const id of filmOffers.current) {
+      const card = filmCardOf(hist.current.present.cards, id);
+      if (card && selected.has(card.id)) dropFilmNotice(id);
+    }
+  }, [selected, dropFilmNotice]);
+  /**
+   * 去看成片. With a window open over the canvas the keyboard is the window's:
+   * the way there waits until it has closed.
+   */
+  const goToFilm = useCallback(function go(scriptID: string) {
+    window.clearTimeout(filmWait.current);
+    if (hasOpenCanvasModal(live.current))
+      filmWait.current = window.setTimeout(() => go(scriptID), 200);
+    else if (filmCardOf(hist.current.present.cards, scriptID))
+      handlers.current.makeFilm(scriptID);
+  }, []);
   /**
    * `offer`: the customer's view was left alone, and the notice has the way to
    * the film (it stays until pressed or closed). Without it the view has gone
@@ -2714,8 +2763,11 @@ function Editor({
    */
   const filmNotice = useCallback(
     (scriptID: string, offer: boolean) => {
+      if (left.current) return;
       const key = `film-ready-${scriptID}`;
       filmNotices.current.add(key);
+      if (offer) filmOffers.current.add(scriptID);
+      else filmOffers.current.delete(scriptID);
       const words = offer ? t("canvas.film.ready") : t("canvas.auto.say.done");
       notification.success({
         key,
@@ -2731,23 +2783,32 @@ function Editor({
         actions: offer ? (
           <Button
             size="small"
+            // The keyboard stays in a window that is open (it closes it).
+            onMouseDown={(e) => {
+              if (hasOpenCanvasModal(live.current)) e.preventDefault();
+            }}
             onClick={() => {
               if (!filmNotices.current.has(key)) return;
-              notification.destroy(key);
-              handlers.current.makeFilm(scriptID);
+              dropFilmNotice(scriptID);
+              goToFilm(scriptID);
             }}
           >
             {t("canvas.film.goSee")}
           </Button>
         ) : null,
-        // The keyboard is not to go with the notice.
+        // The keyboard is not to go with the notice: to the window that is
+        // open, else to the canvas.
         onClose: () => {
-          if (document.activeElement?.closest(`.${FILM_NOTICE}`))
-            stage.current?.focus({ preventScroll: true });
+          filmOffers.current.delete(scriptID);
+          if (!document.activeElement?.closest(`.${FILM_NOTICE}`)) return;
+          const open = [
+            ...document.querySelectorAll<HTMLElement>(".ant-modal-wrap"),
+          ].find((el) => getComputedStyle(el).display !== "none");
+          (open ?? stage.current)?.focus({ preventScroll: true });
         },
       });
     },
-    [notification, t],
+    [notification, t, dropFilmNotice, goToFilm],
   );
   // The states of the films on the cards. Looked at once the page opens and then
   // every second while a film waits or is made, else only when something happens.
@@ -2761,6 +2822,7 @@ function Editor({
     } catch {
       return true;
     }
+    if (left.current) return false;
     const before = filmStatesRef.current;
     const next = new Map<string, FilmState>();
     for (const s of states) {
@@ -3421,6 +3483,9 @@ function Editor({
   /**
    * A button said "go to that card": the view glides there with the card whole
    * (never zoomed, and not left under the minimap), and the keyboard follows.
+   * A card that is not drawn yet gets it where the glide ends: not at all when
+   * the glide is stopped on the way (the customer has taken the view), nor when
+   * they have started to type meanwhile.
    */
   const bringCard = useCallback(
     (id: string) => {
@@ -3444,9 +3509,20 @@ function Editor({
             h: map.height,
           },
       );
-      if (next !== from) glideTo(next, VIEW_MS);
-      wantFocus.current = id;
-      setFocusId(id);
+      const give = () => {
+        wantFocus.current = id;
+        setFocusId(id);
+      };
+      if (cardEls.current.has(id)) {
+        if (next !== from) glideTo(next, VIEW_MS);
+        give();
+        return;
+      }
+      const held = document.activeElement;
+      glideTo(next, VIEW_MS, () => {
+        const now = document.activeElement;
+        if (now === held || !typing(now)) give();
+      });
     },
     [glideTo, glideBase],
   );
@@ -3864,7 +3940,10 @@ function Editor({
       (at instanceof HTMLElement && at.isContentEditable) ||
       // A dialog, the picker, the viewer or a menu.
       hasOpenCanvasModal(live.current) ||
-      openSurfaces().length > 0
+      openSurfaces().length > 0 ||
+      // 选画风's panel is our own small dialog, none of those: it shuts when
+      // the view moves, and the keyboard is in it.
+      !!root.current?.querySelector(".doc-look-pop")
     );
   };
   /** 一键做成视频 is over and its film is made: to the film, unless the customer is busy. */
@@ -5066,7 +5145,7 @@ function Editor({
       <Modal
         open={askingRun}
         title={t("canvas.leave.run.title")}
-        rootClassName="canvas-dialog assist-person-dialog"
+        rootClassName={`canvas-dialog assist-person-dialog ${RUN_ASK}`}
         maskClosable={false}
         onCancel={stay}
         // Staying is what a press of Enter does.

@@ -20,6 +20,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { callsSettled, motionSettled } from "./settle";
+import { addPicture } from "./picture-menu";
 test.describe.configure({ mode: "serial" });
 // A whole run (a split, pictures, clips and a film) is longer than the usual 45 seconds.
 test.setTimeout(240000);
@@ -55,6 +56,8 @@ const knob = {
   refuseKey: false,
   /** The video service answers a finished clip's download with something that is not a video (the program stops at once, nothing is retried by itself). */
   badDownload: false,
+  /** The video service says every clip is still waiting (a run held just before the film). */
+  videoHeld: false,
 };
 const reset = () => {
   seen.split = seen.clipPrompt = seen.image = seen.video = 0;
@@ -369,7 +372,7 @@ test.beforeAll(async () => {
         if (rest.startsWith("/videos/"))
           return reply(200, {
             id: rest.slice("/videos/".length),
-            status: "completed",
+            status: knob.videoHeld ? "queued" : "completed",
           });
       }
       res.writeHead(404);
@@ -409,6 +412,7 @@ test.afterAll(async () => {
   knob.failVideo = false;
   knob.refuseKey = false;
   knob.badDownload = false;
+  knob.videoHeld = false;
   await cancelHeld();
   for (let i = 0; i < 60; i++) {
     const idle = await page
@@ -1197,6 +1201,8 @@ test("when the save then fails, 离开 goes on to the question about the unsaved
   await expect(leaveAsk()).toHaveCount(0);
   await unsaved.getByRole("button", { name: "留在画布" }).click();
   await expect(unsaved).toHaveCount(0);
+  // The keyboard is not lost to the page (where Delete would take the cards).
+  await expect(backButton()).toBeFocused();
   await page.evaluate(() => {
     const app = window.go!.main!.App! as unknown as Record<string, unknown>;
     app.SaveCanvas = (window as unknown as { realSave: unknown }).realSave;
@@ -1317,6 +1323,145 @@ test("a run that ends while a 画面说明 is being typed leaves the view and th
     const shotOne = (await stored(id)).find((c) => c.id === "h1")!;
     expect(shotOne.visual).toContain("，海鸥飞过");
   }
+});
+
+const layer = () =>
+  page.locator(".canvas-layer").evaluate((el) => el.style.transform);
+const selectedCards = () =>
+  page
+    .locator(".canvas-card.is-selected")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("data-card")));
+/** A run that is held with its clips asked for, and its film not yet begun. */
+async function heldAtClips(name: string) {
+  reset();
+  knob.videoHeld = true;
+  const id = await makeCanvas(name, { shots: 2, picked: true });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect.poll(() => seen.video, { timeout: 30000 }).toBe(2);
+  return id;
+}
+
+test("a run that ends while 选画风 or the canvas menu is open leaves it open, with the view and the keyboard", async () => {
+  for (const what of ["选画风", "画布菜单"]) {
+    await heldAtClips(`开着${what}做完`);
+    const surface =
+      what === "选画风"
+        ? page.locator(".doc-look-pop")
+        : page.locator(".canvas-menu");
+    if (what === "选画风") {
+      // (The button is on the label line of 人物与画风's own step.)
+      await scriptCard()
+        .locator('[data-step="look"] [data-step-toggle]')
+        .click();
+      await motionSettled(scriptCard());
+      await scriptCard().locator("[data-look-open]").click();
+    } else
+      await page
+        .locator(".canvas-stage")
+        .click({ button: "right", position: { x: 200, y: 600 } });
+    const keyboardInIt = () =>
+      surface.evaluate((el) => el.contains(document.activeElement));
+    await expect(surface).toBeVisible();
+    await expect.poll(keyboardInIt).toBe(true);
+    const before = await layer();
+    const marked = await selectedCards();
+    knob.videoHeld = false;
+    await expect(filmNotice(), what).toContainText("成片做好了", {
+      timeout: 120000,
+    });
+    await expect(
+      filmNotice().getByRole("button", { name: "去看成片" }),
+    ).toBeVisible();
+    await expect(surface, what).toBeVisible();
+    expect(await keyboardInIt(), what).toBe(true);
+    expect(await layer(), what).toBe(before);
+    expect(await selectedCards(), what).toEqual(marked);
+    await page.keyboard.press("Escape");
+    await expect(surface).toBeHidden();
+  }
+});
+
+test("去看成片 with a window open: the keyboard stays in the window, and the film comes when it is closed", async () => {
+  await heldAtClips("开着窗口做完");
+  await addPicture(page, "从作品添加");
+  await expect(dialog()).toContainText("从作品添加图片");
+  await motionSettled(page);
+  const keyboardInWindow = () =>
+    dialog().evaluate((el) => el.contains(document.activeElement));
+  await expect.poll(keyboardInWindow).toBe(true);
+  const before = await layer();
+  knob.videoHeld = false;
+  await filmNotice()
+    .getByRole("button", { name: "去看成片" })
+    .click({ timeout: 120000 });
+  await expect(filmNotice()).toHaveCount(0);
+  // Nothing moves behind the window, and it still has the keyboard.
+  await page.waitForTimeout(600);
+  await expect(dialog()).toBeVisible();
+  expect(await keyboardInWindow()).toBe(true);
+  expect(await layer()).toBe(before);
+  await expect(page.locator(".canvas-card.is-film.is-selected")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog()).toBeHidden();
+  await expect(filmCards()).toHaveClass(/is-selected/);
+  await expect(filmCards()).toBeFocused();
+});
+
+test("a 成片 card deleted during a run comes back to a busy customer without moving the view, the keyboard or the selection", async () => {
+  reset();
+  knob.videoHeld = true;
+  const id = await makeCanvas("删了成片卡片", { shots: 2, picked: true });
+  const canvas = await go<{ cards: Stored[] } & Record<string, unknown>>(
+    "GetCanvas",
+    id,
+  );
+  await go("SaveCanvas", {
+    ...canvas,
+    cards: [
+      ...canvas.cards,
+      {
+        id: "f1",
+        kind: "film",
+        x: 1216,
+        y: 0,
+        w: 380,
+        h: 640,
+        scriptID: "s1",
+      },
+    ],
+  });
+  await open(id);
+  await start().click();
+  await confirmStart();
+  await expect.poll(() => seen.video, { timeout: 30000 }).toBe(2);
+  await filmCards().focus();
+  await page.keyboard.press(" ");
+  await page.keyboard.press("Delete");
+  await expect(filmCards()).toHaveCount(0);
+  await shotCards().first().focus();
+  await page.keyboard.press("Enter");
+  const box = shotCards().first().locator("textarea");
+  await expect(box).toBeFocused();
+  await motionSettled(page);
+  const before = await layer();
+  const marked = await selectedCards();
+  knob.videoHeld = false;
+  await expect(filmCards()).toHaveCount(1, { timeout: 60000 });
+  await expect(box).toBeFocused();
+  expect(await layer()).toBe(before);
+  expect(await selectedCards()).toEqual(marked);
+  await expect(filmNotice()).toContainText("成片做好了", { timeout: 120000 });
+  await expect(box).toBeFocused();
+  expect(await layer()).toBe(before);
+  // The script deleted (its film with it): the notice has nowhere to lead, and goes.
+  await page.keyboard.press("Escape");
+  await scriptCard().focus();
+  await page.keyboard.press(" ");
+  await page.keyboard.press("Delete");
+  await expect(filmCards()).toHaveCount(0);
+  await expect(filmNotice()).toHaveCount(0);
 });
 
 test("the shots are cut again by undoing the split: it stops, and never cuts them again by itself", async () => {

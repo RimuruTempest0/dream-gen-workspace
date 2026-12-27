@@ -13,6 +13,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import { clipReply, requestText } from "./clip-llm";
 import { callsSettled, motionSettled } from "./settle";
+import { addPicture } from "./picture-menu";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -85,6 +86,13 @@ async function lookAway() {
   await page.mouse.move(box.x + box.width / 2, box.y + 6);
   await page.mouse.wheel(2400, 1);
   await expect.poll(filmInSight).toBe(false);
+}
+/** And back again. */
+async function slideBack() {
+  const box = (await stage().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 6);
+  await page.mouse.wheel(-2400, -1);
+  await expect.poll(filmInSight).toBe(true);
 }
 /** Once the glide has ended (the box holds still), the card is whole inside the stage. */
 async function wholeInStage() {
@@ -315,6 +323,102 @@ test("with its card in view there is no notice", async () => {
   await showFilmCard();
   await makeButton().click();
   await expect(said("成片完成")).toHaveCount(1, { timeout: 30000 });
+  await expect(notice()).toHaveCount(0);
+});
+
+test("closed over an open window, the notice gives the keyboard back to the window", async () => {
+  await showFilmCard();
+  await makeButton().click();
+  await lookAway();
+  await addPicture(page, "从作品添加");
+  const window_ = page.getByRole("dialog");
+  await expect(goSee()).toBeVisible({ timeout: 30000 });
+  await notice().locator(".ant-notification-notice-close").click();
+  await expect(notice()).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => !!document.activeElement?.closest(".ant-modal-wrap")),
+    )
+    .toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(window_).toBeHidden();
+});
+
+test("selecting the 成片 card takes the notice down: there is nowhere left to go", async () => {
+  await showFilmCard();
+  await makeButton().click();
+  await lookAway();
+  await expect(goSee()).toBeVisible({ timeout: 30000 });
+  await slideBack();
+  await expect(notice()).toBeVisible();
+  await filmCard().focus();
+  await page.keyboard.press(" ");
+  await expect(filmCard()).toHaveClass(/is-selected/);
+  await expect(notice()).toHaveCount(0);
+});
+
+test("a way to the card that is stopped half way does not take the keyboard later", async () => {
+  await showFilmCard();
+  await makeButton().click();
+  await lookAway();
+  await expect(goSee()).toBeVisible({ timeout: 30000 });
+  // The press and, before the view has arrived, a turn of the wheel.
+  await page.evaluate(() => {
+    document
+      .querySelector<HTMLButtonElement>(".canvas-film-notice button.ant-btn")!
+      .click();
+    document.querySelector(".canvas-stage")!.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: 1,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(notice()).toHaveCount(0);
+  await page.waitForTimeout(600);
+  expect(await filmInSight()).toBe(false);
+  await slideBack();
+  await page.waitForTimeout(300);
+  await expect(filmCard()).not.toBeFocused();
+});
+
+test("an answer that comes after the canvas was left says nothing", async () => {
+  await showFilmCard();
+  // The answer that a film is made is kept back until the canvas is left.
+  await page.evaluate(() => {
+    type States = { id: string; state: string }[];
+    const app = window.go!.main!.App! as unknown as Record<
+      string,
+      (...args: unknown[]) => Promise<States>
+    >;
+    const w = window as unknown as { kept?: () => void };
+    const real = app.CanvasFilmStates;
+    const making = new Set<string>();
+    app.CanvasFilmStates = async (...args) => {
+      const states = await real(...args);
+      for (const s of states)
+        if (s.state === "queued" || s.state === "running") making.add(s.id);
+        else if (s.state === "done" && making.has(s.id)) {
+          app.CanvasFilmStates = real;
+          await new Promise<void>((r) => (w.kept = r));
+        }
+      return states;
+    };
+  });
+  await makeButton().click();
+  await lookAway();
+  await page.waitForFunction(
+    () => !!(window as unknown as { kept?: () => void }).kept,
+    undefined,
+    { timeout: 30000 },
+  );
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(
+    page.getByRole("heading", { name: "画布", level: 1 }),
+  ).toBeVisible();
+  await page.evaluate(() => (window as unknown as { kept: () => void }).kept());
+  await page.waitForTimeout(800);
   await expect(notice()).toHaveCount(0);
 });
 
