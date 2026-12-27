@@ -28,6 +28,11 @@
     "canvas.addImage": "添加图片",
     "canvas.add": "从作品添加",
     "canvas.import": "导入本机图片",
+    "canvas.picture": "图片",
+    "canvas.picture.importNote": "选这台电脑上的图片文件放上来。",
+    "canvas.picture.cardNote": "放一张出图卡片，在上面写提示词。",
+    "canvas.picture.many": "一次生成多张",
+    "canvas.picture.manyNote": "写一段画面描述，一次出几张图。",
     "canvas.undo": "撤销",
     "canvas.redo": "重做",
     "canvas.remove": "删除所选",
@@ -789,8 +794,7 @@
     "canvas.slotPick.hintTexts": "还能加 {texts} 条文字",
     "canvas.slotPick.confirmInput": "添加 {count} 个",
     "canvas.slotPick.emptyInput": "画布上还没有能用的图片或文字稿",
-    "canvas.slotPick.emptyTexts": "画布上还没有文字稿",
-    "canvas.make.manyTip": "生成图片（一次多张）"
+    "canvas.slotPick.emptyTexts": "画布上还没有文字稿"
   },
   "en": {
     "canvas.sub": "Lay your images out on an open area you can drag and zoom freely, and arrange them the way you want.",
@@ -821,6 +825,11 @@
     "canvas.addImage": "Add image",
     "canvas.add": "Add from works",
     "canvas.import": "Import from this computer",
+    "canvas.picture": "Images",
+    "canvas.picture.importNote": "Put image files from this computer on the canvas.",
+    "canvas.picture.cardNote": "Add an image generation card to write a prompt on.",
+    "canvas.picture.many": "Generate several at once",
+    "canvas.picture.manyNote": "Describe a picture and get several images in one go.",
     "canvas.undo": "Undo",
     "canvas.redo": "Redo",
     "canvas.remove": "Delete selected",
@@ -1582,8 +1591,7 @@
     "canvas.slotPick.hintTexts": "Room left for texts: {texts}",
     "canvas.slotPick.confirmInput": "Add ({count})",
     "canvas.slotPick.emptyInput": "No image or script on the canvas can be used yet",
-    "canvas.slotPick.emptyTexts": "No script on the canvas yet",
-    "canvas.make.manyTip": "Generate image (several at once)"
+    "canvas.slotPick.emptyTexts": "No script on the canvas yet"
   },
   "vi": {
     "canvas.sub": "Bày ảnh trong tác phẩm lên một vùng trống có thể kéo và phóng to thu nhỏ tự do, rồi sắp xếp theo ý bạn.",
@@ -1614,6 +1622,11 @@
     "canvas.addImage": "Thêm ảnh",
     "canvas.add": "Thêm từ tác phẩm",
     "canvas.import": "Nhập ảnh từ máy",
+    "canvas.picture": "Ảnh",
+    "canvas.picture.importNote": "Đưa tệp ảnh trên máy này lên canvas.",
+    "canvas.picture.cardNote": "Đặt một thẻ tạo ảnh để viết câu lệnh.",
+    "canvas.picture.many": "Tạo nhiều ảnh một lần",
+    "canvas.picture.manyNote": "Mô tả hình ảnh một lần, nhận nhiều ảnh.",
     "canvas.undo": "Hoàn tác",
     "canvas.redo": "Làm lại",
     "canvas.remove": "Xóa mục đã chọn",
@@ -2375,8 +2388,7 @@
     "canvas.slotPick.hintTexts": "Còn thêm được {texts} văn bản",
     "canvas.slotPick.confirmInput": "Thêm ({count})",
     "canvas.slotPick.emptyInput": "Trên canvas chưa có ảnh hay kịch bản nào dùng được",
-    "canvas.slotPick.emptyTexts": "Trên canvas chưa có kịch bản",
-    "canvas.make.manyTip": "Tạo ảnh (nhiều ảnh một lần)"
+    "canvas.slotPick.emptyTexts": "Trên canvas chưa có kịch bản"
   },
   "ja": {
     "canvas.sub": "作品の画像を、自由にドラッグ・拡大縮小できる広い場所に並べて、好きな形に整えます。",
@@ -2407,6 +2419,11 @@
     "canvas.addImage": "画像を追加",
     "canvas.add": "作品から追加",
     "canvas.import": "このパソコンから読み込む",
+    "canvas.picture": "画像",
+    "canvas.picture.importNote": "このパソコンの画像ファイルをキャンバスに置きます。",
+    "canvas.picture.cardNote": "画像生成カードを置いて、プロンプトを書きます。",
+    "canvas.picture.many": "まとめて複数枚生成",
+    "canvas.picture.manyNote": "画面の描写を書いて、複数の画像を一度に作ります。",
     "canvas.undo": "元に戻す",
     "canvas.redo": "やり直す",
     "canvas.remove": "選択を削除",
@@ -3168,8 +3185,7 @@
     "canvas.slotPick.hintTexts": "追加できるテキストは {texts} 件",
     "canvas.slotPick.confirmInput": "{count} 件を追加",
     "canvas.slotPick.emptyInput": "キャンバスに使える画像や原稿がまだありません",
-    "canvas.slotPick.emptyTexts": "キャンバスに原稿がまだありません",
-    "canvas.make.manyTip": "画像を生成（まとめて複数枚）"
+    "canvas.slotPick.emptyTexts": "キャンバスに原稿がまだありません"
   },
   "ko": {
     "canvas.sub": "작품의 이미지를 자유롭게 끌고 확대·축소할 수 있는 빈 공간에 놓고 원하는 대로 정리합니다.",
@@ -3200,6 +3216,11 @@
     "canvas.addImage": "이미지 추가",
     "canvas.add": "작품에서 추가",
     "canvas.import": "이 컴퓨터에서 가져오기",
+    "canvas.picture": "이미지",
+    "canvas.picture.importNote": "이 컴퓨터의 이미지 파일을 캔버스에 놓습니다.",
+    "canvas.picture.cardNote": "이미지 생성 카드를 놓고 프롬프트를 씁니다.",
+    "canvas.picture.many": "한 번에 여러 장 생성",
+    "canvas.picture.manyNote": "장면을 설명하면 한 번에 여러 장을 만듭니다.",
     "canvas.undo": "실행 취소",
     "canvas.redo": "다시 실행",
     "canvas.remove": "선택 삭제",
@@ -3961,7 +3982,6 @@
     "canvas.slotPick.hintTexts": "추가 가능한 글 {texts}개",
     "canvas.slotPick.confirmInput": "{count}개 추가",
     "canvas.slotPick.emptyInput": "캔버스에 쓸 수 있는 이미지나 대본이 아직 없습니다",
-    "canvas.slotPick.emptyTexts": "캔버스에 대본이 아직 없습니다",
-    "canvas.make.manyTip": "이미지 생성(한 번에 여러 장)"
+    "canvas.slotPick.emptyTexts": "캔버스에 대본이 아직 없습니다"
   }
 }

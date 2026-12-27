@@ -9,16 +9,21 @@ export type ToolbarButtonId =
   | "redo"
   | "focus"
   | "arrange"
-  | "import"
   | "addScript"
-  | "pick"
-  | "imagegen"
+  | "picture"
   | "videogen"
   | "audiogen"
-  | "generate"
   | "group"
   | "settings"
   | "delete";
+
+/** The ways to put pictures on the canvas: the 图片 button's menu. */
+export type PictureEntryId = "pick" | "import" | "imagegen" | "generate";
+
+/** What the bar asks the page to do (图片 itself only opens its menu). */
+export type ToolbarAction =
+  | Exclude<ToolbarButtonId, "picture">
+  | PictureEntryId;
 
 export type ToolbarState = {
   mode: PointerMode;
@@ -42,7 +47,7 @@ export type ToolbarButton = {
   /** Set for the toggles only: true while box select is on. */
   pressed?: boolean;
   danger?: boolean;
-  /** The import button while a transfer is under way: it shows it. */
+  /** The 图片 button while a transfer is under way: it shows it. */
   busy?: boolean;
   /** Why the button is off, said with it. */
   reason?: ToolbarState["arrangeBlocked"];
@@ -56,8 +61,8 @@ export type ToolbarItem = ToolbarButton | { kind: "separator"; id: string };
 
 /**
  * The buttons and separators of the bottom toolbar, in the order they are
- * drawn: mode, history, focus, tidy and import; then what to add; then settings;
- * and the delete button last, only while there is something to delete.
+ * drawn: mode, history, focus and tidy; then what to add; then settings; and the
+ * delete button last, only while there is something to delete.
  */
 export function toolbarItems(state: ToolbarState): ToolbarItem[] {
   const button = (
@@ -76,14 +81,12 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     button("redo", state.canRedo, { shortcut: "Ctrl+Y" }),
     button("focus", state.selectedCount > 0),
     button("arrange", !state.arrangeBlocked, { reason: state.arrangeBlocked }),
-    button("import", !state.busy, { busy: state.busy }),
     separator("add"),
     button("addScript"),
-    button("pick"),
-    button("imagegen"),
+    // Never off: only one entry of its menu waits for a transfer.
+    button("picture", true, { busy: state.busy }),
     button("videogen"),
     ...(state.hosted ? [] : [button("audiogen")]),
-    button("generate"),
     button("group", true, { shortcut: "Ctrl+G" }),
     separator("settings"),
     button("settings"),
@@ -99,6 +102,39 @@ export function toolbarItems(state: ToolbarState): ToolbarItem[] {
     );
   }
   return items;
+}
+
+/** The entries of the 图片 menu in their one order; importing waits its turn. */
+export function pictureEntries(busy: boolean) {
+  const ids: PictureEntryId[] = ["pick", "import", "imagegen", "generate"];
+  return ids.map((id) => ({ id, enabled: !(busy && id === "import") }));
+}
+
+/**
+ * Where the 图片 menu goes (window pixels): above the bar, centred on its button,
+ * and inside the stage however far the bar is pushed or scrolled.
+ */
+export function pictureMenuPlace({
+  button,
+  barTop,
+  stage,
+  menu,
+  gap = 8,
+  margin = 8,
+}: {
+  button: { left: number; width: number };
+  barTop: number;
+  stage: { left: number; top: number; width: number };
+  menu: { w: number; h: number };
+  gap?: number;
+  margin?: number;
+}) {
+  const centred = button.left + button.width / 2 - menu.w / 2;
+  const last = stage.left + stage.width - margin - menu.w;
+  return {
+    left: Math.round(Math.max(stage.left + margin, Math.min(centred, last))),
+    top: Math.round(Math.max(stage.top + margin, barTop - gap - menu.h)),
+  };
 }
 
 export type ToolbarLayoutInput = {

@@ -18,6 +18,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture, pictureButton } from "./picture-menu";
 test.describe.configure({ mode: "serial" });
 
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
@@ -71,9 +72,8 @@ const saved = () =>
 const imageCards = () => page.locator(".canvas-card:not(.is-doc)");
 const slots = () => page.locator(".canvas-slot");
 const dialog = () => page.getByRole("dialog");
-const toolbar = () => page.locator(".canvas-toolbar");
 async function openGenerate() {
-  await toolbar().getByRole("button", { name: "生成图片" }).click();
+  await addPicture(page, "一次生成多张");
   await expect(dialog()).toBeVisible();
 }
 async function openEditor() {
@@ -215,8 +215,8 @@ test.afterAll(async () => {
   await new Promise<void>((r) => server?.close(() => r()));
 });
 
-test("生成图片 is a direct button in the bottom toolbar and opens a window with the defaults", async () => {
-  await toolbar().getByRole("button", { name: "生成图片" }).click();
+test("一次生成多张 of the toolbar's 图片 menu opens a window with the defaults", async () => {
+  await addPicture(page, "一次生成多张");
   await expect(dialog()).toBeVisible();
   await expect(dialog()).toContainText("生成图片");
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
@@ -251,9 +251,7 @@ test("生成图片 is a direct button in the bottom toolbar and opens a window w
   await page.keyboard.press("Escape");
   await expect(dialog()).toBeHidden();
   // The keyboard is back on the button, and nothing was asked or written.
-  await expect(
-    toolbar().getByRole("button", { name: "生成图片" }),
-  ).toBeFocused();
+  await expect(pictureButton(page)).toBeFocused();
   expect(imageRequests).toHaveLength(0);
   await saved();
   expect((await stored()).generations ?? []).toHaveLength(0);
@@ -729,23 +727,31 @@ test("the places and the window read right in five languages and both appearance
       .analyze();
     expect(results.violations, `places ${mode}`).toEqual([]);
   }
-  const labels: Record<string, { title: string; ok: string; slot: string }> = {
+  // `entry`: the 图片 menu's name for it; `title`: the window's.
+  const labels: Record<
+    string,
+    { entry: string; title: string; ok: string; slot: string }
+  > = {
     en: {
+      entry: "Generate several at once",
       title: "Generate image",
       ok: "Generate 2",
       slot: "Generating",
     },
     vi: {
+      entry: "Tạo nhiều ảnh một lần",
       title: "Tạo ảnh",
       ok: "Tạo 2 ảnh",
       slot: "Đang tạo",
     },
     ja: {
+      entry: "まとめて複数枚生成",
       title: "画像を生成",
       ok: "2 枚生成",
       slot: "生成中",
     },
     ko: {
+      entry: "한 번에 여러 장 생성",
       title: "이미지 생성",
       ok: "2장 생성",
       slot: "생성 중",
@@ -756,7 +762,7 @@ test("the places and the window read right in five languages and both appearance
     await page.reload();
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(slots().first()).toContainText(want.slot);
-    await toolbar().getByRole("button", { name: want.title }).click();
+    await addPicture(page, want.entry);
     await expect(dialog()).toContainText(want.title);
     await expect(dialog().getByRole("button", { name: want.ok })).toBeVisible();
     await page.waitForTimeout(500); // the window has finished opening
