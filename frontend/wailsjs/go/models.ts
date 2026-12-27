@@ -709,6 +709,52 @@ export namespace core {
 	        this.input = source["input"];
 	    }
 	}
+	export class AssistChat {
+	    id: string;
+	    canvasID: string;
+	    title: string;
+	    count: number;
+	    createdAt: string;
+	    updatedAt: string;
+	    items: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistChat(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.canvasID = source["canvasID"];
+	        this.title = source["title"];
+	        this.count = source["count"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.items = source["items"];
+	    }
+	}
+	export class AssistChatSummary {
+	    id: string;
+	    canvasID: string;
+	    title: string;
+	    count: number;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssistChatSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.canvasID = source["canvasID"];
+	        this.title = source["title"];
+	        this.count = source["count"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
 	export class AssistLine {
 	    id: string;
 	    name: string;

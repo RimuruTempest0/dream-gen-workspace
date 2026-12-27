@@ -876,7 +876,8 @@ func (s *Service) SaveCanvas(c Canvas) (Canvas, error) {
 	return stored, nil
 }
 
-// DeleteCanvas removes the canvas only; its project and the images stay.
+// DeleteCanvas removes the canvas and the assistant's conversations kept for it;
+// its project and the images stay.
 func (s *Service) DeleteCanvas(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -886,7 +887,12 @@ func (s *Service) DeleteCanvas(id string) error {
 	s.forgetSplitsLocked(id)
 	s.dropUnsentClipsLocked(id)
 	s.cancelFilmsOfLocked(id)
-	return s.store.Delete("canvas", id)
+	if e := s.store.Delete("canvas", id); e != nil {
+		return e
+	}
+	// Left behind they could never be listed again: the canvas is gone either way.
+	_ = s.forgetChatsLocked(id)
+	return nil
 }
 
 // checkFilmFields checks a 成片 card: its settings are in range and the lists

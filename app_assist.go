@@ -38,5 +38,20 @@ func (a *App) AssistTranscribe(requestID, wavBase64 string) (string, error) {
 	return a.service.AssistTranscribe(requestID, wavBase64)
 }
 
+// 历史对话: what the panel showed of a canvas's conversations, kept in this
+// computer's data (internal/core/assist_chat.go).
+func (a *App) AssistChats(canvasID string) ([]core.AssistChatSummary, error) {
+	return a.service.AssistChats(canvasID)
+}
+func (a *App) AssistChat(canvasID, id string) (core.AssistChat, error) {
+	return a.service.AssistChat(canvasID, id)
+}
+func (a *App) SaveAssistChat(chat core.AssistChat) (core.AssistChatSummary, error) {
+	return a.service.SaveAssistChat(chat)
+}
+func (a *App) DeleteAssistChat(canvasID, id string) error {
+	return a.service.DeleteAssistChat(canvasID, id)
+}
+
 // AssistToolNames lets a test compare the model's tools with the page's.
 func (a *App) AssistToolNames() []string { return a.service.AssistToolNames() }
