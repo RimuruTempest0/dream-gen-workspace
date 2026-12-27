@@ -270,12 +270,16 @@ export function createPointer(
   }
 
   /** A glide under way stops where it is drawn: the person has taken over, or
-   * the turn is paused or stopped. One still off the stage, on its way out of
-   * its home or back, goes on: it never comes to rest over the panel. */
+   * the turn is paused or stopped. Off the stage there is nowhere to stop: on
+   * its way home it goes on, and still on its way out of it, having done
+   * nothing yet, it goes back. */
   function halt() {
     if (!glide) return;
     const here = drawnAt();
-    if (!onStage(here, size())) return;
+    if (!onStage(here, size())) {
+      if (!homing) flyHome();
+      return;
+    }
     if (homing) stay();
     place(here);
     settle();
@@ -350,8 +354,15 @@ export function createPointer(
     });
   }
 
+  /** The 45 s are over. */
   function goHome() {
     if (!out || homing || phaseNow !== "ready") return;
+    flyHome();
+  }
+
+  /** Home by a flight; with no home to be seen (or without movement) it fades
+   * where it is. */
+  function flyHome() {
     words("");
     wipeRing();
     // Carried out of sight: there is no flight to see.
@@ -376,7 +387,14 @@ export function createPointer(
         ),
       );
     void arrival.then(() => {
-      if (!disposed && homing === flightHome) stow();
+      if (disposed || homing !== flightHome) return;
+      // The panel or the window may have changed on the way: it does not
+      // vanish on a place that is its home no longer.
+      if (!home.drawn) return stow();
+      const now = findHome();
+      const there = now?.drawn ? local(now.x, now.y) : null;
+      if (there && Math.hypot(there.x - to.x, there.y - to.y) <= 2) stow();
+      else fadeAway();
     });
   }
 
@@ -470,11 +488,12 @@ export function createPointer(
     }, TOAST_MS);
   }
 
-  // A smaller stage (the window, the panel): at work it stays on it; at rest it
-  // stays on what it pointed at, under the new edge if need be.
+  // A smaller stage (the window, the panel): while it acts or glides it stays on
+  // it; at rest, thinking included, it stays on what it pointed at, under the
+  // new edge if need be.
   const watch = new ResizeObserver(() => {
     if (!at || pointer.hidden || homing) return;
-    if (working) return place(clampPoint(at, size()));
+    if (phaseNow === "acting" || glide) return place(clampPoint(at, size()));
     place(at);
     underEdge(true);
   });
@@ -612,7 +631,8 @@ export function createPointer(
       const before = seen;
       seen = { x: view.x, y: view.y, k: view.k };
       if (disposed || !before || !at || pointer.hidden) return;
-      if (working || glide || homing) return;
+      // (Thinking is not work on the canvas: the cards may move under it then.)
+      if (phaseNow === "acting" || glide || homing) return;
       if (before.x === view.x && before.y === view.y && before.k === view.k)
         return;
       place(carried(at, before, view));

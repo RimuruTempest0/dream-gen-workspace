@@ -1113,6 +1113,8 @@ function Editor({
       moved: useCallback(() => {
         armSettle();
         saver.markDirty();
+        // The resting 协作鼠标 goes with every frame: the view state lags behind.
+        pointerRef.current?.follow(view.current);
       }, [armSettle, saver.markDirty]),
       commit: useCallback(() => setShown(view.current), []),
     });

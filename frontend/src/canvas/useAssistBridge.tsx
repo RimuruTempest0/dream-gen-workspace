@@ -45,7 +45,7 @@ import type {
   PersonInput,
   PressResult,
 } from "../assist/page";
-import { showPlan } from "../assist/panelLogic";
+import { restPoint, showPlan } from "../assist/panelLogic";
 import { personActs } from "../assist/personLog";
 import { typeOn } from "../assist/typing";
 import {
@@ -1097,10 +1097,20 @@ function makePage(deps: () => AssistBridgeDeps) {
       });
     },
     controls() {
-      // Nearest the assistant's work first.
-      const at = document.querySelector(".assist-pointer:not([hidden])");
-      const box = at?.getBoundingClientRect();
-      return controls.collect(box ? { x: box.left, y: box.top } : null);
+      // Nearest the assistant's work first: its pointer while that is on the
+      // canvas, else where it would rest (never its home, outside the stage).
+      const d = deps();
+      const box = document
+        .querySelector(
+          ".assist-pointer:not([hidden], .is-off, .is-small, .is-leaving)",
+        )
+        ?.getBoundingClientRect();
+      if (box) return controls.collect({ x: box.left, y: box.top });
+      const area = d.stage.current?.getBoundingClientRect();
+      const rest = restPoint(d.live.current.size);
+      return controls.collect(
+        area ? { x: area.left + rest.x, y: area.top + rest.y } : null,
+      );
     },
     controlRect(id) {
       const at = controls.element(id)?.getBoundingClientRect();
