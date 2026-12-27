@@ -2801,6 +2801,133 @@ test("a canvas is renamed where its name is read, by mouse and by keyboard", asy
   await go("DeleteCanvas", mine);
 });
 
+test("in a squeezed header the field keeps to its room, and 立即重试 beside it takes the click", async () => {
+  const before = canvasID;
+  const session = await browser.contexts()[0].newCDPSession(page);
+  const status = page.locator(".canvas-status");
+  const retry = status.getByRole("button");
+  const button = page.locator(".canvas-title").getByRole("button");
+  const field = page.getByRole("textbox", { name: "Canvas name" });
+  const boxes = async () => ({
+    field: (await field.boundingBox())!,
+    status: (await status.boundingBox())!,
+  });
+  try {
+    // Made in Chinese (the helper reads the status in it), then read in English,
+    // whose status words are long.
+    const mine = await keyboardCanvas("Ab");
+    await go("SetInterfaceLanguage", "en");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(cards()).toHaveCount(3);
+    await session.send("Emulation.setDeviceMetricsOverride", {
+      width: 800,
+      height: 600,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await saves("fail", "disk full");
+    await cards().first().click();
+    await page.keyboard.press("ArrowRight");
+    await expect(status).toHaveClass(/is-failed/);
+    await button.click();
+    // The header really is short of room: the field has less than it wishes for
+    // (12em, or 24vw), and still ends before the status, for any name.
+    for (const name of [
+      "Ab",
+      "A name far longer than the header has room for",
+    ]) {
+      await field.fill(name);
+      const at = await boxes();
+      expect(at.field.width).toBeLessThan(0.22 * 800);
+      expect(at.field.x + at.field.width).toBeLessThanOrEqual(at.status.x);
+    }
+    await shot("title-field-squeezed.png");
+
+    // A press on 立即重试 is a click on it, though the field closes on the way.
+    await page.evaluate(() => {
+      const w = window as unknown as { __retried: number };
+      w.__retried = 0;
+      document.addEventListener(
+        "click",
+        (e) => {
+          if ((e.target as Element).closest(".canvas-status button"))
+            w.__retried++;
+        },
+        true,
+      );
+    });
+    const retried = () =>
+      page.evaluate(
+        () => (window as unknown as { __retried: number }).__retried,
+      );
+    const pressRetry = async () => {
+      const r = (await retry.boundingBox())!;
+      await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    };
+    await field.fill("Ab");
+    await pressRetry();
+    await expect(field).toHaveCount(0);
+    expect(await retried()).toBe(1);
+    // And with a new name, which is saved too.
+    await expect(status).toHaveClass(/is-failed/);
+    await button.click();
+    await field.fill("Cd");
+    await pressRetry();
+    await expect(button).toHaveAccessibleName("Cd");
+    expect(await retried()).toBe(2);
+    await expect
+      .poll(async () => (await go<{ name: string }>("GetCanvas", mine)).name)
+      .toBe("Cd");
+
+    // With room, a short name has room to grow, and a long one takes more.
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await saves("ok");
+    // (A retry of its own may have saved it already, and taken the button.)
+    await retry.click({ timeout: 2000 }).catch(() => {});
+    await expect(status).toHaveClass(/is-saved/);
+    await button.click();
+    const short = (await field.boundingBox())!.width;
+    expect(short).toBeGreaterThan(200);
+    await field.fill("A name that is longer than twelve ems of the title");
+    expect((await field.boundingBox())!.width).toBeGreaterThan(short + 40);
+    await page.keyboard.press("Escape");
+    await go("DeleteCanvas", mine);
+  } finally {
+    await session.send("Emulation.clearDeviceMetricsOverride");
+    await session.detach();
+    canvasID = before;
+    await go("SetInterfaceLanguage", "zh-CN");
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+  }
+});
+
+test("a name refused after 返回 has left the page is said in a notification", async () => {
+  const before = canvasID;
+  const mine = await keyboardCanvas("走了再说");
+  await page.evaluate(() => {
+    const app = window.go!.main!.App! as unknown as Record<string, any>;
+    app.RenameCanvas = () =>
+      new Promise((_, reject) =>
+        setTimeout(() => reject("这个名字现在改不了"), 500),
+      );
+  });
+  await page.locator(".canvas-title").getByRole("button").click();
+  await page.getByRole("textbox", { name: "画布名称" }).fill("没存上的名字");
+  await page.getByRole("button", { name: "返回画布列表" }).click();
+  await expect(page.locator(".canvas-stage")).toHaveCount(0);
+  const notice = page.locator(".ant-notification-notice");
+  await expect(notice).toContainText("这个名字现在改不了");
+  await expect(notice).toContainText("没存上的名字");
+  await shot("title-refused-after-leaving.png");
+  // The stub and the notice go with the page.
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await go("DeleteCanvas", mine);
+  canvasID = before;
+});
+
 test("the page logged no errors or warnings", () => {
   expect(problems).toEqual([]);
 });

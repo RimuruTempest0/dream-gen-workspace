@@ -497,6 +497,9 @@ function MinimapIcon() {
 /**
  * The canvas's name in the header: a button, and where it is renamed. Enter or
  * leaving the field saves; Esc, an empty field or the same name changes nothing.
+ * A name typed and not yet sent is not unsaved work: closing the program's window
+ * with the field open drops it (the save before closing runs only for work the
+ * page has reported, and nothing is reported before Enter or a blur).
  */
 const CanvasTitle = memo(function CanvasTitle({
   name,
@@ -518,8 +521,32 @@ const CanvasTitle = memo(function CanvasTitle({
   /** The field is going: a blur it has on the way says nothing. */
   const closed = useRef(true);
   const handBack = useRef(false);
+  /** A pointer is held down while the field is open. */
+  const pressed = useRef(false);
+  const alive = useRef(true);
+  const { notification } = AntApp.useApp();
   const problemID = useId();
   const editing = draft !== null;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!editing) return;
+    const down = () => (pressed.current = true);
+    const up = () => (pressed.current = false);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+      pressed.current = false;
+    };
+  }, [editing]);
   useLayoutEffect(() => {
     if (editing) {
       field.current?.focus({ preventScroll: true });
@@ -554,10 +581,32 @@ const CanvasTitle = memo(function CanvasTitle({
       close();
     } catch (e) {
       setProblem(canvasErrorText(e));
+      // The page was left meanwhile (返回): the reason still has to be heard.
+      if (!alive.current)
+        notification.warning({
+          message: canvasErrorText(e),
+          description: next,
+          duration: 8,
+        });
     } finally {
       busy.current = false;
       setSaving(false);
     }
+  };
+  /**
+   * A press took the keyboard from the field: save when it is let go. The title
+   * gets narrower as it closes, and what stands beside it (立即重试) would move
+   * from under the pointer before the click.
+   */
+  const commitAfterPress = () => {
+    const release = () => {
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+      // (The click comes right after the release, in the same turn.)
+      window.setTimeout(() => void commit());
+    };
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
   };
   return (
     <div className="canvas-title-box">
@@ -614,7 +663,8 @@ const CanvasTitle = memo(function CanvasTitle({
               // Not when only the window lost the keyboard: the field waits.
               if (closed.current || document.activeElement === field.current)
                 return;
-              void commit();
+              if (pressed.current) commitAfterPress();
+              else void commit();
             }}
           />
         )}

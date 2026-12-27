@@ -727,32 +727,25 @@ test("the places and the window read right in five languages and both appearance
       .analyze();
     expect(results.violations, `places ${mode}`).toEqual([]);
   }
-  // `entry`: the 图片 menu's name for it; `title`: the window's.
-  const labels: Record<
-    string,
-    { entry: string; title: string; ok: string; slot: string }
-  > = {
+  // `entry`: the 图片 menu's name for it, and the window's title.
+  const labels: Record<string, { entry: string; ok: string; slot: string }> = {
     en: {
       entry: "Generate several at once",
-      title: "Generate image",
       ok: "Generate 2",
       slot: "Generating",
     },
     vi: {
       entry: "Tạo nhiều ảnh một lần",
-      title: "Tạo ảnh",
       ok: "Tạo 2 ảnh",
       slot: "Đang tạo",
     },
     ja: {
       entry: "まとめて複数枚生成",
-      title: "画像を生成",
       ok: "2 枚生成",
       slot: "生成中",
     },
     ko: {
       entry: "한 번에 여러 장 생성",
-      title: "이미지 생성",
       ok: "2장 생성",
       slot: "생성 중",
     },
@@ -763,7 +756,7 @@ test("the places and the window read right in five languages and both appearance
     await page.waitForFunction(() => !!window.go?.main?.App);
     await expect(slots().first()).toContainText(want.slot);
     await addPicture(page, want.entry);
-    await expect(dialog()).toContainText(want.title);
+    await expect(dialog().locator(".ant-modal-title")).toHaveText(want.entry);
     await expect(dialog().getByRole("button", { name: want.ok })).toBeVisible();
     await page.waitForTimeout(500); // the window has finished opening
     const results = await new AxeBuilder({ page })

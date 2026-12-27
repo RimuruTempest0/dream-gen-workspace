@@ -194,11 +194,11 @@ test("single image selection bar shows generate, copy, delete and opens Generate
   await page.locator('[data-card="img-1"]').click();
   const bar = page.locator(".canvas-selection-bar");
   await expect(bar).toBeVisible();
-  await expect(bar.getByRole("button", { name: "生成图片" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "一次生成多张" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "复制" })).toBeVisible();
   await expect(bar.getByRole("button", { name: "删除" })).toBeVisible();
 
-  await bar.getByRole("button", { name: "生成图片" }).click();
+  await bar.getByRole("button", { name: "一次生成多张" }).click();
   await expect(page.locator(".ant-modal-wrap")).toBeVisible();
   await expect(bar).toBeHidden();
   await modalHasKeyboard();

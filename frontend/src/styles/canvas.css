@@ -273,12 +273,20 @@
   outline: 2px solid var(--primary);
   outline-offset: 1px;
 }
-/* As wide as what is typed, with room for a short name to grow. */
+/* As wide as what is typed, with room for a short name to grow. The room is
+   asked for by the line under the field, not by the field's own minimum: the
+   title box gives way to the save status, and the field never leaves the box. */
 .canvas-title > input {
-  width: auto;
-  min-width: min(12em, 24vw);
+  max-width: 100%;
   border-color: var(--border);
+  background: var(--surface);
   field-sizing: content;
+}
+.canvas-title:has(> input)::after {
+  content: "";
+  display: block;
+  width: min(12em, 24vw);
+  max-width: 100%;
 }
 .canvas-title > input[aria-invalid="true"] {
   border-color: var(--danger);

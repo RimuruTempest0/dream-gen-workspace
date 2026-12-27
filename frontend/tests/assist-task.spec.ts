@@ -1350,6 +1350,29 @@ test("delete_cards asks in the panel: 不允许 keeps them, 允许 deletes them,
   await expect(cards()).toHaveCount(2);
 });
 
+test("a delete by the assistant has no toast with 撤销 and is not announced as the person's", async () => {
+  await open(splitScript());
+  requests.length = 0;
+  script = [
+    (seen) => ({
+      calls: [["delete_cards", { cards: [refOf(seen, "script")] }]],
+    }),
+    () => ({ text: "删掉了。" }),
+  ];
+  await say("把文字稿删掉");
+  await panel().getByRole("button", { name: "允许", exact: true }).click();
+  await said("删掉了");
+  await finished();
+  // The shots went with their script: four cards, by the assistant's own hand.
+  await expect(cards()).toHaveCount(0);
+  await expect(page.locator(".canvas-arrange-toast")).toHaveCount(0);
+  await expect(
+    page
+      .locator('.canvas-editor > [role="status"]')
+      .filter({ hasText: "已删除" }),
+  ).toHaveCount(0);
+});
+
 test("the drawn pointer goes to the card it works on, takes no pointer events and sends none", async () => {
   await open([image("a", 0, 500, 260)]);
   requests.length = 0;

@@ -328,7 +328,7 @@ test("right-click on a card: the selection bar's actions, for the card or the se
   await expect(items()).toHaveText([
     "看大图",
     "保存到电脑",
-    "生成图片",
+    "一次生成多张",
     "复制",
     "删除",
   ]);
