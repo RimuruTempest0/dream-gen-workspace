@@ -3943,9 +3943,11 @@ function Editor({
       // A dialog, the picker, the viewer or a menu.
       hasOpenCanvasModal(live.current) ||
       openSurfaces().length > 0 ||
-      // 选画风's panel is our own small dialog, none of those: it shuts when
-      // the view moves, and the keyboard is in it.
-      !!root.current?.querySelector(".doc-look-pop")
+      // A small dialog that is none of those: 选画风 (which shuts when the view
+      // moves), and the assistant panel's own, which openSurfaces leaves out.
+      !!root.current?.querySelector(
+        "[aria-haspopup='dialog'][aria-expanded='true']",
+      )
     );
   };
   /** 一键做成视频 is over and its film is made: to the film, unless the customer is busy. */

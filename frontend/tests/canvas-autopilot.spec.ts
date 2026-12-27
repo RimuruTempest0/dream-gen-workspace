@@ -1343,13 +1343,16 @@ async function heldAtClips(name: string) {
   return id;
 }
 
-test("a run that ends while 选画风 or the canvas menu is open leaves it open, with the view and the keyboard", async () => {
-  for (const what of ["选画风", "画布菜单"]) {
+test("a run that ends while 选画风, the canvas menu or 历史对话 is open leaves it open, with the view and the keyboard", async () => {
+  for (const what of ["选画风", "画布菜单", "历史对话"]) {
     await heldAtClips(`开着${what}做完`);
-    const surface =
+    const surface = page.locator(
       what === "选画风"
-        ? page.locator(".doc-look-pop")
-        : page.locator(".canvas-menu");
+        ? ".doc-look-pop"
+        : what === "画布菜单"
+          ? ".canvas-menu"
+          : ".assist-history",
+    );
     if (what === "选画风") {
       // (The button is on the label line of 人物与画风's own step.)
       await scriptCard()
@@ -1357,14 +1360,20 @@ test("a run that ends while 选画风 or the canvas menu is open leaves it open,
         .click();
       await motionSettled(scriptCard());
       await scriptCard().locator("[data-look-open]").click();
-    } else
+    } else if (what === "画布菜单")
       await page
         .locator(".canvas-stage")
         .click({ button: "right", position: { x: 200, y: 600 } });
+    else {
+      await page.locator("[data-assist-toggle]").click();
+      await motionSettled(page);
+      await page.locator(".assist-history-button").click();
+    }
     const keyboardInIt = () =>
       surface.evaluate((el) => el.contains(document.activeElement));
     await expect(surface).toBeVisible();
     await expect.poll(keyboardInIt).toBe(true);
+    await motionSettled(page);
     const before = await layer();
     const marked = await selectedCards();
     knob.videoHeld = false;
@@ -1380,6 +1389,8 @@ test("a run that ends while 选画风 or the canvas menu is open leaves it open,
     expect(await selectedCards(), what).toEqual(marked);
     await page.keyboard.press("Escape");
     await expect(surface).toBeHidden();
+    // The switch is as it was found, for the tests after this one.
+    if (what === "历史对话") await page.locator("[data-assist-toggle]").click();
   }
 });
 
