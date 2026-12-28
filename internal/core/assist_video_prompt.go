@@ -264,7 +264,8 @@ func (p *cardPrompt) shots() string {
 }
 
 // camera: a shot has one camera sentence at most, one move or a static shot.
-// It comes after shots, which has seen to the markers.
+// It comes after shots, which has seen to the markers. Spoken words and words
+// on screen are not looked at.
 func (p *cardPrompt) camera() string {
 	body := p.body[p.main]
 	marks := cardShotPattern.FindAllStringIndex(body, -1)
@@ -273,7 +274,14 @@ func (p *cardPrompt) camera() string {
 		if i+1 < len(marks) {
 			end = marks[i+1][0]
 		}
-		shot := body[m[1]:end]
+		// What is left out leaves a mark that ends no sentence, so what follows
+		// it is judged as it was.
+		const leftOut = "…"
+		lines := strings.Split(voicePattern.ReplaceAllString(body[m[1]:end], leftOut), "\n")
+		for k := range lines {
+			lines[k], _ = cardOutsideQuotes(lines[k], leftOut)
+		}
+		shot := strings.Join(lines, "\n")
 		found := cardCameraPattern.FindAllStringSubmatchIndex(shot, -1)
 		if len(found) < 2 {
 			continue
@@ -337,7 +345,7 @@ func (p *cardPrompt) speech() string {
 func (p *cardPrompt) language() string {
 	for _, name := range p.names {
 		for _, line := range strings.Split(voicePattern.ReplaceAllString(p.body[name], " "), "\n") {
-			outside, lone := cardOutsideQuotes(line)
+			outside, lone := cardOutsideQuotes(line, " ")
 			switch found := foreignScript(outside); {
 			case found == "":
 			case lone:
@@ -350,10 +358,11 @@ func (p *cardPrompt) language() string {
 	return ""
 }
 
-// cardOutsideQuotes is a line without what stands in straight double quotes. A
-// quote directly after a digit opens none: it is an inch mark (6"). lone says
-// that a quote which opens has no partner.
-func cardOutsideQuotes(line string) (outside string, lone bool) {
+// cardOutsideQuotes is a line without what stands in straight double quotes,
+// each quoted piece and its quotes replaced by mark. A quote directly after a
+// digit opens none: it is an inch mark (6"). lone says that a quote which opens
+// has no partner.
+func cardOutsideQuotes(line, mark string) (outside string, lone bool) {
 	var out strings.Builder
 	// kept bytes of line are dealt with; open is where a quote is open, or -1.
 	kept, open := 0, -1
@@ -363,7 +372,7 @@ func cardOutsideQuotes(line string) (outside string, lone bool) {
 			switch {
 			case open >= 0:
 				out.WriteString(line[kept:open])
-				out.WriteByte(' ')
+				out.WriteString(mark)
 				kept, open = i+1, -1
 			case !unicode.IsDigit(before):
 				open = i
