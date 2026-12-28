@@ -308,7 +308,7 @@ func (p *cardPrompt) language() string {
 			switch found := foreignScript(outside); {
 			case found == "":
 			case lone:
-				return fmt.Sprintf("`%s` has a line with an odd number of straight double quotes, so %s there counts as outside them: give every quote on that line its partner.", name, cardSnippet(found))
+				return fmt.Sprintf("`%s` has a line where a straight double quote is opened and not closed, so %s there counts as outside the quotes: close that quote or remove it, and write an inch mark as the word inch.", name, cardSnippet(found))
 			default:
 				return fmt.Sprintf("`%s` has Chinese, Japanese or Korean text outside <d>...</d> and double quotes (%s): write it in English; only spoken words go inside <d> and only words seen on screen inside straight double quotes.", name, cardSnippet(found))
 			}
@@ -392,7 +392,7 @@ func (p *cardPrompt) labels() string {
 	}
 	for n := 1; n <= p.pictures; n++ {
 		if label := fmt.Sprintf("<Picture %d>", n); !pictureHasJob(definitions, label) {
-			return fmt.Sprintf("%s is linked into this card but not named in `%s`: give it a line of its own or name it in a subject's line, or unlink the picture.", label, clipSections[0])
+			return fmt.Sprintf("%s is linked into this card but has no job in `%s`: give it a line of its own that starts with %s, or name it in a subject's line, or unlink the picture.", label, clipSections[0], label)
 		}
 	}
 	for _, name := range p.names {

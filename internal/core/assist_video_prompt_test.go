@@ -124,7 +124,7 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		{"media label in A", inA(rain, rain+" <Audio 1> plays."), 0, "`integrated_multimodal_description` uses <Audio 1>, but no picture is linked into this card: describe what is there in words instead."},
 		// Form B only.
 		{"a picture that is not linked", inB(gulls, "<Picture 3> passes. "+gulls), 2, "`detailed_description` uses <Picture 3>, but 2 pictures are linked into this card, so use only <Picture 1> to <Picture 2>."},
-		{"a picture without a job", b, 3, "<Picture 3> is linked into this card but not named in `subject_definitions`: give it a line of its own or name it in a subject's line, or unlink the picture."},
+		{"a picture without a job", b, 3, "<Picture 3> is linked into this card but has no job in `subject_definitions`: give it a line of its own that starts with <Picture 3>, or name it in a subject's line, or unlink the picture."},
 		{"a subject without a line", inB(gulls, "<Subject 2> waits. "+gulls), 2, "`detailed_description` uses <Subject 2>, but `subject_definitions` has no line that starts with <Subject 2>: add that line."},
 		{"a video label", inB(gulls, "<Video 1> plays. "+gulls), 2, "`detailed_description` uses <Video 1>, but only pictures can be linked into this card: use only <Picture N> and <Subject N>."},
 		{"no task", inB("[keyframe completion + reference generation] ", ""), 2, "`summary` must start with the task in square brackets: [reference generation], [keyframe completion] or [keyframe completion + reference generation]."},
@@ -153,14 +153,19 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 	// A quote with no partner: the sentence says so, not that the words are
 	// outside quotes.
 	lone := inA(rain, rain+` a " pipe beside a sign reading "营业中".`)
-	const odd = "`integrated_multimodal_description` has a line with an odd number of straight double quotes, so \"rgles. a 营业中\\\". No te\" there counts as outside them: give every quote on that line its partner."
+	const odd = "`integrated_multimodal_description` has a line where a straight double quote is opened and not closed, so \"rgles. a 营业中\\\". No te\" there counts as outside the quotes: close that quote or remove it, and write an inch mark as the word inch."
 	if got := checkCardVideoPrompt(lone, 0, 8); got != odd {
 		t.Errorf("a lone quote:\n got %s\nwant %s", got, odd)
+	}
+	// Beside an inch mark the line has two quotes, and one is still not closed.
+	inch := inA(rain, rain+` A 6" pipe beside a sign reading "营业中`)
+	if got := checkCardVideoPrompt(inch, 0, 8); !strings.HasPrefix(got, "`integrated_multimodal_description` has a line where a straight double quote is opened and not closed, so ") {
+		t.Errorf("an inch mark and an open quote:\n got %s", got)
 	}
 
 	// A linked picture that only a loose line speaks of has no job.
 	loose := inB("\n\nsummary:", "\nThe colours follow <Picture 3>.\n\nsummary:")
-	const jobless = "<Picture 3> is linked into this card but not named in `subject_definitions`: give it a line of its own or name it in a subject's line, or unlink the picture."
+	const jobless = "<Picture 3> is linked into this card but has no job in `subject_definitions`: give it a line of its own that starts with <Picture 3>, or name it in a subject's line, or unlink the picture."
 	if got := checkCardVideoPrompt(loose, 3, 8); got != jobless {
 		t.Errorf("a picture in a loose line:\n got %s\nwant %s", got, jobless)
 	}
