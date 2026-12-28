@@ -878,6 +878,59 @@ test("size plan: the program divides, and a thing under a fiftieth is no shape",
   expect(own.named("requestGeneration")).toHaveLength(5);
 });
 
+test("size plan: a picture with another job is not to be disconnected for a small thing", async () => {
+  // (One canvas for what is refused, one for what reaches the person.)
+  const no = fleet();
+  const yes = fleet();
+  const view = { view_m: 5000 };
+  const small = tooSmall("probe", "3.5", "5000", 1429);
+  // The frame of the shot shows the small thing too.
+  await offered(yes, {
+    ...view,
+    subjects: [thing("probe", 3.5, "point", "i1")],
+    frames: ["i1", "i2"],
+  });
+  await refused(no, `${small} ${AS_POINT}`, {
+    ...view,
+    subjects: [thing("probe", 3.5, "shape", "i1")],
+    frames: ["i1", "i2"],
+  });
+  // One picture shows the large thing and the small one, in either order.
+  const both = (shown: string) => [
+    thing("probe", 3.5, shown, "i1"),
+    thing("fleet", 1200, "shape", "i1"),
+  ];
+  for (const subjects of [both("point"), both("point").reverse()])
+    await offered(yes, { ...view, subjects, frames: ["i2"] });
+  await refused(no, `${small} ${AS_POINT}`, {
+    ...view,
+    subjects: both("shape"),
+    frames: ["i2"],
+  });
+  // A picture that only small things name has no other job.
+  await refused(no, `${small} ${UNLINK("i1")}`, {
+    ...view,
+    subjects: [
+      thing("probe", 3.5, "point", "i1"),
+      thing("speck", 1, "point", "i1"),
+      thing("fleet", 1200, "shape", "i2"),
+    ],
+  });
+});
+
+test("size plan: just under a fiftieth is not written as a fiftieth", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT })]);
+  for (const [size, said] of [
+    [1.99, "under 1/50"],
+    [1.97, "1/51"],
+  ] as const)
+    await refused(
+      h,
+      `blocked: probe is ${size} m in a view 100 m wide, ${said} of the frame: too small to be a shape. ${AS_POINT}`,
+      { view_m: 100, subjects: [thing("probe", size)] },
+    );
+});
+
 test("size plan: the person's own words and other cards are not gated", async () => {
   const h = harness(
     [

@@ -439,16 +439,28 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const idle = linked.find((picture) => !named.includes(picture));
     if (idle !== undefined)
       return `blocked: ${ref(idle)} is linked into this card but the size plan gives it no job. Name it as the picture of a subject or in frames, or disconnect it.`;
+    const large = (sizeM: number) => sizeM / viewM >= SHAPE_SHARE;
+    // A picture that is a frame of the shot, or that also shows something large
+    // enough, stays linked whatever small thing names it.
+    const needed = [
+      ...frames,
+      ...subjects.flatMap((s) => (large(s.sizeM) ? (s.picture ?? []) : [])),
+    ].map((c) => c.id);
     for (const { name, sizeM, shownAs, picture } of subjects) {
-      if (sizeM / viewM >= SHAPE_SHARE || (!picture && shownAs === "point"))
-        continue;
+      if (large(sizeM)) continue;
+      // The picture that is linked only to show this small thing.
+      const unlink =
+        picture && !needed.includes(picture.id) ? picture.id : undefined;
+      if (unlink === undefined && shownAs === "point") continue;
       const n = (viewM / sizeM).toLocaleString("en-US", {
         useGrouping: false,
         maximumFractionDigits: 0,
       });
-      const small = `blocked: ${name} is ${figure(sizeM)} m in a view ${figure(viewM)} m wide, 1/${n} of the frame: too small to be a shape.`;
-      return picture
-        ? `${small} Disconnect ${ref(picture.id)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`
+      // Just under the limit the number rounds to 50, which would not be under.
+      const share = n === "50" ? "under 1/50" : `1/${n}`;
+      const small = `blocked: ${name} is ${figure(sizeM)} m in a view ${figure(viewM)} m wide, ${share} of the frame: too small to be a shape.`;
+      return unlink !== undefined
+        ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`
         : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".`;
     }
     return "";
