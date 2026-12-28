@@ -578,11 +578,14 @@ export const ShotDoc = memo(function ShotDoc({
   // card asks for a pick (the first picture is only what is used if none is).
   const pick = needsPick(card);
   const chosen = pick ? "" : chosenOf(card);
-  // A shot that comes to need a pick shows what there is to pick from, also one
-  // left on an empty 片段; and so does one the person is brought to for it.
+  // Pictures that come to a shot that needs a pick are shown, also on a card
+  // left on 片段 (each time, not only the first: a shot that has a pick keeps
+  // the view it is on); and so is the shot the person is brought to for it.
+  const had = useRef(candidates.length);
   useEffect(() => {
-    if (pick) setView("images");
-  }, [pick]);
+    if (candidates.length > had.current && pick) setView("images");
+    had.current = candidates.length;
+  }, [candidates.length]);
   useEffect(() => {
     if (asked && pick) setView("images");
   }, [asked]);
