@@ -1160,6 +1160,8 @@ test("once confirmed it stays confirmed, also when Escape closes the window whil
 });
 
 test("a new message while the confirmation is open withdraws it, and the next tool call works", async () => {
+  // (The speech test counts from where the file left it.)
+  const before = heardCount;
   await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
   // The window covers the panel: their next words are spoken.
   const mic = panel().getByRole("button", { name: "语音对话", exact: true });
@@ -1225,6 +1227,7 @@ test("a new message while the confirmation is open withdraws it, and the next to
   await no().click();
   await expect(confirm()).toHaveCount(0);
   expect(await started()).toEqual([]);
+  heardCount = before;
 });
 
 test("a window the person opened stays theirs, and Enter presses nothing kept from the assistant", async () => {
