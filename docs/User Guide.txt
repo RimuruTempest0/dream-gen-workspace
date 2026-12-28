@@ -13,7 +13,7 @@ Two names have changed: what was called an "AI model" is now a language model, a
 A one-click update cannot put the program back to 0.8.x.
 
 The copy of your data made before the update (the backups folder):
-The first time the new version starts, before it changes any data, it copies the database and the encrypted key files into backups\before-0.9.20-<time>\ inside the data folder. The newest three of these copies are kept. A copy holds only app.db and the secrets folder, no pictures or videos; the keys can be unlocked only by the same Windows account on the same computer. If the copy fails, the program works as usual and tells you once; then go to "System → Connections → Local data and backup" and select "Create backup".
+The first time the new version starts, before it changes any data, it copies the database and the encrypted key files into backups\before-<version>-<time>\ inside the data folder. The version is the one being updated to, so the newest folder holds the data from just before the last update. The newest three of these copies are kept. A copy holds only app.db and the secrets folder, no pictures or videos; the keys can be unlocked only by the same Windows account on the same computer. If the copy fails, the program works as usual and tells you once; then go to "System → Connections → Local data and backup" and select "Create backup".
 To put a copy back by hand: 1. Close the program (to find the data folder beforehand, select "Open data location" under "System → Connections → Local data and backup"). 2. Open backups\ inside the data folder and pick the before-… folder you want. 3. Move all of app.db, app.db-wal and app.db-shm (those that are there) out of the data folder into another folder; an old app.db-wal left behind can damage the data you put back. 4. Copy app.db from the copy into the data folder, then copy the files in the copy's secrets folder into the data folder's secrets folder, replacing files of the same name. 5. Start the program.
 Afterwards, canvases, projects, records and settings made after the copy are gone. Newer picture and video files stay on disk, but the restored database does not list them. If you have since moved the data location, or restored a backup inside the program, the copy is in the folder used before.
 
@@ -148,7 +148,7 @@ Connections & Settings → Open data location: view the current folder in File E
 Connections & Settings → Change save location: choose an empty folder, confirm the move and use it.
 Existing images, tasks, templates and this computer's encrypted keys move together; the original folder is kept.
 The new location takes effect immediately and is remembered for normal starts; finish or stop any active or waiting tasks first.
-Backups contain templates, tasks and images, but not keys or temporary result links.
+Backups contain templates, tasks, images, canvases and your “Past chats” with the assistant, and whoever is given the backup file can read them; keys and temporary result links are not included.
 Before restoring, the original data folder is kept; tasks not yet submitted must be resumed by hand after the keys are set up.
 
 Timeouts and quitting:

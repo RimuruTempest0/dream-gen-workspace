@@ -13,7 +13,7 @@ Mục "Gần đây" ở bên phải Chế độ chuyên nghiệp nay chỉ chứ
 Cập nhật một chạm không thể đưa chương trình trở về 0.8.x.
 
 Bản sao dữ liệu tạo trước khi cập nhật (thư mục backups):
-Lần đầu bản mới khởi động, trước khi thay đổi bất cứ dữ liệu nào, chương trình sao chép cơ sở dữ liệu và các tệp khóa đã mã hóa vào backups\before-0.9.20-<thời gian>\ trong thư mục dữ liệu. Chỉ giữ ba bản sao loại này mới nhất. Trong bản sao chỉ có app.db và thư mục secrets, không có ảnh hay video; chỉ đúng tài khoản Windows trên đúng máy đó mới mở được khóa. Nếu không sao chép được, chương trình vẫn chạy bình thường và báo một lần; khi đó hãy vào "Hệ thống → Kết nối → Dữ liệu trên máy và sao lưu" bấm "Tạo bản sao lưu".
+Lần đầu bản mới khởi động, trước khi thay đổi bất cứ dữ liệu nào, chương trình sao chép cơ sở dữ liệu và các tệp khóa đã mã hóa vào backups\before-<phiên bản>-<thời gian>\ trong thư mục dữ liệu. <phiên bản> là phiên bản được cập nhật lên, nên thư mục mới nhất chứa dữ liệu ngay trước lần cập nhật cuối. Chỉ giữ ba bản sao loại này mới nhất. Trong bản sao chỉ có app.db và thư mục secrets, không có ảnh hay video; chỉ đúng tài khoản Windows trên đúng máy đó mới mở được khóa. Nếu không sao chép được, chương trình vẫn chạy bình thường và báo một lần; khi đó hãy vào "Hệ thống → Kết nối → Dữ liệu trên máy và sao lưu" bấm "Tạo bản sao lưu".
 Chép trả bản sao bằng tay: 1. Đóng chương trình (muốn biết thư mục dữ liệu ở đâu, trước đó bấm "Mở vị trí dữ liệu" trong "Hệ thống → Kết nối → Dữ liệu trên máy và sao lưu"). 2. Mở backups\ trong thư mục dữ liệu, chọn thư mục before-… cần dùng. 3. Chuyển hết app.db, app.db-wal và app.db-shm (tệp nào có thì chuyển) ra khỏi thư mục dữ liệu, sang một thư mục khác; để sót app.db-wal cũ có thể làm hỏng dữ liệu vừa chép trả. 4. Chép app.db trong bản sao vào thư mục dữ liệu, rồi chép các tệp trong thư mục secrets của bản sao vào thư mục secrets của thư mục dữ liệu (ghi đè tệp trùng tên). 5. Mở chương trình.
 Sau khi chép trả, canvas, dự án, bản ghi và cài đặt tạo ra sau thời điểm sao chép sẽ không còn; tệp ảnh và video mới hơn vẫn nằm trên đĩa nhưng cơ sở dữ liệu được trả về không liệt kê chúng. Nếu sau đó bạn đã chuyển vị trí dữ liệu, hoặc đã khôi phục bản sao lưu trong chương trình, bản sao nằm ở thư mục cũ.
 
@@ -148,7 +148,7 @@ Kết nối và cài đặt → Mở vị trí dữ liệu: xem thư mục hiệ
 Kết nối và cài đặt → Đổi vị trí lưu: chọn một thư mục trống, xác nhận di chuyển và sử dụng.
 Ảnh, tác vụ, mẫu hiện có và khóa đã mã hóa trên máy này được di chuyển cùng nhau, thư mục cũ vẫn được giữ.
 Vị trí mới có hiệu lực ngay, khởi động bình thường sẽ ghi nhớ vị trí này; nếu có tác vụ đang chạy hoặc đang chờ, cần kết thúc/dừng trước.
-Bản sao lưu gồm mẫu, tác vụ và ảnh, không gồm khóa và liên kết kết quả tạm thời.
+Bản sao lưu gồm mẫu, tác vụ, ảnh, canvas và “Trò chuyện cũ” với trợ lý, ai được đưa tệp sao lưu đều đọc được; không gồm khóa và liên kết kết quả tạm thời.
 Trước khi khôi phục, thư mục dữ liệu cũ được giữ lại; tác vụ chưa gửi cần cấu hình khóa rồi tự khôi phục.
 
 Hết thời gian chờ và thoát:
