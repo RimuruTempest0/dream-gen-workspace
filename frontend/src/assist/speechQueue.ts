@@ -19,9 +19,14 @@ const wide = (rune: string) => (WIDE.test(rune) ? 2 : 1);
 const weight = (text: string) =>
   [...text].reduce((sum, rune) => sum + wide(rune), 0);
 
-/** How much of a reply is read, by weight: the longest first sentence, and the
- * most that two may weigh to be read both. */
-const HEADLINE = { first: 140, both: 90 };
+/** How much of a reply is read, by weight: the longest first sentence, the most
+ * that two may weigh to be read both, and what a start must weigh to be read
+ * by itself. */
+const HEADLINE = { first: 140, both: 120, alone: 9 };
+
+/** Two sentences as one thing to read. */
+const joined = (a: string, b: string) =>
+  /[ -~]$/.test(a) ? `${a} ${b}` : a + b;
 
 /** A long sentence in pieces of at most max (runes, or what weigh makes of
  * them), cut after a comma or a space where there is one in the second half. */
@@ -89,21 +94,34 @@ export function cutSentences(
 
 /**
  * What of a reply is read aloud: its first sentence, and with final (the reply
- * is whole) the second too when both are short. Of a very long first sentence
- * only the piece up to a comma or a space is read. Without final, nothing until
- * the first sentence is complete (or already too long).
+ * is whole) the second too when both are short. A start that says nothing by
+ * itself (「好。」, "1.", "Dr.") is read together with the sentence after it. Of
+ * a very long first sentence only the piece up to a comma or a space is read.
+ * Without final, nothing until the first sentence is complete (or already too
+ * long).
  */
 export function headline(text: string, final: boolean): string[] {
   // (Cut by weight here, not at the 500 runes of a request.)
   const { pieces, rest } = cutSentences(text, final, Infinity);
   let first = pieces[0];
-  if (first === undefined) {
-    first = rest.trim();
-    if (weight(first) <= HEADLINE.first || !SAYABLE.test(first)) return [];
+  let next = 1;
+  while (
+    first !== undefined &&
+    weight(first) < HEADLINE.alone &&
+    pieces[next] !== undefined
+  )
+    first = joined(first, pieces[next++]);
+  // Still arriving: what there is of the sentence that is not complete yet.
+  const coming = final ? "" : rest.trim();
+  if (first === undefined || weight(first) < HEADLINE.alone) {
+    if (final) return first === undefined ? [] : [first];
+    const so = first === undefined ? coming : joined(first, coming);
+    if (weight(so) <= HEADLINE.first || !SAYABLE.test(so)) return [];
+    first = so;
   }
   if (weight(first) > HEADLINE.first)
     return [split(first, HEADLINE.first, wide)[0].trim()];
-  const second = pieces[1];
+  const second = pieces[next];
   return final && second && weight(first) + weight(second) <= HEADLINE.both
     ? [first, second]
     : [first];
@@ -136,6 +154,8 @@ type Part = {
 /** One thing to say, its sentences read one after another. */
 export type SpeechItem = {
   parts: Part[];
+  /** When its sound cannot be had it is left out, and nobody is told. */
+  quiet: boolean;
   /** A sound of it has been given to the loudspeaker. */
   started: boolean;
   /** It has been read to its end. */
@@ -197,6 +217,16 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
       await read(item, sound);
     } catch (error) {
       if (waiting !== item && playing !== item) return;
+      if (item.quiet) {
+        // Left out: what else is read goes on, and speech is not given up.
+        drop(item);
+        if (waiting === item) waiting = undefined;
+        if (playing === item) {
+          playing = undefined;
+          setSounding(false);
+        }
+        return;
+      }
       failed = true;
       clear();
       deps.onError(error);
@@ -223,14 +253,21 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
     playing = undefined;
   }
 
-  /** The item, or undefined when it is not going to be read. */
-  function say(texts: string[], rank: SpeechRank): SpeechItem | undefined {
+  /** The item, or undefined when it is not going to be read. quiet: when its
+   * sound cannot be had it is left out without a word (a line about a failure,
+   * which may well fail for the same reason). */
+  function say(
+    texts: string[],
+    rank: SpeechRank,
+    quiet = false,
+  ): SpeechItem | undefined {
     if (failed || !deps.enabled() || !texts.length) return;
     // An opening cuts nothing and waits for nothing.
     if (rank === 1 && (playing || waiting)) return;
     if (waiting) drop(waiting);
     const item: SpeechItem = {
       parts: texts.map((text) => ({ text })),
+      quiet,
       started: false,
       done: false,
     };
@@ -255,6 +292,22 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
       const part: Part = { text };
       item.parts.push(part);
       if (item === playing) void synthesize(part);
+    },
+    /** What comes with item and must be heard (a question after the sentence
+     * that leads to it): it follows item without a cut while item is read or
+     * waits, and is said by itself when it is not. What item already says is
+     * not said twice. */
+    after(item: SpeechItem | undefined, texts: string[]) {
+      if (failed || !deps.enabled() || !texts.length) return;
+      if (!item || (item !== playing && item !== waiting))
+        return void say(texts, 2);
+      const more = texts
+        .filter((text) => !item.parts.some((part) => part.text === text))
+        .map((text): Part => ({ text }));
+      if (!more.length) return;
+      item.parts.push(...more);
+      item.quiet = false;
+      if (item === playing) void synthesize(more[0]);
     },
     /** Something of item was read, or is still going to be. */
     told: (item: SpeechItem | undefined) =>

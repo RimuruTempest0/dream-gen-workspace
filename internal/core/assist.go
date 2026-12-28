@@ -152,7 +152,11 @@ type assistState struct {
 	// noReading marks lines whose last reading found no such endpoint. speech
 	// says "no" for a missing recognition too, which must not stop an 音频卡片.
 	noReading map[string]bool
-	sink      func(AssistDelta)
+	// answered marks the speech endpoints (kind and line) that have answered in
+	// this run: a page in their place later is a failed request, not a line
+	// without speech.
+	answered map[string]bool
+	sink     func(AssistDelta)
 }
 
 var (

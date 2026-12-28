@@ -979,19 +979,68 @@ test("of a turn of four steps only the start and the result are read", async () 
 test("the opening is read from the stream before the step has answered", async () => {
   const h = reading();
   await h.send("hi");
-  h.step().delta("Hello");
+  h.step().delta("Hello there");
   h.step().delta(". I will");
   await settle();
-  expect(h.said()).toEqual(["Hello."]);
-  expect(h.played).toEqual(["Hello."]);
+  expect(h.said()).toEqual(["Hello there."]);
+  expect(h.played).toEqual(["Hello there."]);
   h.step().delta(" look. ");
   await settle();
-  expect(h.said()).toEqual(["Hello."]);
-  await h.step().reply(uses("Hello. I will look.", ["arrange"]));
+  expect(h.said()).toEqual(["Hello there."]);
+  await h.step().reply(uses("Hello there. I will look.", ["arrange"]));
   // A later reply of the turn is not read while it arrives either.
-  h.step().delta("Looking. ");
+  h.step().delta("Looking at it. ");
   await settle();
-  expect(h.said()).toEqual(["Hello."]);
+  expect(h.said()).toEqual(["Hello there."]);
+});
+
+test("a reply of tool calls only leaves the opening to the next reply with words", async () => {
+  const h = reading();
+  await h.send("tidy up");
+  await h.step().reply(uses("", ["arrange"]));
+  h.step().delta("我来整理一下画布。");
+  await settle();
+  expect(h.said()).toEqual(["我来整理一下画布。"]);
+  await h.step().reply(uses("我来整理一下画布。", ["arrange"]));
+  // And the one after it is in the middle of the turn.
+  await h.step().reply(uses("再排一次。", ["arrange"]));
+  expect(h.said()).toEqual(["我来整理一下画布。"]);
+});
+
+test("a question follows the sentence that leads to it, and what she says to the answer opens again", async () => {
+  const h = reading();
+  const sound = holding(h);
+  await h.send("做一个视频");
+  h.step().delta("我先问一下你的想法。");
+  await settle();
+  await h.step().reply(
+    uses("我先问一下你的想法。", [
+      "ask_user",
+      {
+        question: "要一个单镜头，还是带旁白的成片？",
+        options: ["单镜头", "成片"],
+      },
+    ]),
+  );
+  // The question waits behind its lead; nothing is cut.
+  expect(h.said()).toEqual([
+    "我先问一下你的想法。",
+    "要一个单镜头，还是带旁白的成片？",
+  ]);
+  expect(h.played).toEqual(["我先问一下你的想法。"]);
+  await sound.end();
+  expect(h.played).toEqual([
+    "我先问一下你的想法。",
+    "要一个单镜头，还是带旁白的成片？",
+  ]);
+  expect(sound.stopped).toEqual([]);
+  h.session.answer(h.of("question")[0].id, "单镜头");
+  await settle();
+  expect(sound.stopped).toEqual(["要一个单镜头，还是带旁白的成片？"]);
+  // Her first words after the answer are read, the step after that is not.
+  await h.step().reply(uses("好，那就做一个镜头。", ["add_card"]));
+  await h.step().reply(uses("再设置一下时长。", ["set_options"]));
+  expect(h.said().slice(2)).toEqual(["好，那就做一个镜头。"]);
 });
 
 test("继续 and going on after a noise open a turn anew", async () => {
@@ -1002,16 +1051,16 @@ test("继续 and going on after a noise open a turn anew", async () => {
   h.session.pause();
   h.session.resume();
   await settle();
-  h.step().delta("Again. ");
+  h.step().delta("Here again. ");
   await settle();
-  expect(h.said()).toEqual(["First.", "Again."]);
+  expect(h.said()).toEqual(["First.", "Here again."]);
   h.heard().onStart();
   h.heard().onUtterance("noise");
   h.transcripts[0].resolve("");
   await settle();
   h.step().delta("Once more. ");
   await settle();
-  expect(h.said()).toEqual(["First.", "Again.", "Once more."]);
+  expect(h.said()).toEqual(["First.", "Here again.", "Once more."]);
 });
 
 test("a turn whose first reply is its last: the second sentence is added when short", async () => {
@@ -1023,26 +1072,37 @@ test("a turn whose first reply is its last: the second sentence is added when sh
     await h.step().reply(says(text));
     return h.said().slice(before);
   };
-  expect(await turn("One. Two. Three.")).toEqual(["One.", "Two."]);
-  const long = "and then a good deal more ".repeat(4).trim() + ".";
-  expect(await turn(`One. ${long}`)).toEqual(["One."]);
+  expect(await turn("One thing. Two things. Three things.")).toEqual([
+    "One thing.",
+    "Two things.",
+  ]);
+  const long = "and then a good deal more ".repeat(5).trim() + ".";
+  expect(await turn(`One thing. ${long}`)).toEqual(["One thing."]);
   // From a service that does not stream.
-  expect(await turn("Four. Five.", false)).toEqual(["Four.", "Five."]);
+  expect(await turn("Four things. Five things.", false)).toEqual([
+    "Four things.",
+    "Five things.",
+  ]);
   expect(await turn("Six", false)).toEqual(["Six"]);
+  // A start that says nothing by itself is read with what follows it.
+  expect(await turn("OK. I added two cards. Have a look.")).toEqual([
+    "OK. I added two cards.",
+    "Have a look.",
+  ]);
 });
 
 test("the second sentence follows an opening that is still being read", async () => {
   const h = reading();
   const sound = holding(h);
   await h.send("hi");
-  h.step().delta("One. ");
+  h.step().delta("One thing. ");
   await settle();
-  await h.step().reply(says("One. Two."));
-  expect(h.said()).toEqual(["One.", "Two."]);
-  expect(h.played).toEqual(["One."]);
+  await h.step().reply(says("One thing. Two things."));
+  expect(h.said()).toEqual(["One thing.", "Two things."]);
+  expect(h.played).toEqual(["One thing."]);
   expect(h.state().reading).toBe(true);
   await sound.end();
-  expect(h.played).toEqual(["One.", "Two."]);
+  expect(h.played).toEqual(["One thing.", "Two things."]);
   await sound.end();
   expect(sound.stopped).toEqual([]);
   expect(h.state().reading).toBe(false);
@@ -1125,12 +1185,12 @@ test("typing silences what is read and nothing else", async () => {
   const h = reading();
   const sound = holding(h);
   await h.send("go");
-  h.step().delta("Hello. ");
+  h.step().delta("Hello there. ");
   await settle();
   const silenced = h.voice.silenced;
   h.session.personTyping();
   expect(h.voice.silenced).toBeGreaterThan(silenced);
-  expect(sound.stopped).toEqual(["Hello."]);
+  expect(sound.stopped).toEqual(["Hello there."]);
   expect(h.state()).toMatchObject({
     phase: "thinking",
     busy: true,
@@ -1138,18 +1198,18 @@ test("typing silences what is read and nothing else", async () => {
   });
   expect(h.cancelled).toEqual([]);
   // The turn goes on, and what of the silenced reply is left stays unread.
-  await h.step().reply(says("Hello. World."));
-  expect(h.said()).toEqual(["Hello."]);
+  await h.step().reply(says("Hello there. World."));
+  expect(h.said()).toEqual(["Hello there."]);
   // A sound still being made is cancelled.
   h.voice.holdSpeech = true;
   await h.send("again");
-  h.step().delta("More. ");
+  h.step().delta("Much more. ");
   await settle();
   h.session.personTyping();
   expect(h.cancelled).toEqual([h.synthesis[0].id]);
   h.synthesis[0].ready();
   await settle();
-  expect(h.played).toEqual(["Hello."]);
+  expect(h.played).toEqual(["Hello there."]);
   expect(h.state().busy).toBe(true);
 });
 
@@ -1158,7 +1218,7 @@ test("a sound that arrives after its turn was ended is not played", async () => 
     const h = reading();
     h.voice.holdSpeech = true;
     await h.send("go");
-    h.step().delta("Hello. ");
+    h.step().delta("Hello there. ");
     await settle();
     if (way === "message") await h.send("something else");
     else h.session[way]();
@@ -1178,17 +1238,30 @@ test("继续 drops what is still being read", async () => {
   h.session.resume();
   await settle();
   expect(sound.stopped).toEqual(["assistSession.say.problem"]);
-  h.step().delta("Again. ");
+  h.step().delta("Here again. ");
   await settle();
-  expect(h.played).toEqual(["assistSession.say.problem", "Again."]);
+  expect(h.played).toEqual(["assistSession.say.problem", "Here again."]);
+});
+
+test("the line about a failed step that cannot be read is left out without a word", async () => {
+  const h = reading();
+  h.voice.play = async () => {
+    throw new Error("no sound here");
+  };
+  await h.send("go");
+  await h.step().fail("no connection");
+  expect(h.said()).toEqual(["assistSession.say.problem"]);
+  // The step's own failure is told; that its line could not be read is not.
+  expect(h.state()).toMatchObject({ speechError: "", reading: false });
+  expect(h.notes()).toEqual(["no connection"]);
 });
 
 test("a failed step is said in one line, once; an ended turn says nothing", async () => {
   const h = reading();
   await h.send("go");
-  h.step().delta("Half. ");
+  h.step().delta("Half of it. ");
   await h.step().fail("no connection");
-  expect(h.said()).toEqual(["Half.", "assistSession.say.problem"]);
+  expect(h.said()).toEqual(["Half of it.", "assistSession.say.problem"]);
   // A turn that breaks among its tools says so too.
   h.setSignature({
     toString: () => {
@@ -1378,25 +1451,27 @@ test("a closed panel is silent: what is read stops, and nothing more is read", a
   h.settings.speak = true;
   const sound = holding(h);
   await h.send("hi");
-  h.step().delta("One. Two. Three. ");
+  h.step().delta("One thing. Two things. Three things. ");
   await settle();
-  expect(h.said()).toEqual(["One."]);
+  expect(h.said()).toEqual(["One thing."]);
   expect(h.state().reading).toBe(true);
   h.session.setPanelOpen(false);
   expect(h.cancelled).toEqual([]);
   expect(h.voice.silenced).toBeGreaterThan(0);
-  expect(sound.stopped).toEqual(["One."]);
+  expect(sound.stopped).toEqual(["One thing."]);
   expect(h.state().reading).toBe(false);
   h.step().delta("Four. ");
-  await h.step().reply(uses("One. Two. Three. Four.", ["arrange"]));
+  await h
+    .step()
+    .reply(uses("One thing. Two things. Three things. Four.", ["arrange"]));
   await h.step().reply(says("Five. Six."));
-  expect(h.said()).toEqual(["One."]);
+  expect(h.said()).toEqual(["One thing."]);
   // The choice to read aloud is the person's and stays.
   expect(h.state().speak).toBe(true);
   h.session.setPanelOpen(true);
   await h.send("again");
   await h.step().reply(says("Seven."));
-  expect(h.said()).toEqual(["One.", "Seven."]);
+  expect(h.said()).toEqual(["One thing.", "Seven."]);
 });
 
 test("a speech failure is one line and the task goes on", async () => {

@@ -196,12 +196,14 @@ test("what of a reply is read: its first sentence, with a short second one", () 
   expect(headline("Hello", false)).toEqual([]);
   expect(headline("It costs 3.", false)).toEqual([]);
   expect(headline("Hello", true)).toEqual(["Hello"]);
-  expect(headline("Hello. More", false)).toEqual(["Hello."]);
-  expect(headline("Hello. More", true)).toEqual(["Hello.", "More"]);
-  expect(headline("好的。画布整理好了。还有一句。", false)).toEqual(["好的。"]);
-  expect(headline("好的。画布整理好了。还有一句。", true)).toEqual([
-    "好的。",
+  expect(headline("Hello there. More", false)).toEqual(["Hello there."]);
+  expect(headline("Hello there. More", true)).toEqual(["Hello there.", "More"]);
+  expect(headline("画布整理好了。还有一句。再一句。", false)).toEqual([
     "画布整理好了。",
+  ]);
+  expect(headline("画布整理好了。还有一句。再一句。", true)).toEqual([
+    "画布整理好了。",
+    "还有一句。",
   ]);
   // Pieces with nothing to say are passed over.
   expect(headline("……\n好了。", true)).toEqual(["好了。"]);
@@ -209,17 +211,45 @@ test("what of a reply is read: its first sentence, with a short second one", () 
   expect(headline("——。", true)).toEqual([]);
 });
 
-test("two sentences are read when they weigh at most 90, a CJK character 2", () => {
+test("a start that says nothing by itself is read with the sentence after it", () => {
+  // Not before that sentence is whole.
+  expect(headline("好。我来搭一", false)).toEqual([]);
+  expect(headline("好。我来搭一个视频卡片。", false)).toEqual([
+    "好。我来搭一个视频卡片。",
+  ]);
+  expect(headline("好的。画布整理好了。还有一句。", true)).toEqual([
+    "好的。画布整理好了。",
+    "还有一句。",
+  ]);
+  expect(headline("Hello. More", false)).toEqual([]);
+  expect(headline("OK. I added two cards. Look.", true)).toEqual([
+    "OK. I added two cards.",
+    "Look.",
+  ]);
+  // The number of a list and an abbreviation are no sentences.
+  expect(headline("1. Add a card. Then go.", true)).toEqual([
+    "1. Add a card.",
+    "Then go.",
+  ]);
+  expect(headline("Dr. Li is in. ok", false)).toEqual(["Dr. Li is in."]);
+  // All there is, is read as it is.
+  expect(headline("好了。", true)).toEqual(["好了。"]);
+  // A start that still arrives and is already too long is cut like any other.
+  const long = `好。${"字".repeat(50)}，${"字".repeat(40)}`;
+  expect(headline(long, false)).toEqual([`好。${"字".repeat(50)}，`]);
+});
+
+test("two sentences are read when they weigh at most 120, a CJK character 2", () => {
   const both = (first: string, second: string) =>
     headline(`${first} ${second}`, true).length === 2;
-  // Latin: 45 + 45, and one more.
-  expect(both(`${"a".repeat(44)}.`, `${"b".repeat(44)}.`)).toBe(true);
-  expect(both(`${"a".repeat(44)}.`, `${"b".repeat(45)}.`)).toBe(false);
+  // Latin: 60 + 60, and one more.
+  expect(both(`${"a".repeat(59)}.`, `${"b".repeat(59)}.`)).toBe(true);
+  expect(both(`${"a".repeat(59)}.`, `${"b".repeat(60)}.`)).toBe(false);
   // Chinese, Japanese and Korean: a character weighs two.
   for (const character of ["字", "ア", "の", "가"]) {
     const sentence = (n: number) => `${character.repeat(n)}。`;
-    expect(both(sentence(22), sentence(22)), character).toBe(true);
-    expect(both(sentence(22), sentence(23)), character).toBe(false);
+    expect(both(sentence(29), sentence(30)), character).toBe(true);
+    expect(both(sentence(30), sentence(30)), character).toBe(false);
   }
 });
 
@@ -458,6 +488,60 @@ test("a second sentence that fails is told when its turn comes", async () => {
   await q.end();
   expect(q.errors).toEqual(["no B."]);
   expect(q.speech.pending()).toBe(false);
+});
+
+test("a question follows what leads to it without a cut, and is said alone otherwise", async () => {
+  const q = queue();
+  const lead = q.speech.say(["Let me ask."], 1)!;
+  await q.sound("Let me ask.");
+  q.speech.after(lead, ["Which one?", "A or B?"]);
+  // Fetched while the lead is read, and nothing is cut.
+  expect(q.asked).toEqual(["Let me ask.", "Which one?"]);
+  await q.sound("Which one?");
+  await q.end();
+  expect(q.played).toEqual(["Let me ask.", "Which one?"]);
+  await q.sound("A or B?");
+  await q.end();
+  await q.end();
+  expect(q.played).toEqual(["Let me ask.", "Which one?", "A or B?"]);
+  expect(q.stopped).toEqual([]);
+  // The lead has been read to its end: the question is what must be heard.
+  q.speech.after(lead, ["Again?"]);
+  await q.sound("Again?");
+  expect(q.played.at(-1)).toBe("Again?");
+  // With no lead, it cuts what is read.
+  q.speech.after(undefined, ["And now?"]);
+  await q.sound("And now?");
+  expect(q.stopped).toEqual(["Again?"]);
+  expect(q.played.at(-1)).toBe("And now?");
+});
+
+test("a question that its lead already says is not said twice", async () => {
+  const q = queue();
+  const lead = q.speech.say(["Which one?"], 1)!;
+  q.speech.after(lead, ["Which one?"]);
+  await q.sound("Which one?");
+  await q.end();
+  expect(q.asked).toEqual(["Which one?"]);
+  expect(q.speech.pending()).toBe(false);
+});
+
+test("a quiet line that cannot be read is left out: no failure is told, and speech goes on", async () => {
+  const q = queue();
+  q.speech.begin();
+  q.speech.say(["Something went wrong."], 2, true);
+  await q.fail("Something went wrong.");
+  expect(q.errors).toEqual([]);
+  expect(q.speech.pending()).toBe(false);
+  // It was not given up for the turn.
+  q.speech.say(["Next."], 2);
+  await q.sound("Next.");
+  expect(q.played).toEqual(["Next."]);
+  // What is being read is left alone by a quiet line that fails.
+  q.speech.say(["Quiet."], 2, true);
+  await q.fail("Quiet.");
+  expect(q.stopped).toEqual([]);
+  expect(q.sounds.at(-1)).toBe(true);
 });
 
 test("nothing is asked for while reading is off", () => {

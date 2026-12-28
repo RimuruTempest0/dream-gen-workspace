@@ -98,7 +98,7 @@ func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
 // The budget: what every step pays for and reads. A skill that grows past it is
 // looked at, not let in unnoticed.
 func TestAssistSystemStaysInItsBudget(t *testing.T) {
-	const budget = 26_000
+	const budget = 27_000
 	longest := 0
 	for _, lang := range []string{i18n.ZhCN, i18n.En, i18n.Vi, i18n.Ja, i18n.Ko} {
 		prompt := assistSystem(assistPromptContext{lang: lang, videoModel: "h3-multimode-fast", videoResolution: "768p", pictureModel: "gpt-image-2"})

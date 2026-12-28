@@ -611,7 +611,8 @@ test("a whole task: a 文字稿, its words, an 出图卡片 linked from it, its 
   await say("帮我做一张清晨海边的图");
   // The app's own confirmation: the assistant waits and has sent nothing.
   await expect(confirm()).toBeVisible({ timeout: 20_000 });
-  await expect(phase()).toHaveText("正在操作");
+  // (For the person the turn is asking: the next move is their click.)
+  await expect(phase()).toHaveText("等你回答");
   await page.waitForTimeout(700);
   expect(await started()).toEqual([]);
   expect(requests).toHaveLength(5);

@@ -78,6 +78,9 @@ type Run = {
   stepID: string;
   /** The item of the reply that is arriving. */
   streamID: string;
+  /** The person has said something (their message, their answer to a question)
+   * that no reply with words has followed yet: the next such reply opens. */
+  unanswered: boolean;
   count: Count;
 };
 
@@ -111,8 +114,9 @@ type Question = Extract<AssistItem, { kind: "question" }>;
 
 /** What of one step's reply has been given to speech. */
 type Reading = {
-  /** The first reply of a turn, while its first sentence is still to be taken
-   * from the stream: the text as far as it has arrived. Else null. */
+  /** The first reply after the person said something, while its first sentence
+   * is still to be taken from the stream: the text as far as it has arrived.
+   * Else null. */
   opening: string | null;
   item?: SpeechItem;
 };
@@ -343,10 +347,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   // ---- what is read aloud -----------------------------------------------------
 
+  /** (The line about a failure is best effort: its own sound may fail for the
+   * same reason, and that is no second failure to tell of.) */
   const sayLine = (key: "confirm" | "problem") =>
-    speech.say([t(`assistSession.say.${key}`)], 2);
+    speech.say([t(`assistSession.say.${key}`)], 2, key === "problem");
 
-  /** What of a whole reply is read now. first: it is the first of its turn. */
+  /** What of a whole reply is read now. first: no reply with words has come
+   * since the person last said something. */
   function readReply(
     { item }: Reading,
     first: boolean,
@@ -406,6 +413,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       confirming: false,
       stepID: "",
       streamID: "",
+      unanswered: true,
     };
     run = turn;
     paused = held = false;
@@ -436,7 +444,6 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     if (text !== null) history.push({ role: "user", text });
     const signal = turn.abort.signal;
     const { count } = turn;
-    let first = true;
     while (!signal.aborted) {
       const newest = history[history.length - 1];
       if (!newest || newest.role === "assistant") break;
@@ -450,11 +457,12 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       steps = ++count.steps;
       turn.phase = "thinking";
       emit();
-      const opening = first;
-      first = false;
+      const opening = turn.unanswered;
       const heard: Reading = { opening: opening ? "" : null };
       const reply = await step(turn, heard);
       if (!reply) break;
+      // (A reply of tool calls only leaves the opening to the next one.)
+      if ((reply.text ?? "").trim()) turn.unanswered = false;
       // The model has what that step told it.
       world.heard?.();
       const blocks = reply.blocks ?? [];
@@ -485,7 +493,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         // nothing of this reply was.
         if (call.name === "request_generation" && !speech.told(told))
           sayLine("confirm");
-        const result = await runCall(turn, call, born);
+        const result = await runCall(turn, call, born, told);
         if (born !== generation) return;
         results.push(result);
         // Waiting for a generation and pointing change nothing by their nature;
@@ -594,12 +602,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       : t(`assistSession.tool.${tool}`);
   }
 
+  /** told: what of the reply that made the call is read. */
   async function runCall(
     turn: Run,
     call: AssistCall,
     born: number,
+    told?: SpeechItem,
   ): Promise<AssistToolResult> {
-    if (call.name === "ask_user") return askUser(turn, call);
+    if (call.name === "ask_user") return askUser(turn, call, told);
     if (call.name === "wait") return waitTool(turn, call);
     turn.phase = "acting";
     const signal = turn.abort.signal;
@@ -667,12 +677,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     return result(call, outcome.content, outcome.image);
   }
 
-  /** Puts a question card in the panel and waits for the person. */
+  /** Puts a question card in the panel and waits for the person. lead: what is
+   * read of the reply that asks; the question is read after it, not over it. */
   async function question(
     turn: Run,
     purpose: "ask" | "approve",
     text: string,
     options: string[],
+    lead?: SpeechItem,
   ): Promise<Answer> {
     if (turn.abort.signal.aborted) return { kind: "aborted" };
     const id = nextID();
@@ -695,7 +707,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         { kind: "question", question: text, options, purpose, state: "open" },
         id,
       );
-      speech.say(cutSentences(text, true).pieces, 2);
+      speech.after(lead, cutSentences(text, true).pieces);
     });
   }
 
@@ -708,6 +720,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   async function askUser(
     turn: Run,
     call: AssistCall,
+    told?: SpeechItem,
   ): Promise<AssistToolResult> {
     const { question: asked, options } = call.input;
     if (typeof asked !== "string" || !asked.trim())
@@ -720,9 +733,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         .filter((o): o is string => typeof o === "string" && !!o.trim())
         .slice(0, 6)
         .map((o) => clampRunes(o.trim(), 60)),
+      told,
     );
-    if (answer.kind === "answered")
+    if (answer.kind === "answered") {
+      // What she says to the answer is an opening again.
+      turn.unanswered = true;
       return result(call, JSON.stringify({ answer: answer.text }));
+    }
     return result(
       call,
       answer.kind === "skipped"

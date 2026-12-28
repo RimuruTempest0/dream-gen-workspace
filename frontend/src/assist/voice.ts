@@ -65,6 +65,9 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
   // Ends the sound that is playing (and lets its play() resolve).
   let stopPlaying: (() => void) | undefined;
   let playing = false;
+  // Until when (on the audio clock) a stopped sound is still fading out: the
+  // loudspeaker sounds that long, and it must not count as the person speaking.
+  let fadeEnds = 0;
   // Every silence() starts a new one, for a sound still being decoded.
   let playRun = 0;
   let disposed = false;
@@ -185,7 +188,7 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
         numberOfOutputs: 0,
       });
       recorder.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-        if (current()) feed(data, playing);
+        if (current()) feed(data, playing || ctx.currentTime < fadeEnds);
       };
       source = ctx.createMediaStreamSource(stream);
       source.connect(recorder);
@@ -234,6 +237,7 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
         node.disconnect();
         level.disconnect();
       };
+      let fadeEnd = 0;
       const end = () => {
         signal.removeEventListener("abort", stop);
         if (stopPlaying === stop) stopPlaying = undefined;
@@ -246,7 +250,12 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
         const now = ctx.currentTime;
         level.gain.setValueAtTime(1, now);
         level.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
-        node.onended = release;
+        fadeEnds = fadeEnd = now + FADE_SECONDS;
+        node.onended = () => {
+          // (A newer fade keeps its own end.)
+          if (fadeEnds === fadeEnd) fadeEnds = 0;
+          release();
+        };
         node.stop(now + FADE_SECONDS);
         end();
       };

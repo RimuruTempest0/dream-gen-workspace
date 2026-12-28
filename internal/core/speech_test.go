@@ -404,6 +404,54 @@ func TestAssistSpeakAndTranscribe(t *testing.T) {
 	}
 }
 
+// A failed step is said aloud, so a reading can be asked for while the network
+// is down. A page in the place of an endpoint that has answered in this run
+// fails that request and does not turn the line's speech off.
+func TestAnEndpointThatAnsweredKeepsItsSpeech(t *testing.T) {
+	var status atomic.Int32
+	fake := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) {
+		if code := int(status.Load()); code != 0 {
+			w.WriteHeader(code)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1/tools/tts":
+			w.Write(streamedWAV(24000))
+		case "/v1/tools/asr":
+			io.WriteString(w, `{"text":"好","duration_ms":1000}`)
+		}
+	})
+	s, _, _ := assistService(t, fake.URL)
+	recording := base64.StdEncoding.EncodeToString(testWAV(16000, 1, 16000))
+	if _, e := s.AssistSpeak(NewID(), "你好", ""); e != nil {
+		t.Fatal(e)
+	}
+	status.Store(404)
+	if _, e := s.AssistSpeak(NewID(), "出了点问题", ""); e == nil {
+		t.Fatal("the failed reading was accepted")
+	}
+	if got := s.AssistSettings(); got.Speech != "yes" {
+		t.Fatal("a reading that worked before was marked as missing:", got.Speech)
+	}
+	s.mu.Lock()
+	missing := false
+	for _, v := range s.assist.noReading {
+		missing = missing || v
+	}
+	s.mu.Unlock()
+	if missing {
+		t.Fatal("the line was marked as having no reading")
+	}
+	// The recognition has not answered yet in this run: a 404 still says that it
+	// is not there.
+	if _, e := s.AssistTranscribe(NewID(), recording); e == nil {
+		t.Fatal("the failed recognition was accepted")
+	}
+	if got := s.AssistSettings().Speech; got != "no" {
+		t.Fatal(got)
+	}
+}
+
 func TestAssistReadingCanBeStopped(t *testing.T) {
 	arrived := make(chan struct{}, 1)
 	release := make(chan struct{})
