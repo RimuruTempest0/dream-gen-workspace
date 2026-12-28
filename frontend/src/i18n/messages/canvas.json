@@ -1307,7 +1307,7 @@
     "canvas.film.busyUndo": "{count} final video cards are being made, and undoing would make them disappear. Cancel them, or wait until they are finished, before undoing.",
     "canvas.film.ready": "The final video is ready",
     "canvas.film.goSee": "Go to the final video",
-    "canvas.film.stale": "Changes to clips or settings are included only when you make it again.",
+    "canvas.film.stale": "Make it again to include changes to clips or settings.",
     "canvas.clips.trialQuota": "This uses {clips} trial clip(s); {left} left.",
     "canvas.clips.trialNotEnough": "This needs {clips} clip(s), but only {left} trial clip(s) left.",
     "canvas.clips.trialDisabled": "The trial includes no video clips; activate to use video generation.",

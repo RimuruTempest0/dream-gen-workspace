@@ -75,6 +75,7 @@ type Stored = {
   revision: number;
   cards: StoredFilm[];
   links: unknown[];
+  viewport: { x: number; y: number; k: number };
 };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const storedFilm = async () =>
@@ -734,6 +735,7 @@ test("a film made before the card was changed: 重拼 is the solid button, 导�
     await page.keyboard.press("Enter");
     await saved();
   };
+  const was = (await stored()).viewport;
   await showFilmCard();
   await solid("export");
   await expect(stale()).toHaveCount(0);
@@ -777,6 +779,11 @@ test("a film made before the card was changed: 重拼 is the solid button, 导�
   await retitle(before);
   await expect(stale()).toHaveCount(0);
   await solid("export");
+  // The view as it was: the tests after this one reach for the 文字稿 card.
+  await go("SaveCanvas", { ...(await stored()), viewport: was });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(filmCard()).toBeVisible();
 });
 
 test("a finished 成片 while the 成片组件 is absent: 导出 mp4 stays the one solid button", async () => {
