@@ -92,14 +92,48 @@ func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
 			"- Always reply in "+assistLanguageNames[lang]+", the language of the program",
 			"use exactly these: "+i18n.T(lang, "assist.prompt.words")+".\n")
 	}
-	has("a model that cannot see", assistSystem(assistPromptContext{lang: i18n.En}), true, "cannot see pictures")
-	has("a model that sees", assistSystem(h3), true, "You can see a picture only by calling look_at_image, and a finished video only as frames from look_at_video.")
+	// What it can see is said once, and in the words that fit the model.
+	const (
+		seeing = "You can see a picture only by calling look_at_image, and the finished video of a video generation card only as frames from look_at_video; you do not see it move."
+		blind  = "This language model cannot see pictures: look_at_image and look_at_video show you nothing. Skip every step of the skills that asks you to look, never describe a picture or a video, and ask the person what it shows when it matters."
+	)
+	prompt = assistSystem(assistPromptContext{lang: i18n.En})
+	has("a model that cannot see", prompt, true, blind)
+	has("a model that cannot see", prompt, false, seeing, "you do not see it move")
+	has("a model that sees", assistSystem(h3), true, seeing)
+	has("a model that sees", assistSystem(h3), false, "cannot see pictures")
+}
+
+// What the prompt says about paying, waiting, cut texts and films is what the
+// program does (0.9.22): each sentence here stands for a rule of the code.
+func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
+	prompt := assistSystem(assistPromptContext{lang: i18n.En, sees: true, videoModel: "h3-turbo", videoResolution: "480p"})
+	for _, want := range []string{
+		"The one exception is the reply that calls request_generation, which carries what the person must know before they pay (see the playbook).",
+		"it ends in … and a field ending in Chars gives its full length.",
+		"call read_text before you replace it or build on it.",
+		"a generation card's own send and retry buttons are theirs alone. A button of a script's steps",
+		"(it writes those clip prompts itself) and joins the clips",
+		"a new canvas is 9:16.",
+		"before anything that costs money the program asks them to confirm (joining the final video costs nothing and starts at once).",
+		"If their yes comes as a message instead, the window has closed",
+		"Nothing calls you when it is finished",
+		"says how that request ended.",
+		// The person's words on a video card: typed by them, or put there by her.
+		"Words they typed on the card, not in this form, are not checked: call request_generation without a size plan.",
+		"Words you put on a card are checked as yours: if they lack the form, only the person can send them, with the card's own send button.",
+		"physics that fits the place.",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("the system prompt lacks %q", want)
+		}
+	}
 }
 
 // The budget: what every step pays for and reads. A skill that grows past it is
 // looked at, not let in unnoticed.
 func TestAssistSystemStaysInItsBudget(t *testing.T) {
-	const budget = 27_000
+	const budget = 28_500
 	longest := 0
 	for _, lang := range []string{i18n.ZhCN, i18n.En, i18n.Vi, i18n.Ja, i18n.Ko} {
 		prompt := assistSystem(assistPromptContext{lang: lang, videoModel: "h3-multimode-fast", videoResolution: "768p", pictureModel: "gpt-image-2"})

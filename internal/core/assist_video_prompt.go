@@ -82,7 +82,7 @@ func checkCardVideoPrompt(prompt string, pictures, seconds int) string {
 	if p.form == "A" {
 		checks = append(checks, p.noLabels)
 	} else {
-		checks = append(checks, p.labels, p.task, p.retention)
+		checks = append(checks, p.labels, p.placed, p.task, p.retention)
 	}
 	for _, check := range checks {
 		if problem := check(); problem != "" {
@@ -161,13 +161,13 @@ func (p *cardPrompt) fields(found []string) string {
 	hasB := slices.ContainsFunc(found, func(name string) bool { return slices.Contains(clipSections[:4], name) })
 	switch {
 	case p.form == "A" && hasB && !hasA:
-		return "No picture is linked into this card, so the prompt needs the three fields of form A; this one is form B, which is for a card with pictures linked in."
+		return "No picture is linked into this card, so the prompt needs the three fields of form A; this one is form B, which is for a card with pictures linked in. If pictures are meant to be linked, link them now and keep this prompt."
 	case p.form == "B" && hasA && !hasB:
 		linked := "1 picture is"
 		if p.pictures > 1 {
 			linked = fmt.Sprintf("%d pictures are", p.pictures)
 		}
-		return linked + " linked into this card, so the prompt needs the six sections of form B; this one is form A, which is for a card without pictures."
+		return linked + " linked into this card, so the prompt needs the six sections of form B; this one is form A, which is for a card without pictures. If the shot does not need them, unlink them and keep this prompt."
 	}
 	for _, name := range found {
 		if !slices.Contains(p.names, name) {
@@ -415,6 +415,16 @@ func (p *cardPrompt) labels() string {
 	return ""
 }
 
+// placed: what has a line of its own in the definitions has a place in the shot.
+func (p *cardPrompt) placed() string {
+	for _, label := range ownLabels(p.body[clipSections[0]]) {
+		if !strings.Contains(p.body[p.main], label) {
+			return fmt.Sprintf("%s is defined in `%s` but never appears in `%s`: name it at the place where it is seen (for a first frame write \"The shot begins from %s\"), or remove its lines, and unlink the picture if nothing else uses it.", label, clipSections[0], p.main, label)
+		}
+	}
+	return ""
+}
+
 // subjectOfLine is the <Subject N> a definition line starts with, or "".
 func subjectOfLine(line string) string {
 	line = strings.TrimSpace(line)
@@ -460,7 +470,8 @@ func (p *cardPrompt) task() string {
 func (p *cardPrompt) retention() string {
 	body := p.body[clipSections[2]]
 	lines := strings.Split(body, "\n")
-	const markers = "fully_preserved, partially_preserved, attribute_transfer or weak_reference"
+	// The markers the skill explains; cardRetentionMarker takes one more.
+	const markers = "fully_preserved, partially_preserved or weak_reference"
 	for _, label := range ownLabels(p.body[clipSections[0]]) {
 		judged, marked := false, true
 		for _, line := range lines {
