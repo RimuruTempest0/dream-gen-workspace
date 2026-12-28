@@ -2385,7 +2385,7 @@ test("what the person does on the canvas stops the reading; looking around and t
       [
         "a button from the keyboard",
         async () => {
-          await page.getByRole("button", { name: "隐藏小地图" }).focus();
+          await page.getByRole("button", { name: "收起小地图" }).focus();
           await page.keyboard.press(" ");
         },
       ],
