@@ -262,6 +262,48 @@ test("two pictures: one line, and from the toast's button by keyboard the focus 
   await expect(stage()).toBeFocused();
 });
 
+test("the toast stands in the stage's corner: under the header, and beside the 协作 panel when that is open", async () => {
+  await open([image("a", 0, 0), image("b", 340, 0)], []);
+  const header = (await page.locator(".canvas-bar").boundingBox())!;
+  const remove = async () => {
+    await card("a").click();
+    await card("b").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Delete");
+    const notice = toast("已删除 2 张卡片");
+    await expect(notice).toBeVisible();
+    await motionSettled(page);
+    const at = (await notice.boundingBox())!;
+    // Nothing of the header is under it: 开启协作 stays in reach.
+    expect(at.y).toBeGreaterThanOrEqual(header.y + header.height);
+    return at;
+  };
+  const alone = await remove();
+  const whole = (await stage().boundingBox())!;
+  expect(alone.x + alone.width).toBeLessThanOrEqual(whole.x + whole.width);
+  expect(alone.x + alone.width).toBeGreaterThan(whole.x + whole.width - 60);
+  await takeBack().click();
+  await expect(cards()).toHaveCount(2);
+  // With the panel open it is beside the panel, not over its head.
+  const toggle = page.locator("[data-assist-toggle]");
+  await toggle.click();
+  const panel = page.locator(".assist-panel");
+  await expect(panel).toBeVisible();
+  await motionSettled(page);
+  try {
+    const beside = await remove();
+    const side = (await panel.boundingBox())!;
+    expect(beside.x + beside.width).toBeLessThanOrEqual(side.x);
+    expect(beside.x + beside.width).toBeGreaterThan(side.x - 60);
+    await shot("remove-toast-beside-panel.png");
+    await takeBack().click();
+    await expect(cards()).toHaveCount(2);
+  } finally {
+    // (Before 开始使用, the button puts the panel away and ends it.)
+    await toggle.click();
+    await expect(panel).toHaveCount(0);
+  }
+});
+
 test("the newest toast takes the older one's place", async () => {
   // A picture out of line: there is something to tidy.
   await open([...all(), image("c", 700, 420)]);
