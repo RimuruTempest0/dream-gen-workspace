@@ -17,6 +17,16 @@ func startRound(s *Service) {
 	s.mu.Unlock()
 }
 
+// nextStamp waits until the stored clock has moved on, so that what is stamped
+// after it is later than what was stamped before. (Windows' clock stands still for
+// up to a millisecond or more: a round begun in the same instant as the last
+// finished image would count that image as its own.)
+func nextStamp() {
+	for at := Now(); Now() == at; {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func seedImage(t *testing.T, s *Service, id, status string, canvas bool) {
 	t.Helper()
 	putSeededImage(t, s, id, status, canvas, Now())
@@ -192,6 +202,7 @@ func TestCanvasProgressRoundEndsWithATickThenGoesIdleAndRestartsFromZero(t *test
 		t.Fatal(idle)
 	}
 	// The next round counts from zero: the old images are not in it.
+	nextStamp()
 	startRound(s)
 	seedImage(t, s, "i3", "running", true)
 	next := progress(t, s)
@@ -236,6 +247,7 @@ func TestCanvasProgressNewWorkAfterATickStartsANewRound(t *testing.T) {
 	if p := progress(t, s); p.State != "done" || p.Images != (ProgressCount{Done: 1, Total: 1}) {
 		t.Fatal("work that finished before the first look:", p)
 	}
+	nextStamp()
 	startRound(s)
 	seedImage(t, s, "i2", "queued", true)
 	p := progress(t, s)
