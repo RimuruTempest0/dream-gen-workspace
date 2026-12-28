@@ -1,14 +1,19 @@
 // The history rules of the assistant's conversation and its trimming, the local
-// words in five languages, and the sentence cutting of what is read aloud
-// (0.9.18).
+// words in five languages, what of a reply is read aloud and the order it is
+// read in (0.9.18).
 import { expect, test } from "@playwright/test";
 import {
+  isFiller,
   localCommand,
   plainWords,
   type LocalCommand,
 } from "../src/assist/commands";
 import type { AssistSound, AssistTurn } from "../src/assist/contract";
-import { createSpeechQueue, cutSentences } from "../src/assist/speechQueue";
+import {
+  createSpeechQueue,
+  cutSentences,
+  headline,
+} from "../src/assist/speechQueue";
 import {
   BLOCK_BYTES,
   blockBytes,
@@ -186,16 +191,63 @@ test("no piece is longer than 500 runes", () => {
   );
 });
 
+test("what of a reply is read: its first sentence, with a short second one", () => {
+  // Not before the sentence is whole; of one sentence, that one.
+  expect(headline("Hello", false)).toEqual([]);
+  expect(headline("It costs 3.", false)).toEqual([]);
+  expect(headline("Hello", true)).toEqual(["Hello"]);
+  expect(headline("Hello. More", false)).toEqual(["Hello."]);
+  expect(headline("Hello. More", true)).toEqual(["Hello.", "More"]);
+  expect(headline("好的。画布整理好了。还有一句。", false)).toEqual(["好的。"]);
+  expect(headline("好的。画布整理好了。还有一句。", true)).toEqual([
+    "好的。",
+    "画布整理好了。",
+  ]);
+  // Pieces with nothing to say are passed over.
+  expect(headline("……\n好了。", true)).toEqual(["好了。"]);
+  expect(headline("", true)).toEqual([]);
+  expect(headline("——。", true)).toEqual([]);
+});
+
+test("two sentences are read when they weigh at most 90, a CJK character 2", () => {
+  const both = (first: string, second: string) =>
+    headline(`${first} ${second}`, true).length === 2;
+  // Latin: 45 + 45, and one more.
+  expect(both(`${"a".repeat(44)}.`, `${"b".repeat(44)}.`)).toBe(true);
+  expect(both(`${"a".repeat(44)}.`, `${"b".repeat(45)}.`)).toBe(false);
+  // Chinese, Japanese and Korean: a character weighs two.
+  for (const character of ["字", "ア", "の", "가"]) {
+    const sentence = (n: number) => `${character.repeat(n)}。`;
+    expect(both(sentence(22), sentence(22)), character).toBe(true);
+    expect(both(sentence(22), sentence(23)), character).toBe(false);
+  }
+});
+
+test("a very long first sentence is cut at a comma, and only that piece is read", () => {
+  const start = `${"字".repeat(50)}，`;
+  const long = `${start}${"字".repeat(40)}。短。`;
+  expect(headline(long, true)).toEqual([start]);
+  // Already in the stream, before it has ended.
+  expect(headline(long.slice(0, 80), false)).toEqual([start]);
+  expect(headline(long.slice(0, 60), false)).toEqual([]);
+  const words = `${"word ".repeat(40)}end. Short.`;
+  const [piece, more] = headline(words, true);
+  expect(piece).toBe("word ".repeat(28).trim());
+  expect(more).toBeUndefined();
+});
+
 function queue(over: { enabled?: () => boolean } = {}) {
   const asked: string[] = [];
   const cancelled: string[] = [];
   const played: string[] = [];
+  const stopped: string[] = [];
+  const sounds: boolean[] = [];
   const errors: string[] = [];
   const answers = new Map<
     string,
     { resolve(): void; reject(e: Error): void }
   >();
-  const ends: (() => void)[] = [];
+  let finish: (() => void) | undefined;
   let n = 0;
   const speech = createSpeechQueue({
     enabled: over.enabled ?? (() => true),
@@ -212,13 +264,17 @@ function queue(over: { enabled?: () => boolean } = {}) {
     play: (sound, signal) => {
       played.push(sound.wav);
       return new Promise<void>((end) => {
-        ends.push(end);
-        signal.addEventListener("abort", () => end());
+        finish = end;
+        signal.addEventListener("abort", () => {
+          stopped.push(sound.wav);
+          end();
+        });
       });
     },
     silence: () => {},
     newID: () => `s${++n}`,
     onError: (e) => void errors.push((e as Error).message),
+    onSound: (on) => void sounds.push(on),
   });
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
@@ -226,6 +282,9 @@ function queue(over: { enabled?: () => boolean } = {}) {
     asked,
     cancelled,
     played,
+    /** What was cut short. */
+    stopped,
+    sounds,
     errors,
     async sound(text: string) {
       answers.get(text)!.resolve();
@@ -235,87 +294,217 @@ function queue(over: { enabled?: () => boolean } = {}) {
       answers.get(text)!.reject(new Error(`no ${text}`));
       await settle();
     },
+    /** The sound that is playing ends. */
     async end() {
-      ends.shift()!();
+      finish!();
       await settle();
     },
   };
 }
 
-test("one is read at a time, in order, the next fetched meanwhile", async () => {
+test("one thing is read and one waits; a newer one takes the waiting one's place", async () => {
   const q = queue();
   q.speech.begin();
-  q.speech.stream("A. B. C. ");
-  expect(q.asked).toEqual(["A."]);
+  q.speech.say(["A."], 2);
   await q.sound("A.");
   expect(q.played).toEqual(["A."]);
-  expect(q.asked).toEqual(["A.", "B."]);
+  q.speech.say(["B."], 2);
+  q.speech.say(["C."], 2);
+  // The request of the one that was replaced is cancelled.
+  expect(q.asked).toEqual(["A.", "B.", "C."]);
+  expect(q.cancelled).toEqual(["s2"]);
   await q.sound("B.");
   expect(q.played).toEqual(["A."]);
+  await q.sound("C.");
+  expect(q.stopped).toEqual(["A."]);
+  expect(q.played).toEqual(["A.", "C."]);
+  await q.end();
+  expect(q.speech.pending()).toBe(false);
+});
+
+test("a result cuts a playing opening only once its own sound is there", async () => {
+  const q = queue();
+  q.speech.say(["Opening."], 1);
+  await q.sound("Opening.");
+  q.speech.say(["Result."], 2);
+  expect(q.played).toEqual(["Opening."]);
+  expect(q.stopped).toEqual([]);
+  await q.sound("Result.");
+  expect(q.stopped).toEqual(["Opening."]);
+  expect(q.played).toEqual(["Opening.", "Result."]);
+  await q.end();
+  expect(q.sounds).toEqual([true, false]);
+});
+
+test("an opening that arrives while something is read or waits is dropped", async () => {
+  const q = queue();
+  q.speech.say(["A."], 2);
+  expect(q.speech.say(["O."], 1)).toBeUndefined();
+  await q.sound("A.");
+  expect(q.speech.say(["O."], 1)).toBeUndefined();
+  expect(q.asked).toEqual(["A."]);
+  await q.end();
+  expect(q.speech.say(["O."], 1)).toBeDefined();
+  expect(q.speech.say(["P."], 1)).toBeUndefined();
+  expect(q.asked).toEqual(["A.", "O."]);
+});
+
+test("the second sentence of a result is fetched while the first is read, and follows it", async () => {
+  const q = queue();
+  q.speech.say(["One.", "Two."], 2);
+  expect(q.asked).toEqual(["One."]);
+  await q.sound("One.");
+  expect(q.asked).toEqual(["One.", "Two."]);
+  await q.sound("Two.");
+  await q.end();
+  expect(q.played).toEqual(["One.", "Two."]);
+  expect(q.stopped).toEqual([]);
+  // No blink of the sound mark between the two.
+  expect(q.sounds).toEqual([true]);
+  await q.end();
+  expect(q.sounds).toEqual([true, false]);
+  expect(q.speech.pending()).toBe(false);
+});
+
+test("a sentence added to an opening follows it; after it, it is read alone; a silenced one is left", async () => {
+  const q = queue();
+  const waiting = q.speech.say(["A."], 1)!;
+  q.speech.follow(waiting, "B.");
+  expect(q.asked).toEqual(["A."]);
+  await q.sound("A.");
+  await q.sound("B.");
   await q.end();
   expect(q.played).toEqual(["A.", "B."]);
   await q.end();
+  const playing = q.speech.say(["C."], 1)!;
   await q.sound("C.");
+  q.speech.follow(playing, "D.");
+  expect(q.asked).toEqual(["A.", "B.", "C.", "D."]);
+  await q.sound("D.");
   await q.end();
-  expect(q.played).toEqual(["A.", "B.", "C."]);
-  expect(q.speech.pending()).toBe(false);
-  q.speech.say("D.");
-  expect(q.asked).toContain("D.");
+  await q.end();
+  expect(q.played).toEqual(["A.", "B.", "C.", "D."]);
+  // Read to its end: the rest is read by itself.
+  q.speech.follow(playing, "E.");
+  await q.sound("E.");
+  expect(q.played.at(-1)).toBe("E.");
+  await q.end();
+  const silenced = q.speech.say(["F."], 1)!;
+  q.speech.clear();
+  q.speech.follow(silenced, "G.");
+  expect(q.asked.at(-1)).toBe("F.");
 });
 
-test("the whole reply counts: the rest of it, or all of it", async () => {
+test("whether something of an item was or is being read", async () => {
   const q = queue();
-  q.speech.newReply();
-  q.speech.stream("One. Tw");
-  q.speech.finish("One. Two and a half.");
-  await q.sound("One.");
+  const first = q.speech.say(["A."], 2)!;
+  expect(q.speech.told(first)).toBe(true);
+  q.speech.clear();
+  expect(q.speech.told(first)).toBe(false);
+  const second = q.speech.say(["B."], 2)!;
+  await q.sound("B.");
   await q.end();
-  await q.sound("Two and a half.");
-  await q.end();
-  // No piece came (a service that does not stream).
-  q.speech.newReply();
-  q.speech.finish("Three. Four.");
-  await q.sound("Three.");
-  await q.end();
-  await q.sound("Four.");
-  await q.end();
-  expect(q.played).toEqual(["One.", "Two and a half.", "Three.", "Four."]);
+  expect(q.speech.told(second)).toBe(true);
+  expect(q.speech.told(undefined)).toBe(false);
 });
 
 test("barge-in drops what waits and cancels what is being fetched", async () => {
   const q = queue();
-  q.speech.say("A. B. C. ");
+  q.speech.say(["A.", "B."], 2);
   await q.sound("A.");
+  q.speech.say(["C."], 2);
   q.speech.clear();
   expect(q.speech.pending()).toBe(false);
-  expect(q.cancelled).toEqual(["s2"]);
+  expect(q.cancelled).toEqual(["s3", "s2"]);
+  expect(q.stopped).toEqual(["A."]);
+  expect(q.sounds).toEqual([true, false]);
   await q.sound("B.");
+  await q.sound("C.");
   expect(q.played).toEqual(["A."]);
-  q.speech.say("After.");
+  q.speech.say(["After."], 2);
   await q.sound("After.");
   expect(q.played).toEqual(["A.", "After."]);
+});
+
+test("a sound that is there only after the barge-in is never played", async () => {
+  const q = queue();
+  q.speech.say(["A."], 2);
+  q.speech.clear();
+  expect(q.cancelled).toEqual(["s1"]);
+  await q.sound("A.");
+  expect(q.played).toEqual([]);
+  expect(q.sounds).toEqual([]);
 });
 
 test("a failure is told once, then quiet until the next turn", async () => {
   const q = queue();
   q.speech.begin();
-  q.speech.say("A. B. ");
+  q.speech.say(["A.", "B."], 2);
   await q.fail("A.");
-  q.speech.say("C.");
+  q.speech.say(["C."], 2);
   expect(q.errors).toEqual(["no A."]);
   expect(q.asked).toEqual(["A."]);
   q.speech.begin();
-  q.speech.say("D.");
+  q.speech.say(["D."], 2);
   expect(q.asked).toEqual(["A.", "D."]);
+});
+
+test("a second sentence that fails is told when its turn comes", async () => {
+  const q = queue();
+  q.speech.say(["A.", "B."], 2);
+  await q.sound("A.");
+  await q.fail("B.");
+  expect(q.errors).toEqual([]);
+  await q.end();
+  expect(q.errors).toEqual(["no B."]);
+  expect(q.speech.pending()).toBe(false);
 });
 
 test("nothing is asked for while reading is off", () => {
   let on = false;
   const q = queue({ enabled: () => on });
-  q.speech.say("A.");
-  q.speech.stream("B. ");
+  expect(q.speech.say(["A."], 2)).toBeUndefined();
+  expect(q.speech.say(["B."], 1)).toBeUndefined();
   expect(q.asked).toEqual([]);
   on = true;
-  q.speech.finish("B. C.");
+  q.speech.say(["C."], 2);
   expect(q.asked).toEqual(["C."]);
+});
+
+test("a spoken interjection, once or again, in five languages", () => {
+  for (const noise of [
+    "嘶",
+    "嘶……",
+    "嗯嗯。",
+    "嗯，啊",
+    "喂！",
+    "Uh uh.",
+    "Um...",
+    "Hmm",
+    "Mm-hm",
+    "えー、あの…",
+    "うーん",
+    "えーえー",
+    "음.",
+    "어어",
+    "Ừ.",
+    "ờ ờ",
+    "À!",
+  ])
+    expect(isFiller(noise), noise).toBe(true);
+  for (const words of [
+    "",
+    "。",
+    "喂，帮我加一张卡片",
+    "嗯好的",
+    "啊哈哈",
+    "um make it red",
+    "uhuh",
+    "oh no",
+    "あのカード",
+    "음악",
+    "à mà thôi",
+    "停止",
+  ])
+    expect(isFiller(words), words).toBe(false);
 });

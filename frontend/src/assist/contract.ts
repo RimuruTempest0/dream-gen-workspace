@@ -215,6 +215,8 @@ export type AssistState = {
   speak: boolean;
   /** The last thing that went wrong with speech, in the interface language. */
   speechError: string;
+  /** A sound of the assistant's words is playing. */
+  reading: boolean;
   /** Steps taken in the turn that is running. */
   steps: number;
   /** The turn is paused and nothing runs: 继续 goes on with it. Apart from the
@@ -234,6 +236,9 @@ export interface AssistSession {
    * "" skips it. An approval (purpose "approve"): the card's first option (or
    * "yes") allows it, anything else declines. */
   answer(questionID: string, text: string): void;
+  /** The person started to write: what is being read is stale. The turn goes
+   * on. */
+  personTyping(): void;
   /** Ends the running turn; what was done stays. */
   stop(): void;
   pause(): void;

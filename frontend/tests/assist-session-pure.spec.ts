@@ -115,7 +115,10 @@ function harness(
   let takeover: (() => void) | undefined;
   let handlers: Parameters<AssistVoice["listen"]>[0] | undefined;
   let ids = 0;
+  // Set holdSpeech to keep the sounds from arriving until ready() is called.
+  const synthesis: { id: string; text: string; ready(): void }[] = [];
   const voice = {
+    holdSpeech: false,
     listening: false,
     unlocked: 0,
     silenced: 0,
@@ -158,9 +161,13 @@ function harness(
         return answer.promise;
       },
       cancel: (id) => void cancelled.push(id),
-      async speak(id, text) {
+      speak(id, text) {
         spoken.push({ id, text });
-        return { wav: text, seconds: 1 };
+        const sound = deferred<AssistSound>();
+        const ready = () => sound.resolve({ wav: text, seconds: 1 });
+        if (voice.holdSpeech) synthesis.push({ id, text, ready });
+        else ready();
+        return sound.promise;
       },
       transcribe(id, wav) {
         const answer = deferred<string>();
@@ -218,6 +225,9 @@ function harness(
     cancelled,
     problems,
     spoken,
+    /** The texts asked to be synthesized, in order. */
+    said: () => spoken.map((s) => s.text),
+    synthesis,
     played,
     phases,
     ran,
@@ -915,24 +925,425 @@ test("dispose ends everything and releases the voice", async () => {
 
 // ---- speech -----------------------------------------------------------------------
 
-test("reading aloud follows the stream, sentence by sentence", async () => {
-  const h = harness();
+/** A loudspeaker whose sounds play until they are stopped or ended. */
+function holding(h: ReturnType<typeof harness>) {
+  const stopped: string[] = [];
+  let finish: (() => void) | undefined;
+  h.voice.play = (sound?: AssistSound, signal?: AbortSignal) => {
+    h.played.push(sound!.wav);
+    return new Promise<void>((done) => {
+      finish = done;
+      signal!.addEventListener("abort", () => {
+        stopped.push(sound!.wav);
+        done();
+      });
+    });
+  };
+  return {
+    stopped,
+    async end() {
+      finish!();
+      await settle();
+    },
+  };
+}
+
+/** A session that reads aloud. */
+function reading(over: Parameters<typeof harness>[0] = {}) {
+  const h = harness(over);
   h.settings.speak = true;
+  return h;
+}
+
+test("of a turn of four steps only the start and the result are read", async () => {
+  const h = reading();
   expect(h.state().speak).toBe(true);
-  await h.send("hi");
-  h.step().delta("Hello. I will");
-  await settle();
-  expect(h.spoken.map((s) => s.text)).toEqual(["Hello."]);
-  h.step().delta(" look.");
-  await h.step().reply(uses("Hello. I will look.", ["arrange"]));
-  await h.step().reply(says("好的。画布整理好了。"));
-  expect(h.played).toEqual([
-    "Hello.",
-    "I will look.",
-    "好的。",
-    "画布整理好了。",
+  await h.send("make it");
+  // The same turn read 7 sentences up to 0.9.21: every one of them.
+  await h.step().reply(uses("好的，我先看看。然后动手。", ["arrange"]));
+  await h.step().reply(uses("第二步。", ["press", { control: "a" }]));
+  await h.step().reply(uses("第三步。", ["press", { control: "b" }]));
+  await h.step().reply(says("都排好了。可以开始了。其余不读。"));
+  expect(h.said()).toEqual(["好的，我先看看。", "都排好了。", "可以开始了。"]);
+  expect(h.played).toEqual(h.said());
+  // All of it is shown.
+  expect(h.of("assistant").map((i) => i.text)).toEqual([
+    "好的，我先看看。然后动手。",
+    "第二步。",
+    "第三步。",
+    "都排好了。可以开始了。其余不读。",
   ]);
   expect(h.state().speechError).toBe("");
+});
+
+test("the opening is read from the stream before the step has answered", async () => {
+  const h = reading();
+  await h.send("hi");
+  h.step().delta("Hello");
+  h.step().delta(". I will");
+  await settle();
+  expect(h.said()).toEqual(["Hello."]);
+  expect(h.played).toEqual(["Hello."]);
+  h.step().delta(" look. ");
+  await settle();
+  expect(h.said()).toEqual(["Hello."]);
+  await h.step().reply(uses("Hello. I will look.", ["arrange"]));
+  // A later reply of the turn is not read while it arrives either.
+  h.step().delta("Looking. ");
+  await settle();
+  expect(h.said()).toEqual(["Hello."]);
+});
+
+test("继续 and going on after a noise open a turn anew", async () => {
+  const h = reading();
+  await h.session.setMic(true);
+  await h.send("do it");
+  await h.step().reply(uses("First.", ["arrange"]));
+  h.session.pause();
+  h.session.resume();
+  await settle();
+  h.step().delta("Again. ");
+  await settle();
+  expect(h.said()).toEqual(["First.", "Again."]);
+  h.heard().onStart();
+  h.heard().onUtterance("noise");
+  h.transcripts[0].resolve("");
+  await settle();
+  h.step().delta("Once more. ");
+  await settle();
+  expect(h.said()).toEqual(["First.", "Again.", "Once more."]);
+});
+
+test("a turn whose first reply is its last: the second sentence is added when short", async () => {
+  const h = reading();
+  const turn = async (text: string, streams = true) => {
+    const before = h.spoken.length;
+    await h.send("hi");
+    if (streams) h.step().delta(text);
+    await h.step().reply(says(text));
+    return h.said().slice(before);
+  };
+  expect(await turn("One. Two. Three.")).toEqual(["One.", "Two."]);
+  const long = "and then a good deal more ".repeat(4).trim() + ".";
+  expect(await turn(`One. ${long}`)).toEqual(["One."]);
+  // From a service that does not stream.
+  expect(await turn("Four. Five.", false)).toEqual(["Four.", "Five."]);
+  expect(await turn("Six", false)).toEqual(["Six"]);
+});
+
+test("the second sentence follows an opening that is still being read", async () => {
+  const h = reading();
+  const sound = holding(h);
+  await h.send("hi");
+  h.step().delta("One. ");
+  await settle();
+  await h.step().reply(says("One. Two."));
+  expect(h.said()).toEqual(["One.", "Two."]);
+  expect(h.played).toEqual(["One."]);
+  expect(h.state().reading).toBe(true);
+  await sound.end();
+  expect(h.played).toEqual(["One.", "Two."]);
+  await sound.end();
+  expect(sound.stopped).toEqual([]);
+  expect(h.state().reading).toBe(false);
+});
+
+test("a request_generation reply is read, or the line that asks for the confirmation", async () => {
+  const confirmations: ReturnType<typeof deferred<AssistOutcome>>[] = [];
+  const h = reading({
+    run: (call) => {
+      if (call.name !== "request_generation")
+        return Promise.resolve({ ok: true, content: "ok", label: "x" });
+      const d = deferred<AssistOutcome>();
+      confirmations.push(d);
+      return d.promise;
+    },
+  });
+  const sound = holding(h);
+  const confirm = async () => {
+    confirmations.at(-1)!.resolve({ ok: true, content: "yes", label: "x" });
+    await settle();
+  };
+  await h.send("make a picture");
+  await h.step().reply(uses("好的。", ["add_card"]));
+  await h
+    .step()
+    .reply(uses("现在请你确认一下。还有一句。", ["request_generation"]));
+  // Its first sentence, which cuts the opening.
+  expect(h.said()).toEqual(["好的。", "现在请你确认一下。"]);
+  expect(sound.stopped).toEqual(["好的。"]);
+  expect(h.state().reading).toBe(true);
+  await confirm();
+  // What asked for the click is not read on after it.
+  expect(sound.stopped).toEqual(["好的。", "现在请你确认一下。"]);
+  expect(h.state().reading).toBe(false);
+  // With no words of its own: the line that says what is waited for.
+  await h.step().reply(uses("", ["request_generation"]));
+  expect(h.said().at(-1)).toBe("assistSession.say.confirm");
+  expect(h.state().reading).toBe(true);
+  await confirm();
+  expect(sound.stopped.at(-1)).toBe("assistSession.say.confirm");
+  await h.step().reply(says("好了。"));
+  expect(h.said()).toEqual([
+    "好的。",
+    "现在请你确认一下。",
+    "assistSession.say.confirm",
+    "好了。",
+  ]);
+});
+
+test("a first reply that asks for a generation is read once", async () => {
+  const h = reading();
+  const sound = holding(h);
+  await h.send("generate");
+  h.step().delta("Please confirm. ");
+  await settle();
+  await h.step().reply(uses("Please confirm. ", ["request_generation"]));
+  expect(h.said()).toEqual(["Please confirm."]);
+  expect(sound.stopped).toEqual(["Please confirm."]);
+  await h.step().reply(says("Done."));
+  // Without words, at the start of a turn as well.
+  await h.send("again");
+  await h.step().reply(uses("", ["request_generation"]));
+  expect(h.said()).toEqual([
+    "Please confirm.",
+    "Done.",
+    "assistSession.say.confirm",
+  ]);
+});
+
+test("a question is read in whole", async () => {
+  const h = reading();
+  await h.send("go");
+  await h
+    .step()
+    .reply(uses("", ["ask_user", { question: "Two ratios. Which one?" }]));
+  expect(h.said()).toEqual(["Two ratios.", "Which one?"]);
+});
+
+test("typing silences what is read and nothing else", async () => {
+  const h = reading();
+  const sound = holding(h);
+  await h.send("go");
+  h.step().delta("Hello. ");
+  await settle();
+  const silenced = h.voice.silenced;
+  h.session.personTyping();
+  expect(h.voice.silenced).toBeGreaterThan(silenced);
+  expect(sound.stopped).toEqual(["Hello."]);
+  expect(h.state()).toMatchObject({
+    phase: "thinking",
+    busy: true,
+    reading: false,
+  });
+  expect(h.cancelled).toEqual([]);
+  // The turn goes on, and what of the silenced reply is left stays unread.
+  await h.step().reply(says("Hello. World."));
+  expect(h.said()).toEqual(["Hello."]);
+  // A sound still being made is cancelled.
+  h.voice.holdSpeech = true;
+  await h.send("again");
+  h.step().delta("More. ");
+  await settle();
+  h.session.personTyping();
+  expect(h.cancelled).toEqual([h.synthesis[0].id]);
+  h.synthesis[0].ready();
+  await settle();
+  expect(h.played).toEqual(["Hello."]);
+  expect(h.state().busy).toBe(true);
+});
+
+test("a sound that arrives after its turn was ended is not played", async () => {
+  for (const way of ["message", "pause", "stop"] as const) {
+    const h = reading();
+    h.voice.holdSpeech = true;
+    await h.send("go");
+    h.step().delta("Hello. ");
+    await settle();
+    if (way === "message") await h.send("something else");
+    else h.session[way]();
+    expect(h.cancelled, way).toContain(h.synthesis[0].id);
+    h.synthesis[0].ready();
+    await settle();
+    expect(h.played, way).toEqual([]);
+    expect(h.state().reading, way).toBe(false);
+  }
+});
+
+test("继续 drops what is still being read", async () => {
+  const h = reading();
+  const sound = holding(h);
+  await h.send("go");
+  await h.step().fail("no connection");
+  h.session.resume();
+  await settle();
+  expect(sound.stopped).toEqual(["assistSession.say.problem"]);
+  h.step().delta("Again. ");
+  await settle();
+  expect(h.played).toEqual(["assistSession.say.problem", "Again."]);
+});
+
+test("a failed step is said in one line, once; an ended turn says nothing", async () => {
+  const h = reading();
+  await h.send("go");
+  h.step().delta("Half. ");
+  await h.step().fail("no connection");
+  expect(h.said()).toEqual(["Half.", "assistSession.say.problem"]);
+  // A turn that breaks among its tools says so too.
+  h.setSignature({
+    toString: () => {
+      throw new Error("broken canvas");
+    },
+  } as unknown as string);
+  await h.send("again");
+  await h.step().reply(uses("", ["arrange"]));
+  expect(h.said().slice(2)).toEqual(["assistSession.say.problem"]);
+  h.setSignature("s1");
+  // What fails after the person ended the turn is not their concern.
+  await h.send("once more");
+  const old = h.step();
+  h.session.stop();
+  await old.fail("too late");
+  expect(h.said()).toHaveLength(3);
+});
+
+test("while a confirmation is waited for, a sound leaves the turn running", async () => {
+  const running = deferred<AssistOutcome>();
+  let wait!: (on: boolean) => void;
+  const h = reading({
+    run: (_, context) => {
+      wait = context.waiting!;
+      return running.promise;
+    },
+  });
+  const sound = holding(h);
+  await h.session.setMic(true);
+  await h.send("generate");
+  h.step().delta("Confirm it. ");
+  await settle();
+  await h.step().reply(uses("Confirm it. ", ["press", { control: "c" }]));
+  expect(h.state().phase).toBe("acting");
+  wait(true);
+  expect(h.state()).toMatchObject({ phase: "asking", busy: true });
+  expect(h.phases.at(-1)).toBe("asking");
+  h.heard().onStart();
+  expect(sound.stopped).toEqual(["Confirm it."]);
+  expect(h.state()).toMatchObject({ phase: "asking", busy: true });
+  expect(h.cancelled).toEqual([]);
+  h.heard().onUtterance("noise");
+  h.transcripts[0].resolve("嘶");
+  await settle();
+  expect(h.steps).toHaveLength(1);
+  expect(h.of("user")).toHaveLength(1);
+  const silenced = h.voice.silenced;
+  wait(false);
+  expect(h.voice.silenced).toBeGreaterThan(silenced);
+  expect(h.state().phase).toBe("acting");
+  running.resolve({ ok: true, content: "confirmed", label: "x" });
+  await settle();
+  expect(h.steps).toHaveLength(2);
+  // Said late by a call that is over, it changes nothing.
+  wait(true);
+  expect(h.state().phase).toBe("thinking");
+  expect(h.problems).toEqual([]);
+});
+
+test("words said while a confirmation is waited for are a new message", async () => {
+  const running = deferred<AssistOutcome>();
+  let wait!: (on: boolean) => void;
+  let aborted = false;
+  const h = reading({
+    run: (_, context) => {
+      wait = context.waiting!;
+      context.signal.addEventListener("abort", () => (aborted = true));
+      return running.promise;
+    },
+  });
+  await h.session.setMic(true);
+  await h.send("generate");
+  await h.step().reply(uses("", ["request_generation"]));
+  wait(true);
+  h.heard().onStart();
+  h.heard().onUtterance("w");
+  h.transcripts[0].resolve("先别做");
+  await settle();
+  expect(aborted).toBe(true);
+  expect(h.state().phase).not.toBe("asking");
+  // The withdrawn call says so; the new turn is left be.
+  const silenced = h.voice.silenced;
+  wait(false);
+  expect(h.voice.silenced).toBe(silenced);
+  running.resolve({ ok: false, content: "withdrawn", label: "x" });
+  await settle();
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "先别做",
+  });
+  expect(h.problems).toEqual([]);
+});
+
+test("a breath is no message: a held turn goes on, and nothing is sent", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  const speak = async (...texts: string[]) => {
+    const from = h.transcripts.length;
+    for (const _ of texts) speakInto(h);
+    texts.forEach((text, i) => h.transcripts[from + i].resolve(text));
+    await settle();
+  };
+  // With nothing under way.
+  await speak("嘶。");
+  expect(h.steps).toHaveLength(0);
+  expect(h.items()).toEqual([]);
+  await h.send("do it");
+  await speak("嗯嗯");
+  expect(h.steps).toHaveLength(2);
+  expect(h.of("user").map((u) => u.text)).toEqual(["do it"]);
+  expect(h.state().phase).toBe("thinking");
+  // With words, only the words are the message.
+  await speak("uh uh", "加一张卡片");
+  expect(h.step().input.turns.at(-1)).toEqual({
+    role: "user",
+    text: "加一张卡片",
+  });
+  // Typed, it is a message like any other.
+  await h.send("嗯");
+  expect(h.step().input.turns.at(-1)).toEqual({ role: "user", text: "嗯" });
+  expect(h.problems).toEqual([]);
+});
+
+test("an interjection answers a question that was open, not an approval", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("go");
+  await h.step().reply(uses("", ["ask_user", { question: "Shall I?" }]));
+  speakInto(h).resolve("嗯。");
+  await settle();
+  expect(h.of("question")).toMatchObject([
+    { state: "answered", answer: "嗯。" },
+  ]);
+  // Begun before the question was there, it is a noise.
+  h.session.pause();
+  await settle();
+  const words = speakInto(h);
+  h.session.resume();
+  await settle();
+  await h.step().reply(uses("", ["ask_user", { question: "And this?" }]));
+  words.resolve("嘶");
+  await settle();
+  expect(h.of("question")[1].state).toBe("open");
+
+  // It is neither yes nor no: the approval stays open.
+  const { h: other, answers } = approving();
+  await other.session.setMic(true);
+  await other.send("delete them");
+  await other.step().reply(uses("", ["delete_cards"]));
+  speakInto(other).resolve("嘶");
+  await settle();
+  expect(answers).toEqual([]);
+  expect(other.of("question")).toMatchObject([{ state: "open" }]);
+  expect(other.of("user")).toHaveLength(1);
+  expect(other.state().phase).toBe("asking");
 });
 
 test("nothing is read when switched off or when the line has no speech", async () => {
@@ -962,28 +1373,30 @@ test("nothing is read when switched off or when the line has no speech", async (
   expect(mute.state().mic).toBe(false);
 });
 
-test("a closed panel is silent: what waits is dropped, and nothing more is read", async () => {
+test("a closed panel is silent: what is read stops, and nothing more is read", async () => {
   const h = harness();
   h.settings.speak = true;
-  h.voice.play = () => new Promise<void>(() => {});
+  const sound = holding(h);
   await h.send("hi");
   h.step().delta("One. Two. Three. ");
   await settle();
-  // One is being read and the next is fetched meanwhile.
-  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two."]);
+  expect(h.said()).toEqual(["One."]);
+  expect(h.state().reading).toBe(true);
   h.session.setPanelOpen(false);
   expect(h.cancelled).toEqual([]);
   expect(h.voice.silenced).toBeGreaterThan(0);
+  expect(sound.stopped).toEqual(["One."]);
+  expect(h.state().reading).toBe(false);
   h.step().delta("Four. ");
   await h.step().reply(uses("One. Two. Three. Four.", ["arrange"]));
   await h.step().reply(says("Five. Six."));
-  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two."]);
+  expect(h.said()).toEqual(["One."]);
   // The choice to read aloud is the person's and stays.
   expect(h.state().speak).toBe(true);
   h.session.setPanelOpen(true);
   await h.send("again");
   await h.step().reply(says("Seven."));
-  expect(h.spoken.map((s) => s.text)).toEqual(["One.", "Two.", "Seven."]);
+  expect(h.said()).toEqual(["One.", "Seven."]);
 });
 
 test("a speech failure is one line and the task goes on", async () => {
