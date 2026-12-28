@@ -42,7 +42,7 @@
     "assist.llmStage.stopped": "{stage} · 已停下",
     "assist.llmStage.tts": "朗读",
     "assist.llmStage.asr": "语音识别",
-    "assist.prompt.words": "协作助手、卡片、文字稿、镜头、图片卡片、出图卡片、视频卡片、音频卡片、成片、分组、片段、旁白、参考图、角色图、人物与画风；按钮：拆成镜头、一键做成视频、整理画布、从作品添加"
+    "assist.prompt.words": "协作助手、卡片、文字稿、镜头、图片卡片、出图卡片、视频卡片、音频卡片、成片、分组、片段、旁白、参考图、角色图、人物与画风、生成设置、画面比例；按钮：拆成镜头、一键做成视频、整理画布、从作品添加"
   },
   "en": {
     "assist.canceled": "Stopped.",
@@ -87,7 +87,7 @@
     "assist.llmStage.stopped": "{stage} · stopped",
     "assist.llmStage.tts": "Read aloud",
     "assist.llmStage.asr": "Speech recognition",
-    "assist.prompt.words": "assistant, card, script, shot, image card, image generation card, video generation card, audio generation card, final video, group, clip, narration, reference image, character image, characters and style; buttons: Split into shots, Make video in one click, Tidy canvas, Add from works"
+    "assist.prompt.words": "assistant, card, script, shot, image card, image generation card, video generation card, audio generation card, final video, group, clip, narration, reference image, character image, characters and style, Generation settings, Aspect ratio; buttons: Split into shots, Make video in one click, Tidy canvas, Add from works"
   },
   "vi": {
     "assist.canceled": "Đã dừng.",
@@ -132,7 +132,7 @@
     "assist.llmStage.stopped": "{stage} · đã dừng",
     "assist.llmStage.tts": "Đọc thành tiếng",
     "assist.llmStage.asr": "Nhận dạng giọng nói",
-    "assist.prompt.words": "trợ lý, thẻ, kịch bản, cảnh quay, thẻ ảnh, thẻ tạo ảnh, thẻ tạo video, thẻ tạo âm thanh, video hoàn chỉnh, nhóm, clip, lời dẫn, ảnh tham chiếu, ảnh nhân vật, nhân vật và phong cách; các nút: Tách thành cảnh quay, Tạo video bằng một chạm, Sắp xếp canvas, Thêm từ tác phẩm"
+    "assist.prompt.words": "trợ lý, thẻ, kịch bản, cảnh quay, thẻ ảnh, thẻ tạo ảnh, thẻ tạo video, thẻ tạo âm thanh, video hoàn chỉnh, nhóm, clip, lời dẫn, ảnh tham chiếu, ảnh nhân vật, nhân vật và phong cách, Cài đặt tạo, Tỷ lệ khung hình; các nút: Tách thành cảnh quay, Tạo video bằng một chạm, Sắp xếp canvas, Thêm từ tác phẩm"
   },
   "ja": {
     "assist.canceled": "停止しました。",
@@ -177,7 +177,7 @@
     "assist.llmStage.stopped": "{stage} · 停止",
     "assist.llmStage.tts": "読み上げ",
     "assist.llmStage.asr": "音声認識",
-    "assist.prompt.words": "アシスタント、カード、原稿、ショット、画像カード、画像生成カード、動画生成カード、音声生成カード、完成動画、グループ、クリップ、ナレーション、参考画像、キャラクター画像、人物と画風。ボタン：ショットに分ける、ワンクリックで動画を作る、キャンバスを整理、作品から追加"
+    "assist.prompt.words": "アシスタント、カード、原稿、ショット、画像カード、画像生成カード、動画生成カード、音声生成カード、完成動画、グループ、クリップ、ナレーション、参考画像、キャラクター画像、人物と画風、生成設定、画面比率。ボタン：ショットに分ける、ワンクリックで動画を作る、キャンバスを整理、作品から追加"
   },
   "ko": {
     "assist.canceled": "멈췄습니다.",
@@ -222,6 +222,6 @@
     "assist.llmStage.stopped": "{stage} · 멈춤",
     "assist.llmStage.tts": "소리 내어 읽기",
     "assist.llmStage.asr": "음성 인식",
-    "assist.prompt.words": "도우미, 카드, 대본, 샷, 이미지 카드, 이미지 생성 카드, 동영상 생성 카드, 오디오 생성 카드, 완성 영상, 그룹, 클립, 내레이션, 참고 이미지, 캐릭터 이미지, 인물과 화풍. 버튼: 샷으로 나누기, 원클릭으로 영상 만들기, 캔버스 정리, 작품에서 추가"
+    "assist.prompt.words": "도우미, 카드, 대본, 샷, 이미지 카드, 이미지 생성 카드, 동영상 생성 카드, 오디오 생성 카드, 완성 영상, 그룹, 클립, 내레이션, 참고 이미지, 캐릭터 이미지, 인물과 화풍, 생성 설정, 화면 비율. 버튼: 샷으로 나누기, 원클릭으로 영상 만들기, 캔버스 정리, 작품에서 추가"
   }
 }

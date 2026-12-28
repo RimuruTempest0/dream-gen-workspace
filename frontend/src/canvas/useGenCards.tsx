@@ -75,6 +75,8 @@ export type GenSender = {
   planned(plan: GenPlan): boolean;
   /** Asked just before the confirmation opens; a reason keeps it closed. */
   gate(): Promise<string>;
+  /** The confirmation is open now. */
+  opened(): void;
 };
 
 /** How often the requests are looked up (events come sooner). */
@@ -513,8 +515,9 @@ export function useGenCards({
             resolve(going ?? (withdrawn ? "withdrawn" : "declined")),
           by?.signal,
         );
+        if (opened) by?.opened();
         // (Kept closed with no window in the way: nothing to tell.)
-        if (!opened)
+        else
           resolve(
             by?.signal.aborted
               ? "withdrawn"

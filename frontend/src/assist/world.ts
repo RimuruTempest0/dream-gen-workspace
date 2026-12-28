@@ -212,6 +212,10 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   let unheard: PersonAct[] = [];
   // The prompt the assistant itself last wrote on a card, as it stood then.
   const wrote = new Map<string, string>();
+  // The 视频卡片 it added itself.
+  const itsOwn = new Set<string>();
+  // The canvas state it was last given.
+  let lastState = "";
   // The text of a card as the assistant last had the whole of it, as long as
   // what the model is sent still holds the calls that gave it: what it wrote,
   // and what it read once a reply shows that the result reached it. Until then
@@ -444,14 +448,17 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     return form ? { form, note: FORM_NOTE } : {};
   }
 
-  /** The prompt of a 视频卡片 that the assistant answers for: one it wrote, or
-   * one of the form whoever wrote it. A prompt in the person's own words is
-   * theirs (undefined): never checked, sent as written. */
+  /** The prompt of a 视频卡片 that the assistant answers for: one it wrote, one
+   * of the form whoever wrote it, or none at all on a card it added itself
+   * (what is sent then is what was linked in, which nobody wrote for a video
+   * model). A prompt in the person's own words is theirs (undefined): never
+   * checked, sent as written. */
   function ownVideoPrompt(id: string) {
     const card = byID(id);
     if (card?.kind !== "videogen") return undefined;
     const prompt = card.prompt ?? "";
     return wrote.get(id) === prompt ||
+      (!prompt.trim() && itsOwn.has(id)) ||
       FORM_STARTS.some((start) => prompt.trimStart().startsWith(start))
       ? prompt
       : undefined;
@@ -512,6 +519,28 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     return "";
   }
 
+  /** Whether the assistant was shown only a part of this text of a card: it is
+   * longer than a canvas state ever shows, or the state it was last given cut
+   * it (on a large canvas texts are cut harder) or only named the card. */
+  function sawPart(id: string, text: string): boolean {
+    if (!text) return false;
+    if (runeCount(text) > TEXT_SHOWN) return true;
+    try {
+      const listed = (
+        JSON.parse(lastState).cards as Record<string, unknown>[]
+      ).find((c) => c.ref === refs.known(id));
+      // (A card that is not listed in full has no place.)
+      return (
+        !listed ||
+        !("x" in listed) ||
+        "textChars" in listed ||
+        "promptChars" in listed
+      );
+    } catch {
+      return false;
+    }
+  }
+
   // ---- the tools --------------------------------------------------------------
 
   async function addCard(
@@ -542,6 +571,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const made = card ? refs.of(card) : "";
     // (As the card holds it, before the person can have touched it.)
     const prompt = card?.kind === "videogen" && cmd.text ? card.prompt : "";
+    if (card?.kind === "videogen") itsOwn.add(card.id);
     if (card && prompt) wrote.set(card.id, prompt);
     if (card && cmd.text) know(seen, card.id, textOf(card), [op.call]);
     if (card) {
@@ -586,10 +616,13 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       const now = read() ?? "";
       const length = runeCount(now);
       return mode === "replace" &&
-        length > TEXT_SHOWN &&
+        sawPart(id, now) &&
         seen.get(id)?.text !== now
         ? fail(
-            `you have seen only the beginning of this card's text (${length} characters): call read_text first, so that nothing of it is lost when you replace it`,
+            // (Read and written in one reply: it wrote before it had the text.)
+            reading.get(id)?.text === now
+              ? `you asked for this card's text (${length} characters) in this same reply and wrote before you had it: look at what read_text returned, then write again in your next reply`
+              : `you have seen only the beginning of this card's text (${length} characters): call read_text first, so that nothing of it is lost when you replace it`,
             label,
             [id],
           )
@@ -606,7 +639,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     // Where what it will know of the whole goes. Words added to a long text
     // keep what it had of that text: nothing, when it has not seen it whole;
     // words read and not yet received stay so.
-    const added = mode === "append" && runeCount(before) > TEXT_SHOWN;
+    const added = mode === "append" && sawPart(id, before);
     const into = added
       ? [seen, reading].find((m) => m.get(id)?.text === before)
       : seen;
@@ -914,6 +947,15 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const id = card.id;
     const its = name(id);
     const label = t("assistWorld.label.generate", { name: its });
+    /** The person was not asked, or what they were asked was taken back:
+     * nothing failed, and the row says in a sentence of its own what was. */
+    const notAsked = (
+      content: string,
+      row: "checked" | "blocked" | "unchanged" | "withdrawn",
+    ): AssistOutcome => ({
+      ...fail(content, t(`assistWorld.label.${row}`, { name: its }), [id]),
+      plain: true,
+    });
     const early = block(op, [id], label);
     if (early) return early;
     op.cards.add(id);
@@ -930,8 +972,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       block(op, [id], label);
     if (moved) return moved;
     const refusal = wrongForm || planRefusal(id, plan);
-    if (refusal)
-      return fail(refusal, t("assistWorld.label.blocked", { name: its }), [id]);
+    if (refusal) return notAsked(refusal, "checked");
     const current = byID(id) as CanvasGenCard;
     const sent = {
       card: ref(id),
@@ -949,8 +990,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         // An unchanged card is not asked about again, unless another try of it
         // is what the person asked for.
         planned: ({ repeat }) => again || !repeat,
-        // Until here a press on the card or Escape is still a takeover: from
-        // here on they are the person's answer.
+        // Until its window is there a press on the card or Escape is still a
+        // takeover: from here on they are the person's answer.
         opening() {
           opened = true;
           op.armed = false;
@@ -976,11 +1017,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       if (waiting) op.context.waiting?.(false);
     }
     if (decision === "withdrawn")
-      return fail(
-        WITHDRAWN + ASK_AGAIN,
-        t("assistWorld.label.withdrawn", { name: its }),
-        [id],
-      );
+      return notAsked(WITHDRAWN + ASK_AGAIN, "withdrawn");
     if (decision === "unchanged") {
       // What became of the request it is unchanged since.
       const { state, brought, recoverable } = page.activity(id);
@@ -992,7 +1029,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
             : state === "idle" || state === "paused"
               ? UNCHANGED_NO_RESULT
               : UNCHANGED;
-      return fail(why, t("assistWorld.label.unchanged", { name: its }), [id]);
+      return notAsked(why, "unchanged");
     }
     if (decision === "confirmed")
       return done(
@@ -1004,11 +1041,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       return done("declined", t("assistWorld.label.declined", { name: its }), [
         id,
       ]);
-    return fail(
-      `blocked: ${decision.blocked}`,
-      t("assistWorld.label.blocked", { name: its }),
-      [id],
-    );
+    return notAsked(`blocked: ${decision.blocked}`, "blocked");
   }
 
   // ---- controls ---------------------------------------------------------------
@@ -1371,7 +1404,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         const doc = page.doc();
         const area = page.area();
         unheard = [...unheard, ...page.takePersonActs()].slice(-50);
-        return buildObservation(
+        lastState = buildObservation(
           {
             ...page.info(),
             cards: doc.cards,
@@ -1388,6 +1421,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
           refs,
           t,
         );
+        return lastState;
       } catch {
         return JSON.stringify({ notes: ["the canvas could not be read"] });
       }

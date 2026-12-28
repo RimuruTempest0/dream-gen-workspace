@@ -1267,6 +1267,83 @@ test("a first reply that asks for a generation is read once", async () => {
   expect(h.said().slice(-2)).toEqual(["Done again.", "Confirm, please."]);
 });
 
+test("at her window the click is asked for in so many words: after a sentence that does not, in place of a long one", async () => {
+  // A short sentence about the card: it is read, and the request follows it.
+  const short = confirming();
+  await short.h.session.setMic(true);
+  await short.h.send("make a video");
+  await short.h.step().reply(uses("", ["add_card"]));
+  await short.h
+    .step()
+    .reply(uses("卡片改好了，还是十秒。别的只显示。", ["request_generation"]));
+  expect(short.h.said()).toEqual([
+    "卡片改好了，还是十秒。",
+    "assistSession.say.confirmToo",
+  ]);
+  expect(short.h.played).toEqual(["卡片改好了，还是十秒。"]);
+  await short.sound.end();
+  expect(short.h.played).toEqual([
+    "卡片改好了，还是十秒。",
+    "assistSession.say.confirmToo",
+  ]);
+  // After a noise only the request is said again.
+  await speak(short.h, "嘶");
+  expect(short.h.said().slice(2)).toEqual(["assistSession.say.confirmToo"]);
+  await short.click();
+
+  // A long sentence is not read there at all: the fixed line asks.
+  const long = confirming();
+  await long.h.send("make a video");
+  await long.h.step().reply(uses("", ["add_card"]));
+  await long.h
+    .step()
+    .reply(
+      uses(`卡片改好了，画面里是${"很多很多".repeat(8)}的战舰。`, [
+        "request_generation",
+      ]),
+    );
+  expect(long.h.said()).toEqual(["assistSession.say.confirm"]);
+  await long.click();
+
+  // An opening that is being read and does not ask: the request follows it.
+  const first = confirming();
+  await first.h.send("again");
+  first.h.step().delta("同一张卡片再来一次。");
+  await settle();
+  await first.h
+    .step()
+    .reply(uses("同一张卡片再来一次。", ["request_generation"]));
+  expect(first.h.said()).toEqual([
+    "同一张卡片再来一次。",
+    "assistSession.say.confirmToo",
+  ]);
+  expect(first.h.played).toEqual(["同一张卡片再来一次。"]);
+  expect(first.sound.stopped).toEqual([]);
+  await first.sound.end();
+  expect(first.h.played).toEqual([
+    "同一张卡片再来一次。",
+    "assistSession.say.confirmToo",
+  ]);
+  await first.click();
+
+  // One that was read to its end before the window: the request by itself.
+  const over = confirming();
+  await over.h.send("again");
+  over.h.step().delta("同一张卡片再来一次。");
+  await settle();
+  await over.sound.end();
+  await over.h
+    .step()
+    .reply(uses("同一张卡片再来一次。", ["request_generation"]));
+  expect(over.h.said()).toEqual([
+    "同一张卡片再来一次。",
+    "assistSession.say.confirmToo",
+  ]);
+  await over.click();
+  for (const each of [short, long, first, over])
+    expect(each.h.problems).toEqual([]);
+});
+
 test("the confirmation is still asked for aloud when the sentence about it was cut", async () => {
   const { h, sound } = confirming();
   await h.send("generate");

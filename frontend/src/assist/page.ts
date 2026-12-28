@@ -191,7 +191,8 @@ export type GenTurn = {
   /** The plan is there. repeat: the card is exactly as it was for its newest
    * request. False keeps the confirmation closed ("unchanged"). */
   planned(plan: { repeat: boolean }): boolean;
-  /** The confirmation is about to open: from here on it is the person's. */
+  /** The confirmation has opened: from here on it is the person's. (Not
+   * called for a request that is turned down before its window.) */
   opening(): void;
 };
 

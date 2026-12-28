@@ -1278,9 +1278,11 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
           const why = await pause(turn.signal);
           if (why) return why;
           guardButtons();
-          turn.opening();
           return "";
         },
+        // Only a window that is there is the person's to answer (and spoken
+        // of): the request may still be turned down after the gate.
+        opened: () => turn.opening(),
       });
       return typeof out === "string" ? out : { blocked: out.blocked };
     },

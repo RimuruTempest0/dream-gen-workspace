@@ -74,6 +74,7 @@ export function keptItems(read: unknown): AssistItem[] {
           tool: words(item.tool, 64),
           label,
           state,
+          ...(item.plain === true ? { plain: true } : {}),
           ...(cards.length ? { cards } : {}),
         });
         break;

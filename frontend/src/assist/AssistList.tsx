@@ -50,7 +50,8 @@ function ActionRow({
   // the panel is opened.
   const [first] = useState(item.state);
   // What did not get done is said in words; the others by the glyph, with the
-  // word for a screen reader.
+  // word for a screen reader. A label that is a whole sentence about how it
+  // went takes no word after it.
   const said =
     item.state === "failed" ||
     item.state === "refused" ||
@@ -65,10 +66,12 @@ function ActionRow({
       />
       <span className="assist-action-label">
         {item.label}
-        <span className={said ? "assist-action-state" : "sr-only"}>
-          {" "}
-          {t(`assist.action.${item.state}`)}
-        </span>
+        {!item.plain && (
+          <span className={said ? "assist-action-state" : "sr-only"}>
+            {" "}
+            {t(`assist.action.${item.state}`)}
+          </span>
+        )}
       </span>
       {item.cards?.length ? (
         <button

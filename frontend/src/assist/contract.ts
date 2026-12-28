@@ -152,6 +152,9 @@ export type AssistOutcome = {
   image?: string;
   /** The act was not carried out because only the person may do it. */
   refused?: boolean;
+  /** The label is a whole sentence about how it went (a request that was not
+   * made): the row adds no word about its state. */
+  plain?: boolean;
 };
 
 /** The canvas page as the session sees it. */
@@ -204,6 +207,8 @@ export type AssistItem =
       label: string;
       /** stopped: the person ended the turn while it ran. */
       state: "running" | "done" | "failed" | "refused" | "stopped";
+      /** The label says how it went: no word about the state follows it. */
+      plain?: boolean;
       cards?: string[];
     }
   | {

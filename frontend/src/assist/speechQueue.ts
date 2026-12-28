@@ -19,13 +19,15 @@ const WIDE =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/u;
 
 const wide = (rune: string) => (WIDE.test(rune) ? 2 : 1);
-const weight = (text: string) =>
+/** How long a text takes to say, in Latin characters. */
+export const weight = (text: string) =>
   [...text].reduce((sum, rune) => sum + wide(rune), 0);
 
 /** How much of a reply is read, by weight: the longest first sentence, the most
  * that two may weigh to be read both, and what a start must weigh to be read
- * by itself. */
-const HEADLINE = { first: 140, both: 120, alone: 9 };
+ * by itself. (90 is 45 Chinese characters, about nine seconds: a sentence of
+ * 50 was measured at ten, which was too long to listen to.) */
+const HEADLINE = { first: 90, both: 90, alone: 9 };
 
 /** A sentence with no more than this left to be read is not cut by a newer
  * one: the newer one follows it. Cutting would save a second and cost the

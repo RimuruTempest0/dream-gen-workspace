@@ -3,7 +3,8 @@
 // other than the interface's); and what, spoken, is no message: interjections,
 // sounds that are never words, and a plain yes while a confirmation is open.
 // The words are in the text table, a "|" between them. Only a message that is
-// nothing but such words counts. Pure.
+// nothing but such words counts. Also here: the words by which a sentence of
+// the assistant asks for a click itself. Pure.
 import table from "../i18n/messages/assistSession.json" with { type: "json" };
 
 export type LocalCommand = "stop" | "pause" | "resume";
@@ -23,6 +24,7 @@ const words = new Map<string, LocalCommand>();
 const fillers = new Set<string>();
 const noises = new Set<string>();
 const yeses = new Set<string>();
+const asking = new Set<string>();
 for (const language of Object.values(table) as Record<string, string>[]) {
   for (const command of COMMANDS)
     for (const word of language[`assistSession.cmd.${command}`].split("|"))
@@ -31,6 +33,7 @@ for (const language of Object.values(table) as Record<string, string>[]) {
     ["filler", fillers],
     ["noise", noises],
     ["yes", yeses],
+    ["asks", asking],
   ] as const)
     for (const word of language[`assistSession.${key}`].split("|"))
       set.add(plainWords(word));
@@ -112,4 +115,11 @@ export function isYes(text: string): boolean {
     rest = rest.slice(word.length).trimStart();
   }
   return yes;
+}
+
+/** Whether a sentence of the assistant asks for the person's click itself: it
+ * has one of the words for that (确认, "confirm", "click"). */
+export function asksForClick(text: string): boolean {
+  const plain = plainWords(text);
+  return [...asking].some((word) => plain.includes(word));
 }

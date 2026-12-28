@@ -420,6 +420,7 @@ test("request_generation: the turn ends with the window open: it is closed, noth
     content: `${WITHDRAWN}. If the person still wants it, call request_generation again.`,
   });
   expect(run.state.out!.label).toContain("assistWorld.label.withdrawn");
+  expect(run.state.out!.plain).toBe(true);
   expect(h.state.window).toBe(false);
   expect(h.waits).toEqual([true, false]);
   expect(h.named("requestGeneration")).toHaveLength(1);
@@ -469,6 +470,7 @@ test("request_generation: an unchanged card is not sent again unless another try
       "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options), so the result would differ only by chance. Change the card first, or call again with again true if the person asked for another try of the same card.",
   });
   expect(unchanged.label).toContain("assistWorld.label.unchanged");
+  expect(unchanged.plain).toBe(true);
   expect(h.state.window).toBe(false);
   expect(h.waits).toEqual([]);
   expect(h.p.moves.map((m) => m.intent)).not.toContain(
@@ -566,8 +568,9 @@ async function refused(
 ) {
   const asked = h.named("requestGeneration").length;
   const out = await h.run("request_generation", { card: "v1", ...plan });
-  expect(out).toMatchObject({ ok: false, content, cards: ["v"] });
-  expect(out.label).toContain("assistWorld.label.blocked");
+  // (The row says in a sentence of its own that nothing was requested.)
+  expect(out).toMatchObject({ ok: false, content, cards: ["v"], plain: true });
+  expect(out.label).toContain("assistWorld.label.checked");
   expect(h.named("requestGeneration")).toHaveLength(asked);
   expect(h.state.window).toBe(false);
   expect(h.waits).not.toContain(true);
@@ -809,6 +812,51 @@ test("request_generation: a linked text breaks the form of a prompt, not of the 
   );
   own.state.formAnswer = PROBLEM;
   await offered(own);
+});
+
+test("request_generation: a video card it added and left without words is its own", async () => {
+  // What would be sent is the linked text, which nobody wrote for a video
+  // model: it is checked as the assistant's own.
+  const h = harness([script("s", 400, 0, "一段旁白")]);
+  const added = await h.run("add_card", {
+    kind: "video_gen",
+    link_from: ["s1"],
+  });
+  expect(added.content).toBe('{"card":"v1"}');
+  const out = await h.run("request_generation", { card: "v1" });
+  expect(out).toMatchObject({ ok: false, content: REFUSED_TEXT, plain: true });
+  expect(out.label).toContain("assistWorld.label.checked");
+  expect(h.named("requestGeneration")).toHaveLength(0);
+  expect(h.waits).toEqual([]);
+  // On a line that needs no form it is asked for its size plan, as any video
+  // of its own is.
+  h.state.videoForm = false;
+  expect((await h.run("request_generation", { card: "v1" })).content).toBe(
+    NO_PLAN,
+  );
+  await offered(h);
+
+  // The person's own card with nothing but a linked text is theirs: offered as
+  // it is, without a plan.
+  const theirs = harness(
+    [gen("videogen", "v"), script("s", 400, 0, "一段旁白")],
+    [link("s", "v")],
+  );
+  await offered(theirs, {});
+});
+
+test("request_generation: what the page will not ask is a row of its own, not a failure of hers", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: "一条街道" })]);
+  const run = h.start("request_generation", { card: "v1" });
+  await settle();
+  h.state.generation!.resolve({ blocked: "这张卡片还在生成" });
+  const out = await run.promise;
+  expect(out).toMatchObject({
+    ok: false,
+    content: "blocked: 这张卡片还在生成",
+    plain: true,
+  });
+  expect(out.label).toContain("assistWorld.label.blocked");
 });
 
 test("request_generation: stopped while the form is checked: no window", async () => {
@@ -1507,6 +1555,9 @@ test("look_at_video: an earlier video is not passed off as the newest request's"
 const LONG = "长".repeat(500);
 const UNSEEN = (n: number) =>
   `you have seen only the beginning of this card's text (${n} characters): call read_text first, so that nothing of it is lost when you replace it`;
+/** For a write of the same reply as the reading. */
+const TOO_SOON = (n: number) =>
+  `you asked for this card's text (${n} characters) in this same reply and wrote before you had it: look at what read_text returned, then write again in your next reply`;
 
 test("read_text: the whole text of a card, plain, and it changes nothing", async () => {
   const prompt = `<Picture 1>\n{"a":1}\n${"x".repeat(5000)}`;
@@ -1608,6 +1659,40 @@ test("write_text does not replace a long text that was not seen whole", async ()
   });
 });
 
+test("write_text: on a canvas so large that texts are cut harder, a shorter text is unseen too", async () => {
+  const some = "短".repeat(300);
+  const many = Array.from({ length: 80 }, (_, i) =>
+    script(`x${i}`, 400 * i, 600, "长".repeat(400)),
+  );
+  const h = harness([
+    script("s", 0, 0, some),
+    script("w", 400, 0, "全".repeat(30)),
+    ...many,
+  ]);
+  // What it was last given shows only the start of the one, all of the other.
+  const state = JSON.parse(h.world.observe());
+  expect(state.notes).toContain("long texts are cut short");
+  expect(state.cards[0]).toMatchObject({ ref: "s1", textChars: 300 });
+  expect(state.cards[1]).toMatchObject({ ref: "s2", text: "全".repeat(30) });
+  expect((await h.run("write_text", { card: "s2", text: "new" })).ok).toBe(
+    true,
+  );
+  expect(await h.run("write_text", { card: "s1", text: "new" })).toMatchObject({
+    ok: false,
+    content: UNSEEN(300),
+  });
+  await h.run("read_text", { card: "s1" });
+  h.world.heard!();
+  expect((await h.run("write_text", { card: "s1", text: "new" })).ok).toBe(
+    true,
+  );
+  // On a small canvas such a text is whole in the canvas state.
+  const small = harness([script("s", 0, 0, some)]);
+  expect((await small.run("write_text", { card: "s1", text: "new" })).ok).toBe(
+    true,
+  );
+});
+
 test("write_text: what it wrote or read counts until the text changes", async () => {
   const h = harness([script("s"), gen("imagegen", "g", 400, 0)]);
   const theirs = (id: string, field: string, text: string) =>
@@ -1694,7 +1779,7 @@ test("the session: what read_text returns is not had by a call of the same reply
   session.send("change one thing");
   for (let i = 0; i < 6; i++) await settle();
   expect(results).toEqual([
-    [`the text of s1 (500 characters):\n${LONG}`, UNSEEN(500)],
+    [`the text of s1 (500 characters):\n${LONG}`, TOO_SOON(500)],
     ['{"ok":true}'],
   ]);
   session.dispose();

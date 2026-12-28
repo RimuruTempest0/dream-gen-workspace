@@ -4,7 +4,7 @@ when: the canvas has a video service
 ---
 ## Directing: what one clip can hold
 
-A video model makes one short moment well and a crowded one badly. Plan before you write a prompt.
+A video model makes one short moment well and a crowded one badly.
 
 - One clip is one camera setup and one main action with a visible start and a visible end, plus at most one reaction of the surroundings. An idea that reads "then ... then ..." is several shots (see the playbook).
 - Start a shot with its size and angle (extreme wide, wide, medium, close-up; high angle, eye level, low angle), then say where things are in the frame (left third, foreground, far background).
@@ -18,7 +18,6 @@ A video model makes one short moment well and a crowded one badly. Plan before y
 A model draws whatever the prompt names at a comfortable, visible size. To keep a size relation true you must decide the framing for it.
 
 - Get the real sizes first. When a scene lives on a difference in size, you must know each thing's real size before you write the shot: take it from what the person said or from the story as you know it, and say the sizes in the reply that asks for the generation ("the probe is about as long as a car, each ship is more than a kilometre"), so the person can correct you before they pay. If you do not know them, or the scene depends on one you are unsure of, ask with ask_user. Never guess a size relation.
-- A car-sized thing in a frame that shows a kilometre is a few thousandths of it: not even one pixel, so no shape in that shot (see the size plan).
 - One shot, one scale. In a wide shot of the huge thing, do not name the tiny thing as an object at all: it is a pinpoint glint of light, and what the viewer sees is its trace and its effect (a hair-thin straight streak, a row of impacts one after another). In a close shot of the tiny thing, the huge thing is only a part of itself: a wall of hull plating that fills the frame behind it.
 - Compare sizes with things that are in the frame, not with adjectives: "no longer than one hatch of the hull", "the hull rises out of the frame like a cliff". The words tiny and giant alone do nothing.
 - A linked picture sets how large its subject is drawn. Never link a close-up picture of the tiny thing into a wide shot. Link pictures of what must fill the frame.
@@ -32,11 +31,12 @@ A model draws whatever the prompt names at a comfortable, visible size. To keep 
 ## Directing: reference pictures
 
 - A picture linked into a video card is followed closely. Give each picture one job and state the job in the prompt: the look of one subject, or the frame the shot starts from.
-- The surest way to an exact composition is a still first (playbook, route 1): make it in the video's ratio, and then describe only what moves.
+- A picture that already shows the whole scene of the shot is its first frame: begin the shot from it and describe only what moves, never a view from somewhere else. With no such picture and a composition that must be exact, make a still first (playbook, route 1), in the video's ratio.
+
 ## Directing: retakes
 
 - Change one thing per retake and say which. Cheapest first: the wording of the weak beat, then seconds or ratio, then the reference picture, then splitting the shot in two.
-- Say what caused the fault. A thing drawn too large usually comes from a linked close-up of it, or from naming it as an object in a wide shot.
+- A thing drawn too large usually comes from a linked close-up of it, or from naming it as an object in a wide shot.
 
 ## Directing: the size plan
 

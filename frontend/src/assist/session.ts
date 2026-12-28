@@ -12,7 +12,14 @@
 // A turn that is interrupted (a new message, pause, stop, the person speaking)
 // still writes a result for every tool call it was asked for, so the history
 // stays one the Go side accepts; the next turn waits for that.
-import { isFiller, isNoise, isYes, localCommand, plainWords } from "./commands";
+import {
+  asksForClick,
+  isFiller,
+  isNoise,
+  isYes,
+  localCommand,
+  plainWords,
+} from "./commands";
 import {
   ASSIST_LIMITS,
   type AssistCall,
@@ -35,6 +42,7 @@ import {
   cutSentences,
   headline,
   type SpeechItem,
+  weight,
 } from "./speechQueue";
 import {
   TOOL_RESULT_RUNES,
@@ -55,6 +63,11 @@ export type AssistSessionOptions = AssistSessionDeps & {
 };
 
 const GRACE_MS = 1500;
+
+/** A sentence of hers that leads to a confirmation is read there only when it
+ * weighs no more (35 Chinese characters): the request for the click must not
+ * come long after the window. */
+const ASK_OWN_MAX = 70;
 
 type Why = "message" | "pause" | "stop" | "voice" | "end";
 
@@ -430,21 +443,41 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     else speech.say(headline(text, true), 2);
   }
 
-  /** The window of a call is there: the person is asked for their click, unless
-   * what of the reply is read does that. */
+  /** The window of a call is there: the person is asked for their click. For a
+   * generation that is always said in so many words: by her own sentence when
+   * it asks, else by the request after it (the sentence may be about the card,
+   * and they may not be looking at the screen). Of her own words only a short
+   * sentence is read here. */
   function askForClick(tool: string, lead: Lead): Confirmation {
-    const words = lead.ask.length
-      ? lead.ask
-      : [
-          t(
-            tool === "request_generation"
-              ? "assistSession.say.confirm"
-              : "assistSession.say.decide",
-          ),
-        ];
-    if (speech.told(lead.told)) speech.keep(lead.told, words);
-    else speech.say(words, 2);
-    return { words, nudged: false, repeated: false, acted: false };
+    const generation = tool === "request_generation";
+    const line = t(
+      generation ? "assistSession.say.confirm" : "assistSession.say.decide",
+    );
+    // The request by itself, after a sentence of hers and after a noise.
+    const request = generation ? t("assistSession.say.confirmToo") : line;
+    const made = (words: string[]): Confirmation => ({
+      words,
+      nudged: false,
+      repeated: false,
+      acted: false,
+    });
+    const opening = speech.told(lead.told) ? lead.told : undefined;
+    if (opening) {
+      // What is being read of the reply (a window she opened by a press is
+      // announced by it).
+      const said = opening.parts.map((part) => part.text).join(" ");
+      if (!generation || asksForClick(said)) speech.keep(opening, [line]);
+      else speech.after(opening, [request]);
+      return made([request]);
+    }
+    const own = lead.ask.filter((text) => weight(text) <= ASK_OWN_MAX);
+    if (!own.length) {
+      speech.say([line], 2);
+      return made([request]);
+    }
+    const asks = !generation || own.some(asksForClick);
+    speech.say(asks ? own : [...own, request], 2);
+    return made(asks ? own : [request]);
   }
 
   /** After a noise: what waits for the person was cut by it, and is said once
@@ -726,6 +759,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
             : signal.aborted
               ? "stopped"
               : "failed",
+        ...(outcome.plain ? { plain: true } : {}),
         cards: outcome.cards,
       });
     };

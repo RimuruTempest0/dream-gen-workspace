@@ -3,6 +3,7 @@
 // read in (0.9.18).
 import { expect, test } from "@playwright/test";
 import {
+  asksForClick,
   isFiller,
   isNoise,
   isYes,
@@ -259,35 +260,41 @@ test("a start that says nothing by itself is read with the sentence after it", (
   // All there is, is read as it is.
   expect(headline("好了。", true)).toEqual(["好了。"]);
   // A start that still arrives and is already too long is cut like any other.
-  const long = `好。${"字".repeat(50)}，${"字".repeat(40)}`;
-  expect(headline(long, false)).toEqual([`好。${"字".repeat(50)}，`]);
+  const long = `好。${"字".repeat(30)}，${"字".repeat(40)}`;
+  expect(headline(long, false)).toEqual([`好。${"字".repeat(30)}，`]);
 });
 
-test("two sentences are read when they weigh at most 120, a CJK character 2", () => {
+test("two sentences are read when they weigh at most 90, a CJK character 2", () => {
   const both = (first: string, second: string) =>
     headline(`${first} ${second}`, true).length === 2;
-  // Latin: 60 + 60, and one more.
-  expect(both(`${"a".repeat(59)}.`, `B${"b".repeat(58)}.`)).toBe(true);
-  expect(both(`${"a".repeat(59)}.`, `B${"b".repeat(59)}.`)).toBe(false);
+  // Latin: 45 + 45, and one more.
+  expect(both(`${"a".repeat(44)}.`, `B${"b".repeat(43)}.`)).toBe(true);
+  expect(both(`${"a".repeat(44)}.`, `B${"b".repeat(44)}.`)).toBe(false);
   // Chinese, Japanese and Korean: a character weighs two.
   for (const character of ["字", "ア", "の", "가"]) {
     const sentence = (n: number) => `${character.repeat(n)}。`;
-    expect(both(sentence(29), sentence(30)), character).toBe(true);
-    expect(both(sentence(30), sentence(30)), character).toBe(false);
+    expect(both(sentence(22), sentence(22)), character).toBe(true);
+    expect(both(sentence(22), sentence(23)), character).toBe(false);
   }
 });
 
 test("a very long first sentence is cut at a comma, and only that piece is read", () => {
-  const start = `${"字".repeat(50)}，`;
+  // (Over 90: a first sentence of 45 Chinese characters is the longest read.)
+  const start = `${"字".repeat(30)}，`;
   const long = `${start}${"字".repeat(40)}。短。`;
   expect(headline(long, true)).toEqual([start]);
   // Already in the stream, before it has ended.
-  expect(headline(long.slice(0, 80), false)).toEqual([start]);
-  expect(headline(long.slice(0, 60), false)).toEqual([]);
+  expect(headline(long.slice(0, 50), false)).toEqual([start]);
+  expect(headline(long.slice(0, 40), false)).toEqual([]);
   const words = `${"word ".repeat(40)}end. Short.`;
   const [piece, more] = headline(words, true);
-  expect(piece).toBe("word ".repeat(28).trim());
+  expect(piece).toBe("word ".repeat(18).trim());
   expect(more).toBeUndefined();
+  // One of exactly 45 characters is read whole, one more is cut.
+  expect(headline(`${"字".repeat(44)}。`, true)).toEqual([
+    `${"字".repeat(44)}。`,
+  ]);
+  expect(headline(`${"字".repeat(45)}。`, true)).toEqual(["字".repeat(45)]);
 });
 
 function queue(
@@ -945,6 +952,25 @@ test("a plain yes: one to three words of assent and interjections", () => {
     "không",
   ])
     expect(isYes(words), words).toBe(false);
+});
+
+test("a sentence of hers that asks for the click itself, in five languages", () => {
+  for (const asks of [
+    "要生成一段十秒的视频，请确认。",
+    "这是一次付费请求，请你点一下生成。",
+    "One paid request: please confirm.",
+    "Click Generate when you are ready.",
+    "Bạn hãy xác nhận để tạo video này.",
+    "生成してよいか確認してください。",
+    "생성할지 확인해 주세요.",
+  ])
+    expect(asksForClick(asks), asks).toBe(true);
+  for (const tells of [
+    "卡片改好了，还是 16:9、10 秒，不写旁白。",
+    "The card is ready: ten seconds, one paid request.",
+    "",
+  ])
+    expect(asksForClick(tells), tells).toBe(false);
 });
 
 test("a spoken interjection, once or again, in five languages", () => {
