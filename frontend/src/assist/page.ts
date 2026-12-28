@@ -49,9 +49,11 @@ export type CardActivity = {
   /** A card that generates whose state is "failed": why, in the words the card
    * itself shows. */
   error?: string;
-  /** A card that generates: the results its newest request has brought. */
+  /** A card that generates: the results the last request it holds has brought.
+   * (A finished request is forgotten: a failed one that is kept, or one of
+   * unknown result, may be older than the newest.) */
   brought?: string[];
-  /** What its newest request made can still be had for nothing. */
+  /** What that request made can still be had for nothing. */
   recoverable?: boolean;
 };
 

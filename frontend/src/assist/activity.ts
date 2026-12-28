@@ -73,7 +73,9 @@ export function cardActivity(
     const state = genStatus(card, input.generating) ?? "idle";
     const error =
       state === "failed" && latestProblem(card, input.generating)?.error;
-    // (A request that is done is forgotten: the last one is the newest there is.)
+    // (The last one the card holds. A finished request is forgotten, so it need
+    // not be the newest one made: an older one stays when its result can still
+    // be had, or is unknown.)
     const newest = input.generating.get(genRequests(card).at(-1) ?? "");
     return {
       state,

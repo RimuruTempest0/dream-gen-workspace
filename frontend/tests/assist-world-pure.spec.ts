@@ -416,7 +416,7 @@ test("request_generation: the turn ends with the window open: it is closed, noth
   await run.promise;
   expect(run.state.out).toMatchObject({
     ok: false,
-    content: `${WITHDRAWN} If the person still wants it, call request_generation again.`,
+    content: `${WITHDRAWN}. If the person still wants it, call request_generation again.`,
   });
   expect(run.state.out!.label).toContain("assistWorld.label.withdrawn");
   expect(h.state.window).toBe(false);
@@ -460,6 +460,7 @@ test("request_generation: the wait for the person is told, and its end in every 
 test("request_generation: an unchanged card is not sent again unless another try is asked for", async () => {
   const h = harness([gen("videogen", "v", 0, 0, { prompt: "a street" })]);
   h.state.repeat = true;
+  h.state.activity.set("v", { state: "done" });
   const unchanged = await h.run("request_generation", { card: "v1" });
   expect(unchanged).toMatchObject({
     ok: false,
@@ -517,6 +518,12 @@ test("unchanged: what became of the last request is said truly", async () => {
   ] as const)
     expect(await said({ ...activity } as CardActivity)).toContain(
       "so the result would differ only by chance",
+    );
+  // A dismissed request leaves the card idle, and a held back one was not
+  // sent: no result is spoken of.
+  for (const state of ["idle", "paused"] as const)
+    expect(await said({ state })).toBe(
+      "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options). Change the card first, or call again with again true if the person asked for another try of the same card: it is a new paid request.",
     );
 });
 
@@ -1480,6 +1487,11 @@ test("look_at_video: an earlier video is not passed off as the newest request's"
   );
   // at 0 is asked for as it is, not taken for no at.
   expect(h.named("captureClip").at(-1)!.slice(1)).toEqual(["c1", 0]);
+  // A failed request whose video can still be had stays on the card, also after
+  // a later one has finished: it is not called the newest.
+  expect(await ends({ state: "failed", recoverable: true }, 2)).toBe(
+    "the frame at 2.0 s of the 10 s video of v1 is attached. A request of this card failed and its video can still be downloaded; this video is not that one.",
+  );
   // The shown video is one the newest request brought, or nothing is under way.
   for (const activity of [
     { state: "working", brought: ["c1"] },

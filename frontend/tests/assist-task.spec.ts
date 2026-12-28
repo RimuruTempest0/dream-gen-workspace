@@ -1228,7 +1228,7 @@ test("a new message while the confirmation is open withdraws it, and the next to
     [
       generate,
       "已关闭生成确认，没有发出",
-      " If the person still wants it, call request_generation again.",
+      ". If the person still wants it, call request_generation again.",
     ],
     [press("拆成镜头"), "拆成镜头", ""],
   ] as const) {

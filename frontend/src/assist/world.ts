@@ -86,10 +86,15 @@ const REFUSED = "refused: only the person can press this";
 const IN_USE = "the person is using this card";
 const WITHDRAWN =
   "withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent";
+/** What follows WITHDRAWN where the call to make again is request_generation. */
 const ASK_AGAIN =
-  " If the person still wants it, call request_generation again.";
+  ". If the person still wants it, call request_generation again.";
 const UNCHANGED =
   "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options), so the result would differ only by chance. Change the card first, or call again with again true if the person asked for another try of the same card.";
+// With nothing to show for the last request (dismissed, or held back and not
+// sent) there is no result that another one would differ from.
+const UNCHANGED_NO_RESULT =
+  "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options). Change the card first, or call again with again true if the person asked for another try of the same card: it is a new paid request.";
 // After a request that brought nothing, "only by chance" would not be true.
 const UNCHANGED_FAILED =
   "unchanged: this card is exactly as it was for its last request, and that request failed and brought no result. Nothing is wrong with the card. If the person wants it sent again, call again with again true: it is a new paid request.";
@@ -953,7 +958,9 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
           ? UNCHANGED_UNKNOWN
           : state === "failed" && !brought && !recoverable
             ? UNCHANGED_FAILED
-            : UNCHANGED;
+            : state === "idle" || state === "paused"
+              ? UNCHANGED_NO_RESULT
+              : UNCHANGED;
       return fail(why, t("assistWorld.label.unchanged", { name: its }), [id]);
     }
     if (decision === "confirmed")
@@ -1216,18 +1223,19 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (!kept.ok) return fail(kept.reason, label, [id]);
     const times = frames.times.map((time) => `${time.toFixed(1)} s`);
     const video = `the ${Math.round(frames.duration * 10) / 10} s video of ${ref(id)}`;
-    // Not to be taken for what the newest request gave.
-    const { state, brought } = page.activity(id);
-    const newest =
+    // Not to be taken for what another request was to give. A failed request
+    // whose video can still be had stays on the card, also after a later one
+    // has finished and is forgotten: it need not be the newest.
+    const { state, brought, recoverable } = page.activity(id);
+    const other =
       state === "working"
-        ? "is still being made"
-        : state === "failed"
-          ? "failed"
-          : "";
-    const earlier =
-      newest && !brought?.includes(clip)
-        ? ` This is the card's earlier video: its newest request ${newest}.`
-        : "";
+        ? "This is the card's earlier video: its newest request is still being made."
+        : state !== "failed"
+          ? ""
+          : recoverable
+            ? "A request of this card failed and its video can still be downloaded; this video is not that one."
+            : "This is the card's earlier video: its newest request failed.";
+    const earlier = other && !brought?.includes(clip) ? ` ${other}` : "";
     return {
       ...done(
         at === undefined
