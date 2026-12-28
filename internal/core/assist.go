@@ -6,16 +6,19 @@ package core
 // and carries out the tool calls. The JSON here matches
 // frontend/src/assist/contract.ts field for field. Speech is in speech.go.
 //
-// Privacy: no message, canvas state, tool argument, transcript or sound is
-// written to logs, monitor rows or errors, and nothing of the conversation is
+// Privacy: no message, canvas state, tool argument, transcript, picture or sound
+// is written to logs, monitor rows or errors, and nothing of the conversation is
 // stored.
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"slices"
@@ -60,12 +63,16 @@ type AssistSettings struct {
 	Voice   string `json:"voice"`
 	Speak   bool   `json:"speak"`
 	Consent bool   `json:"consent"`
+	// Sees says whether the chosen line takes pictures, so that the page makes
+	// none for a line that would not be shown them.
+	Sees bool `json:"sees"`
 }
 
 type AssistToolResult struct {
 	ID      string `json:"id"`
 	Content string `json:"content"`
-	// Image is an asset of the library to show the model with the result.
+	// Image is a picture to show the model with the result: an asset of the
+	// library, or one kept by AssistKeepPicture.
 	Image string `json:"image,omitempty"`
 }
 
@@ -123,7 +130,17 @@ const (
 	// the newest ones. assistPictureBytes bounds each of them.
 	assistMaxPictures  = 4
 	assistPictureBytes = 1 << 20
+	// assistKeptMax pictures that are not in the library are kept in memory, the
+	// oldest dropped first; each is a JPEG of at most assistKeptBytes and
+	// assistKeptSide pixels on a side.
+	assistKeptMax   = 8
+	assistKeptBytes = 2 << 20
+	assistKeptSide  = 4096
 )
+
+// assistKeptPrefix begins the id of a kept picture. An asset's id is hexadecimal
+// (NewID), which has no "k", "p", "t" or "-", so the two can never be the same.
+const assistKeptPrefix = "kept-"
 
 // Variables so that tests need not wait.
 var (
@@ -157,6 +174,14 @@ type assistState struct {
 	// without speech.
 	answered map[string]bool
 	sink     func(AssistDelta)
+	// pictures are the kept pictures, oldest first: frames of a video the page
+	// made (keepAssistPicture). Only here, never on disk.
+	pictures []assistKeptPicture
+}
+
+type assistKeptPicture struct {
+	id   string
+	jpeg []byte
 }
 
 var (
@@ -251,13 +276,16 @@ func (s *Service) CancelAssist(requestID string) {
 }
 
 // waitAssist waits for the requests in flight when the program closes; the
-// service's context is already canceled then.
+// service's context is already canceled then. The kept pictures go with it.
 func (s *Service) waitAssist() {
 	// A request that took the lock first has counted itself; a later one sees the
 	// canceled context and does not start.
 	s.mu.Lock()
 	s.mu.Unlock() //nolint:staticcheck // the empty section is the barrier
 	s.assist.wg.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.assist.pictures = nil
 }
 
 // ---- settings and the line --------------------------------------------------------
@@ -360,7 +388,7 @@ func (s *Service) assistSettingsLocked() AssistSettings {
 		out.Lines = append(out.Lines, AssistLine{ID: l.c.ID, Name: l.c.Name, Model: l.c.Model})
 	}
 	chosen := pickAssistLine(lines, p.LineID).c
-	out.Available, out.LineID = true, chosen.ID
+	out.Available, out.LineID, out.Sees = true, chosen.ID, takesImages(chosen)
 	if v := s.assist.speech[speechKey(chosen)]; v != "" {
 		out.Speech = v
 	}
@@ -536,13 +564,74 @@ func assistMessages(turns []AssistTurn, observation string, picture func(string)
 	return messages
 }
 
-// assistPicture is an asset's preview as an image block: a JPEG of at most about
+// AssistKeepPicture takes a JPEG the page made to show the language model (base64)
+// and returns the id a tool result names it by.
+func (s *Service) AssistKeepPicture(dataBase64 string) (string, error) {
+	if len(dataBase64) > base64.StdEncoding.EncodedLen(assistKeptBytes) {
+		return "", s.fail("assist.err.picture")
+	}
+	data, e := base64.StdEncoding.DecodeString(dataBase64)
+	if e != nil {
+		return "", s.fail("assist.err.picture")
+	}
+	return s.keepAssistPicture(data)
+}
+
+// keepAssistPicture keeps the newest assistKeptMax pictures in memory. Neither a
+// picture nor its id is logged, recorded or stored.
+func (s *Service) keepAssistPicture(data []byte) (string, error) {
+	config, format, e := image.DecodeConfig(bytes.NewReader(data))
+	if e != nil || format != "jpeg" || len(data) > assistKeptBytes || config.Width > assistKeptSide || config.Height > assistKeptSide {
+		return "", s.fail("assist.err.picture")
+	}
+	if _, e = jpeg.Decode(bytes.NewReader(data)); e != nil {
+		return "", s.fail("assist.err.picture")
+	}
+	id := assistKeptPrefix + NewID()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ctx.Err() != nil {
+		return "", s.fail("assist.canceled")
+	}
+	s.assist.pictures = append(s.assist.pictures, assistKeptPicture{id, bytes.Clone(data)})
+	if over := len(s.assist.pictures) - assistKeptMax; over > 0 {
+		s.assist.pictures = slices.Delete(s.assist.pictures, 0, over)
+	}
+	return id, nil
+}
+
+// assistCompress is a picture as the model is sent it: a JPEG of at most about
 // 1 MB.
+func assistCompress(data []byte) ([]byte, error) {
+	jpg, e := makePreview(data)
+	if e == nil && len(jpg) > assistPictureBytes {
+		jpg, e = compressReference(data)
+	}
+	return jpg, e
+}
+
+func assistImageBlock(jpg []byte) map[string]any {
+	return map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(jpg)}}
+}
+
+// assistPicture is a picture as an image block: a kept one, else an asset's
+// preview.
 func (s *Service) assistPicture(assetID string) (map[string]any, error) {
 	if !validMediaID(assetID) {
 		return nil, errAssistPicture
 	}
 	s.mu.Lock()
+	if i := slices.IndexFunc(s.assist.pictures, func(p assistKeptPicture) bool { return p.id == assetID }); i >= 0 {
+		jpg := s.assist.pictures[i].jpeg
+		s.mu.Unlock()
+		if len(jpg) > assistPictureBytes {
+			var e error
+			if jpg, e = assistCompress(jpg); e != nil {
+				return nil, e
+			}
+		}
+		return assistImageBlock(jpg), nil
+	}
 	var a Asset
 	e := s.store.Get("asset", assetID, &a)
 	root := s.store.Root
@@ -562,14 +651,11 @@ func (s *Service) assistPicture(assetID string) (map[string]any, error) {
 	if e != nil {
 		return nil, e
 	}
-	jpg, e := makePreview(data)
-	if e == nil && len(jpg) > assistPictureBytes {
-		jpg, e = compressReference(data)
-	}
+	jpg, e := assistCompress(data)
 	if e != nil {
 		return nil, e
 	}
-	return map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/jpeg", "data": base64.StdEncoding.EncodeToString(jpg)}}, nil
+	return assistImageBlock(jpg), nil
 }
 
 var errAssistPicture = errors.New("assist: no such picture")

@@ -22,6 +22,8 @@ export function AssistChats(arg1:string):Promise<Array<core.AssistChatSummary>>;
 
 export function AssistCheckVideoPrompt(arg1:string,arg2:string,arg3:number,arg4:number):Promise<string>;
 
+export function AssistKeepPicture(arg1:string):Promise<string>;
+
 export function AssistSettings():Promise<core.AssistSettings>;
 
 export function AssistSpeak(arg1:string,arg2:string,arg3:string):Promise<core.AssistSound>;

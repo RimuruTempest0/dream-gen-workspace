@@ -839,6 +839,7 @@ export namespace core {
 	    voice: string;
 	    speak: boolean;
 	    consent: boolean;
+	    sees: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AssistSettings(source);
@@ -855,6 +856,7 @@ export namespace core {
 	        this.voice = source["voice"];
 	        this.speak = source["speak"];
 	        this.consent = source["consent"];
+	        this.sees = source["sees"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
