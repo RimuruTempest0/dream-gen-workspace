@@ -106,6 +106,19 @@ func TestCardImagePlanSaysRepeat(t *testing.T) {
 			t.Error("no repeat of a request that is", status)
 		}
 	}
+	// Cancelled by the person while its request was in flight: it went out. (Either
+	// mark of that is enough.)
+	for _, sent := range []GenerationDiagnostic{{StartedAt: Now()}, {UpstreamJobID: "job-1"}} {
+		for _, task := range allTasks(t, s) {
+			task.Status, task.Diagnostic = "canceled", sent
+			if e := s.store.Put("task", task.ID, task); e != nil {
+				t.Fatal(e)
+			}
+		}
+		if !plan() {
+			t.Error("no repeat of a request cancelled after it was sent", sent)
+		}
+	}
 	// An attempt the program made on its own is the same request.
 	resent := Task{ID: "resent", AutoRetryOf: "x", CanvasID: c.ID, CardID: "g1", Status: "queued", CreatedAt: Now(), UpdatedAt: Now()}
 	if e := s.store.Put("task", resent.ID, resent); e != nil {

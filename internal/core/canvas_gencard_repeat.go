@@ -13,9 +13,10 @@ import (
 
 // The records of the three generating cards, a request's first attempt only (an
 // attempt the program made on its own is the same request), and of the images not
-// one that was stopped before it was sent.
+// one that was stopped before it was sent. One cancelled in flight went out and
+// may be billed (mcpWasSent's rule), so it counts.
 const (
-	cardImageRecords = `kind='task' AND COALESCE(json_extract(body,'$.autoRetryOf'),'')='' AND COALESCE(json_extract(body,'$.policyRetryOf'),'')='' AND COALESCE(json_extract(body,'$.status'),'')<>'canceled'`
+	cardImageRecords = `kind='task' AND COALESCE(json_extract(body,'$.autoRetryOf'),'')='' AND COALESCE(json_extract(body,'$.policyRetryOf'),'')='' AND (COALESCE(json_extract(body,'$.status'),'')<>'canceled' OR COALESCE(json_extract(body,'$.diagnostic.startedAt'),'')<>'' OR COALESCE(json_extract(body,'$.diagnostic.upstreamJobID'),'')<>'')`
 	cardClipRecords  = `kind='video_task' AND COALESCE(json_extract(body,'$.resendOf'),'')=''`
 	cardAudioRecords = `kind='audio'`
 )
