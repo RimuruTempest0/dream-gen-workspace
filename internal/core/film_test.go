@@ -802,6 +802,15 @@ func TestFilmsCurrentFollowsTheCard(t *testing.T) {
 		t.Error("the fallback the film used: not current")
 	}
 	restore()
+	// The card's music file is gone: 重拼 would be refused, so nothing is out of date.
+	save(func(c *Canvas) {
+		x := card(c, "f1")
+		x.Title, x.MusicID, x.MusicName = "海边的一天", "nomusic", "x.mp3"
+	})
+	if got := current(st.ID); len(got) != 1 {
+		t.Error("the music file gone: not current")
+	}
+	restore()
 	// No clip left to join: no film could be made now, so this one is not out of date.
 	if e = os.Remove(filepath.Join(s.Root(), clipFile("clip1"))); e != nil {
 		t.Fatal(e)

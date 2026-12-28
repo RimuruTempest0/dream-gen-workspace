@@ -1599,6 +1599,29 @@ export function chosenFilmOf(
   return "";
 }
 
+/**
+ * Whether the film a card shows is to be called out of date. `outdated` are the
+ * finished films that are not what 重拼 would make now (the program's answer).
+ * An older film the person went back to, beside another finished one that does
+ * match, is not called so: the changes are in that one already, and 重拼 would
+ * only make it a second time. The newest finished film, which the card shows by
+ * itself, is judged on its own.
+ */
+export function filmOutdated(
+  card: CanvasFilmCard,
+  states: Map<string, FilmState>,
+  outdated: ReadonlySet<string>,
+) {
+  const shown = chosenFilmOf(card, states);
+  if (!outdated.has(shown)) return false;
+  const done = (card.films ?? []).filter(
+    (id) => states.get(id)?.state === "done",
+  );
+  return (
+    shown === done[done.length - 1] || done.every((id) => outdated.has(id))
+  );
+}
+
 /** The film being made (or waiting) on a card, if any. */
 export function filmInProgress(
   card: CanvasFilmCard,
@@ -1640,6 +1663,23 @@ export function addFilm(
       list = list.filter((_, i) => i !== drop);
     }
     const next: CanvasFilmCard = { ...c, films: list };
+    delete next.chosenFilm;
+    return next;
+  });
+  return changed ? { ...doc, cards } : doc;
+}
+
+/**
+ * The document without the choice among a 成片 card's films: the film asked for
+ * is done and is the one to show, also when an older one was chosen to be
+ * watched while it was made (addFilm ends only the choice made before).
+ */
+export function unchooseFilm(doc: Doc, cardID: string): Doc {
+  let changed = false;
+  const cards = doc.cards.map((c) => {
+    if (c.id !== cardID || !isFilm(c) || !c.chosenFilm) return c;
+    changed = true;
+    const next: CanvasFilmCard = { ...c };
     delete next.chosenFilm;
     return next;
   });

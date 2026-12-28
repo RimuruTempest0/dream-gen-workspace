@@ -22,6 +22,7 @@ import {
   dropFilm,
   filmCardOf,
   filmInProgress,
+  filmOutdated,
   filmShotStats,
   filmSpot,
   filmsMakingIn,
@@ -32,6 +33,7 @@ import {
   safeExportFilename,
   shotsOf,
   stillMakingFilm,
+  unchooseFilm,
   withDependents,
   withFilmCard,
   type Doc,
@@ -374,6 +376,57 @@ test("a film asked for anew ends the choice among the old ones, in every undo st
     expect("chosenFilm" in card(back)).toBe(false);
     expect(chosenFilmOf(card(back), done)).toBe("n");
   }
+});
+
+test("a card is out of date when the film shown is, unless it is an older one beside one that matches", () => {
+  const done = states(
+    state("a", "done"),
+    state("b", "done"),
+    state("x", "failed"),
+  );
+  const two = (extra: Partial<CanvasFilmCard> = {}) =>
+    film({ films: ["a", "b", "x"], ...extra });
+  const out = (card: CanvasFilmCard, ...ids: string[]) =>
+    filmOutdated(card, done, new Set(ids));
+  expect(out(two())).toBe(false);
+  // "a" was made before the card was changed, "b" after: looking at "a" again
+  // does not make the card out of date.
+  expect(out(two({ chosenFilm: "a" }), "a")).toBe(false);
+  // None matches: it is, whichever is shown.
+  expect(out(two({ chosenFilm: "a" }), "a", "b")).toBe(true);
+  expect(out(two(), "a", "b")).toBe(true);
+  // The newest is judged on its own, chosen or not: the card was put back as it
+  // was for the older one.
+  expect(out(two(), "b")).toBe(true);
+  expect(out(two({ chosenFilm: "b" }), "b")).toBe(true);
+  expect(out(film({ films: ["a"] }), "a")).toBe(true);
+});
+
+test("the film asked for is done: the older one chosen during the wait is let go, in every undo step", () => {
+  let h = startHistory({
+    cards: [script, film({ films: ["a", "n"] })],
+    links: [],
+  });
+  // Chosen while "n" was being made, then the title typed.
+  h = commit(h, {
+    ...h.present,
+    cards: [script, film({ films: ["a", "n"], chosenFilm: "a" })],
+  });
+  h = commit(h, {
+    ...h.present,
+    cards: [
+      script,
+      film({ films: ["a", "n"], chosenFilm: "a", title: "标题" }),
+    ],
+  });
+  h = mapAll(h, (d) => unchooseFilm(d, "f1"));
+  const done = states(state("a", "done"), state("n", "done"));
+  const card = (x: typeof h) => x.present.cards[1] as CanvasFilmCard;
+  expect(chosenFilmOf(card(h), done)).toBe("n");
+  for (let back = undo(h); back !== h; h = back, back = undo(h))
+    expect("chosenFilm" in card(back)).toBe(false);
+  // Nothing chosen, nothing changed.
+  expect(mapAll(h, (d) => unchooseFilm(d, "f1"))).toBe(h);
 });
 
 test("a film is let go of its card, and its choice with it", () => {

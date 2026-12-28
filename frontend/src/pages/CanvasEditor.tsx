@@ -239,6 +239,7 @@ import {
   dropFilm,
   filmCardOf,
   filmInProgress,
+  filmOutdated,
   filmShotStats,
   filmsMakingIn,
   forgetClipRequests,
@@ -272,6 +273,7 @@ import {
   splitFits,
   splitStatus,
   staleScripts,
+  unchooseFilm,
   stillMaking,
   stillMakingClip,
   shotIdsWhere,
@@ -3074,6 +3076,12 @@ function Editor({
         const card = hist.current.present.cards.find(
           (c): c is CanvasFilmCard => isFilm(c) && !!c.films?.includes(s.id),
         );
+        // The new film is the one to show, also after an older one was chosen
+        // to be watched during the wait.
+        if (card) {
+          const h = mapAll(hist.current, (d) => unchooseFilm(d, card.id));
+          if (h !== hist.current) apply(h);
+        }
         // A film made by hand, finished out of sight. (一键做成视频 says its own.)
         if (
           card &&
@@ -3093,7 +3101,7 @@ function Editor({
       setFilmStates(next);
     }
     return states.some((s) => s.state === "queued" || s.state === "running");
-  }, [t, filmNotice]);
+  }, [t, apply, filmNotice]);
   useEffect(() => {
     if (!filmKey) {
       setFilmStates((old) => (old.size ? new Map() : old));
@@ -4377,7 +4385,7 @@ function Editor({
           filmStates,
         ),
         splitting: splits.has(c.scriptID),
-        outdated: outdatedFilms.has(chosenFilmOf(c, filmStates)),
+        outdated: filmOutdated(c, filmStates, outdatedFilms),
         component: component.status,
         poster: filmPoster(shotsOf(cards, c.scriptID)),
       });

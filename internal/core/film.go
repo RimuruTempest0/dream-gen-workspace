@@ -439,9 +439,11 @@ func (s *Service) CanvasFilmStates(ids []string) ([]FilmState, error) {
 // CanvasFilmsCurrent returns those of the films that are still what a film made
 // now would be: their card on the saved canvas, planned as StartFilm plans it,
 // gives the settings and the shots the film was made with. A film that is not
-// finished, or whose card is gone, is not in the answer. A card that can make no
-// film now (no shots, or a shot without a clip to join) has nothing newer to
-// offer, so its films count as current. It only reads.
+// finished, or whose card is gone, is not in the answer. A card whose own
+// contents would be refused now (no shots, a shot without a clip to join, or a
+// music file that is gone) has nothing newer to offer, so its films count as
+// current. A missing ffmpeg is not looked at here: the page knows whether it can
+// be downloaded. It only reads.
 func (s *Service) CanvasFilmsCurrent(canvasID string, ids []string) ([]string, error) {
 	if len(ids) > maxScriptCards*maxFilms*2 {
 		return nil, s.fail("canvas.images.tooMany", "max", maxScriptCards*maxFilms*2)
@@ -471,7 +473,7 @@ func (s *Service) CanvasFilmsCurrent(canvasID string, ids []string) ([]string, e
 		now, ok := cards[card.ID]
 		if !ok {
 			plan, shots := s.filmPlanLocked(c, card)
-			now = planned{filmSnapshot(card, shots), plan.Shots > 0 && len(plan.Missing) == 0}
+			now = planned{filmSnapshot(card, shots), plan.Shots > 0 && len(plan.Missing) == 0 && !plan.MusicMissing}
 			cards[card.ID] = now
 		}
 		if !now.makeable || sameFilm(f, now.film) {

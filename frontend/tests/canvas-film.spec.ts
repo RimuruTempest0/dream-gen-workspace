@@ -790,6 +790,99 @@ test("a film made before the card was changed: 重拼 is the solid button, 导�
   await expect(filmCard()).toBeVisible();
 });
 
+test("an older film looked at beside one that matches: no line, and 重拼 is not solid", async () => {
+  const whole = await stored();
+  const chip = (n: number) =>
+    filmCard().getByRole("button", { name: new RegExp(`^成片 ${n}(,|$)`) });
+  const chosen = (n: number) =>
+    filmCard().getByRole("button", { name: new RegExp(`成片 ${n}, 已挑中`) });
+  const stale = filmCard().locator(".doc-film-stale");
+  const retitle = async (title: string) => {
+    await filmCard().getByRole("button", { name: "编辑片头标题" }).click();
+    await filmCard().getByRole("textbox", { name: "片头标题" }).fill(title);
+    await page.keyboard.press("Enter");
+    await saved();
+  };
+  const plain = async () => {
+    await expect(stale).toHaveCount(0);
+    await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
+    await expect(makeButton("重拼")).not.toHaveClass(/ant-btn-primary/);
+  };
+  await showFilmCard();
+  await retitle("另一个片头");
+  await expect(stale).toBeVisible();
+  // The new film is made; an older one is chosen to be watched during the wait.
+  await go("SetQAFilmDelay", 4000);
+  await panClear(makeButton("重拼"), filmCard());
+  await makeButton("重拼").click();
+  await expect(
+    filmCard().getByRole("progressbar", { name: "拼成片进度" }),
+  ).toBeVisible();
+  await chip(1).click();
+  await expect(chosen(1)).toBeVisible();
+  // Once it is done it is the one shown all the same.
+  await expect(chosen(3)).toBeVisible({ timeout: 60000 });
+  await go("SetQAFilmDelay", 0);
+  await saved();
+  expect((await storedFilm()).chosenFilm).toBeUndefined();
+  await plain();
+  // The older one, made with the other title: the changes are in film 3 already.
+  await chip(1).click();
+  await expect(chosen(1)).toBeVisible();
+  await saved();
+  await plain();
+  // Changed again, no film matches.
+  await retitle("第三个片头");
+  await expect(stale).toBeVisible();
+  await expect(makeButton("重拼")).toHaveClass(/ant-btn-primary/);
+  // The card as this test found it.
+  const now = await stored();
+  await go("SaveCanvas", { ...whole, revision: now.revision });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(filmCard()).toBeVisible();
+});
+
+test("a film made before the card was changed, without the 成片组件: the line only where it can be downloaded", async () => {
+  const whole = await stored();
+  const stale = filmCard().locator(".doc-film-stale");
+  const reopen = async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(filmCard()).toBeVisible();
+  };
+  await go("SaveCanvas", {
+    ...whole,
+    cards: whole.cards.map((c) =>
+      c.kind === "film" ? { ...c, title: "组件不在时改的片头" } : c,
+    ),
+  });
+  try {
+    // On offer: 重拼 can follow the download, so the line says why.
+    await go("StartTestComponent", `${root}/update`);
+    await reopen();
+    await expect(stale).toBeVisible();
+    await expect(exportVideo()).not.toHaveClass(/ant-btn-primary/);
+    await expect(filmCard().locator("[data-component-download]")).toHaveClass(
+      /ant-btn-primary/,
+    );
+    await go("StopTestComponent");
+    // Nothing to download: 重拼 cannot be done, the made film is what there is.
+    await go("StartTestComponent", "");
+    await reopen();
+    await expect(filmCard().locator('[data-component="none"]')).toBeVisible();
+    await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
+    await expect(makeButton("重拼")).toBeDisabled();
+    await expect(makeButton("重拼")).not.toHaveClass(/ant-btn-primary/);
+    await expect(stale).toHaveCount(0);
+  } finally {
+    await go("StopTestComponent");
+    const now = await stored();
+    await go("SaveCanvas", { ...whole, revision: now.revision });
+    await reopen();
+  }
+});
+
 test("a finished 成片 while the 成片组件 is absent: 导出 mp4 stays the one solid button", async () => {
   // The program says it has no ffmpeg and offers the download (nothing is
   // fetched here).
