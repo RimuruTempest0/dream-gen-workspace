@@ -146,7 +146,8 @@ func (g *canvasGate) stopWait() {
 func (g *canvasGate) hold() {
 	g.mu.Lock()
 	g.stopWait()
-	g.held = true
+	// A question is not a late answer, though the timer may have run before it.
+	g.held, g.timedOut = true, false
 	g.mu.Unlock()
 }
 
@@ -157,9 +158,9 @@ func (g *canvasGate) hold() {
 func (g *canvasGate) finish() (quit bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	// (A conversation still to be written counts only after the timer: an answer
-	// to the question about a canvas that got saved meanwhile must still quit.)
-	if !g.waiting && !g.held && (g.pending || g.chat && g.timedOut) {
+	// (After the timer the answer is late whatever the page has reported since:
+	// the save or the write may have ended meanwhile.)
+	if !g.waiting && !g.held && (g.pending || g.timedOut) {
 		return false
 	}
 	g.stopWait()

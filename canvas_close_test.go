@@ -268,11 +268,51 @@ func TestCanvasGateAConversationThatIsNotWrittenWaitsNoLongerThanTheGraceTime(t 
 		t.Fatal("the window stayed stuck")
 	}
 	// A late answer does not quit a second time; the quit still has its pass.
+	// (The page reports the write done before it answers.)
+	pendChat(g, false)
 	if g.finish() {
 		t.Fatal("the answer quit a second time")
 	}
 	if hold, _ := g.begin(func() {}); hold {
 		t.Fatal("the timer's own quit was held")
+	}
+	g.reset()
+}
+
+func TestCanvasGateASaveThatEndsAfterTheTimerDoesNotQuitTwice(t *testing.T) {
+	g := &canvasGate{grace: 30 * time.Millisecond}
+	pend(g, true)
+	quit := make(chan struct{}, 1)
+	g.begin(func() { quit <- struct{}{} })
+	select {
+	case <-quit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the window stayed stuck")
+	}
+	pend(g, false)
+	if g.finish() {
+		t.Fatal("the answer quit a second time")
+	}
+	if hold, _ := g.begin(func() {}); hold {
+		t.Fatal("the timer's own quit was held")
+	}
+	g.reset()
+}
+
+func TestCanvasGateAQuestionAskedAfterTheTimerStillQuitsWhenAnswered(t *testing.T) {
+	g := &canvasGate{grace: 30 * time.Millisecond}
+	pend(g, true)
+	quit := make(chan struct{}, 1)
+	g.begin(func() { quit <- struct{}{} })
+	select {
+	case <-quit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the window stayed stuck")
+	}
+	g.hold()       // the save failed after all, and the page is asking
+	pend(g, false) // a retry saves it while the question is open
+	if !g.finish() {
+		t.Fatal("the answer to the question did not quit")
 	}
 	g.reset()
 }
