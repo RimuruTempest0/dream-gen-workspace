@@ -13,7 +13,6 @@ import {
 } from "@playwright/test";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { addPicture, pictureButton } from "./picture-menu";
 import { openAdjust, openStep } from "./script-card";
@@ -2283,11 +2282,14 @@ test("closing the panel stops the reading aloud", async () => {
 
 test("what the person does on the canvas stops the reading; looking around and the assistant's own press do not", async () => {
   await reading(true);
-  await open([
-    note("s", 0, 0, "一段旁白。"),
-    gen("g", 320, 0, { prompt: "一盏灯" }),
-    image("a", 0, 700, 40),
-  ]);
+  await open(
+    [
+      note("s", 0, 0, "一段旁白。"),
+      gen("g", 320, 0, { prompt: "一盏灯" }),
+      image("a", 0, 700, 40),
+    ],
+    [["a", "g"]],
+  );
   // A sound that is still there when something is done about it.
   speechSeconds = 60;
   await page.evaluate(() => {
@@ -2372,10 +2374,16 @@ test("what the person does on the canvas stops the reading; looking around and t
       await finished();
       await stillRead();
     };
+    // The × of a line between two cards is no button, but it deletes.
+    // (Before the box under a card is open: it would lie over the line.)
+    await readAgain();
+    await page.locator(".canvas-link-x").click();
+    await expect(page.locator(".canvas-link-x")).toHaveCount(0);
+    await stoppedNow();
     await card("g").click({ position: { x: 14, y: 10 } });
     const prompt = page.locator('[data-composer="g"] textarea');
     await expect(prompt).toBeVisible();
-    const dropped = path.join(os.tmpdir(), "iw-qa-dropped.txt");
+    const dropped = test.info().outputPath("dropped.txt");
     fs.writeFileSync(dropped, "not a picture");
     const acts: [string, () => Promise<unknown>][] = [
       [

@@ -393,8 +393,10 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
         ...(controlID ? { controlID } : {}),
       });
       // (On the empty canvas it pans or starts a marquee: looking around. A
-      // button the assistant has not listed yet is a control all the same.)
-      if (cardID || controlID || target.closest(CHOICES)) acted();
+      // button the assistant has not listed yet is a control all the same, and
+      // so is the × of a line between two cards, which is no button at all.)
+      if (cardID || controlID || target.closest(`${CHOICES}, [data-link]`))
+        acted();
     };
     const touch = () => {
       touched = Date.now();
