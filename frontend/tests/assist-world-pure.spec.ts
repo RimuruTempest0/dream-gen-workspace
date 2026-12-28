@@ -589,6 +589,34 @@ test("their press during the glide to what is theirs is no takeover", async () =
   expect(h.p.rings).toHaveLength(1);
 });
 
+test("what is theirs off the stage is not pointed at, and no ring under a window", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [theirs("c1", { name: "Back", where: "header" })];
+  // Above the stage, which begins at 50: no ring could be drawn there.
+  h.page.controlRect = () => ({ left: 120, top: 8, width: 32, height: 32 });
+  const out = await h.run("press", { control: "c1" });
+  expect(out).toEqual({
+    ok: false,
+    refused: true,
+    content: "refused: only the person can press this",
+    label: 'assistWorld.label.personOnly {"control":"Back"}',
+  });
+  expect(h.p.moves).toEqual([]);
+  expect(h.p.rings).toEqual([]);
+
+  // In the stage, and pressed by them on the way: a confirmation is open.
+  h.page.controlRect = () => ({ left: 500, top: 700, width: 40, height: 40 });
+  const arrive = deferred<void>();
+  h.p.pointer.moveTo = () => arrive.promise;
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  h.state.dialog = { title: "Leave?", personOnly: true };
+  arrive.resolve();
+  await run.promise;
+  expect(run.state.out).toMatchObject({ refused: true });
+  expect(h.p.rings).toEqual([]);
+});
+
 test("the moves of press, type_text, write_text and set_options carry the control's or card's name", async () => {
   const h = harness([gen("imagegen", "g")]);
   h.state.controls = [
@@ -619,6 +647,26 @@ test("the moves of press, type_text, write_text and set_options carry the contro
   expect(await said("set_options", { card: "g1", count: 2 })).toBe(
     `assistWorld.intent.options ${its}`,
   );
+});
+
+test("a further move of one tool call keeps the pointer's words", async () => {
+  const h = harness([image("i"), gen("videogen", "v", 300, 0)]);
+  const said = async (name: string, input: Record<string, unknown>) => {
+    h.p.moves.length = 0;
+    expect((await h.run(name, input)).ok).toBe(true);
+    return h.p.moves.map((m) => m.intent);
+  };
+  expect(await said("add_card", { kind: "image_gen" })).toEqual([
+    "assistWorld.intent.add",
+    undefined,
+  ]);
+  expect(await said("connect", { from: "i1", to: "v1" })).toEqual([
+    "assistWorld.intent.connect",
+    undefined,
+  ]);
+  expect(
+    await said("move_cards", { moves: [{ card: "i1", x: 0, y: 0 }] }),
+  ).toEqual(["assistWorld.intent.move", undefined]);
 });
 
 test("look_at_image attaches the picture's asset", async () => {

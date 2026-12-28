@@ -2835,16 +2835,27 @@ test("in a squeezed header the field keeps to its room, and 立即重试 beside 
     await page.keyboard.press("ArrowRight");
     await expect(status).toHaveClass(/is-failed/);
     await button.click();
-    // The header really is short of room: the field has less than it wishes for
-    // (12em, or 24vw), and still ends before the status, for any name.
+    // The header is short of room: the status words give way to the open field,
+    // which ends before the status for any name; 立即重试 stays whole.
     for (const name of [
       "Ab",
       "A name far longer than the header has room for",
     ]) {
       await field.fill(name);
       const at = await boxes();
-      expect(at.field.width).toBeLessThan(0.22 * 800);
+      expect(at.field.width).toBeGreaterThanOrEqual(150);
       expect(at.field.x + at.field.width).toBeLessThanOrEqual(at.status.x);
+      const header = (await page.locator(".canvas-bar").boundingBox())!;
+      const press = (await retry.boundingBox())!;
+      expect(press.x).toBeGreaterThanOrEqual(at.status.x);
+      expect(press.x + press.width).toBeLessThanOrEqual(
+        Math.min(header.x + header.width, at.status.x + at.status.width) + 0.5,
+      );
+      // Nothing lies over it, and its words are not cut.
+      await retry.click({ trial: true });
+      expect(
+        await retry.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
     }
     await shot("title-field-squeezed.png");
 

@@ -30,7 +30,12 @@ import type { CanvasPoint } from "./addCard";
 import { selectionBarIcon } from "./CanvasSelectionBar";
 import { GEN_ICONS } from "./GenGlyph";
 import { DRAG_SLOP, type View } from "./geometry";
-import { ACTION_MARKS, ADD_MARKS, type AssistMark } from "./assistMarks";
+import {
+  ACTION_MARKS,
+  ADD_MARKS,
+  noteMark,
+  type AssistMark,
+} from "./assistMarks";
 import {
   addMenuItems,
   isBlankDoubleClick,
@@ -405,10 +410,16 @@ export function useCanvasMenu({
           {note && (
             <>
               {" "}
-              <span className="canvas-picture-note">{note}</span>
+              <span className="canvas-picture-note" {...noteMark("about")}>
+                {note}
+              </span>
             </>
           )}
-          {off && <span className="canvas-menu-off">{off}</span>}
+          {off && (
+            <span className="canvas-menu-off" {...noteMark("off")}>
+              {off}
+            </span>
+          )}
         </span>
       ),
     });

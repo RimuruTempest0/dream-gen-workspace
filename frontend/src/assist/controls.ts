@@ -19,6 +19,9 @@ export const MARKS = {
   skip: "[data-assist-skip]",
   /** The assistant's own panel and pointer. */
   ui: "[data-assist-ui]",
+  /** A line under a menu entry's name (canvas/assistMarks.ts): what it does
+   * ("about") or why it is off ("off"). Told as its state, not its name. */
+  note: "[data-assist-note]",
 } as const;
 
 /** A dialog that is the person's whole (rootClassName of its Modal). */
@@ -168,12 +171,13 @@ export function dialogInfo(root: HTMLElement): PageDialog | null {
 /** A counter of the seconds that have gone by: it moves by itself. */
 const CLOCKS = "[data-draft-elapsed]";
 
-/** The words of an element, its running clocks apart. */
-function still(el: Element): string {
+/** The words of an element, those of the parts that `apart` matches left
+ * out. */
+function wordsBut(el: Element, apart: string): string {
   let text = "";
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode())
-    if (!node.parentElement?.closest(CLOCKS)) text += node.textContent;
+    if (!node.parentElement?.closest(apart)) text += node.textContent;
   return clean(text);
 }
 
@@ -181,7 +185,7 @@ function still(el: Element): string {
  * pictures. */
 const shown = (wrap: HTMLElement) =>
   [
-    still(wrap),
+    wordsBut(wrap, CLOCKS),
     ...[...wrap.querySelectorAll("img")].map((img) => img.getAttribute("src")),
   ].join(" ");
 
@@ -255,7 +259,7 @@ function nameOf(el: HTMLElement): string {
     if (label) return label;
     return clean(field.title || field.getAttribute("placeholder") || "");
   }
-  return words(el) || clean(el.getAttribute("title") ?? "");
+  return wordsBut(el, MARKS.note) || clean(el.getAttribute("title") ?? "");
 }
 
 function roleOf(el: HTMLElement): string {
@@ -320,6 +324,10 @@ function stateOf(el: HTMLElement, off: boolean): string {
     const why = byIds(el.getAttribute("aria-describedby"));
     if (why) parts.push(why);
   }
+  // A menu entry's own lines; why it is off first, as the state is cut short.
+  for (const kind of ["off", "about"])
+    for (const line of el.querySelectorAll(`[data-assist-note="${kind}"]`))
+      parts.push(words(line));
   return parts.join(", ");
 }
 

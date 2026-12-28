@@ -17,7 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { t, type MessageKey } from "../i18n";
-import { PICTURE_MARKS } from "./assistMarks";
+import { noteMark, PICTURE_MARKS } from "./assistMarks";
 import { GEN_ICONS } from "./GenGlyph";
 import {
   pictureEntries,
@@ -211,7 +211,10 @@ export function PictureMenu({
             label: (
               <span>
                 {t(name)}{" "}
-                <span className="canvas-picture-note">
+                <span
+                  className="canvas-picture-note"
+                  {...noteMark(enabled ? "about" : "off")}
+                >
                   {t(enabled ? note : "canvas.menu.busy")}
                 </span>
               </span>

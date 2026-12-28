@@ -217,7 +217,6 @@ export function useCardViewer({
               className={
                 off ? "canvas-viewer-choose is-off" : "canvas-viewer-choose"
               }
-              icon={chosen && <CheckOutlined aria-hidden="true" />}
               // Kept in the Tab order once chosen: a disabled button would
               // drop the keyboard out of the window.
               aria-disabled={chosen || off || undefined}
@@ -232,7 +231,21 @@ export function useCardViewer({
                 if (!chosen && !off) choose(card.id, item.assetID);
               }}
             >
-              {t(chosen ? "canvas.viewer.chosen" : "canvas.viewer.choose")}
+              {/* The other face lies unseen in the same place (the style
+                  sheet draws it, so no one reads it): the button is as wide
+                  for either, and 下一个 does not slide under the pointer. */}
+              <span
+                className="canvas-viewer-face"
+                data-other={t(
+                  chosen ? "canvas.viewer.choose" : "canvas.viewer.chosen",
+                )}
+                data-other-mark={chosen ? undefined : true}
+              >
+                <span>
+                  {chosen && <CheckOutlined aria-hidden="true" />}
+                  {t(chosen ? "canvas.viewer.chosen" : "canvas.viewer.choose")}
+                </span>
+              </span>
             </Button>,
           );
         }

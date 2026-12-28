@@ -699,7 +699,7 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
     (seen) => {
       controls = seen.controls;
       const back = seen.controls.find((c) => c.name === "返回画布列表")!;
-      const files = seen.controls.find((c) => c.name.includes("导入本机图片"))!;
+      const files = seen.controls.find((c) => c.name === "导入本机图片")!;
       return {
         calls: [
           ["press", { control: back.id }],
@@ -738,8 +738,19 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
   expect(controls.find((c) => c.name === "返回画布列表")).toMatchObject({
     personOnly: true,
   });
+  // An entry of the 图片 menu is named by its first line, which the row says
+  // too; the line under it is told as its state.
+  expect(controls.find((c) => c.name === "导入本机图片")).toMatchObject({
+    where: "menu",
+    personOnly: true,
+    state: "选这台电脑上的图片文件放上来。",
+  });
+  await expect(
+    actions()
+      .filter({ hasText: "导入本机图片" })
+      .locator(".assist-action-label"),
+  ).toHaveText("“导入本机图片” 只能由你来点");
   // What has a tool of its own, or would take the selection, is not listed.
-  // (An entry of a menu is named with the line under it.)
   for (const name of ["图片生成", "视频生成", "添加文字稿", "新建分组"])
     expect(
       controls.filter((c) => c.name.startsWith(name)),
@@ -806,6 +817,68 @@ test("the assistant opens the 图片 menu: 从作品添加 leaves the person's s
   await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
   await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
   await expect(card("a")).toHaveClass(/is-selected/);
+  // The row names the entry, not the line under it.
+  await expect(
+    actions().filter({ hasText: "从作品添加" }).locator(".assist-action-label"),
+  ).toContainText("点“从作品添加”");
+});
+
+test("the pointer names an entry of the 图片 menu by its name; why an entry is off is told as its state", async () => {
+  // A 镜头 with no picture yet: 看大图 in its right-click menu is off.
+  await open([
+    note("s", 0, 0, "清晨的海边。"),
+    {
+      id: "h",
+      kind: "shot",
+      x: 300,
+      y: 0,
+      w: 340,
+      h: 520,
+      scriptID: "s",
+      order: 1,
+      narration: "清晨的海边。",
+      visual: "镜头缓缓推进",
+      seconds: 4,
+    },
+  ]);
+  requests.length = 0;
+  const after = held(() => ({ text: "看过了。" }));
+  script = [press("图片"), press(/^从作品添加/), after.step];
+  await say("打开作品列表看看");
+  await after.arrived;
+  await expect(pointer().locator(".assist-intent")).toHaveText(
+    "正在点“从作品添加”",
+  );
+  await shot("light-zh-entry-words");
+  after.release();
+  await said("看过了");
+  await finished();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ant-modal-wrap")).toHaveCount(0);
+
+  // What is off says why, to the model too.
+  requests.length = 0;
+  const look = held(() => ({
+    calls: [["wait", { seconds: 1, reason: "看菜单" }]],
+  }));
+  let controls: (SeenControl & { state?: string })[] = [];
+  script = [
+    look.step,
+    (seen) => {
+      controls = seen.controls;
+      return { text: "看到了。" };
+    },
+  ];
+  await say("看看右键菜单");
+  await look.arrived;
+  await card("h").click({ button: "right", position: { x: 14, y: 14 } });
+  await expect(page.locator(".canvas-menu")).toBeVisible();
+  look.release();
+  await said("看到了");
+  await finished();
+  const off = controls.find((c) => c.where === "menu" && c.off)!;
+  expect(off.name).toBe("看大图");
+  expect(off.state).toContain("还没有");
 });
 
 test("a 图片 menu the person opened is not shut by the assistant's press; its own it may shut", async () => {
