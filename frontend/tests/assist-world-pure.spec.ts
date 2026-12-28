@@ -938,6 +938,22 @@ test("look_at_video: a capture that fails or is stopped keeps nothing", async ()
     expect(run.state.out!.image, how).toBeUndefined();
     expect(h.named("keepPicture"), how).toEqual([]);
   }
+
+  // Stopped while the program takes the picture: the result names none.
+  const late = harness([clips()]);
+  const keeping = deferred<{ ok: true; id: string }>();
+  late.state.keeping = keeping.promise;
+  const run = late.start("look_at_video", { card: "v1" });
+  await settle();
+  expect(late.named("keepPicture")).toHaveLength(1);
+  run.abort.abort();
+  await run.promise;
+  keeping.resolve({ ok: true, id: "kept-1" });
+  expect(run.state.out).toMatchObject({
+    ok: false,
+    content: "stopped: the video was not looked at",
+  });
+  expect(run.state.out!.image).toBeUndefined();
 });
 
 test("a card the person is using is left alone", async () => {

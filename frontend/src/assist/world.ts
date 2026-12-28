@@ -942,6 +942,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const late = notLooked();
     if (late) return late;
     if (!frames.ok) return fail(frames.reason, label, [id]);
+    // A stop while the program takes the picture leaves it in memory: no result
+    // names it, so nothing is sent, and newer pictures push it out.
     const kept = await until(page.keepPicture(frames.data), op.signal);
     if (kept === ABORTED) return notLooked()!;
     if (!kept.ok) return fail(kept.reason, label, [id]);

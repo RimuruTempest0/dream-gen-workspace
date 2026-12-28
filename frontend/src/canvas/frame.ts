@@ -151,19 +151,13 @@ async function withClip<T>(
     );
   // "seeked" alone comes before the new frame can be drawn (a sheet then holds
   // blanks and the frame before): the video's own frame callback says when it
-  // can. The first frame, shown as the clip loads, is not one asked for later.
-  const painted = (seconds: number) =>
-    new Promise<void>((done) => {
-      const look: VideoFrameRequestCallback = (_now, frame) => {
-        if (seconds < 0.2 || frame.mediaTime >= 0.1) done();
-        else video.requestVideoFrameCallback(look);
-      };
-      video.requestVideoFrameCallback(look);
-    });
+  // can.
+  const painted = () =>
+    new Promise<void>((done) => video.requestVideoFrameCallback(() => done()));
   const seek = async (seconds: number) => {
     if (video.currentTime !== seconds) {
       const sought = next("seeked");
-      const shown = painted(seconds);
+      const shown = painted();
       video.currentTime = seconds;
       await Promise.race([sought, stopped]);
       await Promise.race([shown, stopped]);
@@ -174,11 +168,15 @@ async function withClip<T>(
   try {
     if (signal.aborted) throw new Error("aborted");
     const ready = next("loadedmetadata");
+    // The frame shown as the clip loads is waited for before any seek, so that
+    // it is never taken for the frame of one.
+    const loaded = painted();
     video.src = `/media/clip/${encodeURIComponent(clipID)}`;
     await Promise.race([ready, stopped]);
     const d = video.duration;
     if (!Number.isFinite(d) || d <= 0) throw new Error("duration");
     if (!video.videoWidth || !video.videoHeight) throw new Error("size");
+    await Promise.race([loaded, stopped]);
     const out = await work(video, seek);
     if (signal.aborted) throw new Error("aborted");
     return out;

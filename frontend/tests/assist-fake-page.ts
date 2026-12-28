@@ -25,6 +25,7 @@ import type {
   ClipFrames,
   GenDecision,
   GenTurn,
+  KeptPicture,
   PageControl,
   PageDialog,
   PersonAct,
@@ -124,6 +125,8 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     frames: null as null | ClipFrames | Promise<ClipFrames>,
     /** The signal of the newest capture. */
     capture: null as null | AbortSignal,
+    /** What keeping a picture answers instead of an id. */
+    keeping: null as null | Promise<KeptPicture>,
   };
   const log = (...call: unknown[]) => state.calls.push(call);
 
@@ -162,6 +165,7 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     },
     keepPicture(data) {
       log("keepPicture", data);
+      if (state.keeping) return state.keeping;
       return Promise.resolve(
         state.refuse.keep
           ? { ok: false, reason: state.refuse.keep }

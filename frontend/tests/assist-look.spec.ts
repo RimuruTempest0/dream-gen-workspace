@@ -402,6 +402,12 @@ test("a wide 10 s video: cells at most 640 wide, their times in the words", asyn
     (seen) => ({
       calls: [["look_at_video", { card: videoRef(seen), at: 600 }]],
     }),
+    (seen) => ({
+      calls: [["look_at_video", { card: videoRef(seen), at: 0 }]],
+    }),
+    (seen) => ({
+      calls: [["look_at_video", { card: videoRef(seen), at: 0.15 }]],
+    }),
     () => ({ text: "看过了。" }),
   ];
   await ask("看看这条视频", "看过了");
@@ -428,6 +434,56 @@ test("a wide 10 s video: cells at most 640 wide, their times in the words", asyn
   );
   expect(await attached(last)).toEqual([1280, 720]);
   expect(await coloursAt(last, [[640, 360]])).toEqual(["111"]);
+  // The very start, where the frame asked for may be the one shown on loading.
+  for (const result of [resultOf(requests[4]), resultOf(requests[5])])
+    expect(await coloursAt(result, [[640, 360]])).toEqual(["100"]);
+});
+
+test("a capture that never ends is given up: at once on 停止, else after 15 s; the next one works", async () => {
+  test.setTimeout(90_000);
+  await finishedVideo(standIn);
+  // The card loads nothing until it is played: from here only a capture asks.
+  let asked = 0;
+  let released = 0;
+  const clip = "**/media/clip/**";
+  const onFailed = (r: { url(): string }) => {
+    if (r.url().includes("/media/clip/")) released++;
+  };
+  page.on("requestfailed", onFailed);
+  await page.route(clip, () => {
+    asked++; // never answered
+  });
+  const look = (seen: Seen): Reply => ({
+    calls: [["look_at_video", { card: videoRef(seen) }]],
+  });
+
+  requests.length = 0;
+  script = [look];
+  // The row of the running call, under the tool's name.
+  await ask("看看这条视频", "看视频画面");
+  await expect.poll(() => asked).toBe(1);
+  expect(released).toBe(0);
+  // Not in the moment their words went: that press is one of a double click.
+  await page.waitForTimeout(500);
+  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  // Long before the 15 s: the video is let go of because of the stop.
+  await expect.poll(() => released, { timeout: 5_000 }).toBe(1);
+
+  script = [look, () => ({ text: "没看成。" })];
+  const from = Date.now();
+  await ask("再看一次", "没看成");
+  expect(Date.now() - from).toBeGreaterThan(14_000);
+  expect(textOf(resultOf(requests[1]))).toMatch(/stopped|took over/);
+  expect(textOf(resultOf(requests[2]))).toBe("没能读取视频画面");
+  expect(asked).toBe(2);
+  await expect.poll(() => released).toBe(2);
+
+  await page.unroute(clip);
+  page.off("requestfailed", onFailed);
+  requests.length = 0;
+  script = [look, () => ({ text: "这次看到了。" })];
+  await ask("再看一次", "这次看到了");
+  expect(await attached(resultOf(requests[1]))).toEqual([290, 514]);
 });
 
 test("a video that cannot be read fails; a line that cannot see is told at once", async () => {
