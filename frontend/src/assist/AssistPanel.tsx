@@ -65,6 +65,7 @@ const NOTHING: AssistState = {
   transcribing: false,
   speak: true,
   speechError: "",
+  reading: false,
   steps: 0,
   paused: false,
 };
@@ -643,7 +644,9 @@ function Panel({
               onMic={() => void session?.setMic(!state.mic)}
               speak={settings!.speak}
               speakOff={speakOff}
+              reading={state.reading}
               onSpeak={() => setSpeak(!settings!.speak)}
+              onTyping={() => session?.personTyping()}
             />
           </footer>
         )}

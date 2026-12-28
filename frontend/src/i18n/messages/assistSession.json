@@ -34,7 +34,10 @@
     "assistSession.voice.blocked": "声音还没启用，请把朗读关掉再打开一次。",
     "assistSession.cmd.stop": "停止|停下|停下来|停止操作|停止协作|结束协作|别做了|不要做了",
     "assistSession.cmd.pause": "暂停|暂停一下|等一下|等等|先停下|停一下|先停一下",
-    "assistSession.cmd.resume": "继续|继续吧|继续做|接着做|接着来"
+    "assistSession.cmd.resume": "继续|继续吧|继续做|接着做|接着来",
+    "assistSession.say.confirm": "准备好了，请确认是否生成。",
+    "assistSession.say.problem": "出了点问题，详情在面板里。",
+    "assistSession.filler": "嗯|啊|呃|额|哦|噢|唉|嘶|哎|喂"
   },
   "en": {
     "assistSession.tool.add_card": "Add a card",
@@ -71,7 +74,10 @@
     "assistSession.voice.blocked": "Sound is not enabled yet. Switch reading aloud off and on again.",
     "assistSession.cmd.stop": "stop|stop it|stop that|stop working|cancel that",
     "assistSession.cmd.pause": "pause|pause it|hold on|wait a moment|wait a second",
-    "assistSession.cmd.resume": "continue|resume|go on|carry on|keep going"
+    "assistSession.cmd.resume": "continue|resume|go on|carry on|keep going",
+    "assistSession.say.confirm": "Ready. Please confirm the generation.",
+    "assistSession.say.problem": "Something went wrong. The details are in the panel.",
+    "assistSession.filler": "uh|um|er|ah|oh|hmm|mm|hm"
   },
   "vi": {
     "assistSession.tool.add_card": "Thêm thẻ",
@@ -108,7 +114,10 @@
     "assistSession.voice.blocked": "Âm thanh chưa được bật. Hãy tắt rồi bật lại đọc to.",
     "assistSession.cmd.stop": "dừng|dừng lại|dừng đi|ngừng|ngừng lại|thôi đi",
     "assistSession.cmd.pause": "tạm dừng|khoan đã|đợi chút|chờ chút|đợi một chút",
-    "assistSession.cmd.resume": "tiếp tục|làm tiếp|tiếp đi|làm tiếp đi"
+    "assistSession.cmd.resume": "tiếp tục|làm tiếp|tiếp đi|làm tiếp đi",
+    "assistSession.say.confirm": "Đã sẵn sàng. Bạn hãy xác nhận để tạo.",
+    "assistSession.say.problem": "Đã có lỗi. Chi tiết nằm trong bảng.",
+    "assistSession.filler": "ừ|ờ|à"
   },
   "ja": {
     "assistSession.tool.add_card": "カードを追加",
@@ -145,7 +154,10 @@
     "assistSession.voice.blocked": "音声がまだ有効になっていません。読み上げをオフにしてからもう一度オンにしてください。",
     "assistSession.cmd.stop": "停止|止めて|とめて|ストップ|やめて|中止",
     "assistSession.cmd.pause": "一時停止|ちょっと待って|待って|まって",
-    "assistSession.cmd.resume": "続けて|つづけて|続けてください|再開|続行"
+    "assistSession.cmd.resume": "続けて|つづけて|続けてください|再開|続行",
+    "assistSession.say.confirm": "準備ができました。生成してよいか確認してください。",
+    "assistSession.say.problem": "問題が起きました。詳しくはパネルをご覧ください。",
+    "assistSession.filler": "えー|あの|うーん"
   },
   "ko": {
     "assistSession.tool.add_card": "카드 추가",
@@ -182,6 +194,9 @@
     "assistSession.voice.blocked": "소리가 아직 켜지지 않았습니다. 읽어주기를 껐다가 다시 켜 주세요.",
     "assistSession.cmd.stop": "정지|중지|멈춰|멈춰줘|그만|그만해",
     "assistSession.cmd.pause": "일시정지|일시 정지|잠깐|잠시만|잠깐만",
-    "assistSession.cmd.resume": "계속|계속해|계속해줘|이어서 해|이어서 해줘"
+    "assistSession.cmd.resume": "계속|계속해|계속해줘|이어서 해|이어서 해줘",
+    "assistSession.say.confirm": "준비됐습니다. 생성할지 확인해 주세요.",
+    "assistSession.say.problem": "문제가 생겼습니다. 자세한 내용은 패널에 있습니다.",
+    "assistSession.filler": "음|어"
   }
 }

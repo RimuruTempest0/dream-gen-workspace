@@ -1,23 +1,44 @@
-// Reading the assistant's words aloud: the text is cut into sentences while it is
-// still arriving, each is synthesized (at most 500 runes a request) and they are
-// played in order. clear() is the barge-in: it stops the sound, drops what is
-// waiting and cancels its requests. A failure is reported once and the queue is
-// then quiet until begin() (the next turn); it never stops the task. Pure.
+// Reading the assistant's words aloud. The session chooses what the person must
+// hear; this cuts it into sentences and reads them, at most 500 runes a request.
+// The newest one wins: there is at most one thing being read and one waiting for
+// its sound, so that nothing is heard long after what it was about. clear() is
+// the barge-in: it stops the sound, drops what is waiting and cancels its
+// requests. A failure is reported once and the queue is then quiet until
+// begin() (the next turn); it never stops the task. Pure.
 import { ASSIST_LIMITS, type AssistSound } from "./contract";
 
 // A full stop ends a sentence only before a space, so that 3.5 stays whole.
 const ENDS = /[。！？!?；;…．\n]/;
 const CLOSERS = /[。！？!?；;…．.”’」』）】》)\]"']/;
 const SAYABLE = /[\p{L}\p{N}]/u;
+// A character that takes about two Latin ones to say.
+const WIDE =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/u;
 
-/** A long sentence in pieces of at most max runes, cut after a comma or a space
- * where there is one in the second half. */
-function split(sentence: string, max: number): string[] {
+const wide = (rune: string) => (WIDE.test(rune) ? 2 : 1);
+const weight = (text: string) =>
+  [...text].reduce((sum, rune) => sum + wide(rune), 0);
+
+/** How much of a reply is read, by weight: the longest first sentence, and the
+ * most that two may weigh to be read both. */
+const HEADLINE = { first: 140, both: 90 };
+
+/** A long sentence in pieces of at most max (runes, or what weigh makes of
+ * them), cut after a comma or a space where there is one in the second half. */
+function split(
+  sentence: string,
+  max: number,
+  weigh: (rune: string) => number = () => 1,
+): string[] {
   const out: string[] = [];
   let runes = [...sentence];
-  while (runes.length > max) {
-    let at = max;
-    for (let i = max - 1; i >= max / 2; i--)
+  for (;;) {
+    let fit = 0;
+    for (let sum = 0; fit < runes.length; fit++)
+      if ((sum += weigh(runes[fit])) > max) break;
+    if (fit === runes.length) break;
+    let at = fit;
+    for (let i = fit - 1; i >= fit / 2; i--)
       if (/[，,、：:\s]/.test(runes[i])) {
         at = i + 1;
         break;
@@ -66,18 +87,26 @@ export function cutSentences(
   return { pieces, rest };
 }
 
-/** What of the whole text comes after what has been taken from the stream,
- * spaces aside. The whole text is what counts when the two differ. */
-function remainder(whole: string, taken: string): string {
-  const read = taken.replace(/\s+/g, "");
-  let matched = 0;
-  let at = 0;
-  for (; at < whole.length && matched < read.length; at++) {
-    if (/\s/.test(whole[at])) continue;
-    if (whole[at] !== read[matched]) break;
-    matched++;
+/**
+ * What of a reply is read aloud: its first sentence, and with final (the reply
+ * is whole) the second too when both are short. Of a very long first sentence
+ * only the piece up to a comma or a space is read. Without final, nothing until
+ * the first sentence is complete (or already too long).
+ */
+export function headline(text: string, final: boolean): string[] {
+  // (Cut by weight here, not at the 500 runes of a request.)
+  const { pieces, rest } = cutSentences(text, final, Infinity);
+  let first = pieces[0];
+  if (first === undefined) {
+    first = rest.trim();
+    if (weight(first) <= HEADLINE.first || !SAYABLE.test(first)) return [];
   }
-  return whole.slice(at);
+  if (weight(first) > HEADLINE.first)
+    return [split(first, HEADLINE.first, wide)[0].trim()];
+  const second = pieces[1];
+  return final && second && weight(first) + weight(second) <= HEADLINE.both
+    ? [first, second]
+    : [first];
 }
 
 export type SpeechQueueDeps = {
@@ -89,81 +118,125 @@ export type SpeechQueueDeps = {
   silence(): void;
   newID(): string;
   onError(error: unknown): void;
+  /** A sound starts to play (true), or none plays any more (false). */
+  onSound?(playing: boolean): void;
 };
 
-type Item = {
+/** 1: an opening, dropped when anything else is read or waits. 2: what the
+ * person must hear (a question, a result, a failure); it cuts what is read. */
+export type SpeechRank = 1 | 2;
+
+type Part = {
   text: string;
   requestID?: string;
   sound?: Promise<AssistSound>;
   settled?: boolean;
 };
 
-export function createSpeechQueue(deps: SpeechQueueDeps) {
-  let queue: Item[] = [];
-  // A new epoch after every clear(): the worker of an old one stops.
-  let epoch = 0;
-  let working = -1;
-  let playing: AbortController | undefined;
-  let failed = false;
-  // The reply that is arriving: all it sent, and what is not a sentence yet.
-  let streamed = "";
-  let rest = "";
+/** One thing to say, its sentences read one after another. */
+export type SpeechItem = {
+  parts: Part[];
+  /** A sound of it has been given to the loudspeaker. */
+  started: boolean;
+  /** It has been read to its end. */
+  done: boolean;
+  control?: AbortController;
+};
 
-  function synthesize(item: Item) {
-    if (!item.sound) {
-      item.requestID = deps.newID();
-      item.sound = deps.synthesize(item.requestID, item.text);
-      // Looked at again when its turn comes; a failure waits until then.
-      item.sound.then(
-        () => (item.settled = true),
-        () => (item.settled = true),
+export function createSpeechQueue(deps: SpeechQueueDeps) {
+  // What is being read, and the newer one whose sound is not there yet.
+  let playing: SpeechItem | undefined;
+  let waiting: SpeechItem | undefined;
+  let failed = false;
+  let sounding = false;
+
+  function setSounding(on: boolean) {
+    if (on === sounding) return;
+    sounding = on;
+    deps.onSound?.(on);
+  }
+
+  function synthesize(part: Part) {
+    if (!part.sound) {
+      part.requestID = deps.newID();
+      part.sound = deps.synthesize(part.requestID, part.text);
+      // Looked at when its turn comes; a failure waits until then.
+      part.sound.then(
+        () => (part.settled = true),
+        () => (part.settled = true),
       );
     }
-    return item.sound;
+    return part.sound;
+  }
+
+  /** Its sound is stopped, and what was asked for and not answered is
+   * cancelled. */
+  function drop(item: SpeechItem) {
+    item.control?.abort();
+    for (const part of item.parts)
+      if (part.requestID && !part.settled) deps.cancel(part.requestID);
   }
 
   function clear() {
-    epoch++;
-    playing?.abort();
-    playing = undefined;
-    for (const item of queue)
-      if (item.requestID && !item.settled) deps.cancel(item.requestID);
-    queue = [];
+    for (const item of [waiting, playing]) if (item) drop(item);
+    waiting = playing = undefined;
+    setSounding(false);
     deps.silence();
   }
 
-  async function work() {
-    const mine = epoch;
-    if (working === mine) return;
-    working = mine;
-    while (mine === epoch && queue.length) {
-      const item = queue[0];
-      const control = (playing = new AbortController());
-      try {
-        const sound = await synthesize(item);
-        if (mine !== epoch) return;
-        // The next one is fetched while this one is read.
-        if (queue[1]) synthesize(queue[1]);
-        await deps.play(sound, control.signal);
-        if (mine !== epoch) return;
-        queue.shift();
-      } catch (error) {
-        if (mine !== epoch) return;
-        failed = true;
-        item.settled = true;
-        clear();
-        deps.onError(error);
-        return;
-      }
+  /** The waiting one is read as soon as its sound is there, in the place of what
+   * is being read. */
+  async function take(item: SpeechItem) {
+    try {
+      const sound = await synthesize(item.parts[0]);
+      // Replaced or cleared meanwhile: it is never played.
+      if (waiting !== item) return;
+      waiting = undefined;
+      if (playing) drop(playing);
+      playing = item;
+      await read(item, sound);
+    } catch (error) {
+      if (waiting !== item && playing !== item) return;
+      failed = true;
+      clear();
+      deps.onError(error);
     }
-    if (mine === epoch) working = -1;
   }
 
-  function add(pieces: string[]) {
-    if (failed || !deps.enabled() || !pieces.length) return;
-    queue.push(...pieces.map((text) => ({ text })));
-    if (queue.length > 1 && queue[0].settled) synthesize(queue[1]);
-    void work();
+  async function read(item: SpeechItem, sound: AssistSound) {
+    for (let at = 0; ; ) {
+      const control = (item.control = new AbortController());
+      // The next sentence of the same thing is fetched while this one is read.
+      if (item.parts[at + 1]) void synthesize(item.parts[at + 1]);
+      item.started = true;
+      setSounding(true);
+      await deps.play(sound, control.signal);
+      if (playing !== item) return;
+      const next = item.parts[++at];
+      // (No blink of the sound mark between two sentences that are ready.)
+      if (!next?.settled) setSounding(false);
+      if (!next) break;
+      sound = await synthesize(next);
+      if (playing !== item) return;
+    }
+    item.done = true;
+    playing = undefined;
+  }
+
+  /** The item, or undefined when it is not going to be read. */
+  function say(texts: string[], rank: SpeechRank): SpeechItem | undefined {
+    if (failed || !deps.enabled() || !texts.length) return;
+    // An opening cuts nothing and waits for nothing.
+    if (rank === 1 && (playing || waiting)) return;
+    if (waiting) drop(waiting);
+    const item: SpeechItem = {
+      parts: texts.map((text) => ({ text })),
+      started: false,
+      done: false,
+    };
+    waiting = item;
+    void take(item);
+    return item;
   }
 
   return {
@@ -171,29 +244,24 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
     begin() {
       failed = false;
     },
-    /** A new reply starts to arrive. */
-    newReply() {
-      streamed = rest = "";
+    say,
+    /** One more sentence of a result whose start was given as item: it follows
+     * without a cut, or is read by itself when item has been read. When item was
+     * silenced or replaced, nothing: half a result is not read. */
+    follow(item: SpeechItem, text: string) {
+      if (failed || !deps.enabled()) return;
+      if (item.done) return void say([text], 2);
+      if (item !== playing && item !== waiting) return;
+      const part: Part = { text };
+      item.parts.push(part);
+      if (item === playing) void synthesize(part);
     },
-    stream(delta: string) {
-      const cut = cutSentences(rest + delta, false);
-      streamed += delta;
-      rest = cut.rest;
-      add(cut.pieces);
-    },
-    /** The reply is whole; its text is what counts. */
-    finish(whole: string) {
-      const taken = streamed.slice(0, streamed.length - rest.length);
-      streamed = rest = "";
-      add(cutSentences(remainder(whole, taken), true).pieces);
-    },
-    /** Something that is not part of a reply's stream (a question card). */
-    say(text: string) {
-      add(cutSentences(text, true).pieces);
-    },
+    /** Something of item was read, or is still going to be. */
+    told: (item: SpeechItem | undefined) =>
+      !!item && (item.started || item === playing || item === waiting),
     clear,
     /** Something is being read or waits to be. */
-    pending: () => queue.length > 0,
+    pending: () => !!(playing || waiting),
   };
 }
 

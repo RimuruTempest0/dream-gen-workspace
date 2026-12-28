@@ -1884,24 +1884,94 @@ test("an answer that arrives while the panel is closed is said on its button", a
   await expect(log()).toContainText("这张图可以直接用");
 });
 
+const reading = (speak: boolean) =>
+  go("SetAssistSettings", { lineID, voice: "", speak, consent: true });
+/** What the program was given to play (the stand-in loudspeaker of QA). */
+const sounds = () =>
+  page.evaluate(
+    () =>
+      (window as unknown as Record<string, any>).__assistQA.sounds as {
+        stopped: boolean;
+      }[],
+  );
+
+test("of a turn of several steps only the start and the result are synthesized", async () => {
+  await reading(true);
+  await open();
+  spoken.length = 0;
+  // Held until the opening has been read, so that it is not replaced first.
+  const second = held(() => ({
+    text: "第一张加好了。",
+    calls: [["add_card", { kind: "script" }]],
+  }));
+  script = [
+    () => ({
+      text: "我先看看画布。然后加两张卡片。",
+      calls: [["add_card", { kind: "script" }]],
+    }),
+    second.step,
+    () => ({ text: "第二张也好了。", calls: [["arrange", {}]] }),
+    () => ({ text: "都加好了。两张卡片。还要改哪里就告诉我。" }),
+  ];
+  await say("加两张文字稿");
+  await second.arrived;
+  await expect.poll(async () => (await sounds()).length).toBe(1);
+  second.release();
+  await said("都加好了");
+  await finished();
+  await expect.poll(async () => (await sounds()).length).toBe(3);
+  // Up to 0.9.21 all seven sentences of the four replies were.
+  expect(spoken).toEqual(["我先看看画布。", "都加好了。", "两张卡片。"]);
+  await reading(false);
+});
+
 test("closing the panel stops the reading aloud", async () => {
-  const settings = (speak: boolean) =>
-    go("SetAssistSettings", { lineID, voice: "", speak, consent: true });
-  await settings(true);
+  await reading(true);
   await open();
   spoken.length = 0;
   const long = Array.from({ length: 24 }, (_, i) => `这是第${i + 1}句。`);
-  script = [() => ({ text: long.join("") })];
+  const result = held(() => ({ text: long.join("") }));
+  script = [
+    () => ({
+      text: "我先加一张。",
+      calls: [["add_card", { kind: "script" }]],
+    }),
+    result.step,
+  ];
   await say("念一段长的");
-  await expect.poll(() => spoken.length).toBeGreaterThanOrEqual(3);
-  await panel().getByRole("button", { name: "收起面板" }).click();
-  // (What was on its way when it closed may still arrive.)
-  await page.waitForTimeout(500);
-  const sent = spoken.length;
-  await page.waitForTimeout(2000);
-  expect(spoken.length).toBe(sent);
-  expect(sent).toBeLessThan(long.length);
-  await settings(false);
+  await result.arrived;
+  await expect.poll(async () => (await sounds()).length).toBe(1);
+  await expect(panel().locator(".assist-reading")).toHaveCount(0);
+  // Closed in the page, as the mark of the reading comes for the result (a
+  // stand-in sound is too short to be caught from here).
+  const closed = page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const qa = (window as unknown as Record<string, any>).__assistQA;
+        const panel = document.querySelector<HTMLElement>(".assist-panel")!;
+        const watch = new MutationObserver(() => {
+          if (qa.sounds.length < 2 || !panel.querySelector(".assist-reading"))
+            return;
+          watch.disconnect();
+          panel.querySelector<HTMLElement>('[aria-label="收起面板"]')!.click();
+          done();
+        });
+        watch.observe(panel, { subtree: true, childList: true });
+      }),
+  );
+  result.release();
+  await closed;
+  await expect(panel()).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  const played = await sounds();
+  expect(played).toHaveLength(2);
+  expect(played[1].stopped).toBe(true);
+  // The opening, and of the result at most its two first sentences (the second
+  // is fetched while the first is read).
+  expect(spoken.slice(0, 2)).toEqual(["我先加一张。", "这是第1句。"]);
+  expect(spoken.slice(2).every((text) => text === "这是第2句。")).toBe(true);
+  expect(spoken.length).toBeLessThanOrEqual(3);
+  await reading(false);
 });
 
 test("speech: what is said is sent and marked, the reply is read; a service without speech says so", async () => {
@@ -1932,7 +2002,7 @@ test("speech: what is said is sent and marked, the reply is read; a service with
   expect(heardCount).toBe(1);
   await expect(log().locator(".assist-user")).toContainText(heard);
   await expect(log().locator(".assist-user")).toContainText("说的");
-  await expect.poll(() => spoken).toContain("画布还是空的。");
+  await expect.poll(() => spoken).toEqual(["画布还是空的。"]);
   await expect
     .poll(() =>
       page.evaluate(

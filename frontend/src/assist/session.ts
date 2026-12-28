@@ -1,7 +1,9 @@
 // The assistant's conversation loop and its state (spec 0.9.18 §5.5): a message
-// of the person goes to the language model, the reply is shown and read aloud,
-// its tool calls run one after another, their results go back with a fresh look
-// at the canvas, until a reply calls nothing. Ported from the reference's
+// of the person goes to the language model, the reply is shown, its tool calls
+// run one after another, their results go back with a fresh look at the canvas,
+// until a reply calls nothing. Only what the person must hear is read aloud: the
+// start of a turn's first reply and of its result, what they have to answer, and
+// that a step failed. Ported from the reference's
 // assistSession.ts, adapted to tool turns. The conversation is in memory here;
 // what the panel shows of it is written down beside it for 历史对话 (chats.ts),
 // and restore() takes such a record up again. Pure: the canvas is the
@@ -10,7 +12,7 @@
 // A turn that is interrupted (a new message, pause, stop, the person speaking)
 // still writes a result for every tool call it was asked for, so the history
 // stays one the Go side accepts; the next turn waits for that.
-import { localCommand, plainWords } from "./commands";
+import { isFiller, localCommand, plainWords } from "./commands";
 import {
   ASSIST_LIMITS,
   type AssistCall,
@@ -28,7 +30,12 @@ import {
   type AssistTurn,
 } from "./contract";
 import { wordsOf } from "./kept";
-import { createSpeechQueue } from "./speechQueue";
+import {
+  createSpeechQueue,
+  cutSentences,
+  headline,
+  type SpeechItem,
+} from "./speechQueue";
 import {
   TOOL_RESULT_RUNES,
   clampRunes,
@@ -64,6 +71,9 @@ type Run = {
   abort: AbortController;
   why: Why;
   phase: "thinking" | "acting" | "waiting";
+  /** A call waits for something only the person can do (a confirmation of the
+   * app is open): for the person the turn is asking. */
+  confirming: boolean;
   /** The request id of the step in flight. */
   stepID: string;
   /** The item of the reply that is arriving. */
@@ -98,6 +108,14 @@ type Utterance = {
 };
 
 type Question = Extract<AssistItem, { kind: "question" }>;
+
+/** What of one step's reply has been given to speech. */
+type Reading = {
+  /** The first reply of a turn, while its first sentence is still to be taken
+   * from the stream: the text as far as it has arrived. Else null. */
+  opening: string | null;
+  item?: SpeechItem;
+};
 
 const ABORTED = Symbol("aborted");
 
@@ -195,6 +213,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let utterances: Utterance[] = [];
   let speakChoice: boolean | undefined;
   let speechError = "";
+  // A sound of the assistant's words is playing.
+  let reading = false;
   // Closed, nothing in sight would stop the voice: it is not used.
   let panelOpen = true;
   let toldPhase: AssistPhase = "ready";
@@ -212,13 +232,19 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     silence: () => voice?.silence(),
     newID,
     onError: (error) => speechFailed(errorWords(error)),
+    onSound: (on) => {
+      reading = on;
+      emit();
+    },
   });
 
   function snapshot(): AssistState {
-    const listening = !pending && (speaking || utterances.some((u) => !u.done));
+    // What waits for the person's answer or click: their words leave it be.
+    const asking = !!pending || !!run?.confirming;
+    const listening = !asking && (speaking || utterances.some((u) => !u.done));
     const phase: AssistPhase = listening
       ? "listening"
-      : pending
+      : asking
         ? "asking"
         : run
           ? run.phase
@@ -234,6 +260,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       transcribing: utterances.some((u) => !u.done),
       speak: speakOn(),
       speechError,
+      reading,
       steps,
       paused: paused && !run,
     };
@@ -314,6 +341,32 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     else push({ kind: "assistant", text });
   }
 
+  // ---- what is read aloud -----------------------------------------------------
+
+  const sayLine = (key: "confirm" | "problem") =>
+    speech.say([t(`assistSession.say.${key}`)], 2);
+
+  /** What of a whole reply is read now. first: it is the first of its turn. */
+  function readReply(
+    { item }: Reading,
+    first: boolean,
+    text: string,
+    calls: { name: string }[],
+  ): SpeechItem | undefined {
+    if (!calls.length) {
+      // The result. As the opening, only its first sentence has been given.
+      const sentences = headline(text, true);
+      if (!item) return speech.say(sentences, 2);
+      if (sentences[1]) speech.follow(item, sentences[1]);
+      return item;
+    }
+    // A reply in the middle of a turn is shown and not read, unless the person
+    // is about to be asked to confirm a generation.
+    const asks = calls.some((call) => call.name === "request_generation");
+    if (item || (!asks && !first)) return item;
+    return speech.say(headline(text, true).slice(0, 1), asks ? 2 : 1);
+  }
+
   // ---- turns ------------------------------------------------------------------
 
   function interrupt(why: Why) {
@@ -350,6 +403,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       abort: new AbortController(),
       why: "end",
       phase: "thinking",
+      confirming: false,
       stepID: "",
       streamID: "",
     };
@@ -363,8 +417,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     last = loop(turn, before, text, born).catch((error) => {
       if (born !== generation) return;
       answerOpenCalls();
-      if (run === turn) run = null;
+      const failed = run === turn;
+      if (failed) run = null;
       note(errorWords(error), "error");
+      if (failed) sayLine("problem");
     });
     emit();
   }
@@ -380,6 +436,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     if (text !== null) history.push({ role: "user", text });
     const signal = turn.abort.signal;
     const { count } = turn;
+    let first = true;
     while (!signal.aborted) {
       const newest = history[history.length - 1];
       if (!newest || newest.role === "assistant") break;
@@ -393,7 +450,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       steps = ++count.steps;
       turn.phase = "thinking";
       emit();
-      const reply = await step(turn);
+      const opening = first;
+      first = false;
+      const heard: Reading = { opening: opening ? "" : null };
+      const reply = await step(turn, heard);
       if (!reply) break;
       // The model has what that step told it.
       world.heard?.();
@@ -402,8 +462,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       // part of the history.
       if (blocks.length) history.push({ role: "assistant", blocks });
       setReply(turn, reply.text ?? "");
-      speech.finish(reply.text ?? "");
       const uses = toolUses(blocks);
+      const told = readReply(heard, opening, reply.text ?? "", uses);
       if (!uses.length) {
         if (reply.stopReason === "max_tokens")
           note(t("assistSession.note.maxTokens"));
@@ -421,6 +481,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           });
           continue;
         }
+        // A confirmation is about to wait for the person: they are told, when
+        // nothing of this reply was.
+        if (call.name === "request_generation" && !speech.told(told))
+          sayLine("confirm");
         const result = await runCall(turn, call, born);
         if (born !== generation) return;
         results.push(result);
@@ -449,11 +513,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   /** One request to the language model; null when it was stopped or failed. It
    * is never sent again by itself: the Go side already does the one retry. A
    * failure pauses the turn, so that 继续 sends the same history once more. */
-  async function step(turn: Run): Promise<AssistReply | null> {
+  async function step(turn: Run, heard: Reading): Promise<AssistReply | null> {
     const signal = turn.abort.signal;
     const id = newID();
     turn.stepID = id;
-    speech.newReply();
     const delta = (piece: string) => {
       if (signal.aborted || turn.stepID !== id || !piece) return;
       const item = items.find((i) => i.id === turn.streamID);
@@ -466,7 +529,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           turn.streamID,
         );
       }
-      speech.stream(piece);
+      if (heard.opening === null) return;
+      // The opening is read while the rest of the reply still arrives.
+      heard.opening += piece;
+      const sentence = headline(heard.opening, false);
+      if (!sentence.length) return;
+      heard.item = speech.say(sentence, 1);
+      heard.opening = null;
     };
     try {
       const reply = await unlessAborted(
@@ -483,7 +552,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
       return reply === ABORTED || signal.aborted ? null : reply;
     } catch (error) {
-      if (!signal.aborted)
+      if (!signal.aborted) {
         atOnce(() => {
           closeStream(turn);
           // (As one change: it is never "ready" on the way to paused.)
@@ -491,6 +560,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           paused = true;
           note(errorWords(error), "error");
         });
+        sayLine("problem");
+      }
       return null;
     } finally {
       turn.stepID = "";
@@ -553,11 +624,23 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         cards: outcome.cards,
       });
     };
+    let returned = false;
+    let waited = false;
+    const waiting = (on: boolean) => {
+      // (A call of an ended turn may still say it: the new turn is left be.)
+      if (returned || run !== turn || turn.confirming === on) return;
+      turn.confirming = on;
+      // What asked for the click is stale once the click was made.
+      if (on) waited = true;
+      else speech.clear();
+      emit();
+    };
     const acting = Promise.resolve()
       .then(() =>
         world.run(call, {
           signal,
           approve: (question) => approve(turn, question),
+          waiting,
         }),
       )
       .catch(
@@ -568,6 +651,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         }),
       );
     const outcome = await unlessAborted(acting, signal, graceMs);
+    returned = true;
+    turn.confirming = false;
+    if (!signal.aborted && (waited || call.name === "request_generation"))
+      speech.clear();
     if (outcome === ABORTED) {
       update(itemID, { state: "stopped" });
       void acting.then(show);
@@ -608,7 +695,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         { kind: "question", question: text, options, purpose, state: "open" },
         id,
       );
-      speech.say(text);
+      speech.say(cutSentences(text, true).pieces, 2);
     });
   }
 
@@ -779,6 +866,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   function resume() {
     if (disposed || run || (!paused && !held)) return;
+    speech.clear();
     start(null);
   }
 
@@ -812,7 +900,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     if (speaking || utterances.some((u) => !u.done)) return emit();
     const all = utterances;
     utterances = [];
-    const said = all.filter((u) => u.text);
+    // A breath or an "um" is no message; it answers only a question that was
+    // open when it began (not a yes or no, which it cannot be).
+    const said = all.filter(
+      (u) =>
+        u.text &&
+        (!isFiller(u.text) ||
+          (pending?.purpose === "ask" && u.about === pending.id)),
+    );
     const text = said.map((u) => u.text).join(" ");
     const failed = all.find((u) => u.failed)?.failed;
     if (text) {
@@ -845,8 +940,9 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         speakingEpoch = voiceEpoch;
         speakingAbout = pending?.id;
         speech.clear();
-        // An open question waits for these words; anything else stops.
-        if (run && !pending) {
+        // An open question or confirmation waits for the person; anything else
+        // stops.
+        if (run && !pending && !run.confirming) {
           interrupt("voice");
           held = true;
         }
@@ -937,6 +1033,9 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           text: clampRunes(value, ASSIST_LIMITS.message),
         });
       else pending.settle({ kind: "skipped" });
+    },
+    personTyping() {
+      speech.clear();
     },
     stop,
     pause() {

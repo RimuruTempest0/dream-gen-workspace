@@ -121,7 +121,12 @@ export type AssistComposerProps = {
   speak: boolean;
   /** Why reading aloud cannot be used ("": it can). */
   speakOff: string;
+  /** A sound is playing: the button's loudspeaker gives way to moving bars. */
+  reading: boolean;
   onSpeak: () => void;
+  /** The person starts to write: the first letter into an empty box (also the
+   * first of an input method), and every paste. */
+  onTyping: () => void;
 };
 
 export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
@@ -164,6 +169,16 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
     useLayoutEffect(() => {
       if (resumes) becameResume.current = performance.now();
     }, [resumes]);
+    // Said once for each start of writing: an emptied box starts anew.
+    const writing = useRef(false);
+    useLayoutEffect(() => {
+      if (!value) writing.current = false;
+    }, [value]);
+    const starts = () => {
+      if (value || writing.current) return;
+      writing.current = true;
+      props.onTyping();
+    };
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
     const micBlocked = mic ? "" : micOff;
@@ -186,7 +201,22 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
           value={value}
           aria-label={t("assist.composer.label")}
           placeholder={placeholder}
-          onChange={(e) => props.onChange(clampMessage(e.target.value))}
+          onChange={(e) => {
+            const next = clampMessage(e.target.value);
+            if (next) starts();
+            else writing.current = false;
+            props.onChange(next);
+          }}
+          onCompositionStart={starts}
+          // (An input method given up with nothing written.)
+          onCompositionEnd={(e) => {
+            if (!e.currentTarget.value) writing.current = false;
+          }}
+          onPaste={(e) => {
+            if (!e.clipboardData.getData("text")) return;
+            writing.current = true;
+            props.onTyping();
+          }}
           onKeyDown={(e) => {
             if (
               !sendsOnKey({
@@ -284,7 +314,15 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               }}
             >
               {speak && !speakOff ? (
-                <Volume2 size={16} aria-hidden="true" />
+                props.reading ? (
+                  <span className="assist-reading" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : (
+                  <Volume2 size={16} aria-hidden="true" />
+                )
               ) : (
                 <VolumeX size={16} aria-hidden="true" />
               )}

@@ -35,6 +35,7 @@ export function installFakeSession() {
     transcribing: false,
     speak: true,
     speechError: "",
+    reading: false,
     steps: 0,
     paused: false,
   };
@@ -70,6 +71,9 @@ export function installFakeSession() {
               : i,
           ),
         });
+      },
+      personTyping() {
+        calls.push(["personTyping"]);
       },
       stop() {
         calls.push(["stop"]);
