@@ -6,85 +6,125 @@ import {
   useAppearance,
   type AppearancePref,
 } from "./appearance";
-import type { Mode } from "./tokens";
+import { motion, type Mode } from "./tokens";
+import {
+  blend,
+  ease,
+  leanState,
+  markShape,
+  moonRadius,
+  restState,
+  terminator,
+  transition,
+  type MarkState,
+} from "./themeMarkShape";
 
-// 0.8.3: the mark in the top-left corner is the 明 / 暗 switch. It is a moon:
-// 暗 keeps the 0.7 mark, a thin lit crescent on the dark wall; 明 is the full
-// moon, an ink ring on paper. A switch sweeps the terminator across the disc
-// over --motion-phase while the colours change over --motion-layout; hovering
-// leans it a little towards where a click would take it. It is still
-// otherwise. With reduced motion the phase changes at once.
+// 0.8.3: the mark in the top-left corner is the 明 / 暗 switch. 暗 is a moon, a
+// thin lit crescent on the dark wall; 明 is a sun, a smaller ink disc with
+// eight rays (0.9.22; the shapes and their timing are in themeMarkShape.ts). A
+// switch turns one into the other over --motion-phase while the colours change
+// over --motion-layout; hovering leans it a little towards where a click would
+// take it. It is still otherwise. With reduced motion it changes at once.
 //
-// The terminator is half an ellipse from the top of the disc to the bottom;
-// `phase` is its half-width as a share of the radius, positive when it bulges
-// right (a crescent lit on the right), negative when it bulges left.
-const R = 12.5;
-const rest: Record<Mode, number> = { dark: 0.36, light: -1 };
-const lean = 0.14;
-const phaseMs = 640;
-const hoverMs = 120;
-const settleMs = 200;
-
-function terminator(phase: number) {
-  const rx = Math.max(Math.abs(phase) * R, 0.01).toFixed(3);
-  return `A${rx} ${R} 0 0 ${phase > 0 ? 0 : 1} 14 1.5Z`;
-}
-// The app's one curve, cubic-bezier(0.16, 1, 0.3, 1).
-function ease(x: number) {
-  const bx = (t: number) =>
-    3 * (1 - t) ** 2 * t * 0.16 + 3 * (1 - t) * t * t * 0.3 + t ** 3;
-  const by = (t: number) => 3 * (1 - t) ** 2 * t + 3 * (1 - t) * t * t + t ** 3;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 20; i++) {
-    const m = (lo + hi) / 2;
-    if (bx(m) < x) lo = m;
-    else hi = m;
-  }
-  return by((lo + hi) / 2);
-}
+// The movement is drawn frame by frame: while the colours change, the
+// .theme-switching class takes every other CSS transition away (rail.css).
+const phaseMs = parseFloat(motion.phase);
+const hoverMs = parseFloat(motion.instant);
+const settleMs = parseFloat(motion.base);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// Desktop QA only (a program built for it has ResetDesktopQA): a spec holds the
+// mark at one moment of a change to look at it.
+type ThemeMarkQA = {
+  freeze(from: Mode, to: Mode, progress: number): void;
+  release(): void;
+};
 
 export function ThemeMark() {
   const { pref, mode } = useAppearance();
   const { message } = AntApp.useApp();
   const lit = useRef<SVGPathElement>(null);
   const shade = useRef<SVGPathElement>(null);
-  const phase = useRef(rest[mode]);
+  const ring = useRef<SVGCircleElement>(null);
+  const rays = useRef<SVGGElement>(null);
+  // Where the mark is, which a change in mid-movement starts from.
+  const now = useRef(restState(mode));
   const frame = useRef(0);
+  // A change of mode is under way: the pointer coming or going leaves it be.
+  const switching = useRef(false);
+  const held = useRef(false);
 
-  const draw = (p: number) => {
-    phase.current = p;
-    const end = terminator(p);
-    lit.current?.setAttribute("d", `M14 1.5A${R} ${R} 0 0 1 14 26.5${end}`);
-    shade.current?.setAttribute("d", `M14 1.5A${R} ${R} 0 0 0 14 26.5${end}`);
+  const paint = (s: MarkState) => {
+    const shape = markShape(s);
+    lit.current?.setAttribute("d", shape.lit);
+    shade.current?.setAttribute("d", shape.shade);
+    ring.current?.setAttribute("r", String(shape.radius));
+    shape.rays.forEach((ray, k) => {
+      const line = rays.current?.children[k];
+      if (!line) return;
+      line.setAttribute("visibility", ray ? "visible" : "hidden");
+      if (ray)
+        for (const [name, value] of Object.entries(ray))
+          line.setAttribute(name, String(value));
+    });
   };
-  const go = (to: number, ms: number) => {
+  const draw = (s: MarkState) => {
+    now.current = s;
+    if (!held.current) paint(s);
+  };
+  // `at` gives the mark for a share, 0 to 1, of the time `ms`.
+  const move = (at: (k: number) => MarkState, ms: number) => {
     cancelAnimationFrame(frame.current);
-    if (reducedMotion.matches || ms <= 0) {
-      draw(to);
-      return;
-    }
-    const from = phase.current;
+    const end = () => {
+      draw(at(1));
+      switching.current = false;
+    };
+    if (reducedMotion.matches) return end();
     const start = performance.now();
-    const step = (now: number) => {
-      const k = Math.min(1, (now - start) / ms);
-      draw(from + (to - from) * ease(k));
-      if (k < 1) frame.current = requestAnimationFrame(step);
+    const step = (time: number) => {
+      // A frame's time can be a little before the moment it was asked for.
+      const k = Math.max(0, (time - start) / ms);
+      if (k >= 1) return end();
+      draw(at(k));
+      frame.current = requestAnimationFrame(step);
     };
     frame.current = requestAnimationFrame(step);
   };
 
-  useLayoutEffect(() => draw(phase.current), []);
-  // Any change of mode (a click, the settings page, Windows) sweeps the phase.
+  useLayoutEffect(() => paint(now.current), []);
+  // Any change of mode (a click, the settings page, Windows) moves the mark.
   const shown = useRef(mode);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (shown.current === mode) return;
     shown.current = mode;
-    go(rest[mode], phaseMs);
+    switching.current = true;
+    const from = now.current;
+    move((k) => transition(from, mode, k), phaseMs);
   }, [mode]);
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => {
+    if (!window.go?.main?.App?.ResetDesktopQA) return;
+    const win = window as unknown as { __themeMarkQA?: ThemeMarkQA };
+    win.__themeMarkQA = {
+      freeze(from, to, progress) {
+        held.current = true;
+        paint(transition(from, to, progress));
+      },
+      release() {
+        held.current = false;
+        paint(now.current);
+      },
+    };
+    return () => {
+      delete win.__themeMarkQA;
+    };
+  }, []);
 
+  const lean = (to: MarkState, ms: number) => {
+    if (switching.current) return;
+    const from = now.current;
+    move((k) => blend(from, to, ease(k)), ms);
+  };
   const next: Mode = mode === "dark" ? "light" : "dark";
   const label = t(
     next === "light" ? "shell.appearance.toLight" : "shell.appearance.toDark",
@@ -114,15 +154,18 @@ export function ThemeMark() {
         className="rail-mark"
         aria-label={label}
         onClick={toggle}
-        onPointerEnter={() =>
-          go(rest[mode] + (mode === "dark" ? -lean : lean), hoverMs)
-        }
-        onPointerLeave={() => go(rest[mode], settleMs)}
+        onPointerEnter={() => lean(leanState(mode), hoverMs)}
+        onPointerLeave={() => lean(restState(mode), settleMs)}
       >
         <svg viewBox="0 0 28 28" aria-hidden="true">
           <path ref={shade} className="rail-mark-shade" />
           <path ref={lit} className="rail-mark-lit" />
-          <circle cx="14" cy="14" r={R} />
+          <circle ref={ring} cx="14" cy="14" />
+          <g ref={rays}>
+            {restState(mode).rays.map((_, k) => (
+              <line key={k} className="rail-mark-ray" />
+            ))}
+          </g>
         </svg>
       </button>
     </Tooltip>
@@ -154,13 +197,13 @@ export function AppearancePanel() {
               <circle
                 cx="14"
                 cy="14"
-                r={R}
+                r={moonRadius}
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2.5"
               />
               <path
-                d={`M14 1.5A${R} ${R} 0 0 ${mode === "dark" ? 1 : 0} 14 26.5${terminator(0)}`}
+                d={`M14 1.5A${moonRadius} ${moonRadius} 0 0 ${mode === "dark" ? 1 : 0} 14 26.5${terminator(0, moonRadius)}`}
                 fill="currentColor"
               />
             </svg>
