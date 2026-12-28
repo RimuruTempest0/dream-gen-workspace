@@ -2222,6 +2222,23 @@ test("speech: what is said is sent and marked, the reply is read; a service with
     )
     .toBeGreaterThan(0);
 
+  // A line that has read nothing yet: one that has (the line above) keeps its
+  // speech when a later request finds a 404 in its place.
+  const silent = await go<{ id: string }>("SaveConnection", {
+    kind: "llm",
+    name: "QA 语言模型（没有语音）",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/llm/v1`,
+    model: "qa-llm",
+    key: "qa-secret-key",
+    mode: "claude",
+    authMode: "api-key",
+  });
+  await go("SetAssistSettings", {
+    lineID: silent.id,
+    voice: "",
+    speak: true,
+    consent: true,
+  });
   noSpeech = true;
   script = [() => ({ text: "这句话读不出来了。" })];
   await say("再说一句");
