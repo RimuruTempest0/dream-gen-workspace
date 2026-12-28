@@ -49,6 +49,10 @@ export type CardActivity = {
   /** A card that generates whose state is "failed": why, in the words the card
    * itself shows. */
   error?: string;
+  /** A card that generates: the results its newest request has brought. */
+  brought?: string[];
+  /** What its newest request made can still be had for nothing. */
+  recoverable?: boolean;
 };
 
 /** A control the person can see and the assistant may be able to use. */

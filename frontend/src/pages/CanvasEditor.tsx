@@ -4658,8 +4658,9 @@ function Editor({
       : "";
   const assistToggle = useRef<HTMLButtonElement>(null);
   // 结束协作. The turn is stopped before the microphone goes, so that one note
-  // says it; a confirmation already open and a paid request already confirmed
-  // stay the person's.
+  // says it; a confirmation the person opened and a paid request already
+  // confirmed stay theirs, and one the assistant opened closes with nothing
+  // sent.
   const endAssist = () => {
     assistSession?.stop();
     void assistSession?.setMic(false);

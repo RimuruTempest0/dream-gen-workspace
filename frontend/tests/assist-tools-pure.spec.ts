@@ -51,6 +51,7 @@ const GOOD: Record<string, unknown> = {
     seconds: 8,
   },
   write_text: { card: "s1", text: "hello" },
+  read_text: { card: "h1" },
   set_options: { card: "g1", ratio: "", count: 4 },
   connect: { from: "i1", to: "g1" },
   disconnect: { from: "i1", to: "g1" },
@@ -134,6 +135,17 @@ test("cards that are not there, and kinds a tool does not work on", () => {
     "i1 is a card of kind image",
   );
   expect(bad("look_at_image", { card: "v1" })).toContain("video_gen");
+});
+
+test("read_text takes a card whose words the canvas state can cut", () => {
+  for (const card of ["s1", "g1", "v1", "a1", "h1"])
+    expect(good("read_text", { card })).toEqual({
+      tool: "read_text",
+      card: cards[card],
+    });
+  for (const card of ["i1", "b1"])
+    expect(bad("read_text", { card })).toContain("is a card of kind");
+  expect(bad("read_text", {})).toContain("card must be a string");
 });
 
 test("look_at_video takes a video_gen card, and a second of it or none", () => {
@@ -407,8 +419,8 @@ test("links, moves, lists and keys", () => {
     "1 to 20",
   );
   expect(bad("press", { control: " " })).toContain("must not be empty");
-  expect(bad("type_text", { control: "c1", text: "x".repeat(2001) })).toContain(
-    "at most 2000",
+  expect(bad("type_text", { control: "c1", text: "x".repeat(2001) })).toBe(
+    "text is too long: 2001 characters, at most 2000: shorten it by at least 1; the words of a card are written with write_text",
   );
   expect(bad("press_key", { key: "Delete" })).toContain("Escape or Enter");
 });

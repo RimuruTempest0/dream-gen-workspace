@@ -934,18 +934,15 @@ test("a control that opens a confirmation waits for the person, and a plain one 
   // The card the person has selected: its composer's send is a control.
   await card("g").click({ position: { x: 14, y: 10 } });
   await expect(card("g")).toHaveClass(/is-selected/);
+  let send: SeenControl | undefined;
   script = [
-    (seen) => ({
-      calls: [
-        [
-          "press",
-          {
-            control: seen.controls.find((c) => c.name.startsWith("生成 1 张"))!
-              .id,
-          },
-        ],
-      ],
-    }),
+    // The card's own send is the person's.
+    (seen) => {
+      send = seen.controls.find((c) => c.name.startsWith("生成 1 张"))!;
+      return { calls: [["press", { control: send.id }]] };
+    },
+    // A button of a script's steps may be pressed: it asks before it does.
+    press("拆成镜头"),
     (seen) => ({
       calls: [
         [
@@ -959,16 +956,52 @@ test("a control that opens a confirmation waits for the person, and a plain one 
     () => ({ text: "看过了。" }),
   ];
   await say("按一下发送");
-  await expect(confirm()).toBeVisible({ timeout: 20_000 });
+  await expect(confirm()).toContainText("拆成镜头？", { timeout: 20_000 });
   await no().click();
   await said("看过了");
   await finished();
-  expect(resultsOf(requests[1])[0]).toBe('{"ok":true,"person":"declined"}');
-  expect(resultsOf(requests[2])[0]).toBe('{"ok":true}');
+  expect(send).toMatchObject({ personOnly: true });
+  expect(resultsOf(requests[1])).toEqual([
+    "refused: only the person can press this",
+  ]);
+  expect(resultsOf(requests[2])[0]).toBe('{"ok":true,"person":"declined"}');
+  expect(resultsOf(requests[3])[0]).toBe('{"ok":true}');
   await page.getByRole("button", { name: "显示小地图" }).click();
   expect(await started()).toEqual([]);
   // The person's selection is still theirs.
   await expect(card("g")).toHaveClass(/is-selected/);
+});
+
+test("重试 on a card that failed is the person's: refused and ringed, no confirmation", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯", requests: ["r-failed"] })]);
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__qa.answers["r-failed"] = { state: "failed", error: "内容没有通过审核" };
+    w.runtime.EventsEmit("tasks:changed");
+  });
+  await expect(card("g")).toContainText("没做成");
+  requests.length = 0;
+  let retry: SeenControl | undefined;
+  const after = held(() => ({ text: "重试由你来点。" }));
+  script = [
+    (seen) => {
+      retry = seen.controls.find((c) => c.name === "重试")!;
+      return { calls: [["press", { control: retry.id }]] };
+    },
+    after.step,
+  ];
+  await say("再试一次");
+  await after.arrived;
+  await expect(ring()).toBeVisible();
+  after.release();
+  await said("由你来点");
+  await finished();
+  expect(retry).toMatchObject({ personOnly: true });
+  expect(resultsOf(requests[1])).toEqual([
+    "refused: only the person can press this",
+  ]);
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
 });
 
 test("a window of the canvas: filled in, its paid button refused, closed with Escape", async () => {
@@ -1055,56 +1088,69 @@ test("words being typed in the panel stay there: the confirmation waits for a pa
   await expect(box()).toHaveValue(words);
 });
 
-test("停止 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
+/** The plan of the shots' images, answered after a while: a call of the program
+ * still waiting, as a real slow one is. window.__shotPlans counts the asks. */
+const slowShotPlan = (ms: number) =>
+  page.evaluate((ms) => {
+    const w = window as unknown as Record<string, any>;
+    w.__shotPlans = 0;
+    w.go.main.App.PlanShotImages = async () => {
+      w.__shotPlans++;
+      w.wails.callbacks["qa.shot-plan"] = {};
+      await new Promise((r) => setTimeout(r, ms));
+      delete w.wails.callbacks["qa.shot-plan"];
+      return {
+        shots: 3,
+        images: 3,
+        cut: 0,
+        line: { ready: true, connectionName: "QA" },
+      };
+    };
+  }, ms);
+const shotPlans = () =>
+  page.evaluate(
+    () => (window as unknown as Record<string, any>).__shotPlans as number,
+  );
+/** A button of a script's steps whose confirmation comes after its plan. */
+const drawAll = "为全部镜头出图";
+
+/** A turn that asks for a confirmation, or presses a button that opens one, is
+ * ended while the cost is still worked out: no window afterwards. */
+async function endedWhilePlanning(end: () => Promise<unknown>) {
+  // The one the assistant asks for.
   await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
-  const press: Step = (seen) => ({
-    calls: [
-      [
-        "press",
-        {
-          control: seen.controls.find((c) => c.name.startsWith("生成 1 张"))!
-            .id,
-        },
-      ],
-    ],
-  });
-  await card("g").click({ position: { x: 14, y: 10 } });
-  for (const [step, plans] of [
-    [generate, 1],
-    [press, 2],
-  ] as const) {
-    await qa("planDelay", 2500);
-    script = [step];
-    await say("生成吧");
-    await expect.poll(() => qa<number>("planning")).toBe(plans);
+  await qa("planDelay", 2500);
+  script = [generate];
+  await say("生成吧");
+  await expect.poll(() => qa<number>("planning")).toBe(1);
+  await end();
+  await qa("planDelay", 0);
+  // And the one a press opens.
+  await open(splitScript());
+  await slowShotPlan(2500);
+  script = [press(drawAll)];
+  await say("出图吧");
+  await expect.poll(shotPlans).toBe(1);
+  await end();
+}
+
+test("停止 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
+  await endedWhilePlanning(async () => {
     await stopTurn();
     await finished();
     await page.waitForTimeout(3500);
     await expect(confirm()).toHaveCount(0);
-  }
+  });
   expect(await started()).toEqual([]);
   // The person's own press still asks.
-  await qa("planDelay", 0);
-  await card("g").click({ position: { x: 14, y: 10 } });
-  await page.getByRole("button", { name: /^生成 1 张/ }).click();
+  await slowShotPlan(0);
+  await page.getByRole("button", { name: drawAll, exact: true }).click();
   await expect(confirm()).toBeVisible();
   await no().click();
 });
 
 test("结束协作 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
-  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
-  const press: Step = (seen) => ({
-    calls: [["press", { control: named(seen, /^生成 1 张/) }]],
-  });
-  await card("g").click({ position: { x: 14, y: 10 } });
-  for (const [step, plans] of [
-    [generate, 1],
-    [press, 2],
-  ] as const) {
-    await qa("planDelay", 2500);
-    script = [step];
-    await say("生成吧");
-    await expect.poll(() => qa<number>("planning")).toBe(plans);
+  await endedWhilePlanning(async () => {
     // From the header: not the person's own work on the canvas, or their
     // "press" would let the confirmation through.
     await endCollaboration();
@@ -1112,9 +1158,8 @@ test("结束协作 while the cost is worked out: no confirmation opens afterward
     await expect(confirm()).toHaveCount(0);
     await toggle().click();
     await finished();
-  }
+  });
   expect(await started()).toEqual([]);
-  await qa("planDelay", 0);
 });
 
 test("结束协作 with a held turn and an open microphone leaves one note", async () => {
@@ -1169,16 +1214,23 @@ test("once confirmed it stays confirmed, also when Escape closes the window whil
 test("a new message while the confirmation is open withdraws it, and the next tool call works", async () => {
   // (The speech test counts from where the file left it.)
   const before = heardCount;
-  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  await open([
+    gen("g", 200, 80, { prompt: "一盏灯" }),
+    note("s", 560, 40, "一段已经写好的旁白。"),
+  ]);
   // The window covers the panel: their next words are spoken.
   const mic = panel().getByRole("button", { name: "语音对话", exact: true });
   await mic.click();
   await expect(mic).toHaveAttribute("aria-pressed", "true");
   await card("g").click({ position: { x: 14, y: 10 } });
   // The window the assistant asks for, and the one that its press opens.
-  for (const [step, row] of [
-    [generate, "已关闭生成确认，没有发出"],
-    [press(/^生成 1 张/), "生成 1 张"],
+  for (const [step, row, after] of [
+    [
+      generate,
+      "已关闭生成确认，没有发出",
+      " If the person still wants it, call request_generation again.",
+    ],
+    [press("拆成镜头"), "拆成镜头", ""],
   ] as const) {
     requests.length = 0;
     script = [
@@ -1210,7 +1262,7 @@ test("a new message while the confirmation is open withdraws it, and the next to
     await said("换了一张卡片");
     await finished();
     expect(resultsOf(requests[1])[0]).toContain(
-      "withdrawn: the turn ended while the confirmation was open",
+      `withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent${after}`,
     );
     expect(resultsOf(requests[2])[0]).toContain('"card":');
     // Nothing was sent, and taking the window back is no act of the person.
@@ -1225,7 +1277,7 @@ test("a new message while the confirmation is open withdraws it, and the next to
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ ratio: "1:1", count: 3 });
     await undo();
-    expect((await stored()).cards.map((c) => c.id)).toEqual(["g"]);
+    expect((await stored()).cards.map((c) => c.id)).toEqual(["g", "s"]);
     await card("g").click({ position: { x: 14, y: 10 } });
   }
   // The person's own press asks, and their 取消 closes it as ever.
@@ -1329,7 +1381,7 @@ test("a video prompt in the wrong form: the model is told at once, and no paymen
       note: "the text is on the card, but request_generation will refuse it until the form is right",
     });
     expect(resultsOf(requests[2])[0]).toBe(
-      `blocked: the prompt does not have the form this video model needs: ${told.form} Fix it with write_text, then ask again.`,
+      `blocked: the prompt does not have the form this video model needs: ${told.form} Fix it with write_text, then ask again. If the person wants exactly their own words sent, leave them as they are: only they can send them, with the card's own send button.`,
     );
     await expect(confirm()).toHaveCount(0);
     expect((await stored()).cards[0].prompt).toBe(
@@ -1443,7 +1495,7 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
       /^blocked: a video you wrote needs a size plan\. Pass view_m /,
     );
     expect(resultsOf(requests[3])[0]).toBe(
-      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`,
+      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`,
     );
     await no().click();
     await said("一道细光");
@@ -1454,6 +1506,45 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
   } finally {
     await go("DeleteConnection", video.id);
   }
+});
+
+test("a long text is read before it is replaced, and again in another conversation", async () => {
+  const long = "海风很轻，灯还亮着。".repeat(60);
+  await open([note("s", 0, 0, long)]);
+  requests.length = 0;
+  const write: Step = (seen) => ({
+    calls: [["write_text", { card: refOf(seen, "script"), text: "改过了。" }]],
+  });
+  script = [
+    write,
+    (seen) => ({
+      calls: [["read_text", { card: refOf(seen, "script") }]],
+    }),
+    () => ({ text: "读完了。" }),
+  ];
+  await say("改一下文字稿");
+  await said("读完了");
+  await finished();
+  expect(resultsOf(requests[1])[0]).toContain(
+    `you have seen only the beginning of this card's text (${long.length} characters)`,
+  );
+  expect(resultsOf(requests[2])[0]).toBe(
+    `the text of s1 (${long.length} characters):\n${long}`,
+  );
+  await expect(actions().filter({ hasText: "读了文字稿 1的全文" })).toHaveClass(
+    /is-done/,
+  );
+  // 新对话: the new one has not read it.
+  await panel().getByRole("button", { name: "新对话" }).click();
+  requests.length = 0;
+  script = [write, () => ({ text: "还没读过。" })];
+  await say("改一下文字稿");
+  await said("还没读过");
+  await finished();
+  expect(resultsOf(requests[1])[0]).toContain(
+    "you have seen only the beginning",
+  );
+  expect((await stored()).cards[0].text).toBe(long);
 });
 
 test("a confirmation whose action failed is withdrawn when the turn ends", async () => {
@@ -2136,18 +2227,17 @@ test("the person's own 生成 is not held back by a press the assistant makes wh
 });
 
 test("停止 also holds the confirmation of a press that was already told as done", async () => {
-  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  await open(splitScript());
   requests.length = 0;
-  await card("g").click({ position: { x: 14, y: 10 } });
   // A button of their own, and then a slow call that is none of its doing (a
   // cost line, say): that does not make the next question theirs.
   await page.getByRole("button", { name: "收起小地图" }).click();
   await page.waitForTimeout(150);
   await pending(true);
-  await qa("planDelay", 11_000);
+  await slowShotPlan(11_000);
   const next = held(() => ({ text: "按了。" }));
-  script = [press(/^生成 1 张/), next.step];
-  await say("按一下发送");
+  script = [press(drawAll), next.step];
+  await say("按一下出图");
   // The press is told as done while the cost is still being worked out.
   await next.arrived;
   expect(lastResults()[0]).toBe('{"ok":true}');
@@ -2156,9 +2246,8 @@ test("停止 also holds the confirmation of a press that was already told as don
   await page.waitForTimeout(5000);
   await expect(confirm()).toHaveCount(0);
   next.release();
-  await qa("planDelay", 0);
   await pending(false);
-  expect(await started()).toEqual([]);
+  expect(await shotPlans()).toBe(1);
 });
 
 test("a stopped request of the assistant does not make the card busy for the person", async () => {

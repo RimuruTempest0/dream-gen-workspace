@@ -32,6 +32,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"imageworkbench/internal/i18n"
 )
@@ -236,6 +237,19 @@ func (c *probeCanvas) call(call AssistCall) string {
 			*field = text
 		}
 		return ok
+	case "read_text":
+		card := c.card(in["card"])
+		if card == nil {
+			return probeRefused("no such card")
+		}
+		held := card.prompt
+		if card.kind == cardScript {
+			held = card.text
+		}
+		if held == "" {
+			return "this card has no text"
+		}
+		return fmt.Sprintf("the text of %s (%d characters):\n%s", card.ref, utf8.RuneCountInString(held), held)
 	case "set_options":
 		card := c.card(in["card"])
 		if card == nil {

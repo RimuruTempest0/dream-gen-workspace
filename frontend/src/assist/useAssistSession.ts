@@ -82,6 +82,16 @@ export function useAssistSession({
       settings: () =>
         qc.getQueryData<AssistSettings>(ASSIST_SETTINGS_KEY) ?? NOT_YET,
     });
+    // Another conversation has not read what this one read.
+    const { reset, restore } = made;
+    made.reset = () => {
+      world.forget?.();
+      reset();
+    };
+    made.restore = (items) => {
+      world.forget?.();
+      restore(items);
+    };
     setSession(made);
     return () => {
       made.dispose();

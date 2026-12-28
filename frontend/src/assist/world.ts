@@ -33,6 +33,7 @@ import {
   inputRefs,
   inSight,
   MODEL_KIND,
+  TEXT_SHOWN,
 } from "./observation";
 import type {
   AssistPage,
@@ -52,7 +53,7 @@ import {
   type ToolCommand,
   type ToolLookup,
 } from "./tools";
-import { clampRunes } from "./turns";
+import { clampRunes, runeCount } from "./turns";
 
 export type AssistWorldDeps = {
   page: AssistPage;
@@ -85,8 +86,15 @@ const REFUSED = "refused: only the person can press this";
 const IN_USE = "the person is using this card";
 const WITHDRAWN =
   "withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent";
+const ASK_AGAIN =
+  " If the person still wants it, call request_generation again.";
 const UNCHANGED =
   "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options), so the result would differ only by chance. Change the card first, or call again with again true if the person asked for another try of the same card.";
+// After a request that brought nothing, "only by chance" would not be true.
+const UNCHANGED_FAILED =
+  "unchanged: this card is exactly as it was for its last request, and that request failed and brought no result. Nothing is wrong with the card. If the person wants it sent again, call again with again true: it is a new paid request.";
+const UNCHANGED_UNKNOWN =
+  "unchanged: this card is exactly as it was for its last request, whose result is unknown: it may have been made and charged. Do not send it again on your own. If the person asks for it, call again with again true: it is a new paid request.";
 /** A prompt that starts with one of these was written for the video model's
  * form, whoever wrote it. */
 const FORM_STARTS = [
@@ -95,10 +103,12 @@ const FORM_STARTS = [
 ];
 const FORM_NOTE =
   "the text is on the card, but request_generation will refuse it until the form is right";
+const LINKED_FORM =
+  "a text is linked into this card: linked text is sent after the prompt and breaks the form. Put what matters from it into the prompt and disconnect it.";
 const LINKED_TEXT =
-  "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Disconnect it and put what matters from it into the prompt, then ask again.";
+  "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Put what matters from it into the prompt and disconnect it, then ask again; ask the person first if they made that link.";
 const WRONG_FORM = (problem: string) =>
-  `blocked: the prompt does not have the form this video model needs: ${problem} Fix it with write_text, then ask again.`;
+  `blocked: the prompt does not have the form this video model needs: ${problem} Fix it with write_text, then ask again. If the person wants exactly their own words sent, leave them as they are: only they can send them, with the card's own send button.`;
 
 /** A thing narrower than this share of the frame is no shape in the shot (the
  * small margin lets exactly a fiftieth pass, whatever the division rounds to). */
@@ -185,6 +195,9 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   let unheard: PersonAct[] = [];
   // The prompt the assistant itself last wrote on a card, as it stood then.
   const wrote = new Map<string, string>();
+  // The text of a card as the assistant last had the whole of it (written or
+  // read), in this conversation.
+  const seen = new Map<string, string>();
 
   // ---- the canvas -------------------------------------------------------------
 
@@ -386,9 +399,18 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     }
   }
 
+  /** A text is linked into a 视频卡片 whose video model needs the form: it is
+   * sent behind the last field. (An empty prompt is wrong only for such a
+   * model.) */
+  const linkedTextBreaks = async (op: Op, id: string) =>
+    genInputs(page.doc(), id).texts.length > 0 &&
+    !!(await formProblem(op, id, ""));
+
   /** What a tool that wrote a prompt adds to its result. */
   async function formFields(op: Op, id: string, prompt: string) {
-    const form = await formProblem(op, id, prompt);
+    const form = (await linkedTextBreaks(op, id))
+      ? LINKED_FORM
+      : await formProblem(op, id, prompt);
     return form ? { form, note: FORM_NOTE } : {};
   }
 
@@ -410,13 +432,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   async function formRefusal(op: Op, id: string) {
     const prompt = ownVideoPrompt(id);
     if (prompt === undefined) return "";
-    // Linked text is sent behind the last field. (An empty prompt is wrong only
-    // for a model that needs the form.)
-    if (
-      genInputs(page.doc(), id).texts.length &&
-      (await formProblem(op, id, ""))
-    )
-      return LINKED_TEXT;
+    if (await linkedTextBreaks(op, id)) return LINKED_TEXT;
     const problem = await formProblem(op, id, prompt);
     return problem ? WRONG_FORM(problem) : "";
   }
@@ -460,7 +476,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       const share = n === "50" ? "under 1/50" : `1/${n}`;
       const small = `blocked: ${name} is ${figure(sizeM)} m in a view ${figure(viewM)} m wide, ${share} of the frame: too small to be a shape.`;
       return unlink !== undefined
-        ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`
+        ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`
         : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".`;
     }
     return "";
@@ -497,6 +513,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     // (As the card holds it, before the person can have touched it.)
     const prompt = card?.kind === "videogen" && cmd.text ? card.prompt : "";
     if (card && prompt) wrote.set(card.id, prompt);
+    if (card && cmd.text) seen.set(card.id, textOf(card));
     if (card) {
       op.cards.add(card.id);
       await show(op, [card.id]);
@@ -530,18 +547,36 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const id = card.id;
     const its = name(id);
     const label = t("assistWorld.label.write", { name: its });
-    const early = block(op, [id], label);
-    if (early) return early;
-    op.cards.add(id);
-    await show(op, [id], t("assistWorld.intent.write", { name: its }));
-    const late = block(op, [id], label);
-    if (late) return late;
-    mark(op, "type", id);
     const read = () => {
       const c = byID(id);
       return c ? textOf(c) : undefined;
     };
-    const base = mode === "append" ? appendBase(read()!) : "";
+    /** A long text it would replace having seen only how it begins. */
+    const unseen = () => {
+      const now = read() ?? "";
+      const length = runeCount(now);
+      return mode === "replace" && length > TEXT_SHOWN && seen.get(id) !== now
+        ? fail(
+            `you have seen only the beginning of this card's text (${length} characters): call read_text first, so that nothing of it is lost when you replace it`,
+            label,
+            [id],
+          )
+        : null;
+    };
+    const early = block(op, [id], label) ?? unseen();
+    if (early) return early;
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.write", { name: its }));
+    const late = block(op, [id], label) ?? unseen();
+    if (late) return late;
+    mark(op, "type", id);
+    const before = read()!;
+    // Words added to what it has not seen whole leave that unseen.
+    const whole =
+      mode === "replace" ||
+      runeCount(before) <= TEXT_SHOWN ||
+      seen.get(id) === before;
+    const base = mode === "append" ? appendBase(before) : "";
     const letters = [...text];
     const pieces = Math.min(
       TYPING_PIECES,
@@ -581,10 +616,55 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       last = read() ?? "";
       // (Also a part, when it stops half way: those words are its own too.)
       if (card.kind === "videogen") wrote.set(id, last);
+      if (whole) seen.set(id, last);
     }
     if (card.kind !== "videogen") return done(OK, label, [id]);
     const form = await formFields(op, id, last);
     return done(JSON.stringify({ ok: true, ...form }), label, [id]);
+  }
+
+  /** The texts of a card that the canvas state can cut, under its names. */
+  function textsOf(card: CanvasCard): [string, string | undefined][] {
+    if (card.kind === "shot")
+      return [
+        ["visual", card.visual],
+        ["narration", card.narration],
+      ];
+    if (card.kind === "script") return [["text", card.text]];
+    if (!isGenCard(card)) return [];
+    return [
+      ["prompt", card.prompt],
+      ["error", page.activity(card.id).error],
+    ];
+  }
+
+  async function readText(
+    op: Op,
+    { card }: Extract<ToolCommand, { tool: "read_text" }>,
+  ): Promise<AssistOutcome> {
+    const id = card.id;
+    const its = name(id);
+    const label = t("assistWorld.label.read", { name: its });
+    const notRead = () => stopped(op, "the card was not read", label);
+    const early = notRead();
+    if (early) return early;
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.read", { name: its }));
+    const late = notRead();
+    if (late) return late;
+    const now = byID(id);
+    if (!now) return fail("the card is no longer on the canvas", label);
+    mark(op, "look", id);
+    seen.set(id, textOf(now));
+    // Plain text, not JSON, and nothing cut: it is what the card holds.
+    const parts = textsOf(now).flatMap(([part, text]) =>
+      text
+        ? [
+            `the ${part === "prompt" ? "text" : part} of ${ref(id)} (${runeCount(text)} characters):\n${text}`,
+          ]
+        : [],
+    );
+    return done(parts.join("\n\n") || "this card has no text", label, [id]);
   }
 
   async function setOptions(
@@ -860,13 +940,22 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       if (waiting) op.context.waiting?.(false);
     }
     if (decision === "withdrawn")
-      return fail(WITHDRAWN, t("assistWorld.label.withdrawn", { name: its }), [
-        id,
-      ]);
-    if (decision === "unchanged")
-      return fail(UNCHANGED, t("assistWorld.label.unchanged", { name: its }), [
-        id,
-      ]);
+      return fail(
+        WITHDRAWN + ASK_AGAIN,
+        t("assistWorld.label.withdrawn", { name: its }),
+        [id],
+      );
+    if (decision === "unchanged") {
+      // What became of the request it is unchanged since.
+      const { state, brought, recoverable } = page.activity(id);
+      const why =
+        state === "unknown"
+          ? UNCHANGED_UNKNOWN
+          : state === "failed" && !brought && !recoverable
+            ? UNCHANGED_FAILED
+            : UNCHANGED;
+      return fail(why, t("assistWorld.label.unchanged", { name: its }), [id]);
+    }
     if (decision === "confirmed")
       return done(
         `confirmed: ${JSON.stringify(sent)}`,
@@ -990,7 +1079,16 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       // stands.
       if (decision === ABORTED) decision = await result.decision;
       if (decision === "withdrawn") return fail(WITHDRAWN, label);
-      return done(JSON.stringify({ ok: true, person: decision }), label);
+      return done(
+        JSON.stringify({
+          ok: true,
+          person: decision,
+          ...(decision === "confirmed"
+            ? { note: "the canvas state shows what became of it" }
+            : {}),
+        }),
+        label,
+      );
     } finally {
       op.context.waiting?.(false);
     }
@@ -1022,12 +1120,16 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (!found.c.fillable) return fail("this control is not a text field", its);
     pointer()?.act("type");
     // The box under a card takes its prompt this way too.
+    const itsCard = () => (found.c.cardID ? byID(found.c.cardID) : undefined);
     const promptNow = () => {
-      const card = found.c.cardID ? byID(found.c.cardID) : undefined;
+      const card = itsCard();
       return card?.kind === "videogen" ? card.prompt : undefined;
     };
     const before = promptNow();
     const out = await pressed(op, page.typeInto(control, text, op.signal), its);
+    // It knows the whole of what it typed, whoever had written that before.
+    const held = itsCard();
+    if (held && textOf(held) === text) seen.set(held.id, text);
     // Words that were there already and were not typed again stay the person's.
     if (promptNow() === text && (out.ok || before !== text))
       wrote.set(found.c.cardID!, text);
@@ -1060,6 +1162,9 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
             ? chosenOf(card)
             : "";
     if (!picture) return fail("this card has no picture yet", label, [id]);
+    // As for a video: not pointed at for a model that would not be shown it.
+    if (!page.sees())
+      return fail("this language model cannot see pictures", label, [id]);
     op.cards.add(id);
     await show(op, [id], t("assistWorld.intent.look"));
     const late = stopped(op, "the picture was not looked at", label);
@@ -1111,11 +1216,23 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (!kept.ok) return fail(kept.reason, label, [id]);
     const times = frames.times.map((time) => `${time.toFixed(1)} s`);
     const video = `the ${Math.round(frames.duration * 10) / 10} s video of ${ref(id)}`;
+    // Not to be taken for what the newest request gave.
+    const { state, brought } = page.activity(id);
+    const newest =
+      state === "working"
+        ? "is still being made"
+        : state === "failed"
+          ? "failed"
+          : "";
+    const earlier =
+      newest && !brought?.includes(clip)
+        ? ` This is the card's earlier video: its newest request ${newest}.`
+        : "";
     return {
       ...done(
         at === undefined
-          ? `4 frames of ${video} are attached as one picture: ${times.slice(0, -1).join(", ")} and ${times.at(-1)}, left to right, top to bottom. Frames do not show motion or sound.`
-          : `the frame at ${times[0]} of ${video} is attached`,
+          ? `4 frames of ${video} are attached as one picture: ${times.slice(0, -1).join(", ")} and ${times.at(-1)}, left to right, top to bottom. Frames do not show motion or sound. Small details may be lost at this size: pass at for one larger frame (at 0 is the first frame).${earlier}`
+          : `the frame at ${times[0]} of ${video} is attached${earlier && `.${earlier}`}`,
         label,
         [id],
       ),
@@ -1129,6 +1246,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         return addCard(op, cmd);
       case "write_text":
         return writeText(op, cmd);
+      case "read_text":
+        return readText(op, cmd);
       case "set_options":
         return setOptions(op, cmd);
       case "connect":
@@ -1253,6 +1372,9 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       }
     },
     run,
+    forget() {
+      seen.clear();
+    },
     setPhase(phase) {
       pointer()?.setPhase(phase);
     },

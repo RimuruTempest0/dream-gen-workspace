@@ -7,7 +7,12 @@ import type {
   FilmState,
   ShotImageState,
 } from "../api";
-import { genStatus, isGenCard, latestProblem } from "../canvas/gen";
+import {
+  genRequests,
+  genStatus,
+  isGenCard,
+  latestProblem,
+} from "../canvas/gen";
 import type { GenRequestState } from "../canvas/genDriver";
 import {
   chosenFilmOf,
@@ -68,7 +73,14 @@ export function cardActivity(
     const state = genStatus(card, input.generating) ?? "idle";
     const error =
       state === "failed" && latestProblem(card, input.generating)?.error;
-    return { state, ...(error ? { error } : {}) };
+    // (A request that is done is forgotten: the last one is the newest there is.)
+    const newest = input.generating.get(genRequests(card).at(-1) ?? "");
+    return {
+      state,
+      ...(error ? { error } : {}),
+      ...(newest?.results.length ? { brought: newest.results } : {}),
+      ...(newest?.recover ? { recoverable: true } : {}),
+    };
   }
   switch (card.kind) {
     case "shot":
