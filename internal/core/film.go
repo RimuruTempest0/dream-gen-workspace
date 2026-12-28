@@ -334,6 +334,26 @@ func (s *Service) filmStateLocked(f Film, queue []Film) FilmState {
 	return st
 }
 
+// filmSnapshot is what a film asked for now would be made from: the card's
+// settings and the shots of its plan. StartFilm writes it into the new film, and
+// CanvasFilmsCurrent holds an earlier film against it.
+func filmSnapshot(card CanvasCard, shots []FilmShot) Film {
+	f := Film{Title: card.Title, Fade: card.Transition != transitionCut, Subtitles: card.Subtitles != subtitlesOff, Shots: shots}
+	if card.MusicID != "" && filmVolume(card) > 0 {
+		f.MusicID, f.MusicName, f.MusicVolume = card.MusicID, card.MusicName, filmVolume(card)
+	}
+	return f
+}
+
+// sameFilm says whether two films are made of the same things. The name of the
+// music file and the number of a shot change nothing that is seen or heard.
+func sameFilm(a, b Film) bool {
+	return a.Title == b.Title && a.Fade == b.Fade && a.Subtitles == b.Subtitles && a.MusicID == b.MusicID && a.MusicVolume == b.MusicVolume &&
+		slices.EqualFunc(a.Shots, b.Shots, func(x, y FilmShot) bool {
+			return x.ShotID == y.ShotID && x.ClipID == y.ClipID && x.Narration == y.Narration
+		})
+}
+
 // StartFilm asks for a film of a 成片 card, from the canvas as saved (the page
 // saves first). It refuses when a shot has no clip, when ffmpeg is missing, when
 // the music file is gone, or when the card has a film in the making.
@@ -373,14 +393,9 @@ func (s *Service) StartFilm(canvasID, cardID string) (FilmState, error) {
 		return FilmState{}, s.fail("canvas.film.musicMissing")
 	}
 	now := Now()
-	f := Film{
-		ID: NewID(), CanvasID: c.ID, CardID: card.ID, ScriptID: card.ScriptID, Status: "queued",
-		Title: card.Title, Fade: card.Transition != transitionCut, Subtitles: card.Subtitles != subtitlesOff,
-		Shots: shots, CreatedAt: now, UpdatedAt: now,
-	}
-	if card.MusicID != "" && filmVolume(card) > 0 {
-		f.MusicID, f.MusicName, f.MusicVolume = card.MusicID, card.MusicName, filmVolume(card)
-	}
+	f := filmSnapshot(card, shots)
+	f.ID, f.CanvasID, f.CardID, f.ScriptID, f.Status = NewID(), c.ID, card.ID, card.ScriptID, "queued"
+	f.CreatedAt, f.UpdatedAt = now, now
 	s.noteCanvasWorkLocked()
 	if e = s.store.Put("film", f.ID, f); e != nil {
 		return FilmState{}, e
@@ -417,6 +432,53 @@ func (s *Service) CanvasFilmStates(ids []string) ([]FilmState, error) {
 			continue
 		}
 		out = append(out, s.filmStateLocked(f, queue))
+	}
+	return out, nil
+}
+
+// CanvasFilmsCurrent returns those of the films that are still what a film made
+// now would be: their card on the saved canvas, planned as StartFilm plans it,
+// gives the settings and the shots the film was made with. A film that is not
+// finished, or whose card is gone, is not in the answer. A card whose own
+// contents would be refused now (no shots, a shot without a clip to join, or a
+// music file that is gone) has nothing newer to offer, so its films count as
+// current. A missing ffmpeg is not looked at here: the page knows whether it can
+// be downloaded. It only reads.
+func (s *Service) CanvasFilmsCurrent(canvasID string, ids []string) ([]string, error) {
+	if len(ids) > maxScriptCards*maxFilms*2 {
+		return nil, s.fail("canvas.images.tooMany", "max", maxScriptCards*maxFilms*2)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, e := s.loadCanvas(canvasID)
+	if e != nil {
+		return nil, e
+	}
+	// A card is planned once for all of its films.
+	type planned struct {
+		film     Film
+		makeable bool
+	}
+	cards := map[string]planned{}
+	out := []string{}
+	for _, id := range ids {
+		var f Film
+		if s.store.Get("film", id, &f) != nil || f.Status != "succeeded" {
+			continue
+		}
+		card, ok := c.filmCard(f.CardID)
+		if !ok {
+			continue
+		}
+		now, ok := cards[card.ID]
+		if !ok {
+			plan, shots := s.filmPlanLocked(c, card)
+			now = planned{filmSnapshot(card, shots), plan.Shots > 0 && len(plan.Missing) == 0 && !plan.MusicMissing}
+			cards[card.ID] = now
+		}
+		if !now.makeable || sameFilm(f, now.film) {
+			out = append(out, id)
+		}
 	}
 	return out, nil
 }

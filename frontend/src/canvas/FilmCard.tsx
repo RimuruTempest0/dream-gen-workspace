@@ -58,6 +58,11 @@ export type FilmProps = {
   states: Map<string, FilmState>;
   /** The script of this card is being split again: its shots are about to be replaced. */
   splitting: boolean;
+  /**
+   * The finished film shown is to be called out of date (filmOutdated, from the
+   * program's answer, CanvasFilmsCurrent; false until it has been asked).
+   */
+  outdated: boolean;
   /** The 成片组件 on this computer (not given until the program has said). */
   component?: ComponentStatus;
   /** The picture shown until the film is played, "" for none (filmPoster). */
@@ -172,6 +177,7 @@ export const FilmDoc = memo(function FilmDoc({
   next,
   states,
   splitting,
+  outdated,
   component,
   poster,
   tier,
@@ -206,10 +212,23 @@ export const FilmDoc = memo(function FilmDoc({
   // way is over and a film is shown, what is left is to take it away: 导出 mp4
   // is the main button, 重拼 a plain one, and the steps (all ticked) give their
   // lines to the film. A clip that goes missing brings all of that back.
-  const made = chosen?.state === "done" && next?.current === null;
+  // A film that no longer matches the card is not the thing to take away: 重拼
+  // is the main button again and a line says why. Only where 重拼 can follow:
+  // no film in the making, clips for all the shots as they stand, and a
+  // 成片组件 that is there or can be downloaded here.
+  const stale =
+    outdated &&
+    chosen?.state === "done" &&
+    !(lacksComponent && !component?.offer) &&
+    !makingID &&
+    !splitting &&
+    stats.total > 0 &&
+    !lacking;
+  const made = chosen?.state === "done" && next?.current === null && !stale;
   const main = next?.main;
   const isMain =
-    !made && (!next || (main?.kind === "action" && main.action === "film"));
+    stale ||
+    (!made && (!next || (main?.kind === "action" && main.action === "film")));
   const number = (id: string) => films.indexOf(id) + 1;
   return (
     <div className="doc doc-film">
@@ -482,6 +501,13 @@ export const FilmDoc = memo(function FilmDoc({
                 </span>
               </div>
             </Entering>
+            {stale && (
+              <Entering>
+                <p className="doc-film-stale" role="status">
+                  {t("canvas.film.stale")}
+                </p>
+              </Entering>
+            )}
             <Entering>
               <div className="doc-actions doc-film-export">
                 <Button

@@ -2990,6 +2990,13 @@
 .doc-film-export {
   margin-left: 0;
 }
+/* Why 重拼 is the thing to do again: the card was changed after the film was made. */
+.doc-film-stale {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .doc-film-empty {
   display: flex;
   flex: 1 1 auto;

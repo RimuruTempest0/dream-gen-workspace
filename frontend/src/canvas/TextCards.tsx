@@ -267,7 +267,10 @@ function ClipPlayer({
   clipID: string;
   n: number;
   tab: number;
-  /** The shot's own picture: the one its clips are made from. */
+  /**
+   * The shot's picture as picked now (chosenOf): not always the one this clip
+   * was made from, since another may have been picked after it.
+   */
   poster: string;
   tier: Tier;
   onVideoChange?: (video: HTMLVideoElement | null, ready: boolean) => void;
@@ -507,6 +510,11 @@ export type ShotProps = {
   framing: boolean;
   /** Its 参考图 slot. */
   slot: SlotInfo;
+  /**
+   * Counts the times 去挑图 or 看大图's 下一个 went to this shot, 0 while the
+   * last one went elsewhere: each shows the 候选图 of a shot that needs a pick.
+   */
+  asked: number;
   ops: CardOps;
 };
 
@@ -527,6 +535,7 @@ export const ShotDoc = memo(function ShotDoc({
   clipStates,
   framing,
   slot,
+  asked,
   ops,
 }: ShotProps) {
   const { t } = useI18n();
@@ -569,6 +578,14 @@ export const ShotDoc = memo(function ShotDoc({
   // card asks for a pick (the first picture is only what is used if none is).
   const pick = needsPick(card);
   const chosen = pick ? "" : chosenOf(card);
+  // A shot that comes to need a pick shows what there is to pick from, also one
+  // left on an empty 片段; and so does one the person is brought to for it.
+  useEffect(() => {
+    if (pick) setView("images");
+  }, [pick]);
+  useEffect(() => {
+    if (asked && pick) setView("images");
+  }, [asked]);
   const requests = (card.requests ?? []).map((id) => ({
     id,
     state: states.get(id),

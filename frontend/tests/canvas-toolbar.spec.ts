@@ -598,6 +598,7 @@ test("the keyboard opens the 图片 menu, walks it and leaves it, and the select
     ["Enter", 0],
     ["Space", 0],
     ["ArrowUp", 3],
+    ["ArrowDown", 0],
   ] as const) {
     await page.keyboard.press(key);
     await expect(items().nth(first), key).toBeFocused();

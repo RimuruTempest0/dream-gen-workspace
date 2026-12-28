@@ -114,6 +114,10 @@ export function CanvasFilmStates(arg1) {
   return window['go']['main']['App']['CanvasFilmStates'](arg1);
 }
 
+export function CanvasFilmsCurrent(arg1, arg2) {
+  return window['go']['main']['App']['CanvasFilmsCurrent'](arg1, arg2);
+}
+
 export function CanvasFlushed() {
   return window['go']['main']['App']['CanvasFlushed']();
 }

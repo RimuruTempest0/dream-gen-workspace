@@ -240,6 +240,7 @@ import {
   dropFilm,
   filmCardOf,
   filmInProgress,
+  filmOutdated,
   filmShotStats,
   filmsMakingIn,
   forgetClipRequests,
@@ -273,6 +274,7 @@ import {
   splitFits,
   splitStatus,
   staleScripts,
+  unchooseFilm,
   stillMaking,
   stillMakingClip,
   shotIdsWhere,
@@ -1515,6 +1517,11 @@ function Editor({
       const taken = doc.cards.flatMap((c) => (going.has(c.id) ? [c.id] : []));
       change(removeCards(doc, ids));
       select(new Set());
+      // The card the keyboard was on, or the button that was pressed, may be gone.
+      window.setTimeout(() => {
+        if (document.activeElement === document.body)
+          stage.current?.focus({ preventScroll: true });
+      }, 0);
       if (how === "ungroup") return;
       // One card is seen to go; several may be more than were meant.
       if (taken.length === 1) sayAgain(t("canvas.removedOne"));
@@ -1782,12 +1789,20 @@ function Editor({
     },
     [change],
   );
+  // The shot 去挑图 or 看大图's 下一个 last went to: its card shows the 候选图
+  // again, also one the person had switched to 片段 (see ShotProps.asked).
+  const [sentToPick, setSentToPick] = useState({ id: "", n: 0 });
+  const goingToPick = useCallback(
+    (id: string) => setSentToPick((old) => ({ id, n: old.n + 1 })),
+    [],
+  );
   // 看大图 / 保存到电脑 (0.9.16).
   const viewer = useCardViewer({
     cards: doc.cards,
     choose,
     splitting: isSplitting,
     root,
+    onNextShot: goingToPick,
   });
 
   // ---- 文字稿: cutting into shots (the request runs in the program) ----
@@ -3062,6 +3077,12 @@ function Editor({
         const card = hist.current.present.cards.find(
           (c): c is CanvasFilmCard => isFilm(c) && !!c.films?.includes(s.id),
         );
+        // The new film is the one to show, also after an older one was chosen
+        // to be watched during the wait.
+        if (card) {
+          const h = mapAll(hist.current, (d) => unchooseFilm(d, card.id));
+          if (h !== hist.current) apply(h);
+        }
         // A film made by hand, finished out of sight. (一键做成视频 says its own.)
         if (
           card &&
@@ -3081,7 +3102,7 @@ function Editor({
       setFilmStates(next);
     }
     return states.some((s) => s.state === "queued" || s.state === "running");
-  }, [t, filmNotice]);
+  }, [t, apply, filmNotice]);
   useEffect(() => {
     if (!filmKey) {
       setFilmStates((old) => (old.size ? new Map() : old));
@@ -3105,6 +3126,37 @@ function Editor({
       off?.();
     };
   }, [filmKey, pollFilms]);
+
+  // The finished films that are no longer what 重拼 would make: the program says
+  // which still are, from the saved canvas. Asked when the canvas opens, after
+  // every save and when a film finishes (a clip that finishes is written on its
+  // shot, which is saved). A film not asked about yet counts as one that matches.
+  const [outdatedFilms, setOutdatedFilms] = useState<ReadonlySet<string>>(
+    new Set<string>(),
+  );
+  const filmQuestion = useRef(0);
+  const finishedFilms = pendingFilms(doc.cards)
+    .filter((id) => filmStates.get(id)?.state === "done")
+    .join(",");
+  useEffect(() => {
+    if (saver.state !== "saved" || !finishedFilms) return;
+    const question = ++filmQuestion.current;
+    const ids = finishedFilms.split(",");
+    call<string[]>("CanvasFilmsCurrent", initial.id, ids).then(
+      (current) => {
+        // Not after the canvas was left, nor over the answer to a later question.
+        if (left.current || question !== filmQuestion.current) return;
+        const out = ids.filter((id) => !current.includes(id));
+        setOutdatedFilms((old) =>
+          old.size === out.length && out.every((id) => old.has(id))
+            ? old
+            : new Set(out),
+        );
+      },
+      // (The next save asks again.)
+      () => {},
+    );
+  }, [saver.state, finishedFilms, initial.id]);
 
   /** The button of a script: goes to its 成片 card, making one when there is none. */
   const makeFilm = useCallback(
@@ -3361,6 +3413,7 @@ function Editor({
       // Marked even when the view has nothing to move for it.
       select(new Set([shot.id]));
       bringCard(shot.id);
+      goingToPick(shot.id);
     },
     draw: (id, replaces) =>
       void askDraw([id], replaces ? { [id]: replaces } : {}),
@@ -4307,6 +4360,7 @@ function Editor({
         ),
         framing: framing.has(c.id),
         slot: slotInfo(c.id),
+        asked: sentToPick.id === c.id ? sentToPick.n : 0,
       });
     } else if (isFilm(c)) {
       // The same numbers give the same object, so the card is not drawn again.
@@ -4332,6 +4386,7 @@ function Editor({
           filmStates,
         ),
         splitting: splits.has(c.scriptID),
+        outdated: filmOutdated(c, filmStates, outdatedFilms),
         component: component.status,
         poster: filmPoster(shotsOf(cards, c.scriptID)),
       });

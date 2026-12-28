@@ -579,6 +579,95 @@ test("pictures that are not picked are named in 出图, which opens by itself; e
   await backToScript();
 });
 
+test("a shot that comes to need a pick shows its 候选图, and so does one that 去挑图 or 下一个 goes to", async () => {
+  const c = await go<{ id: string } & Record<string, unknown>>(
+    "CreateCanvas",
+    "挑图看得见",
+  );
+  await go("SaveCanvas", {
+    ...c,
+    cards: [
+      {
+        id: "s1",
+        kind: "script",
+        x: 0,
+        y: 0,
+        w: 380,
+        h: 448,
+        text: SCRIPT,
+        splitAt: await go("ScriptFingerprint", SCRIPT),
+      },
+      ...[1, 2].map((i) => ({
+        id: `h${i}`,
+        kind: "shot",
+        x: 440 + (i - 1) * 360,
+        y: 0,
+        w: 340,
+        h: 600,
+        scriptID: "s1",
+        order: i,
+        narration: `旁白${i}。`,
+        visual: `画面${i}：清晨的海边，镜头缓缓推进`,
+        seconds: 4,
+      })),
+    ],
+    links: [],
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  await page.goto(`http://wails.localhost/#/canvas/${c.id}`);
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  // The two views of a shot card: 候选图, then 片段.
+  const view = (i: number, n: 0 | 1) =>
+    shotCards().nth(i).locator(".doc-view").nth(n);
+  const shows = async (i: number, n: 0 | 1) =>
+    expect(view(i, n)).toHaveAttribute("aria-pressed", "true");
+  // Left on an empty 片段 before the pictures arrive.
+  for (const i of [0, 1]) {
+    await view(i, 1).click();
+    await shows(i, 1);
+  }
+  await main().click();
+  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  for (const i of [0, 1]) {
+    await expect(view(i, 0)).toHaveAttribute("aria-pressed", "true", {
+      timeout: 30000,
+    });
+    await expect(
+      shotCards().nth(i).locator(".doc-thumb[aria-pressed]"),
+    ).toHaveCount(2);
+    await expect(shotCards().nth(i).locator("[data-pick-hint]")).toBeVisible();
+  }
+  // Switched to 片段 after they came: 去挑图 brings the 候选图 back, on the shot
+  // it goes to and no other.
+  for (const i of [0, 1]) await view(i, 1).click();
+  await expect(main()).toHaveText("去挑图（还剩 2 个）");
+  await main().click();
+  await expect(shotCards().nth(0)).toBeFocused();
+  await shows(0, 0);
+  await shows(1, 1);
+  // Each press counts, also a second one to the same shot.
+  await view(0, 1).click();
+  await shows(0, 1);
+  await main().click();
+  await shows(0, 0);
+  // 看大图's 下一个 does the same for the shot it takes the window to.
+  await shotCards()
+    .nth(0)
+    .getByRole("button", { name: "看大图：候选图 1" })
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "用这张" }).click();
+  await shows(1, 1);
+  await dialog.getByRole("button", { name: "下一个：镜头 2" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await shows(1, 0);
+  await expect(shotCards().nth(1).locator("[data-pick-hint]")).toBeVisible();
+  await saved();
+  await openEditor();
+});
+
 test("a 视频模型 that only 一键做成视频 needs is a quiet link, and the step's own button stays the solid one", async () => {
   // A script of its own, not split yet: there are models to write and draw with,
   // none to make clips with.

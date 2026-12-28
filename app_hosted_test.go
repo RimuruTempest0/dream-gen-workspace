@@ -18,6 +18,7 @@ var servedAsItIs = map[string]string{
 	"PlanFilm":                "what is on the canvas, joined on this computer",
 	"StartFilm":               "a film made on this computer",
 	"CanvasFilmStates":        "films made on this computer",
+	"CanvasFilmsCurrent":      "ids of films made on this computer",
 	"ImportMusic":             "a file of the person's",
 	"ComponentStatus":         "the 成片组件, downloaded from the program's own release",
 	"DownloadComponent":       "the 成片组件, downloaded from the program's own release",

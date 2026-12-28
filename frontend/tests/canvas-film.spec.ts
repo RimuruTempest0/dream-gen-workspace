@@ -15,6 +15,7 @@ import {
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { panClear, panTo } from "./pan-to";
+import { motionSettled } from "./settle";
 import { clipReply, requestText } from "./clip-llm";
 import http from "node:http";
 import fs from "node:fs";
@@ -78,6 +79,7 @@ type Stored = {
   revision: number;
   cards: StoredFilm[];
   links: unknown[];
+  viewport: { x: number; y: number; k: number };
 };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const storedFilm = async () =>
@@ -657,6 +659,228 @@ test("after the canvas is opened again everything is still there", async () => {
     "播放成片 1",
   );
   expect(await storedFilm()).toEqual(before);
+});
+
+test("a film asked for anew is the one shown and the one 导出 mp4 saves, not the one chosen before", async () => {
+  const chip = (n: number) =>
+    filmCard().getByRole("button", { name: new RegExp(`^成片 ${n}(,|$)`) });
+  const chosen = (n: number) =>
+    filmCard().getByRole("button", { name: new RegExp(`成片 ${n}, 已挑中`) });
+  // The older film is the chosen one, and choosing it is a step to undo.
+  await chip(2).click();
+  await chip(1).click();
+  await expect(chosen(1)).toBeVisible();
+  await saved();
+  const two = await storedFilm();
+  expect(two.chosenFilm).toBe(two.films![0]);
+  await panClear(makeButton("重拼"), filmCard());
+  await makeButton("重拼").click();
+  await expect(filmCard().locator(".doc-clip-chip")).toHaveCount(3, {
+    timeout: 60000,
+  });
+  const shown = () =>
+    expect(filmCard().locator(".doc-film-play")).toHaveAccessibleName(
+      "播放成片 3",
+    );
+  await expect(chosen(3)).toBeVisible();
+  await shown();
+  await saved();
+  const three = await storedFilm();
+  expect(three.chosenFilm).toBeUndefined();
+  // No undo brings the old choice back over the new film.
+  await page.locator(".canvas-stage").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await shown();
+  await saved();
+  // And 导出 mp4 saves that one.
+  await page.evaluate(
+    (file) => {
+      const app = window.go!.main!.App! as unknown as Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      >;
+      const w = window as unknown as { qaExported: string[] };
+      w.qaExported = [];
+      app.ChooseExportPath = async () => file;
+      const real = app.ExportFilmToPath;
+      app.ExportFilmToPath = (...args) => {
+        w.qaExported.push(String(args[0]));
+        return real(...args);
+      };
+    },
+    path.join(out, "新的成片.mp4"),
+  );
+  await panClear(exportVideo(), filmCard());
+  await exportVideo().click();
+  await expect(page.getByText("成片已保存")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { qaExported: string[] }).qaExported,
+    ),
+  ).toEqual([three.films![2]]);
+});
+
+test("a film made before the card was changed: 重拼 is the solid button, 导出 mp4 a plain one, and a line says why", async () => {
+  const stale = () => filmCard().locator(".doc-film-stale");
+  const words = "片段或设置改过了，重拼后才会带上。";
+  const solid = async (which: "export" | "remake") => {
+    const [on, off] =
+      which === "export"
+        ? [exportVideo(), makeButton("重拼")]
+        : [makeButton("重拼"), exportVideo()];
+    await expect(on).toHaveClass(/ant-btn-primary/);
+    await expect(off).not.toHaveClass(/ant-btn-primary/);
+    await expect(filmCard().locator(".ant-btn-primary")).toHaveCount(1);
+  };
+  const retitle = async (title: string) => {
+    await filmCard().getByRole("button", { name: "编辑片头标题" }).click();
+    await filmCard().getByRole("textbox", { name: "片头标题" }).fill(title);
+    await page.keyboard.press("Enter");
+    await saved();
+  };
+  const was = (await stored()).viewport;
+  await showFilmCard();
+  await solid("export");
+  await expect(stale()).toHaveCount(0);
+  const before = (await storedFilm()).title!;
+  await retitle("换过的片头标题");
+  await expect(stale()).toHaveText(words);
+  await expect(stale()).toHaveAttribute("role", "status");
+  await solid("remake");
+  // The line and the buttons are whole on the card, in both appearances and in
+  // the longest of the languages.
+  const look = async (lang: string, mode: string) => {
+    await go("SetAppearance", mode);
+    await go("SetInterfaceLanguage", lang);
+    await showFilmCard();
+    await expect(stale()).toBeVisible();
+    await motionSettled(filmCard());
+    const [needs, has] = await filmCard()
+      .locator(".doc-film-result")
+      .evaluate((el) => [el.scrollHeight, el.clientHeight]);
+    expect(needs, `${lang} ${mode}`).toBeLessThanOrEqual(has);
+    if (process.env.CANVAS_SHOTS) {
+      fs.mkdirSync(process.env.CANVAS_SHOTS, { recursive: true });
+      await filmCard().screenshot({
+        path: path.join(
+          process.env.CANVAS_SHOTS,
+          `film-stale-${lang}-${mode}.png`,
+        ),
+      });
+    }
+    const r = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(r.violations, `${lang} ${mode}`).toEqual([]);
+  };
+  for (const lang of ["en", "vi", "ja", "ko", "zh-CN"])
+    await look(lang, "dark");
+  await look("zh-CN", "light");
+  await go("SetAppearance", "dark");
+  await showFilmCard();
+  // Back as the film was made: it is the thing to take away again.
+  await retitle(before);
+  await expect(stale()).toHaveCount(0);
+  await solid("export");
+  // The view as it was: the tests after this one reach for the 文字稿 card.
+  await go("SaveCanvas", { ...(await stored()), viewport: was });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(filmCard()).toBeVisible();
+});
+
+test("an older film looked at beside one that matches: no line, and 重拼 is not solid", async () => {
+  const whole = await stored();
+  const chip = (n: number) =>
+    filmCard().getByRole("button", { name: new RegExp(`^成片 ${n}(,|$)`) });
+  const chosen = (n: number) =>
+    filmCard().getByRole("button", { name: new RegExp(`成片 ${n}, 已挑中`) });
+  const stale = filmCard().locator(".doc-film-stale");
+  const retitle = async (title: string) => {
+    await filmCard().getByRole("button", { name: "编辑片头标题" }).click();
+    await filmCard().getByRole("textbox", { name: "片头标题" }).fill(title);
+    await page.keyboard.press("Enter");
+    await saved();
+  };
+  const plain = async () => {
+    await expect(stale).toHaveCount(0);
+    await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
+    await expect(makeButton("重拼")).not.toHaveClass(/ant-btn-primary/);
+  };
+  await showFilmCard();
+  await retitle("另一个片头");
+  await expect(stale).toBeVisible();
+  // The new film is made; an older one is chosen to be watched during the wait.
+  await go("SetQAFilmDelay", 4000);
+  await panClear(makeButton("重拼"), filmCard());
+  await makeButton("重拼").click();
+  await expect(
+    filmCard().getByRole("progressbar", { name: "拼成片进度" }),
+  ).toBeVisible();
+  await chip(1).click();
+  await expect(chosen(1)).toBeVisible();
+  // Once it is done it is the one shown all the same.
+  await expect(chosen(3)).toBeVisible({ timeout: 60000 });
+  await go("SetQAFilmDelay", 0);
+  await saved();
+  expect((await storedFilm()).chosenFilm).toBeUndefined();
+  await plain();
+  // The older one, made with the other title: the changes are in film 3 already.
+  await chip(1).click();
+  await expect(chosen(1)).toBeVisible();
+  await saved();
+  await plain();
+  // Changed again, no film matches.
+  await retitle("第三个片头");
+  await expect(stale).toBeVisible();
+  await expect(makeButton("重拼")).toHaveClass(/ant-btn-primary/);
+  // The card as this test found it.
+  const now = await stored();
+  await go("SaveCanvas", { ...whole, revision: now.revision });
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await expect(filmCard()).toBeVisible();
+});
+
+test("a film made before the card was changed, without the 成片组件: the line only where it can be downloaded", async () => {
+  const whole = await stored();
+  const stale = filmCard().locator(".doc-film-stale");
+  const reopen = async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    await expect(filmCard()).toBeVisible();
+  };
+  await go("SaveCanvas", {
+    ...whole,
+    cards: whole.cards.map((c) =>
+      c.kind === "film" ? { ...c, title: "组件不在时改的片头" } : c,
+    ),
+  });
+  try {
+    // On offer: 重拼 can follow the download, so the line says why.
+    await go("StartTestComponent", `${root}/update`);
+    await reopen();
+    await expect(stale).toBeVisible();
+    await expect(exportVideo()).not.toHaveClass(/ant-btn-primary/);
+    await expect(filmCard().locator("[data-component-download]")).toHaveClass(
+      /ant-btn-primary/,
+    );
+    await go("StopTestComponent");
+    // Nothing to download: 重拼 cannot be done, the made film is what there is.
+    await go("StartTestComponent", "");
+    await reopen();
+    await expect(filmCard().locator('[data-component="none"]')).toBeVisible();
+    await expect(exportVideo()).toHaveClass(/ant-btn-primary/);
+    await expect(makeButton("重拼")).toBeDisabled();
+    await expect(makeButton("重拼")).not.toHaveClass(/ant-btn-primary/);
+    await expect(stale).toHaveCount(0);
+  } finally {
+    await go("StopTestComponent");
+    const now = await stored();
+    await go("SaveCanvas", { ...whole, revision: now.revision });
+    await reopen();
+  }
 });
 
 test("a finished 成片 while the 成片组件 is absent: 导出 mp4 stays the one solid button", async () => {

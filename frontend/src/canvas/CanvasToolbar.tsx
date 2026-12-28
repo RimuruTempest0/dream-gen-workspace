@@ -333,6 +333,7 @@ export function CanvasToolbar({
               ? (e) => {
                   // (Enter and Space are the button's own click.)
                   if (e.key === "ArrowUp") openMenu("last");
+                  else if (e.key === "ArrowDown") openMenu("first");
                   // A held Enter would open and shut it.
                   else if (!(e.key === "Enter" && e.repeat)) return;
                   e.preventDefault();
