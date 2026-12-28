@@ -496,15 +496,41 @@ func (s *Service) checkAssistInput(in AssistStepInput) error {
 	return nil
 }
 
+// assistExchange is where the person's newest message stands. A picture is sent
+// only in the exchange in which the assistant looked at it: what the person
+// agreed to says it goes when the assistant looks. (The answer to ask_user is a
+// tool result, so it does not end the exchange.)
+func assistExchange(turns []AssistTurn) int {
+	for i := len(turns) - 1; i > 0; i-- {
+		if turns[i].Role == "user" {
+			return i
+		}
+	}
+	return 0
+}
+
+// assistForgetPicturesLocked drops the kept pictures that no result of this
+// exchange names: they are not sent again.
+func (s *Service) assistForgetPicturesLocked(turns []AssistTurn) {
+	named := map[string]bool{}
+	for _, t := range turns[assistExchange(turns):] {
+		for _, r := range t.Results {
+			named[r.Image] = true
+		}
+	}
+	s.assist.pictures = slices.DeleteFunc(s.assist.pictures, func(p assistKeptPicture) bool { return !named[p.id] })
+}
+
 // assistMessages turns a checked history into Messages API messages. Turns the
 // API counts as the person's (their words and tool results) that follow each
 // other become one message, results first. The canvas state goes at the end of
 // the last one. picture returns the image block of an asset; nil means the line
 // takes no pictures.
 func assistMessages(turns []AssistTurn, observation string, picture func(string) (map[string]any, error)) []map[string]any {
-	// Only the newest pictures are sent; a place is a turn and a result in it.
+	// Only the newest pictures of this exchange are sent (assistExchange); a
+	// place is a turn and a result in it.
 	shown := map[[2]int]bool{}
-	for i, left := len(turns)-1, assistMaxPictures; i >= 0; i-- {
+	for i, left := len(turns)-1, assistMaxPictures; i >= assistExchange(turns); i-- {
 		for j := len(turns[i].Results) - 1; j >= 0 && turns[i].Role == "tool"; j-- {
 			if turns[i].Results[j].Image != "" && left > 0 {
 				shown[[2]int{i, j}], left = true, left-1
@@ -710,6 +736,7 @@ func (s *Service) AssistStep(in AssistStepInput) (AssistReply, error) {
 		s.mu.Unlock()
 		return AssistReply{}, e
 	}
+	s.assistForgetPicturesLocked(in.Turns)
 	run := assistRun{line: line, requestID: in.RequestID, sink: s.assist.sink, client: s.assistClientLocked(), afterTools: in.Turns[len(in.Turns)-1].Role == "tool"}
 	lineKey := line.c.ID + "|" + line.c.BaseURL + "|" + line.c.Model
 	thinkingOff := !s.assist.noThinking[lineKey]
