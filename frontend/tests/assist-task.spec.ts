@@ -2288,6 +2288,19 @@ test("speech: what is said is sent and marked, the reply is read; a service with
     )
     .toBeGreaterThan(0);
 
+  // An endpoint that has answered once in a run stays one (a page in its place
+  // later is a gateway fault). The line without speech is one that never
+  // answered: here the same line with a new key.
+  await go("SaveConnection", {
+    id: lineID,
+    kind: "llm",
+    name: "QA 语言模型",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/llm/v1`,
+    model: "qa-llm",
+    key: "qa-secret-key-2",
+    mode: "claude",
+    authMode: "api-key",
+  });
   noSpeech = true;
   script = [() => ({ text: "这句话读不出来了。" })];
   await say("再说一句");
