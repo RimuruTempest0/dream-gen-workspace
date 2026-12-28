@@ -771,11 +771,16 @@ test("light and dark, Chinese and English: the composer, the confirmation and th
     }),
   ];
   await reset(cards, [], { x: 16, y: 70, k: 0.75 });
+  const repeat = async (id: string) =>
+    (await go<{ repeat: boolean }>("PlanCardImage", canvasID, id)).repeat;
   for (const [id, answers] of seeded) {
     next = [...answers];
     await go("GenerateCardImage", canvasID, id, `shot-${id}`);
     await expect.poll(() => next.length, { timeout: 20000 }).toBe(0);
   }
+  // The program's own plan says which card is as it was for its last request.
+  expect(await repeat("failed")).toBe(true);
+  expect(await repeat("done")).toBe(false);
   for (const theme of ["light", "dark"]) {
     await go("SetAppearance", theme);
     for (const lang of ["zh-CN", "en"]) {

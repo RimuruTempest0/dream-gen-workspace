@@ -49,6 +49,7 @@ async function plan(canvasID: string, cardID: string): Promise<GenPlan> {
       summary: [],
       cost: "",
       token: "",
+      repeat: false,
     };
   const { line } = p;
   const summary = [

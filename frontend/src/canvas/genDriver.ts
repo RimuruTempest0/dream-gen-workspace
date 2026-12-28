@@ -22,7 +22,7 @@ export type GenPlan = {
   summary: string[]; // lines for the confirm dialog (what, line and model, references, cost)
   cost: string; // the footer's cost line ("约 ¥0.32", "费用未知", …)
   token: string; // passed back to start ("" when the kind has none)
-  repeat?: boolean; // the card's newest request was made of exactly this
+  repeat: boolean; // the card's newest request was made of exactly this
 };
 
 /**

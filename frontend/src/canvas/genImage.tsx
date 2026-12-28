@@ -52,6 +52,7 @@ function planOf(p: CardImagePlan): GenPlan {
       summary: [],
       cost: "",
       token: "",
+      repeat: false,
     };
   const e = p.estimate;
   const known = !!e.cost && !!e.costPerImage;
