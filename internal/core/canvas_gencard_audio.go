@@ -57,6 +57,8 @@ type CardAudioPlan struct {
 	Voice      string `json:"voice"`
 	Blocked    string `json:"blocked"`
 	Token      string `json:"token"`
+	// Repeat: the card's newest request was made of exactly this.
+	Repeat bool `json:"repeat"`
 }
 
 // CardAudioState is how a request stands: "waiting", "done" (AudioID, Seconds),
@@ -129,7 +131,10 @@ func (s *Service) PlanCardAudio(canvasID, cardID string) (CardAudioPlan, error) 
 		return CardAudioPlan{}, e
 	}
 	plan, _, _ := s.planAudioLocked(c, card)
-	return plan, nil
+	if plan.Blocked == "" {
+		plan.Repeat, e = s.repeatLocked(cardAudioRecords, c.ID, card.ID, plan.Token)
+	}
+	return plan, e
 }
 
 // GenerateCardAudio asks for the reading the customer confirmed (token). The
@@ -170,7 +175,7 @@ func (s *Service) GenerateCardAudio(canvasID, cardID, requestID, token string) e
 		return s.fail("genAudio.err.changed")
 	}
 	// The record first: if the program ends from here on, the request is known.
-	a := CardAudio{ID: NewID(), CanvasID: c.ID, CardID: card.ID, RequestID: requestID, Status: audioRunning, Voice: card.Voice, CreatedAt: Now()}
+	a := CardAudio{ID: NewID(), CanvasID: c.ID, CardID: card.ID, RequestID: requestID, Status: audioRunning, Voice: card.Voice, PlanToken: token, CreatedAt: Now()}
 	if e = s.store.Put(audioKind, a.ID, a); e != nil {
 		return e
 	}

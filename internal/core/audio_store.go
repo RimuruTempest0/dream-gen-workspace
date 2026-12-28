@@ -48,6 +48,8 @@ type CardAudio struct {
 	Error      string  `json:"error,omitempty"`
 	CreatedAt  string  `json:"createdAt"`
 	FinishedAt string  `json:"finishedAt,omitempty"`
+	// PlanToken is what the request was confirmed with (0.9.22).
+	PlanToken string `json:"planToken,omitempty"`
 }
 
 func audioFile(id string) string { return audioDir + "/" + id + ".wav" }

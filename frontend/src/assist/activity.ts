@@ -7,7 +7,7 @@ import type {
   FilmState,
   ShotImageState,
 } from "../api";
-import { genStatus, isGenCard } from "../canvas/gen";
+import { genStatus, isGenCard, latestProblem } from "../canvas/gen";
 import type { GenRequestState } from "../canvas/genDriver";
 import {
   chosenFilmOf,
@@ -64,8 +64,12 @@ export function cardActivity(
   card: CanvasCard,
   input: ActivityInput,
 ): CardActivity {
-  if (isGenCard(card))
-    return { state: genStatus(card, input.generating) ?? "idle" };
+  if (isGenCard(card)) {
+    const state = genStatus(card, input.generating) ?? "idle";
+    const error =
+      state === "failed" && latestProblem(card, input.generating)?.error;
+    return { state, ...(error ? { error } : {}) };
+  }
   switch (card.kind) {
     case "shot":
       return shotActivity(card, input);

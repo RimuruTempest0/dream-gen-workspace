@@ -36,6 +36,7 @@ import type {
   AssistPage,
   Awaitable,
   ClientRect,
+  GenDecision,
   PageControl,
   PersonAct,
   PressResult,
@@ -79,6 +80,10 @@ const NAMED = 4;
 
 const REFUSED = "refused: only the person can press this";
 const IN_USE = "the person is using this card";
+const WITHDRAWN =
+  "withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent";
+const UNCHANGED =
+  "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options), so the result would differ only by chance. Change the card first, or call again with again true if the person asked for another try of the same card.";
 
 function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -352,6 +357,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       ...(near && byID(near) ? { near } : {}),
       ...(cmd.text ? { text: cmd.text } : {}),
       ...(sources.length ? { links: sources } : {}),
+      ...(Object.keys(cmd.patch).length ? { options: cmd.patch } : {}),
     });
     if (!result.ok) return fail(result.reason, plain);
     const card = byID(result.id);
@@ -646,7 +652,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
 
   async function requestGeneration(
     op: Op,
-    { card }: Extract<ToolCommand, { tool: "request_generation" }>,
+    { card, again }: Extract<ToolCommand, { tool: "request_generation" }>,
   ): Promise<AssistOutcome> {
     const id = card.id;
     const its = name(id);
@@ -667,30 +673,48 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       inputs: inputRefs(page.doc(), id, refs),
     };
     let opened = false;
-    const asked = page.requestGeneration(id, {
-      signal: op.signal,
-      // Until here a press on the card or Escape is still a takeover: from here
-      // on they are the person's answer.
-      opening() {
-        opened = true;
-        op.armed = false;
-        const at = aim(onScreen(current));
-        void glide(op, at.x, at.y, t("assistWorld.intent.decide"));
-      },
-    });
-    const decision = await until(asked, op.signal);
-    if (decision === ABORTED)
-      return opened
-        ? fail(
-            "stopped while the person was deciding: the confirmation is theirs to answer, and nothing is sent unless they confirm it",
-            label,
-            [id],
-          )
-        : stopped(
-            op,
-            "no confirmation was opened and nothing was sent",
-            label,
-          )!;
+    let waiting = false;
+    let decision: GenDecision;
+    try {
+      const asked = page.requestGeneration(id, {
+        signal: op.signal,
+        // An unchanged card is not asked about again, unless another try of it
+        // is what the person asked for.
+        planned: ({ repeat }) => again || !repeat,
+        // Until here a press on the card or Escape is still a takeover: from
+        // here on they are the person's answer.
+        opening() {
+          opened = true;
+          op.armed = false;
+          if (!op.signal.aborted) {
+            waiting = true;
+            op.context.waiting?.(true);
+          }
+          const at = aim(onScreen(current));
+          void glide(op, at.x, at.y, t("assistWorld.intent.decide"));
+        },
+      });
+      const first = await until(asked, op.signal);
+      if (first !== ABORTED) decision = first;
+      else if (!opened)
+        return stopped(
+          op,
+          "no confirmation was opened and nothing was sent",
+          label,
+        )!;
+      // The signal closes the window; a 确认 that came first stands.
+      else decision = await asked;
+    } finally {
+      if (waiting) op.context.waiting?.(false);
+    }
+    if (decision === "withdrawn")
+      return fail(WITHDRAWN, t("assistWorld.label.withdrawn", { name: its }), [
+        id,
+      ]);
+    if (decision === "unchanged")
+      return fail(UNCHANGED, t("assistWorld.label.unchanged", { name: its }), [
+        id,
+      ]);
     if (decision === "confirmed")
       return done(
         `confirmed: ${JSON.stringify(sent)}`,
@@ -807,13 +831,17 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       return stopped(op, "while it was being pressed; look again", label)!;
     if (!result.ok) return fail(result.reason, label);
     if (!result.decision) return done(OK, label);
-    const decision = await theirs(op, result.decision);
-    if (decision === ABORTED)
-      return fail(
-        "pressed; stopped while the person was deciding in the confirmation it opened, which stays theirs to answer",
-        label,
-      );
-    return done(JSON.stringify({ ok: true, person: decision }), label);
+    op.context.waiting?.(true);
+    try {
+      let decision = await theirs(op, result.decision);
+      // The page closes the window as the signal aborts; a 确认 that came first
+      // stands.
+      if (decision === ABORTED) decision = await result.decision;
+      if (decision === "withdrawn") return fail(WITHDRAWN, label);
+      return done(JSON.stringify({ ok: true, person: decision }), label);
+    } finally {
+      op.context.waiting?.(false);
+    }
   }
 
   async function press(op: Op, control: string): Promise<AssistOutcome> {

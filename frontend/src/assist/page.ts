@@ -46,6 +46,9 @@ export type CardActivity = {
   clip?: CardState;
   /** A 文字稿: the step it is at (nextStep.ts STEP_KEYS), or "done". */
   step?: string;
+  /** A card that generates whose state is "failed": why, in the words the card
+   * itself shows. */
+  error?: string;
 };
 
 /** A control the person can see and the assistant may be able to use. */
@@ -123,6 +126,8 @@ export type AddRequest = {
   text?: string;
   /** Cards to link into a new card that generates, in this order. */
   links?: string[];
+  /** The options of a new card that generates, checked already. */
+  options?: GenPatch;
 };
 
 export type AddResult =
@@ -134,11 +139,15 @@ export type AddResult =
     }
   | { ok: false; reason: string };
 
+/** What became of a confirmation: the person's choice, or "withdrawn" when the
+ * turn ended while it was open and it was closed for that. */
+export type Verdict = "confirmed" | "declined" | "withdrawn";
+
 export type PressResult =
   | {
       ok: true;
       /** The press opened an app confirmation: what the person chooses in it. */
-      decision?: Promise<"confirmed" | "declined">;
+      decision?: Promise<Verdict>;
     }
   | { ok: false; reason: string };
 
@@ -148,14 +157,18 @@ export type RemovalPlan =
 
 /** What a request for a generation is told of the turn it is part of. */
 export type GenTurn = {
-  /** Aborted: the confirmation is not opened any more. */
+  /** Aborted: the confirmation is not opened any more, and one that is open and
+   * not yet answered is closed. */
   signal: AbortSignal;
+  /** The plan is there. repeat: the card is exactly as it was for its newest
+   * request. False keeps the confirmation closed ("unchanged"). */
+  planned(plan: { repeat: boolean }): boolean;
   /** The confirmation is about to open: from here on it is the person's. */
   opening(): void;
 };
 
 /** What useGenCards.send resolves to. */
-export type GenDecision = "confirmed" | "declined" | { blocked: string };
+export type GenDecision = Verdict | "unchanged" | { blocked: string };
 
 export interface AssistPage {
   // ---- reads ----------------------------------------------------------------
@@ -223,7 +236,9 @@ export interface AssistPage {
   reveal(ids: string[]): void;
   /** Presses a listed control without moving the focus. Not in a window, list
    * or menu that the person has opened or used; waits while they type, and is
-   * not done once the signal is aborted. */
+   * not done once the signal is aborted. A confirmation that the press opened
+   * and the person has not confirmed is closed when the signal aborts (so too
+   * for typeInto and pressKey). */
   pressControl(id: string, signal?: AbortSignal): Awaitable<PressResult>;
   /** Replaces the text of a listed text field, the same way as a press: a
    * field may take the text at once and ask the person about it. */

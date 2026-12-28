@@ -195,6 +195,52 @@ test("every card kind with its own fields, from the document", () => {
   expect(seen.notes).toEqual([]);
 });
 
+test("why a card failed, cut; how many videos or recordings there are", () => {
+  const why = "the service refused it ".repeat(20);
+  const cards = [
+    gen("videogen", "v", 0, 0, { clips: ["c1", "c2"] }),
+    gen("audiogen", "a", 400, 0, { audios: ["s1"] }),
+    gen("imagegen", "g", 800, 0, { candidates: ["p"] }),
+    gen("videogen", "w", 0, 320),
+  ];
+  const activity = (id: string) =>
+    id === "w"
+      ? { state: "failed" as const, error: why }
+      : id === "a"
+        ? { state: "unknown" as const }
+        : { state: "done" as const };
+  const seen = look(input(cards, [], { activity }));
+  expect(byRef(seen, "v1")).toMatchObject({ results: 2, versions: 2 });
+  expect(byRef(seen, "a1")).toMatchObject({ versions: 1, state: "unknown" });
+  expect(byRef(seen, "a1")).not.toHaveProperty("error");
+  expect(byRef(seen, "g1")).not.toHaveProperty("versions");
+  expect(byRef(seen, "v2")).not.toHaveProperty("versions");
+  expect(byRef(seen, "v2").error).toBe(`${why.slice(0, 159)}…`);
+  expect([...byRef(seen, "v2").error]).toHaveLength(160);
+  expect(byRef(seen, "v2").errorChars).toBe(why.length);
+  // In a canvas too large for whole texts the reason is cut with the others.
+  const many = [
+    gen("videogen", "w", 0, 0),
+    ...Array.from({ length: 100 }, (_, i) =>
+      script(`c${i}`, 0, 0, "long words ".repeat(100)),
+    ),
+  ];
+  const small = look(input(many, [], { activity }));
+  expect([...byRef(small, "v1").error].length).toBeLessThanOrEqual(80);
+  // The fingerprint sees another reason.
+  const sign = (error: string) =>
+    canvasSignature({
+      ratio: "9:16",
+      cards,
+      links: [],
+      view: { x: 0, y: 0, k: 1 },
+      controls: [],
+      dialog: null,
+      activity: () => ({ state: "failed", error }),
+    });
+  expect(sign("one")).not.toBe(sign("two"));
+});
+
 test("refs stay the same and are never used for another card", () => {
   const refs = createRefs();
   const a = gen("imagegen", "a");

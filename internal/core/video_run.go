@@ -91,6 +91,9 @@ type VideoTask struct {
 	LastCheckAt  string `json:"lastCheckAt,omitempty"`
 	// Trial marks a clip queued during the trial so it counts against TrialVideoClips.
 	Trial bool `json:"trial,omitempty"`
+	// PlanToken is what the request of a 视频卡片 was confirmed with (0.9.22): a
+	// plan of the same is told to be a repeat.
+	PlanToken string `json:"planToken,omitempty"`
 }
 
 // activeVideoStatuses are the statuses of a task that is still being worked on

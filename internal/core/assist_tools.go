@@ -48,13 +48,17 @@ var assistTools = func() []map[string]any {
 	}
 	return []map[string]any{
 		assistTool("add_card",
-			"Add one new card in free space on the canvas, optionally writing into it and linking cards into it. Use it to start something new; to change a card that already exists use write_text, set_options or connect. "+
+			"Add one new card in free space on the canvas, optionally writing into it, setting its options and linking cards into it. Pass the options of a generation card (ratio, count, seconds, voice) in this same call; only the ones of its kind are taken, and script and group take none. Use it to start something new; to change a card that already exists use write_text, set_options or connect. "+
 				"Returns {\"card\":\"<ref of the new card>\"}, or ok false with the reason (a limit of the canvas, a link that is not allowed).",
 			assistObject([]string{"kind"}, map[string]any{
 				"kind":      assistEnum("script: the program's script text card, holding a narration or any text other cards can take as input. image_gen: makes pictures from a prompt. video_gen: makes one video. audio_gen: reads text aloud into a sound file. group: a named frame around cards.", "script", "image_gen", "video_gen", "audio_gen", "group"),
 				"text":      assistString("The script's text, the generation card's prompt, or the group's name. Script and audio up to 3000 characters, image and video prompts up to 2000.", 3000),
 				"near":      assistCard("The ref of a card to put the new one next to."),
 				"link_from": cards("Refs of cards to link into the new generation card as its inputs (pictures, or the text of scripts), in the order they are to be numbered.", 12),
+				"ratio":     assistEnum("image_gen and video_gen: the shape of the result; empty means the canvas's own.", "", "9:16", "16:9", "1:1", "3:4", "4:3"),
+				"count":     assistInteger("image_gen: pictures per request, each paid for.", 1, 4),
+				"seconds":   assistInteger("video_gen: length in seconds; longer costs more.", 3, 15),
+				"voice":     assistEnum("audio_gen: empty is the default, stella female, tide male.", "", "stella", "tide"),
 			})),
 		assistTool("write_text",
 			"Write the words on a card: the text of a script card, or the prompt of an image_gen, video_gen or audio_gen card. The person sees it being typed. It cannot change shot cards, image cards, films or groups. "+
@@ -111,9 +115,10 @@ var assistTools = func() []map[string]any {
 			})),
 		assistTool("request_generation",
 			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options, and you have said what it will make. The call waits for the person's answer. "+
-				"Returns \"confirmed\" with what was sent (generating then takes a while, the result appears on the card later), \"declined\" (do not ask again unless they want to), or \"blocked: <reason>\" (tell them the reason and what they can do). Never call it for a card that is already working.",
+				"Returns \"confirmed\" with what was sent (generating then takes a while, the result appears on the card later), \"declined\" (do not ask again unless they want to), \"blocked: <reason>\" (tell them the reason and what they can do), \"unchanged: …\" (nothing was asked: the card is as it was for its last request) or \"withdrawn: …\" (the turn ended while the person was deciding, so the confirmation was closed and nothing was sent). Never call it for a card that is already working.",
 			assistObject([]string{"card"}, map[string]any{
-				"card": assistCard("The ref of an image_gen, video_gen or audio_gen card."),
+				"card":  assistCard("The ref of an image_gen, video_gen or audio_gen card."),
+				"again": map[string]any{"type": "boolean", "description": "True only when the person asked for another try of exactly the same card."},
 			})),
 		assistTool("press",
 			"Press a control listed in canvas_state's controls: a toolbar button, a button on a card, a menu item, a plain button of a dialog. Where a more specific tool does the job (add_card, connect, arrange and so on) use that one. Controls marked personOnly (anything that spends money, confirms, deletes, exports or changes keys) cannot be pressed: show the person where they are instead. When pressing opens a confirmation of the app, the call waits for the person and reports what they chose. "+

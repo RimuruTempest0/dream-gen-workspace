@@ -265,6 +265,7 @@ export function GenComposer({
             summary: [],
             cost: "",
             token: "",
+            repeat: false,
           }),
       );
     }, PLAN_QUIET_MS);
