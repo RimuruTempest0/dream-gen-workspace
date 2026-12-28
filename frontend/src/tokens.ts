@@ -114,7 +114,8 @@ export const motion = {
   // alone, nothing moves, so reduced motion does not shorten it (the cue would
   // be a flash for the people it should still serve).
   mark: "900ms",
-  // Only for the moon in the top-left corner changing phase (明 / 暗).
+  // Only for the mark in the top-left corner turning from sun to moon and back
+  // (明 / 暗).
   phase: "640ms",
   ease: "cubic-bezier(0.16, 1, 0.3, 1)",
   // Only for the 协作助手's drawn pointer travelling: it starts and stops
