@@ -2,9 +2,10 @@
 // of the person goes to the language model, the reply is shown and read aloud,
 // its tool calls run one after another, their results go back with a fresh look
 // at the canvas, until a reply calls nothing. Ported from the reference's
-// assistSession.ts, adapted to tool turns. Nothing of the conversation is kept
-// anywhere but in memory here. Pure: the canvas is the AssistWorld, the Go side
-// the AssistBackend, sound the AssistVoice.
+// assistSession.ts, adapted to tool turns. The conversation is in memory here;
+// what the panel shows of it is written down beside it for 历史对话 (chats.ts),
+// and restore() takes such a record up again. Pure: the canvas is the
+// AssistWorld, the Go side the AssistBackend, sound the AssistVoice.
 //
 // A turn that is interrupted (a new message, pause, stop, the person speaking)
 // still writes a result for every tool call it was asked for, so the history
@@ -26,6 +27,7 @@ import {
   type AssistToolResult,
   type AssistTurn,
 } from "./contract";
+import { wordsOf } from "./kept";
 import { createSpeechQueue } from "./speechQueue";
 import {
   TOOL_RESULT_RUNES,
@@ -233,6 +235,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       speak: speakOn(),
       speechError,
       steps,
+      paused: paused && !run,
     };
   }
 
@@ -273,6 +276,9 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   }
 
   function update(id: string, patch: Partial<AssistItem>) {
+    // A turn that was ended (reset, restore) may still report on an item that
+    // is gone: the list then stays the one it is, so nothing writes it anew.
+    if (!items.some((item) => item.id === id)) return;
     items = items.map((item) =>
       item.id === id ? ({ ...item, ...patch } as AssistItem) : item,
     );
@@ -441,7 +447,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   }
 
   /** One request to the language model; null when it was stopped or failed. It
-   * is never sent again here: the Go side already does the one retry. */
+   * is never sent again by itself: the Go side already does the one retry. A
+   * failure pauses the turn, so that 继续 sends the same history once more. */
   async function step(turn: Run): Promise<AssistReply | null> {
     const signal = turn.abort.signal;
     const id = newID();
@@ -476,10 +483,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
       return reply === ABORTED || signal.aborted ? null : reply;
     } catch (error) {
-      if (!signal.aborted) {
-        closeStream(turn);
-        note(errorWords(error), "error");
-      }
+      if (!signal.aborted)
+        atOnce(() => {
+          closeStream(turn);
+          // (As one change: it is never "ready" on the way to paused.)
+          if (run === turn) run = null;
+          paused = true;
+          note(errorWords(error), "error");
+        });
       return null;
     } finally {
       turn.stepID = "";
@@ -531,7 +542,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       if (born !== generation) return;
       update(itemID, {
         ...(outcome.label ? { label: outcome.label } : {}),
-        state: outcome.refused ? "refused" : outcome.ok ? "done" : "failed",
+        // What did not work because the turn was ended is not a failure.
+        state: outcome.refused
+          ? "refused"
+          : outcome.ok
+            ? "done"
+            : signal.aborted
+              ? "stopped"
+              : "failed",
         cards: outcome.cards,
       });
     };
@@ -551,7 +569,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
     const outcome = await unlessAborted(acting, signal, graceMs);
     if (outcome === ABORTED) {
-      update(itemID, { state: "failed" });
+      update(itemID, { state: "stopped" });
       void acting.then(show);
       return result(
         call,
@@ -645,7 +663,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       state: "running",
     });
     await sleep(seconds * 1000, turn.abort.signal);
-    update(id, { state: "done" });
+    // A wait cut short is stopped, as every other interrupted row is.
+    update(id, { state: turn.abort.signal.aborted ? "stopped" : "done" });
     return result(
       call,
       turn.abort.signal.aborted
@@ -932,6 +951,21 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         dropVoice();
         history = [];
         items = [];
+        last = Promise.resolve();
+        paused = held = false;
+        steps = 0;
+        speechError = "";
+      });
+    },
+    restore(kept) {
+      if (disposed) return;
+      generation++;
+      atOnce(() => {
+        interrupt("end");
+        dropVoice();
+        // Ids of this session's own: what comes next must not meet one of them.
+        items = kept.map((item) => ({ ...item, id: nextID() }) as AssistItem);
+        history = wordsOf(items);
         last = Promise.resolve();
         paused = held = false;
         steps = 0;

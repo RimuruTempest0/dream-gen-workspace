@@ -5,6 +5,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -18,9 +19,18 @@ import { useHosted } from "../License";
 import type { Size, View } from "../canvas/geometry";
 import type { History } from "../canvas/history";
 import { VIEW_MS } from "../canvas/useZoomGlide";
-import { createPointer, type AssistPointer } from "./AssistPointer";
-import type { AssistSession, AssistSettings } from "./contract";
-import { OVERLAY_QUERY, showPlan } from "./panelLogic";
+import {
+  createPointer,
+  type AssistPointer,
+  type PointerHome,
+} from "./AssistPointer";
+import type { AssistItem, AssistSession, AssistSettings } from "./contract";
+import {
+  arrowTip,
+  OVERLAY_QUERY,
+  showPlan,
+  type PointerTimes,
+} from "./panelLogic";
 
 /** What SetAssistSettings takes: all four, every time. */
 export type AssistPrefs = Pick<
@@ -37,8 +47,13 @@ type Shown = "" | "hidden" | "1";
 const SHOWN_MS = 2400;
 
 // Desktop QA only (a program built for it has ResetDesktopQA): a spec hands in a
-// scripted conversation, and gets the pointer to move it itself.
-type QA = { session?: AssistSession; pointer?: AssistPointer };
+// scripted conversation, gets the pointer to move it itself, and may shorten
+// what the pointer waits after a turn.
+type QA = {
+  session?: AssistSession;
+  pointer?: AssistPointer;
+  times?: Partial<PointerTimes>;
+};
 const qa = (): QA | undefined =>
   window.go?.main?.App?.ResetDesktopQA
     ? (window as unknown as { __assistPanelQA?: QA }).__assistPanelQA
@@ -158,20 +173,50 @@ export function useAssistOverlay() {
   return useSyncExternalStore(watchOverlay, () => overlayQuery().matches);
 }
 
+/** The element's box, when some of it is in the window. */
+function inSight(selector: string): DOMRect | null {
+  const r = document.querySelector(selector)?.getBoundingClientRect();
+  return r &&
+    r.width > 0 &&
+    r.right > 0 &&
+    r.bottom > 0 &&
+    r.left < window.innerWidth &&
+    r.top < window.innerHeight
+    ? r
+    : null;
+}
+
+/** Where the pointer's home is now: the drawing beside the panel's name, or,
+ * the panel hidden, the mark on the header's switch. */
+function findHome(): PointerHome | null {
+  const drawing = inSight(".assist-panel:not(.is-leaving) .assist-home svg");
+  if (drawing) return { ...arrowTip(drawing), drawn: true };
+  const mark = inSight("[data-assist-toggle] .canvas-assist-icon");
+  return (
+    mark && {
+      x: mark.left + mark.width / 2,
+      y: mark.top + mark.height / 2,
+      drawn: false,
+    }
+  );
+}
+
 /** The drawn pointer in the element given to `host`, its phase following the
  * conversation's (so the frame and the pointer are right with the panel closed
  * too). `live` lights the frame; `dragging`: the person is moving the view or
- * cards, which takes the ring away. */
+ * cards, which takes the ring away; `view`: the canvas's, which carries the
+ * pointer while it rests. */
 export function useAssistPointer(
   session: AssistSession | null,
   live: boolean,
   dragging: boolean,
+  view: View,
 ) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [pointer, setPointer] = useState<AssistPointer | null>(null);
   useEffect(() => {
     if (!host) return;
-    const made = createPointer(host);
+    const made = createPointer(host, findHome, () => qa()?.times);
     setPointer(made);
     const hook = qa();
     if (hook) hook.pointer = made;
@@ -193,6 +238,8 @@ export function useAssistPointer(
     return session.subscribe(read);
   }, [session, pointer]);
   useEffect(() => pointer?.setLive(live), [pointer, live]);
+  // In the frame that moves the cards, so that it does not trail them.
+  useLayoutEffect(() => pointer?.follow(view), [pointer, view]);
   // The ring marks a place on the stage and does not travel with it: the
   // person's own pan, zoom or drag takes it away. (看看 moves the view itself,
   // so this goes by what the person does, not by the view moving.)
@@ -219,19 +266,50 @@ export function useAssistPointer(
   return { host: setHost, pointer };
 }
 
-/** Why the conversation stands still, for the header's button while the panel
- * is hidden (it is not opened for them): a question or a permission waits for
- * the person, or the turn is paused. */
-export function useAssistHeld(session: AssistSession | null) {
+/** What a hidden panel holds up, for the header's button (it is not opened for
+ * them): a question or a permission waits for the person, the turn is paused,
+ * or, the turn over, the list holds what the panel has not shown ("news"). */
+export function useAssistHeld(session: AssistSession | null, open: boolean) {
+  // The list as it was while the panel was last open, or, for a conversation
+  // first met with the panel hidden, as it was then.
+  const seen = useRef<{ of: AssistSession; items: AssistItem[] } | null>(null);
+  useEffect(() => {
+    if (!session) return;
+    const keep = () => {
+      seen.current = { of: session, items: session.getState().items };
+    };
+    // Open: at every change. Hidden: once, after the panel has let go, so that
+    // what closing it adds (the microphone's note) is no news. (Declared before
+    // the store below, which must find this done.)
+    keep();
+    return open ? session.subscribe(keep) : undefined;
+  }, [session, open]);
   const subscribe = useCallback(
     (changed: () => void) =>
       session ? session.subscribe(changed) : () => undefined,
     [session],
   );
   return useSyncExternalStore(subscribe, () => {
-    const phase = session?.getState().phase;
-    return phase === "asking" || phase === "paused" ? phase : "";
+    if (!session) return "";
+    const { phase, items } = session.getState();
+    if (phase === "asking" || phase === "paused") return phase;
+    const kept = seen.current;
+    // (An emptied list, a conversation deleted on the way out, holds no reply.)
+    return !open &&
+      phase === "ready" &&
+      items.length &&
+      kept?.of === session &&
+      kept.items !== items
+      ? "news"
+      : "";
   });
+}
+
+/** The pause at the end of the list is the person's own taking over (`words`:
+ * the note it left), which the pointer's note has said already. */
+export function takenOver(session: AssistSession | null, words: string) {
+  const last = session?.getState().items.at(-1);
+  return last?.kind === "note" && last.text === words;
 }
 
 /** The 看看 chip: the cards of an action brought into view and ringed, without

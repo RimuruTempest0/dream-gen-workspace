@@ -30,6 +30,14 @@ export function Appearance() {
   return window['go']['main']['App']['Appearance']();
 }
 
+export function AssistChat(arg1, arg2) {
+  return window['go']['main']['App']['AssistChat'](arg1, arg2);
+}
+
+export function AssistChats(arg1) {
+  return window['go']['main']['App']['AssistChats'](arg1);
+}
+
 export function AssistSettings() {
   return window['go']['main']['App']['AssistSettings']();
 }
@@ -104,6 +112,10 @@ export function CanvasCloseHeld() {
 
 export function CanvasFilmStates(arg1) {
   return window['go']['main']['App']['CanvasFilmStates'](arg1);
+}
+
+export function CanvasFilmsCurrent(arg1, arg2) {
+  return window['go']['main']['App']['CanvasFilmsCurrent'](arg1, arg2);
 }
 
 export function CanvasFlushed() {
@@ -212,6 +224,10 @@ export function CurrentSmartProgress() {
 
 export function Dashboard() {
   return window['go']['main']['App']['Dashboard']();
+}
+
+export function DeleteAssistChat(arg1, arg2) {
+  return window['go']['main']['App']['DeleteAssistChat'](arg1, arg2);
 }
 
 export function DeleteCanvas(arg1) {
@@ -634,6 +650,10 @@ export function RevealFilm(arg1) {
   return window['go']['main']['App']['RevealFilm'](arg1);
 }
 
+export function SaveAssistChat(arg1) {
+  return window['go']['main']['App']['SaveAssistChat'](arg1);
+}
+
 export function SaveCanvas(arg1) {
   return window['go']['main']['App']['SaveCanvas'](arg1);
 }
@@ -680,6 +700,10 @@ export function SetAgentDraft(arg1) {
 
 export function SetAppearance(arg1) {
   return window['go']['main']['App']['SetAppearance'](arg1);
+}
+
+export function SetAssistChatPending(arg1, arg2) {
+  return window['go']['main']['App']['SetAssistChatPending'](arg1, arg2);
 }
 
 export function SetAssistSettings(arg1) {

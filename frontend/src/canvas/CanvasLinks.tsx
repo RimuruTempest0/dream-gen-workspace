@@ -33,7 +33,7 @@ export function CanvasLinks({
 }: {
   links: CanvasLink[];
   cardAt: Map<string, CanvasCard>;
-  /** The selected cards: their lineage lines are drawn under the links, and their links come forward. */
+  /** The selected cards: their family's lineage lines (under the links) and their links come forward. */
   selected: ReadonlySet<string>;
   /** The zoom of the page's view: the cut button keeps its size on screen, and the lineage rings are chosen by it. */
   zoom: number;

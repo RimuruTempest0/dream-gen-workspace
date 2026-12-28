@@ -82,6 +82,10 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   await expect(page.locator(".license-badge")).toHaveCount(0);
   await expect(add).toBeVisible();
   await expect(own).toBeVisible();
+  // A backup holds the conversations with the 协作助手, and the page says so.
+  const storage = page.locator(".storage-panel");
+  const chats = "含和协作助手的“历史对话”，拿到备份文件的人能看到";
+  await expect(storage).toContainText(chats);
   // The rail fades in after a reload: scan once it has finished.
   await page.waitForFunction(() => document.getAnimations().length === 0);
   const openScan = await new AxeBuilder({ page })
@@ -106,6 +110,11 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   await expect(own).toHaveCount(0);
   await expect(add).toHaveCount(0);
   await expect(panel.getByText(/想改用自己的图片模型和语言模型/)).toBeVisible();
+  // The hosted edition has no 协作助手: its backup line speaks of none.
+  await expect(storage).toContainText(
+    "备份包含模板、任务、图片和画布，不包含 API Key",
+  );
+  await expect(storage).not.toContainText("历史对话");
 
   await page.getByLabel("激活码", { exact: true }).fill(hosted.code);
   await page.getByRole("button", { name: "激活", exact: true }).click();
@@ -130,6 +139,7 @@ test("大众版：开源版导入授权文件成为托管版，删除授权文�
   await expect(own).toBeVisible();
   await expect(line).toHaveCount(0);
   await expect(add).toBeVisible();
+  await expect(storage).toContainText(chats);
   expect(
     (await go<{ mode: string; canImport: boolean }>("LicenseStatus")).mode,
   ).toBe("developer");

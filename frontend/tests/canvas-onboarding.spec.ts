@@ -448,9 +448,11 @@ test("a canvas that already has content never shows it", async () => {
   const id = await freshCanvas("有内容");
   await page.getByRole("button", { name: zh("canvas.addScript") }).click();
   await expect(cards()).toHaveCount(1);
-  await expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  await expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    { timeout: 8000 },
+  );
   await go("SetOnboardingQA", "first", 0, []);
   await openCanvas(id);
   await expect(cards()).toHaveCount(1);

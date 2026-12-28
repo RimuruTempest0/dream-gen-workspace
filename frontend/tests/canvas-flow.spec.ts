@@ -13,6 +13,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 import { callsSettled, motionSettled } from "./settle";
 test.describe.configure({ mode: "serial" });
 
@@ -94,7 +95,7 @@ const stage = () => page.locator(".canvas-stage");
 const status = () => page.locator(".canvas-status");
 const said = () => page.locator(".canvas-status-text");
 const saved = () =>
-  expect(status()).toHaveText("已保存", {
+  expect(status()).toHaveAttribute("data-save-state", "saved", {
     timeout: 8000,
   });
 const tileOf = (name: string) =>
@@ -119,6 +120,22 @@ async function pan() {
   await page.mouse.move(box.x + box.width - 60, box.y + 160);
   await page.mouse.wheel(0, 40);
 }
+/** A change of the canvas itself: its first card, dragged a step and back. */
+let step = 30;
+async function moveCard() {
+  const b = (await page.locator("[data-card]").first().boundingBox())!;
+  const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + step, at.y, { steps: 4 });
+  await page.mouse.up();
+  step = -step;
+}
+const view = () =>
+  page.locator(".canvas-layer").evaluate((el) => {
+    const m = new DOMMatrix(getComputedStyle(el).transform);
+    return { x: m.e, y: m.f, k: m.a };
+  });
 async function withCards(name: string, count = 1) {
   const made = await go<{ id: string }>("CreateCanvas", name);
   const doc = await go<Record<string, unknown>>("GetCanvas", made.id);
@@ -464,10 +481,7 @@ test("what went wrong lies over the stage and moves nothing", async () => {
     }
     await shot("banner-800-panel");
     // A composer is out: it stands where the banner did, which goes to the top.
-    await page
-      .locator(".canvas-toolbar")
-      .getByRole("button", { name: "图片生成" })
-      .click();
+    await addPicture(page, "图片生成");
     const composer = page.locator(".canvas-composer");
     // (The view glides to the new card first; the composer waits for it.)
     await expect(composer).toHaveCSS("opacity", "1");
@@ -673,14 +687,16 @@ test("while saves fail, the reason and the status hold still through every retry
 });
 
 test("the save status says 正在保存 only when a save lasts, and its words do not step aside", async () => {
-  await open();
+  // A canvas of its own: the card to move is in the stage.
+  const id = await withCards("保存状态");
+  await open(id);
   const words = () => page.locator(".canvas-status-text");
   const left = async () => (await words().boundingBox())!.x;
   const at = await left();
   // (The words alone: 立即重试 stays beside them while its save runs.)
   const texts = `document.querySelector(".canvas-status-text")?.textContent ?? ""`;
   await record(texts);
-  await pan();
+  await moveCard();
   await expect(status()).toContainText("有改动");
   expect(await left()).toBe(at);
   await saved();
@@ -688,7 +704,7 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   // A slow one is said, after a moment.
   await slow("SaveCanvas", 1500);
   await record(texts);
-  await pan();
+  await moveCard();
   await expect(status()).toHaveText("正在保存…");
   expect(await left()).toBe(at);
   await shot("status-saving");
@@ -698,9 +714,26 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   const saving = seen.find((s) => s.value === "正在保存…")!;
   // The debounce (600 ms) and then the quiet time (400 ms).
   expect(saving.at - dirty.at).toBeGreaterThanOrEqual(900);
+  // A change made while a moved view is being sent is said as any change is:
+  // 有改动 first, and 正在保存 only when that lasts.
+  await slow("SaveCanvas", 2500);
+  await record(texts);
+  await pan();
+  await expect(status()).toHaveAttribute("data-save-state", "saving");
+  await moveCard();
+  await expect(said()).toHaveText("正在保存…");
+  await slow("SaveCanvas", 0);
+  await saved();
+  const during = await recorded();
+  expect(during.slice(0, 3).map((s) => s.value)).toEqual([
+    "已保存",
+    expect.stringMatching(/^有改动/),
+    "正在保存…",
+  ]);
+  expect(during[2].at - during[1].at).toBeGreaterThanOrEqual(350);
   // 立即重试 is answered at once.
   await slow("SaveCanvas", 0, "磁盘已满");
-  await pan();
+  await moveCard();
   await expect(status()).toContainText("保存失败", { timeout: 8000 });
   await slow("SaveCanvas", 1500);
   await record(texts);
@@ -711,6 +744,56 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   expect(answered.at - from).toBeLessThan(350);
   await saved();
   await slow("SaveCanvas", 0);
+  await list();
+  await go("DeleteCanvas", id);
+});
+
+test("a pan and a wheel zoom leave the words as they are, and the view is stored", async () => {
+  const id = await withCards("只是看看");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(id);
+  // How things stand, then what is shown: the words and the tick.
+  await record(`(() => {
+    const s = document.querySelector(".canvas-status");
+    return [
+      s?.getAttribute("data-save-state"),
+      s?.textContent,
+      s?.querySelector(".anticon-check") ? "tick" : "",
+    ].join("|");
+  })()`);
+  const seen = async () =>
+    (await recorded()).map((s) => s.value.split("|") as string[]);
+  const moves = async () =>
+    (await seen()).filter(([state]) => state === "dirty").length;
+  const before = await view();
+  const box = (await stage().boundingBox())!;
+  const mid = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  // A drag with the middle button pans, whatever the pointer does otherwise.
+  await page.mouse.move(mid.x, mid.y);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(mid.x + 90, mid.y + 60, { steps: 6 });
+  await page.mouse.up({ button: "middle" });
+  await expect.poll(moves).toBeGreaterThan(0);
+  await shot("status-looked-around");
+  await saved();
+  const panned = await moves();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(moves).toBeGreaterThan(panned);
+  await saved();
+  const shown = new Set((await seen()).map(([, ...said]) => said.join("|")));
+  expect([...shown]).toEqual(["已保存|tick"]);
+  const now = await view();
+  expect(now.x).not.toBeCloseTo(before.x, 0);
+  expect(now.k).toBeGreaterThan(before.k + 0.05);
+  await reload();
+  await expect(stage()).toBeVisible();
+  const again = await view();
+  expect(again.k).toBeCloseTo(now.k, 2);
+  expect(again.x).toBeCloseTo(now.x, 1);
+  expect(again.y).toBeCloseTo(now.y, 1);
+  await page.emulateMedia({ reducedMotion: null });
+  await list();
+  await go("DeleteCanvas", id);
 });
 
 test("立即重试 keeps the keyboard while its save runs, then gives it to the canvas", async () => {

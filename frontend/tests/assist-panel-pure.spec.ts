@@ -6,8 +6,10 @@ import { test, expect } from "@playwright/test";
 import {
   approvalAnswer,
   approved,
+  arrowTip,
   atEnd,
   canPause,
+  carried,
   clampMessage,
   clampPoint,
   freeStage,
@@ -16,11 +18,13 @@ import {
   intentSlide,
   keptIn,
   messageLength,
+  onStage,
   restPoint,
   sendsOnKey,
   showPlan,
   PANEL_OVER,
   POINTER_MARGIN,
+  POINTER_TIMES,
 } from "../src/assist/panelLogic";
 import type { AssistItem } from "../src/assist/contract";
 
@@ -115,6 +119,59 @@ test("the pointer stays on the stage and waits at the nearest edge", () => {
   const rest = restPoint(stage);
   expect(clampPoint(rest, stage)).toEqual(rest);
   expect(rest.x).toBeGreaterThan(stage.w / 2);
+});
+
+test("a resting pointer goes with the canvas: by the pan and by the zoom", () => {
+  const before = { x: 40, y: 60, k: 1 };
+  // A pan moves it as far as the canvas.
+  expect(carried({ x: 300, y: 200 }, before, { x: 90, y: 40, k: 1 })).toEqual({
+    x: 350,
+    y: 180,
+  });
+  // A zoom keeps it on the same place of the canvas: (260, 140) from the
+  // canvas's corner is twice as far from it at 200%, half as far at 50%.
+  expect(carried({ x: 300, y: 200 }, before, { x: 10, y: 20, k: 2 })).toEqual({
+    x: 530,
+    y: 300,
+  });
+  expect(carried({ x: 300, y: 200 }, before, { x: 10, y: 20, k: 0.5 })).toEqual(
+    { x: 140, y: 90 },
+  );
+  // There and back is where it was.
+  const away = carried({ x: 300, y: 200 }, before, { x: -900, y: 7, k: 0.25 });
+  expect(carried(away, { x: -900, y: 7, k: 0.25 }, before)).toEqual({
+    x: 300,
+    y: 200,
+  });
+});
+
+test("a tip past any edge is off the stage; on the edge it is still on", () => {
+  const stage = { w: 1000, h: 600 };
+  expect(onStage({ x: 0, y: 0 }, stage)).toBe(true);
+  expect(onStage({ x: 1000, y: 600 }, stage)).toBe(true);
+  expect(onStage({ x: -1, y: 300 }, stage)).toBe(false);
+  expect(onStage({ x: 500, y: -1 }, stage)).toBe(false);
+  expect(onStage({ x: 1001, y: 300 }, stage)).toBe(false);
+  expect(onStage({ x: 500, y: 601 }, stage)).toBe(false);
+});
+
+test("the home drawing's tip is where the arrow's is, at any size", () => {
+  expect(arrowTip({ left: 100, top: 50, width: 22, height: 24 })).toEqual({
+    x: 102,
+    y: 52,
+  });
+  const small = arrowTip({
+    left: 100,
+    top: 50,
+    width: 18,
+    height: (18 * 24) / 22,
+  });
+  expect(small.x).toBeCloseTo(100 + (2 * 18) / 22, 6);
+  expect(small.y).toBeCloseTo(50 + (2 * 18) / 22, 6);
+});
+
+test("after a turn the words go first, then it dims, then it goes home", () => {
+  expect(POINTER_TIMES).toEqual({ words: 900, dim: 5000, home: 45000 });
 });
 
 test("a longer glide takes longer, within limits, and a step of nothing none", () => {

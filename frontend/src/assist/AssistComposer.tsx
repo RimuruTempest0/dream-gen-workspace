@@ -1,10 +1,26 @@
-// The box at the foot of the panel: what is typed, the language model, the
-// microphone with its level, reading aloud, and sending (停止 while a turn runs
-// and nothing is typed).
-import { forwardRef, useId, type ReactElement } from "react";
+// The box at the foot of the panel: what is typed, the language model, 语音对话
+// (对话, with the level while it is on), reading aloud, and sending (停止 while a
+// turn runs and nothing is typed, 继续 while it is paused and nothing is typed).
+// An answer to the assistant's question is typed here too.
+import {
+  forwardRef,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
 import { Input, Select, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import { ArrowUp, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowUp,
+  AudioLines,
+  Play,
+  Square,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useI18n } from "../i18n";
 import { ASSIST_LIMITS } from "./contract";
 import { clampMessage, messageLength, sendsOnKey } from "./panelLogic";
@@ -37,8 +53,49 @@ function Tip({
   );
 }
 
+/** A press this soon after a button became 继续 was meant for what it was
+ * before (停止 or 暂停, most of all): it sends no request. */
+export const RESUME_GUARD_MS = 600;
+
+/** For a button that changes what it does at a press: a key held on it does
+ * that one thing, not the next one too. */
+export function pressedOnce(e: KeyboardEvent) {
+  if (e.repeat && e.key === "Enter") e.preventDefault();
+}
+
 /** How high each of the three level bars goes, of the loudest. */
 const BARS = [0.65, 1, 0.8];
+
+/** What the row needs beside the pill's word (assist.css): the model's name not
+ * cut to a stub (88), 停止 (30, counted also while it is not there, so that the
+ * first typed letter changes nothing), reading aloud (30), sending (34), the
+ * pill without the word (41) and the gaps (16). */
+const BESIDE_WORD = 88 + 30 + 30 + 34 + 41 + 16;
+
+/** Whether the pill has room for its word; false: it is its icon alone. */
+function useWordFits() {
+  const row = useRef<HTMLDivElement>(null);
+  const word = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const width = row.current!.clientWidth;
+      // (The word keeps its width while it is not shown.)
+      const words = word.current!.querySelectorAll<HTMLElement>("[data-word]");
+      const widest = Math.max(...[...words].map((w) => w.offsetWidth));
+      // (A panel that is not laid out has no width to judge by.)
+      if (width) setFits(width >= BESIDE_WORD + widest);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(row.current!);
+    // The words change with the language.
+    for (const w of word.current!.querySelectorAll("[data-word]"))
+      watch.observe(w);
+    return () => watch.disconnect();
+  }, []);
+  return { row, word, fits };
+}
 
 export type AssistComposerProps = {
   value: string;
@@ -46,6 +103,13 @@ export type AssistComposerProps = {
   onSend: () => void;
   onStop: () => void;
   busy: boolean;
+  /** The turn is paused: with nothing typed the main button is 继续. */
+  paused: boolean;
+  onResume: () => void;
+  /** The open question's purpose while the assistant waits for its answer
+   * ("": it does not), and whether it offers options. */
+  asking: "" | "ask" | "approve";
+  options: boolean;
   lines: { value: string; label: string }[];
   lineID: string;
   onLine: (id: string) => void;
@@ -63,21 +127,51 @@ export type AssistComposerProps = {
 export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
   function AssistComposer(props, ref) {
     const { t } = useI18n();
-    const { value, busy, mic, speak, micOff, speakOff } = props;
+    const { value, busy, paused, asking, mic, speak, micOff, speakOff } = props;
     const typed = value.trim() !== "";
     const length = messageLength(value);
     // While a turn runs the one button stops it, until something is typed: then
-    // it sends (which steers), and a stop of its own stands beside it.
-    const stops = busy && !typed;
+    // it sends (which steers), and a stop of its own stands beside it. While it
+    // is paused the button goes on with it, until something is typed.
+    const resumes = paused && !typed;
+    const stops = !resumes && busy && !typed;
+    const does = resumes ? "resume" : stops ? "stop" : "send";
     const sendLabel = t(
-      stops ? "assist.composer.stop" : "assist.composer.send",
+      resumes
+        ? "assist.resume"
+        : stops
+          ? "assist.composer.stop"
+          : asking === "ask" && typed
+            ? "assist.question.send"
+            : "assist.composer.send",
     );
+    const placeholder = t(
+      paused
+        ? "assist.composer.placeholderPaused"
+        : asking === "approve"
+          ? "assist.composer.placeholderApprove"
+          : asking === "ask"
+            ? props.options
+              ? "assist.composer.placeholderChoose"
+              : "assist.composer.placeholderAnswer"
+            : busy
+              ? "assist.composer.placeholderRunning"
+              : "assist.composer.placeholder",
+    );
+    // With the typed words gone 发送 becomes 继续 too: this button, and only
+    // this one, counts from then.
+    const becameResume = useRef(-Infinity);
+    useLayoutEffect(() => {
+      if (resumes) becameResume.current = performance.now();
+    }, [resumes]);
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
     const micBlocked = mic ? "" : micOff;
-    const micTip =
-      micBlocked || t(mic ? "assist.composer.micOn" : "assist.composer.micOff");
+    const talkTip =
+      micBlocked ||
+      t(mic ? "assist.composer.talkStop" : "assist.composer.talkStart");
     const micWhy = useId();
+    const { row, word, fits } = useWordFits();
     const speakWhy = useId();
     const speakTip =
       speakOff ||
@@ -91,11 +185,7 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
           autoSize={{ minRows: 2, maxRows: 6 }}
           value={value}
           aria-label={t("assist.composer.label")}
-          placeholder={t(
-            busy
-              ? "assist.composer.placeholderRunning"
-              : "assist.composer.placeholder",
-          )}
+          placeholder={placeholder}
           onChange={(e) => props.onChange(clampMessage(e.target.value))}
           onKeyDown={(e) => {
             if (
@@ -118,7 +208,7 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
             })}
           </p>
         )}
-        <div className="assist-box-foot">
+        <div ref={row} className="assist-box-foot">
           <Select
             variant="borderless"
             size="small"
@@ -143,11 +233,13 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               </button>
             </Tooltip>
           )}
-          <Tip title={micTip} off={micBlocked} id={micWhy}>
+          <Tip title={talkTip} off={micBlocked} id={micWhy}>
             <button
               type="button"
-              className="assist-icon assist-mic"
-              aria-label={t("assist.composer.mic")}
+              className={
+                "assist-icon assist-talk" + (fits ? "" : " is-icon-only")
+              }
+              aria-label={t("assist.composer.talk")}
               aria-pressed={mic}
               aria-disabled={micBlocked ? true : undefined}
               aria-describedby={micBlocked ? micWhy : undefined}
@@ -155,24 +247,28 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
                 if (!micBlocked) props.onMic();
               }}
             >
-              {/* Left of the icon, so that the icon stays under the press. */}
-              {mic && (
-                <span className="assist-levels" aria-hidden="true">
-                  {BARS.map((top, i) => (
-                    <i
-                      key={i}
-                      style={{
-                        transform: `scaleY(${(3 + Math.round(props.micLevel * top * 11)) / 14})`,
-                      }}
-                    />
-                  ))}
+              {/* Both faces lie in one place, the other one unseen: the pill is
+                  as wide on as off, and nothing moves at the press. */}
+              <span ref={word} className="assist-talk-faces">
+                <span className={mic ? "is-other" : undefined}>
+                  <AudioLines size={16} aria-hidden="true" />
+                  <span data-word>{t("assist.composer.talkWord")}</span>
                 </span>
-              )}
-              {mic ? (
-                <Mic size={16} aria-hidden="true" />
-              ) : (
-                <MicOff size={16} aria-hidden="true" />
-              )}
+                <span className={mic ? undefined : "is-other"}>
+                  <span className="assist-levels" aria-hidden="true">
+                    {mic &&
+                      BARS.map((top, i) => (
+                        <i
+                          key={i}
+                          style={{
+                            transform: `scaleY(${(3 + Math.round(props.micLevel * top * 11)) / 14})`,
+                          }}
+                        />
+                      ))}
+                  </span>
+                  <span data-word>{t("assist.composer.talkLive")}</span>
+                </span>
+              </span>
             </button>
           </Tip>
           <Tip title={speakTip} off={speakOff} id={speakWhy}>
@@ -198,15 +294,23 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
             <button
               type="button"
               className="assist-send"
-              data-assist-send={stops ? "stop" : "send"}
+              data-assist-send={does}
               aria-label={sendLabel}
-              aria-disabled={stops || typed ? undefined : true}
+              aria-disabled={resumes || stops || typed ? undefined : true}
+              onKeyDown={pressedOnce}
               onClick={() => {
                 if (stops) props.onStop();
                 else if (typed) props.onSend();
+                else if (
+                  resumes &&
+                  performance.now() - becameResume.current >= RESUME_GUARD_MS
+                )
+                  props.onResume();
               }}
             >
-              {stops ? (
+              {resumes ? (
+                <Play size={15} aria-hidden="true" />
+              ) : stops ? (
                 <Square size={13} aria-hidden="true" />
               ) : (
                 <ArrowUp size={17} aria-hidden="true" />

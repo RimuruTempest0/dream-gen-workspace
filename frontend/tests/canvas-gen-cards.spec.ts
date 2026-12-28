@@ -14,6 +14,7 @@ import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
 import { COMPOSER_REST } from "../src/canvas/gen";
+import { addPicture } from "./picture-menu";
 import { motionSettled } from "./settle";
 
 test.describe.configure({ mode: "serial" });
@@ -63,9 +64,13 @@ type Stored = {
 };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText(/已保存|Saved/, {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const kinds = async () => {
   await saved();
   return (await stored()).cards.map((c) => c.kind);
@@ -409,7 +414,7 @@ test("added from the empty canvas, the toolbar and the menu, with the composer o
     "音频生成",
     "从作品添加",
     "导入本机图片",
-    "生成图片",
+    "一次生成多张 写一段画面描述，一次出几张图。",
     "新建分组",
   ]);
   await shot("light-add-menu");
@@ -545,7 +550,7 @@ test("linked by the handle, by letting go on blank, by Alt-drop, by the bar; ref
   await reset({ cards: [image("i1", 0, 0, 0), image("i2", 1, 0, 160)] });
   await card("i1").click();
   await card("i2").click({ modifiers: ["Shift"] });
-  await tool("图片生成").click();
+  await addPicture(page, "图片生成");
   await expect(kindCard("imagegen")).toHaveCount(1);
   expect((await links()).map((l) => l.split(">")[0])).toEqual(["i1", "i2"]);
 });

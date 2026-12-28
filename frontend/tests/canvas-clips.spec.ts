@@ -81,9 +81,13 @@ async function fromMore(name: string) {
   await page.getByRole("menuitem", { name }).click();
 }
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 type StoredShot = {
   id: string;
   order: number;
@@ -552,6 +556,15 @@ test("the finished clip is downloaded and shown; nothing plays or loads until as
   await expect(first.locator(".doc-clip-play")).toBeVisible({ timeout: 20000 });
   expect(contentCalls).toHaveLength(1);
   await expect(first.locator("video")).toHaveCount(0);
+  // Its box shows the shot's picked picture before the press, under the button
+  // that keeps its name.
+  const poster = first.locator(".doc-clip-main .doc-poster img");
+  const picked = (await storedShot(1)).chosen!;
+  await expect(poster).toHaveAttribute("src", new RegExp(picked));
+  await expect(poster).toHaveCSS("object-fit", "cover");
+  await expect(first.locator(".doc-clip-play")).toHaveAccessibleName(
+    "播放片段 1",
+  );
   await expect(first.getByRole("button", { name: "生成片段" })).toHaveCount(0);
   await expect(first.getByRole("button", { name: "再生成一个" })).toBeEnabled();
   await saved();
@@ -577,6 +590,7 @@ test("the finished clip is downloaded and shown; nothing plays or loads until as
   await expect(video).toHaveAttribute("aria-label", "片段 1 的播放器");
   // The keyboard follows the button that was pressed into the player.
   await expect(video).toBeFocused();
+  await expect(first.locator(".doc-poster")).toHaveCount(0);
   await expect
     .poll(() => video.evaluate((v: HTMLVideoElement) => v.duration), {
       timeout: 10000,
@@ -1084,7 +1098,9 @@ test("both appearances and the five languages, with the accessibility check", as
           ".canvas-toolbar *, .canvas-status *, .doc-head *, .doc-label *, .doc-foot *, .doc-clip-play, .doc-clip-chip",
         ),
       ]
-        .filter((e) => e.children.length === 0)
+        // (Over a picture the play button holds its words in a child: it is
+        // still read, with its name.)
+        .filter((e) => e.children.length === 0 || e.matches(".doc-clip-play"))
         .map(
           (e) => (e.textContent ?? "") + (e.getAttribute("aria-label") ?? ""),
         )
@@ -1114,6 +1130,84 @@ test("both appearances and the five languages, with the accessibility check", as
   }
   await go("SetInterfaceLanguage", "zh-CN");
   await go("SetAppearance", "dark");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+});
+
+test("a clip's picture, dark or light, behind the button: both appearances pass the accessibility check, and the keyboard's ring shows", async () => {
+  const before = await stored();
+  // A black and a white picture for the first two shots, which have clips.
+  const made = await page.evaluate(async () => {
+    const ids: string[] = [];
+    for (const colour of ["#000000", "#ffffff"]) {
+      const c = new OffscreenCanvas(270, 480);
+      const g = c.getContext("2d")!;
+      g.fillStyle = colour;
+      g.fillRect(0, 0, 270, 480);
+      const blob = await c.convertToBlob({ type: "image/png" });
+      const b64: string = await new Promise((r) => {
+        const fr = new FileReader();
+        fr.onload = () => r(String(fr.result).split(",")[1]);
+        fr.readAsDataURL(blob);
+      });
+      const asset = await window.go!.main!.App!.ImportImage(
+        `poster${colour}.png`,
+        b64,
+      );
+      ids.push((asset as { id: string }).id);
+    }
+    return ids;
+  });
+  await go("SaveCanvas", {
+    ...before,
+    cards: before.cards.map((c) =>
+      c.kind === "shot" && c.order <= 2
+        ? { ...c, candidates: [made[c.order - 1]], chosen: made[c.order - 1] }
+        : c,
+    ),
+    viewport: { x: 28, y: 24, k: 1 },
+  });
+  await openEditor();
+  for (const mode of ["light", "dark"]) {
+    await go("SetAppearance", mode);
+    await page.reload();
+    await page.waitForFunction(() => !!window.go?.main?.App);
+    for (const i of [0, 1]) {
+      const card = shotCards().nth(i);
+      await clipsTab(card).click();
+      await expect(card.locator(".doc-poster img")).toHaveAttribute(
+        "src",
+        new RegExp(made[i]),
+      );
+    }
+    // (By keyboard, so that the ring is drawn.)
+    const play = shotCards().nth(1).locator(".doc-clip-play");
+    await play.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(play).toBeFocused();
+    await expect(play).toHaveCSS("outline-style", "solid");
+    await expect(play).toHaveCSS("outline-offset", "-4px");
+    await page.waitForTimeout(400);
+    if (process.env.IW_SHOT_DIR)
+      for (const i of [0, 1])
+        await shotCards()
+          .nth(i)
+          .screenshot({
+            path: path.join(
+              process.env.IW_SHOT_DIR,
+              `clip-${i ? "light" : "dark"}-picture-${mode}.png`,
+            ),
+          });
+    const r = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+      .analyze();
+    expect(r.violations, mode).toEqual([]);
+  }
+  await go("SetAppearance", "dark");
+  const after = await stored();
+  await go("SaveCanvas", { ...before, revision: after.revision });
+  await openEditor();
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
 });

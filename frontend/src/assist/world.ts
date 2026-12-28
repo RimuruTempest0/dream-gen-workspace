@@ -93,6 +93,13 @@ function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Whether two rects of the window have any part in common. */
+const meets = (a: ClientRect, b: ClientRect) =>
+  a.left < b.left + b.width &&
+  b.left < a.left + a.width &&
+  a.top < b.top + b.height &&
+  b.top < a.top + a.height;
+
 const ABORTED = Symbol("aborted");
 
 /** The promise, or ABORTED as soon as the signal says so; what comes late is
@@ -259,18 +266,22 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     return inSight(card, page.view(), { w: area.width, h: area.height });
   };
 
-  async function glide(op: Op, x: number, y: number, intent: string) {
+  /** `intent`: what the pointer says from here on; left out on a further move
+   * of the same act, which keeps what it says. */
+  async function glide(op: Op, x: number, y: number, intent?: string) {
+    // A move wakes the pointer: one that was stopped stays where it is.
+    if (op.signal.aborted) return;
     const moving = pointer()?.moveTo(x, y, intent);
     if (moving) await until(moving, op.signal);
   }
 
-  async function glideToRect(op: Op, rect: ClientRect, intent: string) {
+  async function glideToRect(op: Op, rect: ClientRect, intent?: string) {
     const at = aim(rect);
     await glide(op, at.x, at.y, intent);
   }
 
   /** With no card to point at: the middle of what is in sight. */
-  async function glideToMiddle(op: Op, intent: string) {
+  async function glideToMiddle(op: Op, intent?: string) {
     const area = page.area();
     await glide(
       op,
@@ -293,7 +304,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
    * To the first of these cards. When one of them is out of sight the view goes
    * to them only if the person has left the canvas alone for a while.
    */
-  async function show(op: Op, ids: string[], intent: string) {
+  async function show(op: Op, ids: string[], intent?: string) {
     if (op.signal.aborted) return;
     const targets = ids.flatMap((id) => byID(id) ?? []);
     if (!targets.length) return glideToMiddle(op, intent);
@@ -347,7 +358,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const made = card ? refs.of(card) : "";
     if (card) {
       op.cards.add(card.id);
-      await show(op, [card.id], t("assistWorld.intent.add"));
+      await show(op, [card.id]);
       mark(op, "point", card.id);
     }
     return done(
@@ -374,11 +385,12 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     { card, text, mode }: Extract<ToolCommand, { tool: "write_text" }>,
   ): Promise<AssistOutcome> {
     const id = card.id;
-    const label = t("assistWorld.label.write", { name: name(id) });
+    const its = name(id);
+    const label = t("assistWorld.label.write", { name: its });
     const early = block(op, [id], label);
     if (early) return early;
     op.cards.add(id);
-    await show(op, [id], t("assistWorld.intent.write"));
+    await show(op, [id], t("assistWorld.intent.write", { name: its }));
     const late = block(op, [id], label);
     if (late) return late;
     mark(op, "type", id);
@@ -433,11 +445,12 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     { card, patch }: Extract<ToolCommand, { tool: "set_options" }>,
   ): Promise<AssistOutcome> {
     const id = card.id;
-    const label = t("assistWorld.label.options", { name: name(id) });
+    const its = name(id);
+    const label = t("assistWorld.label.options", { name: its });
     const early = block(op, [id], label);
     if (early) return early;
     op.cards.add(id);
-    await show(op, [id], t("assistWorld.intent.options"));
+    await show(op, [id], t("assistWorld.intent.options", { name: its }));
     const late = block(op, [id], label);
     if (late) return late;
     mark(op, "press", id);
@@ -482,11 +495,12 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const early = guard();
     if (early) return early;
     op.cards.add(from.id).add(to.id);
-    const intent = t(`assistWorld.intent.${tool}`);
-    await show(op, both, intent);
+    await show(op, both, t(`assistWorld.intent.${tool}`));
+    const mid = guard();
+    if (mid) return mid;
     mark(op, "drag", from.id);
     const target = byID(to.id);
-    if (target) await glideToRect(op, onScreen(target), intent);
+    if (target) await glideToRect(op, onScreen(target));
     const late = guard();
     if (late) return late;
     const result =
@@ -517,8 +531,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const early = block(op, touched(), label);
     if (early) return early;
     for (const id of touched()) op.cards.add(id);
-    const intent = t("assistWorld.intent.move");
-    await show(op, ids, intent);
+    await show(op, ids, t("assistWorld.intent.move"));
     const late = block(op, touched(), label);
     if (late) return late;
     mark(op, "drag", ids[0]);
@@ -528,7 +541,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (!result.ok) return fail(result.reason, label, ids);
     const first = byID(ids[0]);
     if (first) {
-      await glideToRect(op, onScreen(first), intent);
+      await glideToRect(op, onScreen(first));
       mark(op, "point", first.id);
     }
     return done(OK, label, ids);
@@ -733,6 +746,31 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     return { c };
   }
 
+  /**
+   * What only the person may press is shown to them: the pointer goes to it and
+   * rings it, and the refusal stands. The control is not taken over, so their
+   * press on it is no takeover. A secret field is left unmarked, and so is a
+   * control that is switched off (their press would do nothing), and anything
+   * while a window is open, or off the stage (the header's buttons): no ring
+   * can be drawn there, and 这个 would mean nothing.
+   */
+  async function theirsToPress(
+    op: Op,
+    control: string,
+    refusal: AssistOutcome,
+  ): Promise<AssistOutcome> {
+    const c = page.controls().find((x) => x.id === control);
+    if (!c?.personOnly || c.secret || c.off || page.dialog()) return refusal;
+    const rect = page.controlRect(control);
+    if (!rect || !meets(rect, page.area())) return refusal;
+    await glideToRect(op, rect, t("assistWorld.intent.personOnly"));
+    const there = page.controlRect(control);
+    // (They may have pressed it on the way, and a window opened.)
+    if (!op.signal.aborted && there && !page.dialog())
+      pointer()?.ring(there, "", WORLD_TIMES.pointing);
+    return { ...refusal, ...(c.cardID ? { cards: [c.cardID] } : {}) };
+  }
+
   /** Points at a control and checks it again on arrival. */
   async function reach(
     op: Op,
@@ -743,7 +781,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const early = stopped(op);
     if (early) return { no: early };
     const first = usable(control, label);
-    if ("no" in first) return first;
+    if ("no" in first)
+      return { no: await theirsToPress(op, control, first.no) };
     op.control = control;
     if (first.c.cardID) op.cards.add(first.c.cardID);
     const rect = page.controlRect(control);
@@ -780,8 +819,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   async function press(op: Op, control: string): Promise<AssistOutcome> {
     const label = (c: PageControl) =>
       t("assistWorld.label.press", { control: c.name });
-    const found = await reach(op, control, label, () =>
-      t("assistWorld.intent.press"),
+    const found = await reach(op, control, label, (c) =>
+      t("assistWorld.intent.press", { control: c.name }),
     );
     if ("no" in found) return found.no;
     pointer()?.act("press");
@@ -795,8 +834,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   ): Promise<AssistOutcome> {
     const label = (c: PageControl) =>
       t("assistWorld.label.type", { control: c.name });
-    const found = await reach(op, control, label, () =>
-      t("assistWorld.intent.type"),
+    const found = await reach(op, control, label, (c) =>
+      t("assistWorld.intent.type", { control: c.name }),
     );
     if ("no" in found) return found.no;
     const its = label(found.c);

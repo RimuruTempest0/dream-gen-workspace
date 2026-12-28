@@ -10,11 +10,24 @@ type Table = Record<string, Record<string, string>>;
 const LANGUAGES = ["zh-CN", "en", "vi", "ja", "ko"];
 
 test("the note about stopping names the button the panel has", () => {
-  for (const lang of LANGUAGES)
-    expect(
+  for (const lang of LANGUAGES) {
+    const resume = (assist as Table)[lang]["assist.resume"];
+    for (const words of [
       (session as Table)[lang]["assistSession.note.maxSteps"],
-      lang,
-    ).toContain((assist as Table)[lang]["assist.resume"]);
+      (session as Table)[lang]["assistSession.note.takeover"],
+      (assist as Table)[lang]["assist.composer.placeholderPaused"],
+    ])
+      expect(words, lang).toContain(resume);
+  }
+});
+
+test("the box names the two buttons of an approval as they are", () => {
+  for (const lang of LANGUAGES)
+    for (const key of ["assist.question.allow", "assist.question.deny"])
+      expect(
+        (assist as Table)[lang]["assist.composer.placeholderApprove"],
+        `${lang} ${key}`,
+      ).toContain((assist as Table)[lang][key]);
 });
 
 test("the model is told the names the cards that generate have on the canvas", () => {

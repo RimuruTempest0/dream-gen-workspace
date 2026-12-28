@@ -42,6 +42,7 @@ import {
   discardAllCanvases,
   flushAllCanvases,
 } from "./canvas/useCanvasSaver";
+import { flushChats } from "./assist/chats";
 import { Settings } from "./pages/Settings";
 import { appName, t, useI18n, type MessageKey } from "./i18n";
 import { RailLanguageSwitch } from "./i18n/LanguageSwitch";
@@ -208,6 +209,13 @@ export default function App() {
           afterClose: () => resolve(false),
         }),
       );
+    // What came while that question was open is written before the program
+    // goes; no timer of the program runs then, so the wait has one of its own.
+    const flushChatsAfterAsking = () =>
+      Promise.race([
+        flushChats(),
+        new Promise((r) => window.setTimeout(r, 3000)),
+      ]);
     const close = window.runtime?.EventsOn("app:close-requested", () =>
       modal.confirm({
         title: t("shell.close.title"),
@@ -225,21 +233,26 @@ export default function App() {
         // skips the program's own canvas check, so a save that failed, was
         // refused, or is still not done after a few seconds is asked about here.
         onOk: async () => {
+          // The conversations with the 协作助手 are written on the way out; one
+          // that cannot be written is not asked about.
           const saved = await Promise.race([
-            flushAllCanvases(),
+            Promise.all([flushAllCanvases(), flushChats()]).then(([ok]) => ok),
             new Promise<boolean>((r) =>
               window.setTimeout(() => r(false), 4000),
             ),
           ]);
-          if (!saved && anyCanvasUnsaved() && !(await askCloseUnsaved()))
-            return;
+          if (!saved && anyCanvasUnsaved()) {
+            if (!(await askCloseUnsaved())) return;
+            await flushChatsAfterAsking();
+          }
           await call("ForceQuit");
         },
       }),
     );
     // The window was asked to close and the program is waiting for the canvases
-    // to be saved (it closes by itself after a few seconds in any case). Saved:
-    // say so and it quits. Not saved (failed, or changed elsewhere): ask here.
+    // to be saved and the conversations to be written (it closes by itself after
+    // a few seconds in any case). Done: say so and it quits. A canvas not saved
+    // (failed, or changed elsewhere): ask here.
     let asking = false;
     const flushCanvas = window.runtime?.EventsOn(
       "app:flush-canvas",
@@ -247,11 +260,18 @@ export default function App() {
         // Closed again while the question is open: it stays, and the program is
         // told once more to keep its timer off.
         if (asking) return call("CanvasCloseHeld");
-        if (await flushAllCanvases()) return call("CanvasFlushed");
+        const chats = flushChats();
+        if (await flushAllCanvases()) {
+          await chats;
+          return call("CanvasFlushed");
+        }
         asking = true;
         try {
           await call("CanvasCloseHeld");
-          if (await askCloseUnsaved()) await call("CanvasFlushed");
+          if (await askCloseUnsaved()) {
+            await flushChatsAfterAsking();
+            await call("CanvasFlushed");
+          }
         } finally {
           asking = false;
         }
@@ -352,7 +372,7 @@ export default function App() {
           <RailLanguageSwitch tooltip={collapsed} />
           <small className="rail-version">
             {t("shell.rail.version", {
-              version: summary.data?.version || "0.9.20",
+              version: summary.data?.version || "0.9.21",
             })}
           </small>
         </div>

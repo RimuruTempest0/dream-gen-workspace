@@ -13,6 +13,7 @@ import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 import { openAdjust, openStep } from "./script-card";
 import { motionSettled } from "./settle";
 
@@ -47,9 +48,13 @@ type Card = Box & { id: string; kind: string };
 type Stored = { cards: Card[]; generations?: { slots: Box[] }[] };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const stage = () => page.locator(".canvas-stage");
 const cards = () => page.locator(".canvas-card");
 const card = (id: string) => page.locator(`[data-card="${id}"]`);
@@ -66,7 +71,8 @@ const ADD = [
   "音频生成",
   "从作品添加",
   "导入本机图片",
-  "生成图片",
+  // The name and the line of the 图片 menu's fourth entry.
+  "一次生成多张 写一段画面描述，一次出几张图。",
   "新建分组",
 ];
 const IMAGE_CARDS = [0, 1].map((i) => ({
@@ -326,7 +332,7 @@ test("right-click on a card: the selection bar's actions, for the card or the se
   await expect(items()).toHaveText([
     "看大图",
     "保存到电脑",
-    "生成图片",
+    "一次生成多张",
     "复制",
     "删除",
   ]);
@@ -563,7 +569,7 @@ test("no menu while a button drags or a window is open; a full canvas says so", 
   await page.mouse.up({ button: "right" });
   await expect(menu()).toHaveCount(0);
   await page.mouse.up();
-  await toolbar().getByRole("button", { name: "生成图片" }).click();
+  await addPicture(page, "一次生成多张");
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
   // (Not from its text: there the key opens the browser's own menu.)
   await dialog().locator(".ant-modal-close").focus();
@@ -589,7 +595,7 @@ test("no menu while a button drags or a window is open; a full canvas says so", 
   await expect(cards()).toHaveCount(7);
 });
 
-test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pick after them does not", async () => {
+test("一次生成多张 and 从作品添加 go to the menu's point, and a toolbar pick after them does not", async () => {
   await reset();
   const r = (await stage().boundingBox())!;
   const mid = await spot(r.width / 2, r.height / 2);
@@ -610,8 +616,10 @@ test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pic
   // From the menu: the window asks first, as ever, and nothing is sent yet.
   await card("i1").click();
   await rightClick(far);
-  await item("生成图片").click();
+  await item("一次生成多张").click();
   await expect(dialog()).toContainText("预计费用");
+  // The window has the entry's name.
+  await expect(dialog().locator(".ant-modal-title")).toHaveText("一次生成多张");
   // The card that was selected does not go along as a reference picture.
   await expect(dialog().locator(".canvas-gen-ref")).toHaveCount(0);
   expect(imageRequests).toBe(0);
@@ -620,11 +628,11 @@ test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pic
   near((await stored()).generations![0].slots[0], far.at);
   // The window closed without an answer, then the toolbar: not the old point.
   await rightClick(far);
-  await item("生成图片").click();
+  await item("一次生成多张").click();
   await expect(dialog().getByLabel("画面描述")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog()).toBeHidden();
-  await toolbar().getByRole("button", { name: "生成图片" }).click();
+  await addPicture(page, "一次生成多张");
   await confirm();
   await saved();
   byMiddle((await stored()).generations![1].slots[0]);
@@ -649,7 +657,7 @@ test("生成图片 and 从作品添加 go to the menu's point, and a toolbar pic
     .toBe(true);
   await page.keyboard.press("Escape");
   await expect(dialog()).toBeHidden();
-  await toolbar().getByRole("button", { name: "从作品添加" }).click();
+  await addPicture(page, "从作品添加");
   await dialog().locator(".canvas-pick").first().click();
   await dialog().locator(".ant-btn-primary").click();
   await expect(cards()).toHaveCount(3);
@@ -754,7 +762,9 @@ test("an item that is off is reached by the arrows, says why and does nothing", 
         w.__done = () => resolve([]);
       }) as never;
   });
-  await toolbar().getByRole("button", { name: "导入本机图片" }).click();
+  await addPicture(page, "导入本机图片");
+  // (Off the canvas menu to come: the arrows would start under the pointer.)
+  await page.mouse.move(2, 2);
   await stage().focus();
   await page.keyboard.press("Shift+F10");
   for (let i = 0; i < ADD.indexOf("导入本机图片"); i++)
@@ -999,6 +1009,15 @@ test("no menu during the 新手指引", async () => {
   await go("SetOnboardingQA", "auto-off", 0, []);
 });
 
+/** The right-click entry that opens the window of the 图片 menu's fourth. */
+const MANY: Record<string, string> = {
+  "zh-CN": "一次生成多张",
+  en: "Generate several at once",
+  vi: "Tạo nhiều ảnh một lần",
+  ja: "まとめて複数枚生成",
+  ko: "한 번에 여러 장 생성",
+};
+
 test("five languages, light and dark: the words fit and pass the accessibility check", async () => {
   for (const theme of ["light", "dark"]) {
     await go("SetAppearance", theme);
@@ -1013,6 +1032,13 @@ test("five languages, light and dark: the words fit and pass the accessibility c
       ]) {
         await open();
         await expect(items().first()).toBeFocused();
+        if ((await items().count()) === ADD.length) {
+          const many = items().nth(6);
+          await expect(many).toHaveAccessibleName(new RegExp(`^${MANY[lang]}`));
+          await expect(many.locator(".canvas-picture-note")).toHaveText(
+            /.{6,}/,
+          );
+        }
         const clipped = await items().evaluateAll((all) =>
           all
             .filter(

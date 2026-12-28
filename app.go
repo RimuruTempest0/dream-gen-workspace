@@ -46,11 +46,11 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	if a.force.Load() {
 		return false
 	}
-	// Unsaved canvas changes first: ask the page to save and keep the window open
-	// for a moment. Nothing here waits (this runs on the window's own thread,
-	// which the page needs in order to answer); the answer or the timeout quits
-	// again, and that quit comes back through here for the running-tasks question
-	// below.
+	// Unsaved canvas changes (and a conversation not written yet) first: ask the
+	// page to save and keep the window open for a moment. Nothing here waits
+	// (this runs on the window's own thread, which the page needs in order to
+	// answer); the answer or the timeout quits again, and that quit comes back
+	// through here for the running-tasks question below.
 	if hold, flush := a.canvas.begin(a.quit); hold {
 		if flush {
 			runtime.EventsEmit(ctx, "app:flush-canvas")
@@ -82,8 +82,13 @@ func (a *App) QuitNow() { a.quit() }
 // arrive reversed, and a report older than the last one taken is ignored.
 func (a *App) SetCanvasPending(pending bool, seq int64) { a.canvas.setPending(pending, seq) }
 
+// SetAssistChatPending is the page reporting whether a conversation with the
+// 协作助手 still waits to be written (历史对话); closing the window waits for it
+// too. seq rises with every report of this kind.
+func (a *App) SetAssistChatPending(pending bool, seq int64) { a.canvas.setChatPending(pending, seq) }
+
 // CanvasFlushed is the canvas page answering app:flush-canvas: everything is
-// saved, or the customer chose to close without saving.
+// saved and written, or the customer chose to close without saving.
 func (a *App) CanvasFlushed() {
 	// Not when the safety timer already quit by itself: a second quit would run
 	// the close check twice.
@@ -561,7 +566,8 @@ func (a *App) ClipPromptDetail(requestID string) (core.ClipPromptDetail, error) 
 
 // 成片 on the canvas (0.9.3; see internal/core/film.go). The page saves the canvas,
 // asks StartFilm, writes the film's id on the 成片 card and watches it with
-// CanvasFilmStates. Exporting asks for a place with ChooseExportPath first.
+// CanvasFilmStates; CanvasFilmsCurrent says which finished films still match
+// their card. Exporting asks for a place with ChooseExportPath first.
 func (a *App) PlanFilm(canvasID, cardID string) (core.FilmPlan, error) {
 	return a.service.PlanFilm(canvasID, cardID)
 }
@@ -570,6 +576,9 @@ func (a *App) StartFilm(canvasID, cardID string) (core.FilmState, error) {
 }
 func (a *App) CanvasFilmStates(ids []string) ([]core.FilmState, error) {
 	return a.service.CanvasFilmStates(ids)
+}
+func (a *App) CanvasFilmsCurrent(canvasID string, ids []string) ([]string, error) {
+	return a.service.CanvasFilmsCurrent(canvasID, ids)
 }
 func (a *App) CancelFilm(id string) error { return a.service.CancelFilm(id) }
 func (a *App) ExportFilmToPath(id, kind, path string) error {

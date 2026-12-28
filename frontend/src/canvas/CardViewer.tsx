@@ -4,17 +4,20 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { Button } from "antd";
 import { CheckOutlined, DownloadOutlined } from "@ant-design/icons";
-import type { CanvasCard } from "../api";
+import type { CanvasCard, CanvasShotCard } from "../api";
 import { useI18n } from "../i18n";
 import { ImageViewer, useImageDownloads } from "../ui";
 import {
+  allPicked,
   firstViewOf,
+  nextToPick,
   picturesOf,
   savableOf,
   saveNameOf,
@@ -26,6 +29,7 @@ export function useCardViewer({
   choose,
   splitting,
   root,
+  onNextShot,
 }: {
   cards: CanvasCard[];
   /** The card's own choose: one undo step. */
@@ -33,6 +37,8 @@ export function useCardViewer({
   /** A shot about to be replaced cannot be chosen for. */
   splitting: (card: CanvasCard) => boolean;
   root: { current: HTMLElement | null };
+  /** 下一个 took the window on to this shot. */
+  onNextShot: (cardID: string) => void;
 }): {
   open: (cardID: string, assetID?: string, opener?: HTMLElement) => void;
   save: (cardID: string) => void;
@@ -50,8 +56,15 @@ export function useCardViewer({
     open: boolean;
     /** The middle of the picture it was opened from, to grow out of. */
     at?: { x: number; y: number };
+    /** Counts the steps to the next shot inside the window. */
+    jump?: number;
   }>({ cardID: "", assetID: "", open: false });
   const opener = useRef<HTMLElement | null>(null);
+  // 下一个：镜头 N is gone once pressed: the keyboard goes to the new shot's 用这张.
+  const chooseButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (target.jump) chooseButton.current?.focus({ preventScroll: true });
+  }, [target.jump]);
 
   const open = useCallback(
     (cardID: string, assetID?: string, from?: HTMLElement) => {
@@ -150,49 +163,115 @@ export function useCardViewer({
           (card?.kind === "shot" || card?.kind === "imagegen") &&
           shownChosen(card, item.assetID);
         const off = !!card && !chosen && splitting(card);
-        return (
-          <>
-            {(card?.kind === "shot" || card?.kind === "imagegen") && (
-              <>
-                {off && (
-                  <span id="canvas-viewer-why" className="canvas-viewer-why">
-                    {t("canvas.shot.splitting")}
-                  </span>
-                )}
-                <Button
-                  type={chosen || off ? "default" : "primary"}
-                  className={
-                    off ? "canvas-viewer-choose is-off" : "canvas-viewer-choose"
-                  }
-                  icon={chosen && <CheckOutlined aria-hidden="true" />}
-                  // Kept in the Tab order once chosen: a disabled button would
-                  // drop the keyboard out of the window.
-                  aria-disabled={chosen || off || undefined}
-                  aria-describedby={off ? "canvas-viewer-why" : undefined}
-                  onClick={() => {
-                    if (!chosen && !off) choose(card.id, item.assetID);
-                  }}
-                >
-                  {t(chosen ? "canvas.viewer.chosen" : "canvas.viewer.choose")}
-                </Button>
-              </>
-            )}
+        // With a shot's picture picked, what is next: the next shot that waits,
+        // or that none does. Nothing moves on by itself.
+        let next: CanvasShotCard | null = null;
+        let done = false;
+        if (card?.kind === "shot" && chosen) {
+          next = nextToPick(cards, card);
+          done = !next && allPicked(cards, card);
+          if (next && splitting(next)) next = null;
+        }
+        const goNext = (shot: CanvasShotCard) => {
+          onNextShot(shot.id);
+          setTarget((v) => ({
+            ...v,
+            cardID: shot.id,
+            assetID: picturesOf(shot)[0],
+            jump: (v.jump ?? 0) + 1,
+          }));
+        };
+        // Keyed: a part that comes or goes must not put a new button in the
+        // place of the one that has the keyboard.
+        const parts: ReactNode[] = [];
+        if (card?.kind === "shot" || card?.kind === "imagegen") {
+          if (off)
+            parts.push(
+              <span
+                key="why"
+                id="canvas-viewer-why"
+                className="canvas-viewer-why"
+              >
+                {t("canvas.shot.splitting")}
+              </span>,
+            );
+          // Before 已挑中, so that nothing under the pointer moves.
+          if (next) {
+            const shot = next;
+            parts.push(
+              <Button key="next" type="primary" onClick={() => goNext(shot)}>
+                {t("canvas.viewer.nextShot", { n: shot.order })}
+              </Button>,
+            );
+          }
+          if (done)
+            parts.push(
+              <span
+                key="done"
+                id="canvas-viewer-done"
+                className="canvas-viewer-done"
+              >
+                {t("canvas.viewer.allPicked")}
+              </span>,
+            );
+          parts.push(
             <Button
-              icon={<DownloadOutlined aria-hidden="true" />}
-              // Not `disabled`: the focused button would lose the keyboard,
-              // and Esc with it.
-              aria-disabled={downloads.busy || undefined}
-              aria-busy={downloads.busy || undefined}
-              // A file written to this computer: the person's.
-              data-assist-person
+              key="choose"
+              ref={chooseButton}
+              type={chosen || off ? "default" : "primary"}
+              className={
+                off ? "canvas-viewer-choose is-off" : "canvas-viewer-choose"
+              }
+              // Kept in the Tab order once chosen: a disabled button would
+              // drop the keyboard out of the window.
+              aria-disabled={chosen || off || undefined}
+              aria-describedby={
+                off
+                  ? "canvas-viewer-why"
+                  : done
+                    ? "canvas-viewer-done"
+                    : undefined
+              }
               onClick={() => {
-                if (card && !downloads.busy) download(card, item.assetID);
+                if (!chosen && !off) choose(card.id, item.assetID);
               }}
             >
-              {t("canvas.viewer.save")}
-            </Button>
-          </>
+              {/* The other face lies unseen in the same place (the style
+                  sheet draws it, so no one reads it): the button is as wide
+                  for either, and 下一个 does not slide under the pointer. */}
+              <span
+                className="canvas-viewer-face"
+                data-other={t(
+                  chosen ? "canvas.viewer.choose" : "canvas.viewer.chosen",
+                )}
+                data-other-mark={chosen ? undefined : true}
+              >
+                <span>
+                  {chosen && <CheckOutlined aria-hidden="true" />}
+                  {t(chosen ? "canvas.viewer.chosen" : "canvas.viewer.choose")}
+                </span>
+              </span>
+            </Button>,
+          );
+        }
+        parts.push(
+          <Button
+            key="save"
+            icon={<DownloadOutlined aria-hidden="true" />}
+            // Not `disabled`: the focused button would lose the keyboard,
+            // and Esc with it.
+            aria-disabled={downloads.busy || undefined}
+            aria-busy={downloads.busy || undefined}
+            // A file written to this computer: the person's.
+            data-assist-person
+            onClick={() => {
+              if (card && !downloads.busy) download(card, item.assetID);
+            }}
+          >
+            {t("canvas.viewer.save")}
+          </Button>,
         );
+        return parts;
       }}
     />
   );

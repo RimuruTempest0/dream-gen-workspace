@@ -22,11 +22,9 @@ import {
   MousePointer2,
   Redo2,
   Settings2,
-  Sparkles,
   Trash2,
   Type,
   Undo2,
-  Upload,
   type LucideIcon,
 } from "lucide-react";
 import { t, type MessageKey } from "../i18n";
@@ -34,12 +32,14 @@ import {
   toolbarItems,
   toolbarLayout,
   type PointerMode,
+  type ToolbarAction,
   type ToolbarButton,
   type ToolbarButtonId,
   type ToolbarItem,
   type ToolbarState,
 } from "./toolbar";
 import { GEN_ICONS } from "./GenGlyph";
+import { PictureMenu } from "./PictureMenu";
 import { useTabbed } from "./useTabbed";
 import { TOOLBAR_MARKS } from "./assistMarks";
 import { CANVAS_TIP } from "./tooltip";
@@ -56,10 +56,12 @@ export type CanvasToolbarProps = {
   arrangeBlocked?: ToolbarState["arrangeBlocked"];
   /** The hosted edition: no 音频生成. */
   hosted: boolean;
+  /** A 文字稿 is selected: a delete takes its shots and final video with it. */
+  scriptSelected?: boolean;
   /** The width of the stage, and of the zoom controls the bar keeps clear of. */
   stageWidth: number;
   zoomWidth: number;
-  onAction: (id: ToolbarButtonId) => void;
+  onAction: (id: ToolbarAction) => void;
 };
 
 /** How a button looks and reads; what it is now comes from its item. */
@@ -67,10 +69,12 @@ type ButtonView = {
   icon: (item: ToolbarButton) => LucideIcon;
   /** The name a screen reader reads. */
   label: (item: ToolbarButton) => string;
-  /** The name in the tooltip when it is not the label: what a click does. */
+  /** The first line of the tooltip when it is not the label. */
   tip?: (item: ToolbarButton) => string;
   /** A second, muted line in the tooltip. */
-  note?: MessageKey;
+  note?: (item: ToolbarButton) => string;
+  /** The key stands after the second line: it does what that line says. */
+  keyInNote?: boolean;
   className?: string;
   data?: (item: ToolbarButton) => Record<string, string>;
 };
@@ -81,13 +85,19 @@ const plain = (
   extra: Partial<ButtonView> = {},
 ): ButtonView => ({ icon: () => icon, label: () => t(name), ...extra });
 
+/** What a drag on the blank canvas does: in box select, or without it. */
+const modeName = (selecting: boolean) =>
+  t(selecting ? "canvas.toolbar.select" : "canvas.toolbar.hand");
+
 const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   // A toggle: its name stays, aria-pressed says whether box select is on, the
-  // icon is the mode now and the tooltip names the mode a click switches to.
+  // icon is the mode now; the tooltip says the mode now, then what a click does.
   mode: {
     icon: (i) => (i.pressed ? MousePointer2 : Hand),
     label: () => t("canvas.toolbar.select"),
-    tip: (i) => t(i.pressed ? "canvas.toolbar.hand" : "canvas.toolbar.select"),
+    tip: (i) => t("canvas.toolbar.now", { name: modeName(!!i.pressed) }),
+    note: (i) => t("canvas.toolbar.next", { name: modeName(!i.pressed) }),
+    keyInNote: true,
     className: "canvas-mode-btn",
     data: (i) => ({ "data-pointer-mode": i.pressed ? "select" : "hand" }),
   },
@@ -97,29 +107,23 @@ const VIEWS: Record<ToolbarButtonId, ButtonView> = {
   arrange: plain(LayoutGrid, "canvas.arrange.button", {
     data: () => ({ "data-arrange": "" }),
   }),
-  import: {
-    ...plain(Upload, "canvas.import"),
-    icon: (i) => (i.busy ? LoaderCircle : Upload),
-  },
   addScript: plain(Type, "canvas.addScript", {
     data: () => ({ "data-onboarding": "add-script" }),
   }),
-  pick: plain(ImageIcon, "canvas.add"),
-  imagegen: plain(GEN_ICONS.imagegen, "canvas.make.imagegen"),
+  // Opens the menu of the four ways to add pictures (PictureMenu).
+  picture: {
+    ...plain(ImageIcon, "canvas.picture"),
+    icon: (i) => (i.busy ? LoaderCircle : ImageIcon),
+  },
   videogen: plain(GEN_ICONS.videogen, "canvas.make.videogen"),
   audiogen: plain(GEN_ICONS.audiogen, "canvas.make.audiogen"),
-  // Beside 图片生成 (a card) the tooltip says how this one differs: a window that
-  // draws several pictures at once.
-  generate: plain(Sparkles, "canvas.generateImage", {
-    tip: () => t("canvas.make.manyTip"),
-  }),
   group: plain(Group, "canvas.addGroup"),
   settings: plain(Settings2, "canvas.imageSettings"),
   delete: {
     ...plain(Trash2, "canvas.remove"),
     label: (i) => t("canvas.removeCards", { count: i.count ?? 0 }),
     tip: () => t("canvas.remove"),
-    note: "canvas.removeNote",
+    note: () => t("canvas.removeNote"),
     className: "canvas-remove",
   },
 };
@@ -179,6 +183,7 @@ export function CanvasToolbar({
   busy,
   arrangeBlocked,
   hosted,
+  scriptSelected,
   stageWidth,
   zoomWidth,
   onAction,
@@ -218,6 +223,16 @@ export function CanvasToolbar({
   // The open tooltip was opened by focus: Escape then only closes it, and does
   // not also reach the canvas (which would drop the selection).
   const byFocus = useRef(false);
+  // The 图片 menu, when open: which of its entries takes the keyboard. No
+  // tooltip of the bar shows meanwhile: it would lie over the menu.
+  const [menu, setMenu] = useState<"first" | "last" | null>(null);
+  const picture = useRef<HTMLButtonElement>(null);
+  const openMenu = (start: "first" | "last") => {
+    // (An Escape is the menu's now.)
+    byFocus.current = false;
+    setTipFor(null);
+    setMenu(start);
+  };
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -254,19 +269,33 @@ export function CanvasToolbar({
     const view = VIEWS[item.id];
     const label = view.label(item);
     const Icon = view.icon(item);
-    const reason = item.reason
-      ? t(`canvas.arrange.blocked.${item.reason}`)
-      : undefined;
+    // What would hold up 整理画布; a button that only wants a card selected
+    // holds no edit open (below).
+    const blocked =
+      item.reason && item.reason !== "selection" ? item.reason : undefined;
+    const reason = blocked
+      ? t(`canvas.arrange.blocked.${blocked}`)
+      : item.reason
+        ? t("canvas.toolbar.needSelection")
+        : undefined;
+    const note =
+      item.id === "delete" && scriptSelected
+        ? t("canvas.removeNoteScript")
+        : view.note?.(item);
+    const key = item.shortcut ? (
+      <span className="canvas-toolbar-key">{item.shortcut}</span>
+    ) : null;
     const tip = (
       <>
         <div>
           {view.tip ? view.tip(item) : label}
-          {item.shortcut ? (
-            <span className="canvas-toolbar-key">{item.shortcut}</span>
-          ) : null}
+          {view.keyInNote ? null : key}
         </div>
-        {view.note ? (
-          <div className="canvas-toolbar-note">{t(view.note)}</div>
+        {note ? (
+          <div className="canvas-toolbar-note">
+            {note}
+            {view.keyInNote ? key : null}
+          </div>
         ) : null}
         {reason ? <div className="canvas-toolbar-note">{reason}</div> : null}
       </>
@@ -276,12 +305,13 @@ export function CanvasToolbar({
     if (item.danger) classes.push("is-danger");
     if (item.pressed) classes.push("is-pressed");
     if (item.busy) classes.push("is-busy");
+    const opensMenu = item.id === "picture";
     return (
       <Tooltip
         key={item.id}
         title={tip}
         placement="top"
-        open={tipFor === item.id}
+        open={!menu && tipFor === item.id}
         onOpenChange={(open) => {
           // Under the pointer, or gone: either way not the keyboard's any more.
           if (open ? tipFor !== item.id : tipFor === item.id)
@@ -293,15 +323,30 @@ export function CanvasToolbar({
         {/* aria-disabled, not disabled: a disabled button gets no pointer
             events, so its tooltip could not show. */}
         <button
+          ref={opensMenu ? picture : undefined}
           type="button"
           className={classes.join(" ")}
+          aria-haspopup={opensMenu ? "menu" : undefined}
+          aria-expanded={opensMenu ? !!menu : undefined}
+          onKeyDown={
+            opensMenu
+              ? (e) => {
+                  // (Enter and Space are the button's own click.)
+                  if (e.key === "ArrowUp") openMenu("last");
+                  else if (e.key === "ArrowDown") openMenu("first");
+                  // A held Enter would open and shut it.
+                  else if (!(e.key === "Enter" && e.repeat)) return;
+                  e.preventDefault();
+                }
+              : undefined
+          }
           // The reason is part of the name: the tooltip takes over
           // aria-describedby, so a description would not be read.
           aria-label={reason ? `${label} — ${reason}` : label}
           aria-disabled={item.enabled ? undefined : true}
           // Pressing a button that says "not while a card is being edited"
           // must not end that edit.
-          onMouseDown={reason ? (e) => e.preventDefault() : undefined}
+          onMouseDown={blocked ? (e) => e.preventDefault() : undefined}
           aria-pressed={item.pressed}
           aria-keyshortcuts={item.shortcut ? ariaKey(item.shortcut) : undefined}
           {...view.data?.(item)}
@@ -318,7 +363,10 @@ export function CanvasToolbar({
             setTipFor((now) => (now === item.id ? null : now));
           }}
           onClick={() => {
-            if (item.enabled) onAction(item.id);
+            if (item.id === "picture") {
+              if (menu) setMenu(null);
+              else openMenu("first");
+            } else if (item.enabled) onAction(item.id);
           }}
         >
           <Icon size={16} aria-hidden="true" />
@@ -328,16 +376,28 @@ export function CanvasToolbar({
   };
 
   return (
-    <div
-      className={className}
-      style={style}
-      role="toolbar"
-      aria-label={t("canvas.toolbar.label")}
-      data-nodrag
-    >
-      <div ref={trackRef} className="canvas-toolbar-track">
-        {items.map(render)}
+    <>
+      <div
+        className={className}
+        style={style}
+        role="toolbar"
+        aria-label={t("canvas.toolbar.label")}
+        data-nodrag
+      >
+        <div ref={trackRef} className="canvas-toolbar-track">
+          {items.map(render)}
+        </div>
       </div>
-    </div>
+      {menu && (
+        <PictureMenu
+          trigger={picture}
+          stageWidth={stageWidth}
+          busy={busy}
+          start={menu}
+          onChoose={onAction}
+          onClose={() => setMenu(null)}
+        />
+      )}
+    </>
   );
 }

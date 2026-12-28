@@ -1,7 +1,7 @@
 // The conversation: the person's messages, what the assistant says, one row for
 // each thing it did, its questions, notes and errors.
 import { useState, type ReactNode } from "react";
-import { Button, Input } from "antd";
+import { Button } from "antd";
 import {
   Check,
   CircleAlert,
@@ -10,12 +10,13 @@ import {
   LoaderCircle,
   Lock,
   Mic,
+  Minus,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { AssistItem } from "./contract";
-import { approvalAnswer, approved, sendsOnKey } from "./panelLogic";
+import { approvalAnswer, approved } from "./panelLogic";
 
 type Question = Extract<AssistItem, { kind: "question" }>;
 type Action = Extract<AssistItem, { kind: "action" }>;
@@ -31,6 +32,7 @@ const STATE_ICONS: Record<Action["state"], LucideIcon> = {
   done: Check,
   failed: X,
   refused: Lock,
+  stopped: Minus,
 };
 
 function ActionRow({
@@ -47,9 +49,12 @@ function ActionRow({
   // The glyph fades in when it changes while the row is there, not each time
   // the panel is opened.
   const [first] = useState(item.state);
-  // The two that need saying are said in words; the others by the glyph, with
-  // the word for a screen reader.
-  const said = item.state === "failed" || item.state === "refused";
+  // What did not get done is said in words; the others by the glyph, with the
+  // word for a screen reader.
+  const said =
+    item.state === "failed" ||
+    item.state === "refused" ||
+    item.state === "stopped";
   return (
     <div className={`assist-item assist-action is-${item.state}${fresh}`}>
       <Icon
@@ -90,7 +95,6 @@ function QuestionCard({
   onAnswer: (questionID: string, text: string) => void;
 }) {
   const { t } = useI18n();
-  const [own, setOwn] = useState("");
   const open = item.state === "open";
   // Answered while the card is there: the line that takes the buttons' place
   // fades in.
@@ -133,9 +137,7 @@ function QuestionCard({
       </div>
     );
   } else {
-    const submit = () => {
-      if (own.trim()) onAnswer(item.id, own.trim());
-    };
+    // An answer of the person's own is typed in the box below, which says so.
     body = (
       <>
         {item.options.length > 0 && (
@@ -147,30 +149,6 @@ function QuestionCard({
             ))}
           </div>
         )}
-        <div className="assist-card-own">
-          <Input
-            value={own}
-            maxLength={2000}
-            placeholder={t("assist.question.own")}
-            aria-label={t("assist.question.own")}
-            onChange={(e) => setOwn(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                sendsOnKey({
-                  ...e,
-                  isComposing: e.nativeEvent.isComposing,
-                  keyCode: e.keyCode,
-                })
-              ) {
-                e.preventDefault();
-                submit();
-              }
-            }}
-          />
-          <Button disabled={!own.trim()} onClick={submit}>
-            {t("assist.question.send")}
-          </Button>
-        </div>
         <button
           type="button"
           className="assist-skip"

@@ -12,6 +12,7 @@ import {
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { addPicture } from "./picture-menu";
 
 test.describe.configure({ mode: "serial" });
 
@@ -40,9 +41,13 @@ type Stored = {
 };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const links = async () => {
   await saved();
   return (await stored()).links.map((l) => `${l.from}>${l.to}:${l.role}`);
@@ -381,10 +386,7 @@ test("let go on blank: only what can follow, made linked, as one undo step", asy
   await items().first().click();
   await dialog.locator(".ant-modal-close").click();
   await expect(dialog).toBeHidden();
-  await page
-    .locator(".canvas-toolbar")
-    .getByRole("button", { name: "从作品添加" })
-    .click();
+  await addPicture(page, "从作品添加");
   await dialog.locator(".canvas-pick").first().click();
   await dialog.locator(".ant-modal-footer .ant-btn-primary").click();
   await expect(cards()).toHaveCount(5);

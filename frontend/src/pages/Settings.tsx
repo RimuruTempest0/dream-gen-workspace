@@ -28,7 +28,7 @@ import {
   type TestResult,
 } from "../api";
 import { useData, useActions, DataState, Header, hostedLineName } from "../ui";
-import { LicensePanel, useLicense } from "../License";
+import { LicensePanel, useHosted, useLicense } from "../License";
 import { UpdatePanel } from "../Updates";
 import { PreferencesPanel } from "../PreferencesPanel";
 import { ShopRules } from "../ShopRules";
@@ -52,6 +52,7 @@ export function Settings() {
   const summary = useData<Summary>(["summary"], "Dashboard");
   const license = useLicense();
   const customer = !!license.data && license.data.mode !== "developer";
+  const hosted = useHosted();
   const actions = useActions();
   const { notification } = AntApp.useApp();
   // A link from elsewhere (the canvas's "先添加一个视频模型 →") opens a tab.
@@ -394,7 +395,11 @@ export function Settings() {
           </Button>
         </Space>
         <p className="hint">{t("settings.storage.changeHint")}</p>
-        <p className="hint">{t("settings.backup.hint")}</p>
+        <p className="hint">
+          {hosted
+            ? t("settings.backup.hint.hosted")
+            : t("settings.backup.hint")}
+        </p>
         <Space wrap>
           <Button
             icon={<DownloadOutlined aria-hidden="true" />}

@@ -24,6 +24,8 @@ param(
     [switch]$PreflightOnly
 )
 $ErrorActionPreference = 'Stop'
+# With -File a comma list arrives as one string: take it apart here, so both ways of calling work.
+$Specs = @($Specs | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 . (Join-Path $PSScriptRoot 'env.ps1')
 Assert-IWCheckout 'qa.ps1'
 $projectRoot = $script:IWProjectRoot
@@ -73,9 +75,14 @@ $lockDir = Join-Path $toolRoot '.tools\desktop-qa.lock'
 $ownerFile = Join-Path $lockDir 'owner.txt'
 if (-not $Owner) { $Owner = Split-Path -Leaf $projectRoot }
 
+# Who holds the lock, as written in it; '' when it cannot be read just now (another run is writing
+# it or has just released it: the next round of the wait reads it again).
+function Get-LockOwner {
+    try { return [string](Get-Content -LiteralPath $ownerFile -Raw -ErrorAction Stop) } catch { return '' }
+}
+
 function Get-LockOwnerPid {
-    if (-not (Test-Path -LiteralPath $ownerFile)) { return 0 }
-    $m = [regex]::Match((Get-Content -LiteralPath $ownerFile -Raw), 'pid=(\d+)')
+    $m = [regex]::Match((Get-LockOwner), 'pid=(\d+)')
     if ($m.Success) { return [int]$m.Groups[1].Value }
     return 0
 }
@@ -93,15 +100,17 @@ while (-not $haveLock) {
     $holder = Get-LockOwnerPid
     if ($holder -gt 0 -and -not (Get-Process -Id $holder -ErrorAction SilentlyContinue)) {
         Write-Output "QA lock: the holder (pid $holder) is gone; taking the lock over."
-        Remove-Item -LiteralPath $lockDir -Recurse -Force
-        continue
+        # Only the lock that was read: another waiting run may have taken it over in the meantime.
+        if ((Get-LockOwnerPid) -eq $holder) { Remove-Item -LiteralPath $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
+        # A folder that could not be removed goes on to the deadline and the pause, not round at once.
+        if (-not (Test-Path -LiteralPath $lockDir)) { continue }
     }
+    $who = (Get-LockOwner).Trim()
+    if (-not $who) { $who = 'unknown (no owner.txt)' }
     if ((Get-Date) -gt $deadline) {
-        $who = if (Test-Path -LiteralPath $ownerFile) { Get-Content -LiteralPath $ownerFile -Raw } else { 'unknown (no owner.txt)' }
         throw "QA lock still held after $WaitMinutes minutes by: $who"
     }
     if (((Get-Date) - $lastNote).TotalSeconds -ge 60) {
-        $who = if (Test-Path -LiteralPath $ownerFile) { (Get-Content -LiteralPath $ownerFile -Raw).Trim() } else { 'unknown' }
         Write-Output "QA lock busy ($who); waiting..."
         $lastNote = Get-Date
     }

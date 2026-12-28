@@ -30,7 +30,12 @@ import type { CanvasPoint } from "./addCard";
 import { selectionBarIcon } from "./CanvasSelectionBar";
 import { GEN_ICONS } from "./GenGlyph";
 import { DRAG_SLOP, type View } from "./geometry";
-import { ACTION_MARKS, ADD_MARKS, type AssistMark } from "./assistMarks";
+import {
+  ACTION_MARKS,
+  ADD_MARKS,
+  noteMark,
+  type AssistMark,
+} from "./assistMarks";
 import {
   addMenuItems,
   isBlankDoubleClick,
@@ -390,33 +395,52 @@ export function useCanvasMenu({
       off: string,
       danger = false,
       mark: AssistMark | undefined = undefined,
+      note = "",
     ) => ({
       key,
       icon,
       danger,
-      className: off ? "canvas-menu-is-off" : undefined,
+      className:
+        [off && "canvas-menu-is-off", note && "canvas-menu-has-note"]
+          .filter(Boolean)
+          .join(" ") || undefined,
       label: (
         <span data-menu-key={key} {...mark}>
           {name}
-          {off && <span className="canvas-menu-off">{off}</span>}
+          {note && (
+            <>
+              {" "}
+              <span className="canvas-picture-note" {...noteMark("about")}>
+                {note}
+              </span>
+            </>
+          )}
+          {off && (
+            <span className="canvas-menu-off" {...noteMark("off")}>
+              {off}
+            </span>
+          )}
         </span>
       ),
     });
     const items =
       menu.type === "add"
-        ? addMenuItems(menu.kinds, hosted).map(({ kind, labelKey }) => {
-            const Icon = ICONS[kind];
-            return entry(
-              kind,
-              t(labelKey),
-              <span className="anticon">
-                <Icon size={14} aria-hidden="true" />
-              </span>,
-              kind === "import" && busy ? t("canvas.menu.busy") : "",
-              false,
-              ADD_MARKS[kind],
-            );
-          })
+        ? addMenuItems(menu.kinds, hosted).map(
+            ({ kind, labelKey, noteKey }) => {
+              const Icon = ICONS[kind];
+              return entry(
+                kind,
+                t(labelKey),
+                <span className="anticon">
+                  <Icon size={14} aria-hidden="true" />
+                </span>,
+                kind === "import" && busy ? t("canvas.menu.busy") : "",
+                false,
+                ADD_MARKS[kind],
+                noteKey ? t(noteKey) : "",
+              );
+            },
+          )
         : deriveSelectionBarActions(
             cards.filter((c) => selected.has(c.id)),
             links,

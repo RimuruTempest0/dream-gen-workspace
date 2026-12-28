@@ -14,6 +14,7 @@ import {
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { addPicture, pictureButton } from "./picture-menu";
 import { openAdjust, openStep } from "./script-card";
 import { callsSettled, motionSettled } from "./settle";
 
@@ -272,9 +273,13 @@ type Stored = {
   links: { from: string; to: string; role: string }[];
 };
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText(/已保存|Saved/, {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 async function stored() {
   await saved();
   return go<Stored>("GetCanvas", canvasID);
@@ -308,6 +313,12 @@ async function endCollaboration() {
 async function say(text: string) {
   await box().fill(text);
   await box().press("Enter");
+}
+/** 停止, pressed as a person can: not in the moment their words went, when a
+ * second press is taken for one of a double click on 发送. */
+async function stopTurn() {
+  await page.waitForTimeout(500);
+  await panel().getByRole("button", { name: "停止", exact: true }).click();
 }
 /** The turn is over: the model has answered and nothing runs. */
 const finished = () =>
@@ -385,6 +396,8 @@ async function open(
   list: unknown[] = [],
   links: [string, string][] = [],
   view = { x: 40, y: 70, k: 1 },
+  /** How many of the cards are in sight: the others are not drawn. */
+  drawn = list.length,
 ) {
   await page.goto("http://wails.localhost/#/canvas");
   await callsSettled(page);
@@ -395,6 +408,8 @@ async function open(
     // (Kept by the web view from run to run: a test that stopped half way must
     // not leave the minimap folded for the next one.)
     localStorage.removeItem("canvas-minimap-collapsed");
+    // (The once-only line about kept chats is the panel spec's.)
+    localStorage.setItem("assist-history-told", "1");
   });
   const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", {
@@ -414,7 +429,7 @@ async function open(
     window.location.hash = `#/canvas/${id}`;
   }, canvasID);
   await expect(page.locator(".canvas-stage")).toBeVisible();
-  await expect(cards()).toHaveCount(list.length);
+  await expect(cards()).toHaveCount(drawn);
   await page.locator("[data-assist-toggle]").click();
   await expect(box()).toBeVisible();
   // The panel slides in: what is measured next is where it comes to rest.
@@ -683,11 +698,16 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
   await open([gen("g", 200, 80, { prompt: "一盏灯" }), note("s", 560, 40, "")]);
   requests.length = 0;
   let controls: SeenControl[] = [];
+  const then = held((seen) => ({
+    calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
+  }));
   script = [
+    // (Importing is an entry of the 图片 menu: it is opened first.)
+    press("图片"),
     (seen) => {
       controls = seen.controls;
       const back = seen.controls.find((c) => c.name === "返回画布列表")!;
-      const files = seen.controls.find((c) => c.name.includes("导入本机图片"))!;
+      const files = seen.controls.find((c) => c.name === "导入本机图片")!;
       return {
         calls: [
           ["press", { control: back.id }],
@@ -695,12 +715,25 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
         ],
       };
     },
-    (seen) => ({
-      calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
-    }),
+    then.step,
     () => ({ text: "好的，不生成了。" }),
   ];
   await say("返回列表，再导入图片，然后生成");
+  // The pointer has gone to what is theirs to press, and rings it.
+  await then.arrived;
+  await expect(pointer()).toContainText("这个由你来点");
+  await expect(ring()).toBeVisible();
+  const entry = (await page
+    .locator(".canvas-picture-menu")
+    .getByText("导入本机图片")
+    .boundingBox())!;
+  const around = (await ring().boundingBox())!;
+  expect(around.x).toBeLessThan(entry.x + entry.width / 2);
+  expect(around.x + around.width).toBeGreaterThan(entry.x + entry.width / 2);
+  expect(around.y).toBeLessThan(entry.y + entry.height / 2);
+  expect(around.y + around.height).toBeGreaterThan(entry.y + entry.height / 2);
+  await shot("light-zh-yours-to-press");
+  then.release();
   await expect(confirm()).toBeVisible({ timeout: 20_000 });
   await expect(page).toHaveURL(new RegExp(canvasID));
   await no().click();
@@ -713,9 +746,24 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
   expect(controls.find((c) => c.name === "返回画布列表")).toMatchObject({
     personOnly: true,
   });
+  // An entry of the 图片 menu is named by its first line, which the row says
+  // too; the line under it is told as its state.
+  expect(controls.find((c) => c.name === "导入本机图片")).toMatchObject({
+    where: "menu",
+    personOnly: true,
+    state: "选这台电脑上的图片文件放上来。",
+  });
+  await expect(
+    actions()
+      .filter({ hasText: "导入本机图片" })
+      .locator(".assist-action-label"),
+  ).toHaveText("“导入本机图片” 只能由你来点");
   // What has a tool of its own, or would take the selection, is not listed.
   for (const name of ["图片生成", "视频生成", "添加文字稿", "新建分组"])
-    expect(controls.map((c) => c.name)).not.toContain(name);
+    expect(
+      controls.filter((c) => c.name.startsWith(name)),
+      name,
+    ).toEqual([]);
   // Nor what would take back or move the person's work, move the view, or
   // open a text for typing.
   for (const name of [
@@ -737,13 +785,137 @@ test("only the person presses what is theirs: refused, or declined, and nothing 
     false,
   );
   expect(controls.some((c) => c.name === "发送")).toBe(false);
-  expect(resultsOf(requests[1])).toEqual([
+  expect(resultsOf(requests[1])).toEqual(['{"ok":true}']);
+  expect(resultsOf(requests[2])).toEqual([
     "refused: only the person can press this",
     "refused: only the person can press this",
   ]);
-  expect(resultsOf(requests[2])[0]).toBe("declined");
-  await expect(panel().locator(".assist-action.is-refused")).toHaveCount(2);
-  await expect(panel()).toContainText("只能由你来点");
+  expect(resultsOf(requests[3])[0]).toBe("declined");
+  const refused = panel().locator(".assist-action.is-refused");
+  await expect(refused).toHaveCount(2);
+  // Each row names the control and says once whose it is.
+  for (const row of await refused.all()) {
+    const words = (await row.textContent())!;
+    expect(words.split("只能由你来点"), words).toHaveLength(2);
+    expect(words).toMatch(/“.+”/);
+  }
+  await shot("light-zh-refused-rows");
+});
+
+test("the assistant opens the 图片 menu: 从作品添加 leaves the person's selection, and the menu goes", async () => {
+  await open([image("a", 0, 0, 40)]);
+  requests.length = 0;
+  await card("a").click({ position: { x: 14, y: 14 } });
+  await expect(card("a")).toHaveClass(/is-selected/);
+  const escape: Step = () => ({ calls: [["press_key", { key: "Escape" }]] });
+  script = [
+    // Its own menu, which it can also shut again.
+    press("图片"),
+    escape,
+    press("图片"),
+    press(/^从作品添加/),
+    escape,
+    () => ({ text: "看过了。" }),
+  ];
+  await say("打开作品列表看看");
+  await said("看过了");
+  await finished();
+  for (const i of [1, 2, 3, 4, 5])
+    expect(resultsOf(requests[i]), `step ${i}`).toEqual(['{"ok":true}']);
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
+  await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
+  await expect(card("a")).toHaveClass(/is-selected/);
+  // The row names the entry, not the line under it.
+  await expect(
+    actions().filter({ hasText: "从作品添加" }).locator(".assist-action-label"),
+  ).toContainText("点“从作品添加”");
+});
+
+test("the pointer names an entry of the 图片 menu by its name; why an entry is off is told as its state", async () => {
+  // A 镜头 with no picture yet: 看大图 in its right-click menu is off.
+  await open([
+    note("s", 0, 0, "清晨的海边。"),
+    {
+      id: "h",
+      kind: "shot",
+      x: 300,
+      y: 0,
+      w: 340,
+      h: 520,
+      scriptID: "s",
+      order: 1,
+      narration: "清晨的海边。",
+      visual: "镜头缓缓推进",
+      seconds: 4,
+    },
+  ]);
+  requests.length = 0;
+  const after = held(() => ({ text: "看过了。" }));
+  script = [press("图片"), press(/^从作品添加/), after.step];
+  await say("打开作品列表看看");
+  await after.arrived;
+  await expect(pointer().locator(".assist-intent")).toHaveText(
+    "正在点“从作品添加”",
+  );
+  await shot("light-zh-entry-words");
+  after.release();
+  await said("看过了");
+  await finished();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".ant-modal-wrap")).toHaveCount(0);
+
+  // What is off says why, to the model too.
+  requests.length = 0;
+  const look = held(() => ({
+    calls: [["wait", { seconds: 1, reason: "看菜单" }]],
+  }));
+  let controls: (SeenControl & { state?: string })[] = [];
+  script = [
+    look.step,
+    (seen) => {
+      controls = seen.controls;
+      return { text: "看到了。" };
+    },
+  ];
+  await say("看看右键菜单");
+  await look.arrived;
+  await card("h").click({ button: "right", position: { x: 14, y: 14 } });
+  await expect(page.locator(".canvas-menu")).toBeVisible();
+  look.release();
+  await said("看到了");
+  await finished();
+  const off = controls.find((c) => c.where === "menu" && c.off)!;
+  expect(off.name).toBe("看大图");
+  expect(off.state).toContain("还没有");
+});
+
+test("a 图片 menu the person opened is not shut by the assistant's press; its own it may shut", async () => {
+  await open([image("a", 0, 0, 40)]);
+  requests.length = 0;
+  const first = held(press("图片"));
+  script = [first.step, () => ({ text: "看过了。" })];
+  await say("打开作品列表看看");
+  await first.arrived;
+  // The person opens the menu meanwhile.
+  await pictureButton(page).click();
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(1);
+  first.release();
+  await said("看过了");
+  await finished();
+  expect(resultsOf(requests[1])[0]).toContain("这个窗口或菜单是你打开的");
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(1);
+  await page.locator(".canvas-picture-menu [role=menuitem]").first().focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
+
+  requests.length = 0;
+  script = [press("图片"), press("图片"), () => ({ text: "又关上了。" })];
+  await say("自己打开再关上");
+  await said("又关上了");
+  await finished();
+  for (const i of [1, 2])
+    expect(resultsOf(requests[i]), `step ${i}`).toEqual(['{"ok":true}']);
+  await expect(page.locator(".canvas-picture-menu")).toHaveCount(0);
 });
 
 test("a control that opens a confirmation waits for the person, and a plain one is pressed", async () => {
@@ -804,14 +976,8 @@ test("a window of the canvas: filled in, its paid button refused, closed with Es
   requests.length = 0;
   let window: Seen | undefined;
   script = [
-    (seen) => ({
-      calls: [
-        [
-          "press",
-          { control: seen.controls.find((c) => c.name === "生成图片")!.id },
-        ],
-      ],
-    }),
+    press("图片"),
+    press(/^一次生成多张/),
     (seen) => {
       window = seen;
       const field = seen.controls.find((c) => c.role === "textbox")!;
@@ -829,16 +995,16 @@ test("a window of the canvas: filled in, its paid button refused, closed with Es
   await say("打开生成图片窗口看看");
   await said("窗口关上了");
   await finished();
-  expect(window!.dialog).toEqual({ title: "生成图片", personOnly: false });
+  expect(window!.dialog).toEqual({ title: "一次生成多张", personOnly: false });
   expect(window!.controls.every((c) => c.where !== "toolbar")).toBe(true);
   expect(
     window!.controls.find((c) => /^生成 \d+ 张/.test(c.name)),
   ).toMatchObject({ personOnly: true });
-  expect(resultsOf(requests[2])).toEqual([
+  expect(resultsOf(requests[3])).toEqual([
     '{"ok":true}',
     "refused: only the person can press this",
   ]);
-  expect(resultsOf(requests[3])).toEqual(['{"ok":true}']);
+  expect(resultsOf(requests[4])).toEqual(['{"ok":true}']);
   await expect(page.locator(".ant-modal-wrap:visible")).toHaveCount(0);
   expect((await stored()).cards).toHaveLength(1);
   expect(pictures).toBe(0);
@@ -904,7 +1070,7 @@ test("停止 while the cost is worked out: no confirmation opens afterwards, ask
     script = [step];
     await say("生成吧");
     await expect.poll(() => qa<number>("planning")).toBe(plans);
-    await panel().getByRole("button", { name: "停止", exact: true }).click();
+    await stopTurn();
     await finished();
     await page.waitForTimeout(3500);
     await expect(confirm()).toHaveCount(0);
@@ -956,7 +1122,7 @@ test("结束协作 with a held turn and an open microphone leaves one note", asy
   script = [first.step];
   await say("看看画布");
   await first.arrived;
-  const mic = panel().getByRole("button", { name: "麦克风", exact: true });
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
   await mic.click();
   await expect(mic).toHaveAttribute("aria-pressed", "true");
   await page.evaluate(
@@ -1000,10 +1166,7 @@ test("a window the person opened stays theirs, and Enter presses nothing kept fr
   script = [first.step, () => ({ text: "那是你的窗口。" })];
   await say("把窗口关掉");
   await first.arrived;
-  await page
-    .locator(".canvas-toolbar")
-    .getByRole("button", { name: "生成图片" })
-    .click();
+  await addPicture(page, "一次生成多张");
   const prompt = page.locator(".ant-modal textarea").first();
   await prompt.fill("我自己写的提示词");
   first.release();
@@ -1068,6 +1231,81 @@ test("after a press the keyboard is not pulled out of the panel", async () => {
   await expect(box()).toBeFocused();
   await expect(box()).toHaveValue("he said");
   await show.click();
+});
+
+test("the assistant's press that goes to a card far away leaves the keyboard in the box", async () => {
+  // A 文字稿 whose one shot has its clip: 去拼成片 goes to the 成片 card, far off.
+  const list = [
+    {
+      id: "s",
+      kind: "script",
+      x: 0,
+      y: 0,
+      w: 380,
+      h: 448,
+      text: "清晨的海边。",
+      look: "暖色胶片感",
+    },
+    {
+      id: "h",
+      kind: "shot",
+      x: 420,
+      y: 0,
+      w: 340,
+      h: 520,
+      scriptID: "s",
+      order: 1,
+      narration: "清晨的海边。",
+      visual: "镜头缓缓推进",
+      seconds: 4,
+      candidates: [assets[0].id],
+      chosen: assets[0].id,
+      clips: ["clip-1"],
+    },
+    { id: "f", kind: "film", x: 6000, y: 0, w: 380, h: 640, scriptID: "s" },
+  ];
+  await open(list, [], undefined, 2);
+  requests.length = 0;
+  const first = held(press("去拼成片"));
+  script = [first.step, () => ({ text: "带你看过去了。" })];
+  await say("带我去看成片");
+  await first.arrived;
+  await expect(box()).toBeFocused();
+  first.release();
+  await said("带你看过去了");
+  await finished();
+  // The view has arrived, and the keyboard has not gone with it.
+  await expect(card("f")).toBeInViewport();
+  await page.waitForTimeout(600);
+  await expect(box()).toBeFocused();
+  await page.keyboard.type("he said");
+  await expect(box()).toHaveValue("he said");
+  await shot("light-zh-far-press");
+
+  // Nor from a button of the panel: that press was the assistant's too.
+  await open(list, [], undefined, 2);
+  requests.length = 0;
+  const second = held(press("去拼成片"));
+  script = [second.step, () => ({ text: "到了。" })];
+  await say("再带我去看成片");
+  await second.arrived;
+  await panel().getByRole("button", { name: "收起面板" }).focus();
+  second.release();
+  await said("到了");
+  await finished();
+  await expect(card("f")).toBeInViewport();
+  await page.waitForTimeout(600);
+  await expect(card("f")).not.toBeFocused();
+  expect(
+    await page.evaluate(
+      () => !!document.activeElement?.closest(".assist-panel"),
+    ),
+  ).toBe(true);
+
+  // Their own press on the same button takes the keyboard there, as before.
+  await open(list, [], undefined, 2);
+  await page.getByRole("button", { name: "去拼成片", exact: true }).click();
+  await expect(card("f")).toBeFocused();
 });
 
 test("a text being written stays one undo step when the person moves a card meanwhile", async () => {
@@ -1207,7 +1445,9 @@ test("takeover: pressing the card being worked on pauses; 继续 looks again; el
   // The person presses on the very card.
   await card("s").click({ position: { x: 14, y: 10 } });
   await expect(phase()).toHaveText("已暂停");
-  await expect(log()).toContainText("你已接管，AI 已暂停。");
+  await expect(log()).toContainText(
+    "你已接管，AI 已暂停。改好后按“继续”或再发一句话，我接着做。",
+  );
   await expect(page.locator(".assist-host .assist-toast")).toContainText(
     "你已接管",
   );
@@ -1219,7 +1459,11 @@ test("takeover: pressing the card being worked on pauses; 继续 looks again; el
   expect(requests).toHaveLength(before + 1);
 
   script = [() => ({ text: "好，我接着看。" })];
-  await panel().getByRole("button", { name: "继续", exact: true }).click();
+  // (继续 is also where 发送 is; this one is the head's.)
+  await panel()
+    .locator(".assist-head")
+    .getByRole("button", { name: "继续", exact: true })
+    .click();
   await said("好，我接着看");
   await finished();
   const again = requests[requests.length - 1];
@@ -1253,7 +1497,7 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
   // (等一下 alone would be the word for 暂停, obeyed without the model.)
   await say("看看进度");
   await expect(phase()).toHaveText("等待中", { timeout: 20_000 });
-  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  await stopTurn();
   await finished();
   await expect(log()).toContainText("已停下");
   await page.waitForTimeout(500);
@@ -1293,6 +1537,29 @@ test("delete_cards asks in the panel: 不允许 keeps them, 允许 deletes them,
   await expect(cards()).toHaveCount(0);
   await undo();
   await expect(cards()).toHaveCount(2);
+});
+
+test("a delete by the assistant has no toast with 撤销 and is not announced as the person's", async () => {
+  await open(splitScript());
+  requests.length = 0;
+  script = [
+    (seen) => ({
+      calls: [["delete_cards", { cards: [refOf(seen, "script")] }]],
+    }),
+    () => ({ text: "删掉了。" }),
+  ];
+  await say("把文字稿删掉");
+  await panel().getByRole("button", { name: "允许", exact: true }).click();
+  await said("删掉了");
+  await finished();
+  // The shots went with their script: four cards, by the assistant's own hand.
+  await expect(cards()).toHaveCount(0);
+  await expect(page.locator(".canvas-arrange-toast")).toHaveCount(0);
+  await expect(
+    page
+      .locator('.canvas-editor > [role="status"]')
+      .filter({ hasText: "已删除" }),
+  ).toHaveCount(0);
 });
 
 test("the drawn pointer goes to the card it works on, takes no pointer events and sends none", async () => {
@@ -1351,6 +1618,11 @@ test("the drawn pointer goes to the card it works on, takes no pointer events an
   expect(where).toEqual({ inside: true, canvas: true, events: [] });
   after.release();
   await finished();
+  // The turn over, it stays on the card (its words gone), and its home beside
+  // the panel's name says that it is out.
+  await expect(pointer()).not.toContainText("看这里");
+  await expect(pointer()).toBeVisible();
+  await expect(panel().locator(".assist-home")).toHaveClass(/is-away/);
 });
 
 /** A 文字稿 that is split into three shots (stacked, so that all are drawn). */
@@ -1493,7 +1765,7 @@ test("停止 also holds the confirmation of a press that was already told as don
   // The press is told as done while the cost is still being worked out.
   await next.arrived;
   expect(lastResults()[0]).toBe('{"ok":true}');
-  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  await stopTurn();
   await finished();
   await page.waitForTimeout(5000);
   await expect(confirm()).toHaveCount(0);
@@ -1509,7 +1781,7 @@ test("a stopped request of the assistant does not make the card busy for the per
   script = [generate];
   await say("生成吧");
   await expect.poll(() => qa<number>("planning")).toBe(1);
-  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  await stopTurn();
   await finished();
   await card("g").click({ position: { x: 14, y: 10 } });
   await page.getByRole("button", { name: /^生成 1 张/ }).click();
@@ -1540,7 +1812,7 @@ test("a clock running in a window does not hide that nothing changes", async () 
     await new Promise((r) => setTimeout(r, 200));
     return refused(seen, results);
   };
-  script = [press("生成图片"), first.step, later, later];
+  script = [press("图片"), press(/^一次生成多张/), first.step, later, later];
   await say("打开生成图片窗口");
   await first.arrived;
   // A seconds counter, as 帮我写旁白 shows while it waits.
@@ -1557,7 +1829,7 @@ test("a clock running in a window does not hide that nothing changes", async () 
   first.release();
   await said("同一步做了几次都没有变化");
   await finished();
-  expect(requests).toHaveLength(4);
+  expect(requests).toHaveLength(5);
   await page.evaluate(() =>
     clearInterval((window as unknown as Record<string, any>).__clock),
   );
@@ -1587,6 +1859,29 @@ test("a question asked while the panel is closed is said on its button", async (
   await panel().getByRole("button", { name: "不允许", exact: true }).click();
   await said("那就留着");
   await finished();
+});
+
+test("an answer that arrives while the panel is closed is said on its button", async () => {
+  await open([image("a", 0, 0, 40)]);
+  requests.length = 0;
+  const last = held(() => ({ text: "这张图可以直接用。" }));
+  script = [last.step];
+  await say("看看这张图");
+  await last.arrived;
+  await panel().getByRole("button", { name: "收起面板" }).click();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中");
+  last.release();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中 · 有新回复");
+  await expect(toggle()).toHaveText("AI 协作中 · 有新回复");
+  await expect(page.locator("[data-assist-waiting]")).toHaveText(
+    "AI 协作中 · 有新回复",
+  );
+  await expect(panel()).toHaveCount(0);
+  await shot("light-zh-new-reply");
+  await toggle().click();
+  await expect(toggle()).toHaveAccessibleName("AI 协作中");
+  await expect(page.locator("[data-assist-waiting]")).toHaveText("");
+  await expect(log()).toContainText("这张图可以直接用");
 });
 
 test("closing the panel stops the reading aloud", async () => {
@@ -1619,7 +1914,7 @@ test("speech: what is said is sent and marked, the reply is read; a service with
   await open();
   requests.length = 0;
   spoken.length = 0;
-  const mic = panel().getByRole("button", { name: "麦克风", exact: true });
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
   const speak = panel().getByRole("button", { name: "朗读", exact: true });
   await expect(speak).toHaveAttribute("aria-pressed", "true");
   await mic.click();

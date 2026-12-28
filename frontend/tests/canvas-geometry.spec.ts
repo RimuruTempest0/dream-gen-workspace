@@ -34,6 +34,7 @@ import {
   undo,
   type Doc,
 } from "../src/canvas/history";
+import { bringView } from "../src/canvas/tour";
 
 const screenOf = (v: View, p: { x: number; y: number }) => ({
   x: p.x * v.k + v.x,
@@ -129,6 +130,75 @@ test("focusing cards that do not fit at the current zoom zooms out to show them"
     y: 6,
     k: 2,
   });
+});
+
+test("bringing a card into view slides the least that shows it whole, and never zooms", () => {
+  const size = { w: 1000, h: 600 };
+  const room = { pad: 24, below: 64 };
+  // Already whole, with its room: the very same view.
+  const still: View = { x: 0, y: 0, k: 1 };
+  expect(bringView(still, size, { x: 100, y: 100, w: 300, h: 200 }, room)).toBe(
+    still,
+  );
+  // A sliver at the right edge: sideways only, its right edge 24 from the window's.
+  const sliver = { x: 990, y: 100, w: 300, h: 200 };
+  expect(bringView(still, size, sliver, room)).toEqual({
+    x: -314,
+    y: 0,
+    k: 1,
+  });
+  // Too close to the bottom: the room kept under it (the toolbar is there).
+  expect(
+    bringView(still, size, { x: 100, y: 360, w: 300, h: 200 }, room),
+  ).toEqual({ x: 0, y: -48, k: 1 });
+  // Wholly off screen, on both axes, at half size.
+  const half: View = { x: 10, y: 20, k: 0.5 };
+  const off = { x: -2000, y: 3000, w: 340, h: 520 };
+  const there = bringView(half, size, off, room);
+  expect(there).toEqual({ x: 1024, y: -1248, k: 0.5 });
+  expect(screenOf(there, off)).toEqual({ x: 24, y: 252 });
+  // Taller than the window: its top goes to the pad, from below and from above.
+  const tall = { x: 100, y: 50, w: 300, h: 900 };
+  expect(bringView(still, size, tall, room)).toEqual({ x: 0, y: -26, k: 1 });
+  const at = bringView({ x: 0, y: -500, k: 1 }, size, tall, room);
+  expect(at).toEqual({ x: 0, y: -26, k: 1 });
+  expect(bringView(at, size, tall, room)).toBe(at);
+  // Wider than the window at this zoom: the left edge at the pad, the zoom kept.
+  expect(
+    bringView(
+      { x: 0, y: 0, k: 2 },
+      size,
+      { x: 100, y: 20, w: 800, h: 100 },
+      room,
+    ),
+  ).toEqual({ x: -176, y: 0, k: 2 });
+  // The minimap lies over the bottom right corner: a tall card goes beside it,
+  // 12 from its edge; a short one, with room over it, goes above it.
+  const map = { x: 800, y: 400, w: 180, h: 120 };
+  const fromRight = { x: 1500, y: 30, w: 300, h: 480 };
+  expect(bringView(still, size, fromRight, room, map)).toEqual({
+    x: -1012,
+    y: 0,
+    k: 1,
+  });
+  const short = { x: 1500, y: 300, w: 300, h: 150 };
+  expect(bringView(still, size, short, room, map)).toEqual({
+    x: -824,
+    y: -62,
+    k: 1,
+  });
+  // Already in view but under the minimap: it moves out. Clear of it: it stays.
+  const hidden = { x: 650, y: 30, w: 300, h: 480 };
+  expect(bringView(still, size, hidden, room, map)).toEqual({
+    x: -162,
+    y: 0,
+    k: 1,
+  });
+  expect(
+    bringView(still, size, { x: 100, y: 100, w: 300, h: 200 }, room, map),
+  ).toBe(still);
+  // No window yet: nothing to slide by.
+  expect(bringView(still, { w: 0, h: 0 }, off, room)).toBe(still);
 });
 
 test("the image size follows the card's size on screen", () => {

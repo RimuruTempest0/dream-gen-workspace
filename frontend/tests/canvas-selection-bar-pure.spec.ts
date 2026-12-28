@@ -91,7 +91,7 @@ test("deriveSelectionBarActions for single image offers view, save, generate, co
   ]);
   expect(actions[0].words).toBe(true);
   expect(actions[1].words).toBe(true);
-  expect(actions[2].labelKey).toBe("canvas.generateImage");
+  expect(actions[2].labelKey).toBe("canvas.picture.many");
   expect(actions[4].danger).toBe(true);
 });
 

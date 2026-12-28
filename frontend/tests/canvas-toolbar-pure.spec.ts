@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
   isCanvasModalOpen,
+  pictureEntries,
+  pictureMenuPlace,
   resolveBlankPointerAction,
   resolvePointerShortcut,
   toolbarItems,
@@ -36,14 +38,11 @@ test("toolbarItems lists the groups in their fixed order", () => {
     "redo",
     "focus",
     "arrange",
-    "import",
     "|",
     "addScript",
-    "pick",
-    "imagegen",
+    "picture",
     "videogen",
     "audiogen",
-    "generate",
     "group",
     "|",
     "settings",
@@ -60,6 +59,13 @@ test("toolbarItems makes focus available only with a selection", () => {
   expect(
     button(toolbarItems({ ...IDLE, selectedCount: 1 }), "focus").enabled,
   ).toBe(true);
+});
+
+test("toolbarItems says why focus is off: no card is selected", () => {
+  expect(button(toolbarItems(IDLE), "focus").reason).toBe("selection");
+  expect(
+    button(toolbarItems({ ...IDLE, selectedCount: 1 }), "focus").reason,
+  ).toBeUndefined();
 });
 
 test("toolbarItems adds a separator and the delete button only for deletable selected cards", () => {
@@ -103,17 +109,47 @@ test("toolbarItems carries the keyboard shortcut shown in the tooltip", () => {
   expect(button(items, "redo").shortcut).toBe("Ctrl+Y");
   expect(button(items, "group").shortcut).toBe("Ctrl+G");
   expect(button(items, "delete").shortcut).toBe("Delete");
-  expect(button(items, "generate").shortcut).toBeUndefined();
+  expect(button(items, "picture").shortcut).toBeUndefined();
   expect(button(items, "settings").shortcut).toBeUndefined();
 });
 
-test("toolbarItems disables import (and marks it busy) while a transfer is under way", () => {
+test("the 图片 button shows a transfer and stays usable; only importing waits", () => {
   const items = toolbarItems({ ...IDLE, busy: true });
-  expect(button(items, "import").enabled).toBe(false);
-  expect(button(items, "import").busy).toBe(true);
+  expect(button(items, "picture").enabled).toBe(true);
+  expect(button(items, "picture").busy).toBe(true);
   expect(button(items, "group").enabled).toBe(true);
-  expect(button(toolbarItems(IDLE), "import").enabled).toBe(true);
-  expect(button(toolbarItems(IDLE), "import").busy).toBeFalsy();
+  expect(button(toolbarItems(IDLE), "picture").busy).toBeFalsy();
+  const usable = (busy: boolean) =>
+    pictureEntries(busy).map((e) => [e.id, e.enabled]);
+  expect(usable(false)).toEqual([
+    ["pick", true],
+    ["import", true],
+    ["imagegen", true],
+    ["generate", true],
+  ]);
+  expect(usable(true)).toEqual([
+    ["pick", true],
+    ["import", false],
+    ["imagegen", true],
+    ["generate", true],
+  ]);
+});
+
+test("pictureMenuPlace puts the menu above the bar, centred on its button and inside the stage", () => {
+  const stage = { left: 72, top: 56, width: 900 };
+  const at = (left: number, menu = { w: 300, h: 240 }) =>
+    pictureMenuPlace({
+      button: { left, width: 32 },
+      barTop: 700,
+      stage,
+      menu,
+    });
+  expect(at(500)).toEqual({ left: 366, top: 452 });
+  // Near either edge of the stage (a pushed or scrolled bar): kept inside.
+  expect(at(80).left).toBe(80);
+  expect(at(950).left).toBe(72 + 900 - 8 - 300);
+  // Never above the stage.
+  expect(at(500, { w: 300, h: 900 }).top).toBe(64);
 });
 
 test("toolbarItems tells the delete button how many cards it takes", () => {

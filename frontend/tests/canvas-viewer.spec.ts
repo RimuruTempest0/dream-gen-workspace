@@ -644,6 +644,240 @@ test("the window's own words fit in five languages", async () => {
   }
 });
 
+test("after 用这张, 下一个：镜头 N walks the shots that wait, and says when all are picked", async () => {
+  await go("SetAppearance", "dark");
+  const created = await go<{ id: string; revision: number }>(
+    "CreateCanvas",
+    "Viewer QA 三镜",
+  );
+  const two = [assets[1].id, assets[2].id];
+  await go("SaveCanvas", {
+    id: created.id,
+    name: "Viewer QA 三镜",
+    revision: created.revision,
+    ratio: "9:16",
+    viewport: { x: 30, y: 90, k: 0.8 },
+    cards: [
+      {
+        id: "script-1",
+        kind: "script",
+        x: 20,
+        y: 20,
+        w: 380,
+        h: 448,
+        text: WIDE_SCRIPT,
+        splitAt: await go("ScriptFingerprint", WIDE_SCRIPT),
+      },
+      shot("t-1", 1, 430, { candidates: two }),
+      shot("t-2", 2, 800, { candidates: two }),
+      shot("t-3", 3, 1170, { candidates: two }),
+    ],
+    links: [],
+  });
+  const openThree = async () => {
+    await page.goto(`${new URL(page.url()).origin}/#/canvas/${created.id}`);
+    await page.reload();
+    // (A narrow window draws only the cards near it: the first shot is one.)
+    await expect(
+      page.locator('[data-card="t-1"] .doc-thumb').first(),
+    ).toBeVisible();
+  };
+  const picks = async () => {
+    const doc = await go<Stored>("GetCanvas", created.id);
+    return ["t-1", "t-2", "t-3"].map(
+      (id) => doc.cards.find((c) => c.id === id)?.chosen ?? "",
+    );
+  };
+  /** The picks of the three shots, written where the canvas is kept. */
+  const keep = async (chosen: readonly string[]) => {
+    const doc = await go<{ cards: { id: string; chosen?: string }[] }>(
+      "GetCanvas",
+      created.id,
+    );
+    await go("SaveCanvas", {
+      ...doc,
+      cards: doc.cards.map((c) => {
+        const at = ["t-1", "t-2", "t-3"].indexOf(c.id);
+        return at < 0 ? c : { ...c, chosen: chosen[at] || undefined };
+      }),
+    });
+  };
+  await openThree();
+  const opener = page.locator('[data-card="t-1"] .doc-view-large').first();
+  const choose = dialog().getByRole("button", { name: "用这张" });
+  const done = dialog().getByRole("button", { name: "已挑中" });
+  const next = dialog().getByRole("button", { name: /^下一个：/ });
+  await opener.click();
+  await expect(title()).toHaveText("镜头 1（1 / 2）");
+  // Nothing to go on to before there is a pick.
+  await expect(next).toHaveCount(0);
+  const before = (await choose.boundingBox())!;
+  await choose.click();
+  await expect(done).toBeFocused();
+  await expect(next).toHaveText("下一个：镜头 2");
+  await expect(next).toHaveClass(/ant-btn-primary/);
+  await expect(done).not.toHaveClass(/ant-btn-primary/);
+  // It comes in before 已挑中, which keeps its right edge: nothing under the
+  // pointer moves. (Never on by itself: still the same shot.)
+  const after = (await done.boundingBox())!;
+  expect(after.x + after.width).toBeCloseTo(before.x + before.width, 0);
+  expect((await next.boundingBox())!.x).toBeLessThan(after.x);
+  await expect(title()).toHaveText("镜头 1（1 / 2）");
+  if (process.env.CANVAS_SHOTS)
+    await page.screenshot({
+      path: path.join(process.env.CANVAS_SHOTS, "viewer-next-dark.png"),
+    });
+  await next.click();
+  await expect(title()).toHaveText("镜头 2（1 / 2）");
+  await expect(choose).toBeFocused();
+  // The same by keyboard, to the last one.
+  await page.keyboard.press("Enter");
+  await expect(done).toBeFocused();
+  await expect(next).toHaveText("下一个：镜头 3");
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(title()).toHaveText("镜头 3（1 / 2）");
+  await expect(choose).toBeFocused();
+  await expect(dialog()).not.toContainText("镜头都挑好了");
+  await page.keyboard.press("Enter");
+  await expect(done).toBeFocused();
+  await expect(next).toHaveCount(0);
+  const all = dialog().getByText("镜头都挑好了", { exact: true });
+  await expect(all).toBeVisible();
+  await expect(all).not.toHaveAttribute("role", /.*/);
+  await expect(done).toHaveAccessibleDescription("镜头都挑好了");
+  if (process.env.CANVAS_SHOTS)
+    await page.screenshot({
+      path: path.join(process.env.CANVAS_SHOTS, "viewer-all-picked-dark.png"),
+    });
+  // Esc gives the keyboard back to what opened the window.
+  await page.keyboard.press("Escape");
+  await closed();
+  await expect(opener).toBeFocused();
+  await expect.poll(picks).toEqual([two[0], two[0], two[0]]);
+  // Each pick was one undo step.
+  const undo = page.getByRole("button", { name: "撤销" });
+  for (const left of [
+    [two[0], two[0], ""],
+    [two[0], "", ""],
+    ["", "", ""],
+  ]) {
+    await undo.click();
+    await expect.poll(picks).toEqual(left);
+  }
+  await expect(undo).toBeDisabled();
+
+  // Where 已挑中 is the shorter word (ko, ja), the button keeps its width: its
+  // left edge does not leave the pointer, which 下一个 would then lie under.
+  const own = dialog().locator(".canvas-viewer-choose");
+  try {
+    for (const code of ["ko", "ja", "zh-CN"]) {
+      await go("SetInterfaceLanguage", code);
+      await keep(["", "", ""]);
+      await openThree();
+      await opener.click();
+      await expect(dialog().locator("img")).toBeVisible();
+      await page.waitForTimeout(400);
+      const was = (await own.boundingBox())!;
+      if (process.env.CANVAS_SHOTS)
+        await page.screenshot({
+          path: path.join(process.env.CANVAS_SHOTS, `viewer-use-${code}.png`),
+        });
+      await own.click();
+      await expect(own).toHaveAttribute("aria-disabled", "true");
+      await expect(dialog().locator(".viewer-actions .ant-btn")).toHaveCount(3);
+      const is = (await own.boundingBox())!;
+      expect(is.x, code).toBeLessThanOrEqual(was.x + 0.5);
+      expect(is.width, code).toBeCloseTo(was.width, 0);
+      if (process.env.CANVAS_SHOTS)
+        await page.screenshot({
+          path: path.join(process.env.CANVAS_SHOTS, `viewer-used-${code}.png`),
+        });
+      await page.keyboard.press("Escape");
+      await closed();
+    }
+  } finally {
+    await go("SetInterfaceLanguage", "zh-CN");
+    await keep(["", "", ""]);
+    await openThree();
+  }
+
+  // The footer wraps cleanly in the narrowest window, in the longest words, in
+  // both appearances.
+  const size = page.viewportSize();
+  try {
+    await page.setViewportSize({ width: 800, height: 600 });
+    for (const [code, mode] of [
+      ["vi", "light"],
+      ["vi", "dark"],
+      ["en", "dark"],
+      ["ja", "dark"],
+      ["ko", "dark"],
+      ["zh-CN", "light"],
+    ]) {
+      await go("SetInterfaceLanguage", code);
+      await go("SetAppearance", mode);
+      // With the next shot's button, and with the longer line of all picked.
+      for (const [what, chosen] of [
+        ["next", [two[0], "", ""]],
+        ["all-picked", [two[0], two[0], two[0]]],
+      ] as const) {
+        await keep(chosen);
+        await openThree();
+        await page
+          .locator('[data-card="t-1"] .doc-view-large')
+          .first()
+          .dispatchEvent("click");
+        await expect(dialog().locator("img")).toBeVisible();
+        await expect(
+          dialog().locator(
+            what === "next"
+              ? ".viewer-actions .ant-btn-primary"
+              : ".canvas-viewer-done",
+          ),
+        ).toBeVisible();
+        // (The window opens with a short growth: looked at when it is all there.)
+        await page.waitForTimeout(400);
+        const bad = await dialog()
+          .locator(".viewer-footer")
+          .evaluate((el) => {
+            const room = el.getBoundingClientRect();
+            return [...el.querySelectorAll<HTMLElement>(".ant-btn, span[id]")]
+              .filter((b) => {
+                const r = b.getBoundingClientRect();
+                return (
+                  b.scrollWidth > b.clientWidth + 1 ||
+                  r.left < room.left - 1 ||
+                  r.right > room.right + 1 ||
+                  r.bottom > window.innerHeight
+                );
+              })
+              .map((b) => b.textContent);
+          });
+        expect(bad, `${what} ${code} ${mode}`).toEqual([]);
+        if (process.env.CANVAS_SHOTS)
+          await page.screenshot({
+            path: path.join(
+              process.env.CANVAS_SHOTS,
+              `viewer-${what}-narrow-${code}-${mode}.png`,
+            ),
+          });
+        const r = await new AxeBuilder({ page })
+          .include(".image-viewer-modal")
+          .analyze();
+        expect(r.violations, `${what} ${code} ${mode}`).toEqual([]);
+        await page.keyboard.press("Escape");
+        await closed();
+      }
+    }
+  } finally {
+    if (size) await page.setViewportSize(size);
+    await go("SetInterfaceLanguage", "zh-CN");
+    await go("SetAppearance", "dark");
+  }
+  await openWide();
+});
+
 test("a split that lands closes the window for good; 用这张 is off meanwhile", async () => {
   llmDelay = 6000;
   const script = page.locator('[data-card="script-1"]');

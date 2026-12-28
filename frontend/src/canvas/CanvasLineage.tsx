@@ -1,7 +1,9 @@
-// The lineage of the selection (文字稿 → 镜头 → 成片), inside the svg of the
-// links layer and under the links: what lineage.ts says, drawn. It cannot be
-// pressed or cut, and assistive technology has the same from the cards' names
-// (a 镜头 and a 成片 name their script), so the svg it is in is hidden from it.
+// The lineage of the scripts (文字稿 → 镜头 → 成片), inside the svg of the links
+// layer and under the links: what lineage.ts says, drawn. The arrows are always
+// there; a family with a selected card is marked data-lit and has the rings. It
+// cannot be pressed or cut, and assistive technology has the same from the
+// cards' names (a 镜头 and a 成片 name their script), so the svg it is in is
+// hidden from it.
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import type { CanvasCard } from "../api";
 import { cardPlaces, watchCards } from "./cardStyles";
@@ -59,8 +61,9 @@ export const CanvasLineage = memo(function CanvasLineage({
             rx: 9,
           }),
         ),
-        ...arrows.map(({ from, to, d, head }) => {
+        ...arrows.map(({ from, to, d, head, lit }) => {
           const arrow = make("g", { "data-from": from, "data-to": to });
+          if (lit) arrow.setAttribute("data-lit", "");
           arrow.append(make("path", { class: "canvas-lineage-line", d }));
           if (head) {
             const tip = make("g", {

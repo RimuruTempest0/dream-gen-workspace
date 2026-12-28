@@ -2,7 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { CanvasCard, CanvasShotCard } from "../src/api";
 import { deriveSelectionBarActions } from "../src/canvas/selectionBar";
 import {
+  allPicked,
   firstViewOf,
+  nextToPick,
   picturesOf,
   savableOf,
   saveNameOf,
@@ -79,6 +81,48 @@ test("a save from the canvas is named after the shot and the candidate", () => {
     assetID: "a",
   };
   expect(saveNameOf(image, "a", "镜头 1")).toBeUndefined();
+});
+
+/** A shot of a script by its number: two pictures and no pick, unless said. */
+const nth = (order: number, patch: Partial<CanvasShotCard> = {}) =>
+  shot({ id: `h${order}`, order, candidates: ["a", "b"], ...patch });
+const after = (cards: CanvasCard[], card: CanvasShotCard) =>
+  nextToPick(cards, card)?.order ?? null;
+
+test("the next shot to pick is the one after in number order, wrapping round, never itself", () => {
+  const [one, two, three] = [nth(1), nth(2), nth(3)];
+  // The order of the shots, not of the cards on the canvas.
+  const cards = [three, one, two];
+  expect(after(cards, one)).toBe(2);
+  expect(after(cards, two)).toBe(3);
+  expect(after(cards, three)).toBe(1);
+  // One that is picked is passed over.
+  expect(after([one, nth(2, { chosen: "b" }), three], one)).toBe(3);
+  // Only this one is left (its pick is not in the cards yet): not itself.
+  expect(
+    after([one, nth(2, { chosen: "a" }), nth(3, { chosen: "a" })], one),
+  ).toBeNull();
+});
+
+test("a shot with one picture, with a clip or with none asks for no pick; another script's shots are not looked at", () => {
+  const one = nth(1, { chosen: "a" });
+  const single = nth(2, { candidates: ["a"] });
+  const clipped = nth(3, { clips: ["c"] });
+  const bare = nth(4, { candidates: undefined });
+  const other = nth(5, { id: "x", scriptID: "t" });
+  const cards = [one, single, clipped, bare, other];
+  expect(nextToPick(cards, one)).toBeNull();
+  // A shot without pictures: there is nothing to pick, and it is not over either.
+  expect(allPicked(cards, one)).toBe(false);
+  expect(allPicked([one, single, clipped, other], one)).toBe(true);
+});
+
+test("all picked needs at least two shots, each with a picture and none waiting", () => {
+  const one = nth(1, { chosen: "a" });
+  expect(allPicked([one], one)).toBe(false);
+  expect(allPicked([one, nth(2)], one)).toBe(false);
+  expect(allPicked([one, nth(2, { chosen: "b" })], one)).toBe(true);
+  expect(allPicked([one, nth(2, { candidates: [] })], one)).toBe(false);
 });
 
 test("pictures being made or failed are nothing to view", () => {

@@ -12,6 +12,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
+import { addPicture } from "./picture-menu";
 import { openStep } from "./script-card";
 import AxeBuilder from "@axe-core/playwright";
 import http from "node:http";
@@ -61,13 +62,8 @@ async function fromMore(name: string) {
   await scriptCard().getByRole("button", { name: "更多" }).click();
   await page.getByRole("menuitem", { name }).click();
 }
-// The bottom toolbar's direct image buttons (0.9.11): "从作品添加", "生成图片", "导入本机图片".
-async function addImage(item: string) {
-  await page
-    .locator(".canvas-toolbar")
-    .getByRole("button", { name: item })
-    .click();
-}
+// An entry of the bottom toolbar's 图片 menu (0.9.21).
+const addImage = (item: string) => addPicture(page, item);
 // 显示全部卡片 in the zoom group (the toolbar has no such button).
 const fitAll = () =>
   page
@@ -75,9 +71,13 @@ const fitAll = () =>
     .getByRole("button", { name: "显示全部卡片" })
     .click();
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 type Stored = {
   revision: number;
   ratio: string;
@@ -844,7 +844,11 @@ test("deleting a script takes its shots with it, and undo brings them all back",
   expect((await stored()).cards.filter((c) => c.kind !== "image")).toHaveLength(
     0,
   );
-  await page.getByRole("button", { name: "撤销" }).click();
+  // (The toast of so large a delete has a 撤销 of its own: the toolbar's here.)
+  await page
+    .locator(".canvas-toolbar")
+    .getByRole("button", { name: "撤销" })
+    .click();
   await expect(shotCards()).toHaveCount(4);
   await expect(scriptCard()).toHaveCount(1);
   await saved();
@@ -1079,12 +1083,18 @@ test("one image of two failing is said on the shot, and drawing again clears it"
   expect(card.missed).toBeUndefined();
 });
 
-test("candidates that arrive while the card shows 片段 are simply there on 画面", async () => {
+test("candidates that arrive while the card shows 片段: to pick from, they are shown; with one picked, they are simply there on 画面", async () => {
   const third = shotCards().nth(2);
   const views = third.locator(".doc-views .doc-view");
+  const draw = async (name: string) => {
+    await third.getByRole("button", { name, exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "生成" })
+      .click();
+  };
   imageDelay = 2500;
-  await third.getByRole("button", { name: "出图", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "生成" }).click();
+  await draw("出图");
   // The waiting row has the sign every waiting place breathes, not a spinner
   // (still here: this spec has reduced motion).
   const waiting = third.locator(".doc-thumb.is-waiting");
@@ -1092,12 +1102,26 @@ test("candidates that arrive while the card shows 片段 are simply there on 画
   await expect(waiting.locator("svg")).toHaveCSS("animation-name", "none");
   await expect(waiting.locator(".anticon-loading")).toHaveCount(0);
   await views.nth(1).click();
-  // They come in behind it, and their pictures are read.
-  await expect(third.locator(".doc-thumbs img")).toHaveCount(2, {
+  await expect(third.locator(".doc-thumbs")).toBeHidden();
+  // Two to pick from and none picked: the card comes back to them.
+  await expect(views.nth(0)).toHaveAttribute("aria-pressed", "true", {
+    timeout: 20000,
+  });
+  await expect(third.locator(".doc-thumbs img")).toHaveCount(2);
+  await expect(third.locator("[data-pick-hint]")).toBeVisible();
+  // One is picked: more come in behind 片段, which stays in front, and their
+  // pictures are read.
+  await third.locator(".doc-thumb[aria-pressed]").first().click();
+  await expect(third.locator("[data-pick-hint]")).toHaveCount(0);
+  await draw("再出 2 张");
+  await expect(waiting).toContainText("生成中");
+  await views.nth(1).click();
+  await expect(third.locator(".doc-thumbs img")).toHaveCount(4, {
     timeout: 20000,
   });
   imageDelay = 0;
   await expect(third.locator(".doc-thumbs")).toBeHidden();
+  await expect(views.nth(1)).toHaveAttribute("aria-pressed", "true");
   await page.evaluate(() => {
     const w = window as unknown as { __late: number };
     w.__late = 0;

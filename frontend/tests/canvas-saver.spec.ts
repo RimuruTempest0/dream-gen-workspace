@@ -11,6 +11,9 @@ let stored = new Map<string, Canvas>();
 // What SaveCanvas does next: a delay, or errors to refuse with.
 let saveDelay = 0;
 let failures: string[] = [];
+// The same for RenameCanvas.
+let renameDelay = 0;
+let renameFailures: string[] = [];
 let pending: boolean[] = [];
 let pendingSeq: number[] = [];
 
@@ -22,6 +25,8 @@ function install() {
       App: {
         async SaveCanvas(doc: Canvas) {
           calls.push({ name: "SaveCanvas", args: [doc] });
+          // The program answers with the name as it was when the save ran.
+          const name = stored.get(doc.id)!.name;
           if (saveDelay) await new Promise((r) => setTimeout(r, saveDelay));
           const fail = failures.shift();
           if (fail) throw new Error(fail);
@@ -29,7 +34,17 @@ function install() {
           if (doc.revision !== now.revision)
             throw new Error("[canvas-conflict] changed elsewhere");
           const next = { ...now, ...doc, revision: now.revision + 1 };
-          stored.set(doc.id, next);
+          // The name is the canvas's, not the page's.
+          stored.set(doc.id, { ...next, name: now.name });
+          return { ...next, name };
+        },
+        async RenameCanvas(id: string, to: string) {
+          calls.push({ name: "RenameCanvas", args: [id, to] });
+          if (renameDelay) await new Promise((r) => setTimeout(r, renameDelay));
+          const fail = renameFailures.shift();
+          if (fail) throw new Error(fail);
+          const next = { ...stored.get(id)!, name: to.trim() };
+          stored.set(id, next);
           return next;
         },
         async GetCanvas(id: string) {
@@ -80,6 +95,8 @@ test.beforeEach(async () => {
   stored = new Map();
   saveDelay = 0;
   failures = [];
+  renameDelay = 0;
+  renameFailures = [];
   pending = [];
   pendingSeq = [];
 });
@@ -101,6 +118,11 @@ async function page(id: string, doc: Canvas = canvas(id)) {
     change(next: Partial<Doc>) {
       held = { ...held, ...next };
       job.markDirty();
+    },
+    /** A pan: only the view moves. */
+    pan(x: number) {
+      held = { ...held, viewport: { x, y: 0, k: 1 } };
+      job.markDirty("view");
     },
   };
 }
@@ -317,5 +339,140 @@ test("a deleted canvas that is still open says why, and does not hold the progra
   expect(p.job.unsaved()).toBe(false);
   expect(pending.at(-1)).toBe(false);
   expect(await flushAllCanvases()).toBe(true);
+  p.job.detach();
+});
+
+test("a rename waits for a save under way, and the new name stays", async () => {
+  const p = await page("c1");
+  saveDelay = 80;
+  p.change({ cards: [card(1)] });
+  await sleep(40);
+  expect(p.job.state).toBe("saving");
+  let told = 0;
+  p.job.subscribe(() => told++);
+  await p.job.rename("  海边 ");
+  expect(calls.map((c) => c.name)).toEqual(["SaveCanvas", "RenameCanvas"]);
+  expect(p.job.base.name).toBe("海边");
+  expect(p.job.base.revision).toBe(2);
+  expect(p.job.state).toBe("saved");
+  expect(told).toBeGreaterThan(0);
+  p.job.detach();
+});
+
+test("a save that ran across a rename keeps the newer name", async () => {
+  const p = await page("c2");
+  renameDelay = 30;
+  saveDelay = 90;
+  const renamed = p.job.rename("new");
+  // The save starts while the rename is out, and is answered after it, with
+  // the name it found.
+  p.change({ cards: [card(1)] });
+  const saving = p.job.flush();
+  await renamed;
+  expect(p.job.base.name).toBe("new");
+  expect(await saving).toBe("saved");
+  expect(p.job.base.name).toBe("new");
+  expect(p.job.base.revision).toBe(2);
+  p.job.detach();
+});
+
+test("a rename alone does not make the job unsaved", async () => {
+  const p = await page("c3");
+  await p.job.rename("new");
+  expect(p.job.base.name).toBe("new");
+  expect(p.job.base.revision).toBe(1);
+  expect(p.job.state).toBe("saved");
+  expect(p.job.unsaved()).toBe(false);
+  expect(pending).toEqual([]);
+  await sleep(40); // the debounce: nothing is sent
+  expect(calls.map((c) => c.name)).toEqual(["RenameCanvas"]);
+  // What was not saved stays so.
+  p.change({ cards: [card(2)] });
+  await p.job.rename("newer");
+  expect(p.job.unsaved()).toBe(true);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("c3")!.name).toBe("newer");
+  expect(p.job.base.name).toBe("newer");
+  p.job.detach();
+});
+
+test("a refused rename leaves the name and the job as they were", async () => {
+  const p = await page("c4");
+  const before = p.job.base;
+  renameFailures = ["refused"];
+  await expect(p.job.rename("new")).rejects.toThrow("refused");
+  expect(p.job.base).toBe(before);
+  expect(p.job.state).toBe("saved");
+  expect(p.job.unsaved()).toBe(false);
+  expect(p.job.error).toBe("");
+  p.job.detach();
+});
+
+test("a moved view is saved like any change, and marked as only the view", async () => {
+  const p = await page("v1");
+  p.pan(40);
+  expect(p.job.state).toBe("dirty");
+  expect(p.job.viewOnly).toBe(true);
+  // Unsaved all the same: the program is told, leaving and closing wait.
+  expect(p.job.unsaved()).toBe(true);
+  expect(pending).toEqual([true]);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("v1")!.viewport.x).toBe(40);
+  expect(p.job.viewOnly).toBe(false);
+  expect(pending).toEqual([true, false]);
+  p.job.detach();
+});
+
+test("a change on top of a moved view is heard of, though the state stays", async () => {
+  const p = await page("v2");
+  p.pan(10);
+  let told = 0;
+  p.job.subscribe(() => told++);
+  p.pan(20);
+  expect(told).toBe(0);
+  p.change({ cards: [card(1)] });
+  expect(p.job.state).toBe("dirty");
+  expect(p.job.viewOnly).toBe(false);
+  expect(told).toBe(1);
+  // A pan after it does not take the change back.
+  p.pan(30);
+  expect(p.job.viewOnly).toBe(false);
+  expect(await p.job.flush()).toBe("saved");
+  p.job.detach();
+});
+
+test("a change made while a moved view is being sent shows as a change", async () => {
+  const p = await page("v3");
+  saveDelay = 80;
+  p.pan(10);
+  await sleep(40); // the debounce is over: the view is on its way
+  expect(p.job.state).toBe("saving");
+  expect(p.job.viewOnly).toBe(true);
+  let told = 0;
+  p.job.subscribe(() => told++);
+  p.change({ cards: [card(1)] });
+  expect(p.job.state).toBe("saving");
+  expect(p.job.viewOnly).toBe(false);
+  expect(told).toBe(1);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("v3")!.cards[0].x).toBe(1);
+  // Saved: the next pan is only the view again.
+  p.pan(20);
+  expect(p.job.viewOnly).toBe(true);
+  expect(await p.job.flush()).toBe("saved");
+  expect(p.job.viewOnly).toBe(false);
+  p.job.detach();
+});
+
+test("a moved view that cannot be saved shows as failed", async () => {
+  const p = await page("v4");
+  failures = Array(50).fill("offline");
+  p.pan(10);
+  expect(await p.job.flush()).toBe("failed");
+  expect(p.job.unsaved()).toBe(true);
+  p.pan(20);
+  expect(p.job.state).toBe("failed");
+  p.job.discard();
+  expect(p.job.viewOnly).toBe(false);
   p.job.detach();
 });

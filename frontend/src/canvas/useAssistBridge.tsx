@@ -45,7 +45,7 @@ import type {
   PersonInput,
   PressResult,
 } from "../assist/page";
-import { showPlan } from "../assist/panelLogic";
+import { restPoint, showPlan } from "../assist/panelLogic";
 import { personActs } from "../assist/personLog";
 import { typeOn } from "../assist/typing";
 import {
@@ -907,8 +907,13 @@ function makePage(deps: () => AssistBridgeDeps) {
       return no(t("assistWorld.why.person"));
     if (isOff(el)) return no(t("assistWorld.why.off"));
     if (el === deps().stage.current) return no(t("assistWorld.why.gone"));
-    // The selection bar and a card's menu act on what is selected.
-    if (el.closest(".canvas-selection-bar, .canvas-menu")) {
+    // The selection bar and a card's menu act on what is selected. (The 图片
+    // menu only adds.)
+    if (
+      el.closest(
+        ".canvas-selection-bar, .canvas-menu:not(.canvas-picture-menu)",
+      )
+    ) {
       const busy = inUse();
       if ([...deps().live.current.selected].some((c) => busy.has(c)))
         return no(t("assistWorld.why.inUse"));
@@ -916,11 +921,24 @@ function makePage(deps: () => AssistBridgeDeps) {
     return el;
   }
 
+  /** A press on the button of an open menu (图片) shuts it: not one of theirs. */
+  function shutsTheirs(el: Element) {
+    return (
+      el.matches("[aria-haspopup='menu'][aria-expanded='true']") &&
+      theirs(
+        deps().root.current?.querySelector<HTMLElement>(
+          ".canvas-picture-menu",
+        ) ?? null,
+      )
+    );
+  }
+
   /** The control to press now; else why not. */
   function pressable(id: string): HTMLElement | { ok: false; reason: string } {
     const el = usable(id);
     if (!(el instanceof HTMLElement)) return el;
-    if (theirs(surfaceOf(el))) return no(t("assistWorld.why.theirs"));
+    if (theirs(surfaceOf(el)) || shutsTheirs(el))
+      return no(t("assistWorld.why.theirs"));
     // Opening a list would close one the person has open.
     if (
       el.classList.contains("ant-select") &&
@@ -1045,7 +1063,8 @@ function makePage(deps: () => AssistBridgeDeps) {
     if (isOff(button)) return no(t("assistWorld.why.off"));
     const card = cardOfElement(button);
     if (card && inUse().has(card)) return no(t("assistWorld.why.inUse"));
-    if (theirs(surfaceOf(button))) return no(t("assistWorld.why.theirs"));
+    if (theirs(surfaceOf(button)) || shutsTheirs(button))
+      return no(t("assistWorld.why.theirs"));
     return () => button.click();
   }
 
@@ -1092,10 +1111,20 @@ function makePage(deps: () => AssistBridgeDeps) {
       });
     },
     controls() {
-      // Nearest the assistant's work first.
-      const at = document.querySelector(".assist-pointer:not([hidden])");
-      const box = at?.getBoundingClientRect();
-      return controls.collect(box ? { x: box.left, y: box.top } : null);
+      // Nearest the assistant's work first: its pointer while that is on the
+      // canvas, else where it would rest (never its home, outside the stage).
+      const d = deps();
+      const box = document
+        .querySelector(
+          ".assist-pointer:not([hidden], .is-off, .is-small, .is-leaving)",
+        )
+        ?.getBoundingClientRect();
+      if (box) return controls.collect({ x: box.left, y: box.top });
+      const area = d.stage.current?.getBoundingClientRect();
+      const rest = restPoint(d.live.current.size);
+      return controls.collect(
+        area ? { x: area.left + rest.x, y: area.top + rest.y } : null,
+      );
     },
     controlRect(id) {
       const at = controls.element(id)?.getBoundingClientRect();

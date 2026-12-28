@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -665,6 +666,168 @@ func TestFilmFilesAreServedExportedAndBackedUp(t *testing.T) {
 	}
 	if p, e := s.FilmFilePath(st.ID); e != nil || filepath.Base(p) != st.ID+".mp4" {
 		t.Fatal(p, e)
+	}
+}
+
+// A finished film is current while a film made now would be the same one.
+func TestFilmsCurrentFollowsTheCard(t *testing.T) {
+	ff := testFFmpeg(t)
+	s := testService(t)
+	s.Start(nil)
+	f := filmCanvas(t, s, ff, [][2]int{{240, 426}, {240, 426}}, []bool{true, true}, []string{"第一句。", "第二句。"}, 2)
+	tone := filepath.Join(t.TempDir(), "tone.wav")
+	cmd := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=330:duration=1", "-c:a", "pcm_s16le", tone)
+	configureHiddenCommand(cmd)
+	if out, e := cmd.CombinedOutput(); e != nil {
+		t.Fatal(e, string(out))
+	}
+	music, e := s.ImportMusic(tone)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Two more clips, as files the plan takes: a second one of the first shot, and one of a third shot.
+	addClip := func(id, shotID string) {
+		data, e := os.ReadFile(filepath.Join(s.Root(), clipFile("clip1")))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(filepath.Join(s.Root(), clipFile(id)), data, 0o600); e != nil {
+			t.Fatal(e)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if e = s.store.Put("video_task", id, VideoTask{ID: id, RequestID: id, CanvasID: f.canvas.ID, CardID: shotID, Status: "succeeded", File: clipFile(id), Bytes: int64(len(data)), Seconds: 2, CreatedAt: Now(), UpdatedAt: Now()}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	addClip("clip1b", "h1")
+	addClip("clip3", "h3")
+	card := func(c *Canvas, id string) *CanvasCard {
+		for i := range c.Cards {
+			if c.Cards[i].ID == id {
+				return &c.Cards[i]
+			}
+		}
+		t.Fatal("no card", id)
+		return nil
+	}
+	// Saves the canvas as it is now, changed.
+	save := func(change func(c *Canvas)) {
+		t.Helper()
+		c, e := s.GetCanvas(f.canvas.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		change(&c)
+		if _, e = s.SaveCanvas(c); e != nil {
+			t.Fatal(e)
+		}
+	}
+	current := func(ids ...string) []string {
+		t.Helper()
+		got, e := s.CanvasFilmsCurrent(f.canvas.ID, ids)
+		if e != nil || got == nil {
+			t.Fatal(got, e)
+		}
+		return got
+	}
+	volume := 50
+	save(func(c *Canvas) {
+		film := card(c, "f1")
+		film.Title, film.MusicID, film.MusicName, film.MusicVolume = "海边", music.ID, music.Name, &volume
+		card(c, "h1").Clips, card(c, "h1").ChosenClip = []string{"clip1"}, "clip1"
+	})
+	st, e := s.StartFilm(f.canvas.ID, "f1")
+	if e != nil {
+		t.Fatal(e)
+	}
+	// One that is not finished is not in the answer.
+	if got := current(st.ID, "nothing"); len(got) != 0 {
+		t.Fatal("unfinished:", got)
+	}
+	f.waitFilm(t, st.ID, "done")
+	if got := current(st.ID); len(got) != 1 || got[0] != st.ID {
+		t.Fatal("the unchanged card:", got)
+	}
+	original, e := s.GetCanvas(f.canvas.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	restore := func() {
+		save(func(c *Canvas) {
+			c.Cards = append([]CanvasCard(nil), original.Cards...)
+		})
+	}
+	other, off := 60, 0
+	third := shotCard("h3", "s1", 3)
+	third.Narration, third.Clips = "第三句。", []string{"clip3"}
+	for name, change := range map[string]func(c *Canvas){
+		"the title":      func(c *Canvas) { card(c, "f1").Title = "海边的一天" },
+		"the transition": func(c *Canvas) { card(c, "f1").Transition = transitionCut },
+		"the subtitles":  func(c *Canvas) { card(c, "f1").Subtitles = subtitlesOff },
+		"no music":       func(c *Canvas) { x := card(c, "f1"); x.MusicID, x.MusicName, x.MusicVolume = "", "", nil },
+		"the volume":     func(c *Canvas) { card(c, "f1").MusicVolume = &other },
+		"the music off":  func(c *Canvas) { card(c, "f1").MusicVolume = &off },
+		"a narration":    func(c *Canvas) { card(c, "h2").Narration = "改过的第二句。" },
+		"another clip":   func(c *Canvas) { x := card(c, "h1"); x.Clips, x.ChosenClip = []string{"clip1", "clip1b"}, "clip1b" },
+		"a newer clip":   func(c *Canvas) { x := card(c, "h1"); x.Clips, x.ChosenClip = []string{"clip1", "clip1b"}, "" },
+		"a shot added":   func(c *Canvas) { c.Cards = append(c.Cards, third) },
+		"a shot removed": func(c *Canvas) {
+			c.Cards = slices.DeleteFunc(c.Cards, func(x CanvasCard) bool { return x.ID == "h2" })
+		},
+	} {
+		save(change)
+		if got := current(st.ID); len(got) != 0 {
+			t.Errorf("%s: still current", name)
+		}
+		restore()
+		if got := current(st.ID); len(got) != 1 {
+			t.Fatalf("%s undone: not current", name)
+		}
+	}
+	// A newer clip that is not the chosen one changes nothing.
+	save(func(c *Canvas) { card(c, "h1").Clips = []string{"clip1", "clip1b"} })
+	if got := current(st.ID); len(got) != 1 {
+		t.Error("a newer clip beside the chosen one: not current")
+	}
+	// The chosen clip's file is gone and the plan falls back to the clip the film used.
+	save(func(c *Canvas) { card(c, "h1").ChosenClip = "clip1b" })
+	if got := current(st.ID); len(got) != 0 {
+		t.Error("the other clip chosen: still current")
+	}
+	if e = os.Remove(filepath.Join(s.Root(), clipFile("clip1b"))); e != nil {
+		t.Fatal(e)
+	}
+	if got := current(st.ID); len(got) != 1 {
+		t.Error("the fallback the film used: not current")
+	}
+	restore()
+	// The card's music file is gone: 重拼 would be refused, so nothing is out of date.
+	save(func(c *Canvas) {
+		x := card(c, "f1")
+		x.Title, x.MusicID, x.MusicName = "海边的一天", "nomusic", "x.mp3"
+	})
+	if got := current(st.ID); len(got) != 1 {
+		t.Error("the music file gone: not current")
+	}
+	restore()
+	// No clip left to join: no film could be made now, so this one is not out of date.
+	if e = os.Remove(filepath.Join(s.Root(), clipFile("clip1"))); e != nil {
+		t.Fatal(e)
+	}
+	save(func(c *Canvas) { card(c, "f1").Title = "海边的一天" })
+	if got := current(st.ID); len(got) != 1 {
+		t.Error("nothing could be made now: not current")
+	}
+	// The card is gone, and its film with it.
+	save(func(c *Canvas) {
+		c.Cards = slices.DeleteFunc(c.Cards, func(x CanvasCard) bool { return x.ID == "f1" })
+	})
+	if got := current(st.ID); len(got) != 0 {
+		t.Error("no card:", got)
+	}
+	if _, e = s.CanvasFilmsCurrent(f.canvas.ID, make([]string, maxScriptCards*maxFilms*2+1)); e == nil {
+		t.Error("too many ids were taken")
 	}
 }
 

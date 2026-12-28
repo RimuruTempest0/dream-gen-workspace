@@ -68,6 +68,8 @@ export type ShotInfo = {
   /** A last frame of this shot is being cut out. */
   framing: boolean;
   slot: SlotInfo;
+  /** Counts the presses that brought the person here to pick a picture (see ShotProps). */
+  asked: number;
 };
 
 /** And a 成片 card. */
@@ -81,9 +83,11 @@ export type FilmInfo = {
   states: Map<string, FilmState>;
   /** The script of this card is being split again. */
   splitting: boolean;
+  /** The finished film shown no longer matches the card (see FilmProps). */
+  outdated: boolean;
   /** The 成片组件 on this computer. */
   component?: ComponentStatus;
-  /** The picture that stands for the film in the simple face (see overview.ts); only set while the faces are on. */
+  /** The picture that stands for the film (filmPoster, overview.ts): in the simple face, and on the card until it is played. */
   poster: string;
 };
 
@@ -294,6 +298,7 @@ export const CanvasCardView = memo(function CanvasCardView({
               clipStates={shot.clipStates}
               framing={shot.framing}
               slot={shot.slot}
+              asked={shot.asked}
             />
           )}
           {isGenCard(card) && gen && (
@@ -313,7 +318,10 @@ export const CanvasCardView = memo(function CanvasCardView({
               next={film.next}
               states={film.states}
               splitting={film.splitting}
+              outdated={film.outdated}
               component={film.component}
+              poster={film.poster}
+              tier={tier}
               ops={ops}
             />
           )}

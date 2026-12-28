@@ -1,8 +1,8 @@
 // The 「AI 协作」 panel (0.9.18) at the right of the canvas: its header (what the
-// assistant is doing, 暂停, 新对话, settings, close), what is shown before there is
-// a conversation, the conversation and the box to type or speak into. It draws a
-// session's state (assist/contract.ts) and hands it what the person does; it
-// keeps no conversation of its own.
+// assistant is doing, 暂停, 历史对话, 新对话, settings, close), what is shown before
+// there is a conversation, the conversation and the box to type or speak into. It
+// draws a session's state (assist/contract.ts) and hands it what the person
+// does; it keeps no conversation of its own.
 //
 // Keys and pastes inside it stay inside (the canvas listens on the document), and
 // everything it opens is drawn inside it (data-assist-ui), so that a press there
@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MutableRefObject,
 } from "react";
 import { App as AntApp, Button, ConfigProvider, Tooltip } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
@@ -31,17 +32,27 @@ import { errorText } from "../api";
 import { useI18n } from "../i18n";
 import { motion } from "../tokens";
 import { useLineNames } from "../ui";
-import { AssistComposer } from "./AssistComposer";
+import { AssistComposer, pressedOnce, RESUME_GUARD_MS } from "./AssistComposer";
+import { AssistHistoryMenu } from "./AssistHistoryMenu";
+import { AssistHome } from "./AssistHome";
 import {
   AssistDisclosure,
+  AssistHistoryNotice,
   AssistUnavailable,
   AssistWelcome,
+  markToldOfHistory,
+  toldOfHistory,
 } from "./AssistIntro";
 import { AssistItemView } from "./AssistList";
 import type { AssistPointer } from "./AssistPointer";
 import { AssistSettingsMenu } from "./AssistSettingsMenu";
-import type { AssistSession, AssistState } from "./contract";
-import { atEnd, canPause } from "./panelLogic";
+import type { ChatKeeper } from "./chats";
+import {
+  ASSIST_LIMITS,
+  type AssistSession,
+  type AssistState,
+} from "./contract";
+import { atEnd, canPause, clampMessage, messageLength } from "./panelLogic";
 import type { Assist, AssistPrefs } from "./useAssist";
 
 /** With no conversation mounted yet: nothing said, nothing running. */
@@ -55,7 +66,12 @@ const NOTHING: AssistState = {
   speak: true,
   speechError: "",
   steps: 0,
+  paused: false,
 };
+
+/** A press as 暂停 or 停止 this soon after a press as 继续, or as 停止 after one
+ * that sent, was the second of a double click: the turn goes on. */
+const STOP_GUARD_MS = 400;
 
 /** The phases that wait for the person. */
 const NEEDS_PERSON: AssistState["phase"][] = ["ready", "asking", "paused"];
@@ -74,12 +90,16 @@ function useSessionState(session: AssistSession | null) {
 type PanelProps = {
   assist: Assist;
   session: AssistSession | null;
+  /** 历史对话 of this canvas; it goes on writing while the panel is away. */
+  chats: ChatKeeper | null;
   /** The drawn pointer on the stage: told when the person takes over. */
   pointer: AssistPointer | null;
   /** The window is narrow: the panel lies over the canvas. */
   overlay: boolean;
   /** 看看: bring these cards into view and ring them. */
   onShow: (cards: string[]) => void;
+  /** The canvas has a 文字稿 card: there is work to carry on with. */
+  started: boolean;
 };
 
 /** The panel while it is out, and while it leaves: showing it again then turns
@@ -94,20 +114,30 @@ export function AssistPanel(props: PanelProps) {
     setLeaving(!shown);
   }
   const gone = useCallback(() => setLeaving(false), []);
+  // The suggestion the box was filled with: sent unchanged, it says so, and
+  // another card takes its place. Kept with the draft while the panel is away.
+  const suggested = useRef("");
   return shown || leaving ? (
-    <Panel {...props} shown={shown} onGone={gone} />
+    <Panel {...props} shown={shown} onGone={gone} suggested={suggested} />
   ) : null;
 }
 
 function Panel({
   assist,
   session,
+  chats,
   pointer,
   overlay,
   onShow,
+  started,
   shown,
   onGone,
-}: PanelProps & { shown: boolean; onGone: () => void }) {
+  suggested,
+}: PanelProps & {
+  shown: boolean;
+  onGone: () => void;
+  suggested: MutableRefObject<string>;
+}) {
   const { t } = useI18n();
   const { notification } = AntApp.useApp();
   const { settings, save, refresh, wantFocus, setOpen } = assist;
@@ -117,14 +147,22 @@ function Panel({
   const [slides] = useState(() => wantFocus.current);
   // What had been said when it was drawn: only what comes after fades in.
   const [there] = useState(() => new Set(state.items.map((i) => i.id)));
+  // So was all of a kept conversation that is being taken up again.
+  const takingUp = useRef(false);
+  if (takingUp.current) for (const item of state.items) there.add(item.id);
+  // The line about kept chats: shown, fading away where it stands, or gone.
+  const [told, setTold] = useState<"new" | "read" | "none">(() =>
+    toldOfHistory() ? "none" : "new",
+  );
   const [draft, setDraftState] = useState(assist.draft.current);
+  // A card's words did not fit after the typed ones: said until the box changes.
+  const [tooLong, setTooLong] = useState(false);
   const setDraft = (value: string) => {
     assist.draft.current = value;
     setDraftState(value);
+    setTooLong(false);
   };
   const [starting, setStarting] = useState(false);
-  // The suggestion the box was filled with: sent unchanged, it says so.
-  const suggested = useRef("");
   const panel = useRef<HTMLElement>(null);
   const composer = useRef<TextAreaRef>(null);
   const focusComposer = () =>
@@ -225,15 +263,67 @@ function Panel({
     return () => watch.disconnect();
   }, [ready]);
 
+  /** A kept conversation into the panel, shown from its end. */
+  const takeUp = async (id: string) => {
+    takingUp.current = true;
+    let taken = false;
+    try {
+      taken = await chats!.open(id);
+    } finally {
+      takingUp.current = false;
+    }
+    // Let go meanwhile: the panel is as it was.
+    if (!taken) return;
+    suggested.current = "";
+    // The list is another one: the faded line's place may close.
+    setTold((was) => (was === "read" ? "none" : was));
+    toEnd();
+  };
+  // So it may when the list empties (the one in the panel deleted) or begins.
+  const empty = !state.items.length;
+  useLayoutEffect(() => {
+    setTold((was) => (was === "read" ? "none" : was));
+  }, [empty]);
+
+  // When words were last sent: 停止 comes where 发送 (or 回答) was.
+  const sentAt = useRef(-Infinity);
   const send = () => {
     const text = draft.trim();
     // (No conversation only in the first frame of the page: the words stay.)
     if (!text || !session) return;
+    sentAt.current = performance.now();
     session.send(text, text === suggested.current ? "suggestion" : "typed");
     suggested.current = "";
     setDraft("");
     toEnd();
   };
+
+  /** A card's words go into the box, after what the person typed there; the
+   * words of a card picked before give way. Nothing is sent. Where both do not
+   * fit, the box stays as it is: half of a card's words would say another
+   * thing. */
+  const pick = (prompt: string) => {
+    const last = suggested.current;
+    const typed = (
+      last && draft.endsWith(last) ? draft.slice(0, -last.length) : draft
+    ).trimEnd();
+    const next = typed ? `${typed}\n${prompt}` : prompt;
+    if (typed && messageLength(next) > ASSIST_LIMITS.message) setTooLong(true);
+    else {
+      suggested.current = prompt;
+      setDraft(clampMessage(next));
+    }
+    focusComposer();
+  };
+
+  // The question the assistant waits on: the box below is where it is answered.
+  const question =
+    state.phase === "asking"
+      ? state.items
+          .filter((i) => i.kind === "question" && i.state === "open")
+          .at(-1)
+      : undefined;
+  const asking = question?.kind === "question" ? question : undefined;
 
   const lines = (settings?.lines ?? []).map((l) => ({
     value: l.id,
@@ -244,7 +334,22 @@ function Panel({
     session?.setSpeak(on);
     void persist({ speak: on });
   };
-  const paused = state.phase === "paused";
+  // (Not the phase: while paused, a sound makes it "listening", and 继续 stays.)
+  const paused = state.paused;
+  // When the turn became paused, and 继续 came where 停止 or 暂停 was: kept here
+  // for both 继续, the head's and the composer's.
+  const pausedSince = useRef(0);
+  useLayoutEffect(() => {
+    if (paused) pausedSince.current = performance.now();
+  }, [paused]);
+  // When 继续 last went through: both buttons it was on stop or pause next.
+  const resumedAt = useRef(-Infinity);
+  const resume = () => {
+    if (performance.now() - pausedSince.current < RESUME_GUARD_MS) return;
+    resumedAt.current = performance.now();
+    session?.resume();
+  };
+  const goesOn = () => performance.now() - resumedAt.current < STOP_GUARD_MS;
   const streaming = state.items.some(
     (i) => i.kind === "assistant" && i.streaming,
   );
@@ -275,6 +380,8 @@ function Panel({
           onStart={() => {
             setStarting(true);
             wantFocus.current = true;
+            markToldOfHistory();
+            setTold("none");
             void persist({ consent: true }).finally(() => setStarting(false));
           }}
         />
@@ -317,7 +424,10 @@ function Panel({
           {/* The state stands under the name, so that no word of it, in any
               language, can push the buttons onto a row of their own. */}
           <div>
-            <h2>{t("assist.title")}</h2>
+            <div className="assist-name">
+              <h2>{t("assist.title")}</h2>
+              {ready && <AssistHome pointer={pointer} />}
+            </div>
             {ready && (
               <span className="assist-phase" data-phase={state.phase}>
                 {t(`assist.phase.${state.phase}`)}
@@ -339,9 +449,10 @@ function Panel({
                   type="button"
                   className="assist-pause"
                   aria-label={overlay ? pauseWords : undefined}
+                  onKeyDown={pressedOnce}
                   onClick={() => {
-                    if (paused) session.resume();
-                    else {
+                    if (paused) resume();
+                    else if (!goesOn()) {
                       pointer?.takeover();
                       session.pause();
                     }
@@ -356,6 +467,12 @@ function Panel({
                 </button>
               </Tooltip>
             )}
+            <AssistHistoryMenu
+              chats={chats}
+              disabled={!ready}
+              onOpen={takeUp}
+              onOpened={focusComposer}
+            />
             <Tooltip title={t("assist.new")}>
               <button
                 type="button"
@@ -366,6 +483,8 @@ function Panel({
                   session?.reset();
                   suggested.current = "";
                   setDraft("");
+                  // The list is another one: the faded line's place may close.
+                  if (told === "read") setTold("none");
                   toEnd();
                   focusComposer();
                 }}
@@ -419,14 +538,18 @@ function Panel({
             }}
           >
             {body()}
-            {ready && !state.items.length && (
-              <AssistWelcome
-                onPick={(prompt) => {
-                  suggested.current = prompt;
-                  setDraft(prompt);
+            {ready && told !== "none" && (
+              <AssistHistoryNotice
+                gone={told === "read"}
+                onOk={() => {
+                  markToldOfHistory();
+                  setTold("read");
                   focusComposer();
                 }}
               />
+            )}
+            {ready && !state.items.length && (
+              <AssistWelcome started={started} onPick={pick} />
             )}
             {ready && (
               <div
@@ -489,13 +612,28 @@ function Panel({
                 {state.speechError}
               </p>
             )}
+            {tooLong && (
+              <p className="assist-line-note" role="alert">
+                {t("assistSession.note.tooLong", {
+                  max: ASSIST_LIMITS.message,
+                })}
+              </p>
+            )}
             <AssistComposer
               ref={composer}
               value={draft}
               onChange={setDraft}
               onSend={send}
-              onStop={() => session?.stop()}
+              onStop={() => {
+                const justSent =
+                  performance.now() - sentAt.current < STOP_GUARD_MS;
+                if (!goesOn() && !justSent) session?.stop();
+              }}
               busy={state.busy}
+              paused={paused}
+              onResume={resume}
+              asking={asking?.purpose ?? ""}
+              options={!!asking?.options.length}
               lines={lines}
               lineID={settings!.lineID}
               onLine={(id) => void persist({ lineID: id })}

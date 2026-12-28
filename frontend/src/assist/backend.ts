@@ -2,6 +2,7 @@
 // the assist:delta event, which carries a reply's text while it is written.
 // api.ts is not imported (it would bring the text tables, which the pure tests
 // cannot load); its Window type is the program's.
+import type { ChatStore, ChatSummary } from "./chats";
 import type {
   AssistBackend,
   AssistReply,
@@ -29,6 +30,29 @@ const wails: AssistBindings = {
   },
   on: (event, listener) => window.runtime?.EventsOn(event, listener),
 };
+
+// Every report of what waits carries a rising number, as the save jobs' do
+// (useCanvasSaver.ts): the calls can reach the program out of order.
+let seq = 0;
+
+/** 历史对话 in the program's data (app_assist.go, internal/core/assist_chat.go). */
+export function createChatStore(bindings: AssistBindings = wails): ChatStore {
+  return {
+    pending(on) {
+      seq = Math.max(seq + 1, Date.now());
+      void bindings.call("SetAssistChatPending", on, seq).catch(() => {});
+    },
+    list: async (canvasID) =>
+      (await bindings.call<ChatSummary[] | null>("AssistChats", canvasID)) ??
+      [],
+    load: async (canvasID, id) =>
+      (await bindings.call<{ items: string }>("AssistChat", canvasID, id))
+        .items,
+    save: (chat) => bindings.call<ChatSummary>("SaveAssistChat", chat),
+    remove: (canvasID, id) =>
+      bindings.call<void>("DeleteAssistChat", canvasID, id),
+  };
+}
 
 export function createAssistBackend(
   bindings: AssistBindings = wails,

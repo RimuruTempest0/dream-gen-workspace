@@ -492,6 +492,197 @@ test("what only the person may press is refused, in any way", async () => {
   expect(h.state.calls).toEqual([]);
 });
 
+const theirs = (id: string, more: Partial<PageControl> = {}): PageControl => ({
+  id,
+  role: "button",
+  name: "Send",
+  where: "composer",
+  personOnly: true,
+  ...more,
+});
+
+test("what only the person may press is shown to them, once, and nothing is pressed", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    theirs("c1", { cardID: "g" }),
+    theirs("c2", { name: "Back", where: "header" }),
+    theirs("c3", {
+      role: "textbox",
+      name: "Key",
+      secret: true,
+      fillable: true,
+    }),
+  ];
+  const lasted: unknown[] = [];
+  const ring = h.p.pointer.ring;
+  h.p.pointer.ring = (rect, label, ms) => {
+    lasted.push(ms);
+    ring(rect, label, ms);
+  };
+  const out = await h.run("press", { control: "c1" });
+  expect(out).toEqual({
+    ok: false,
+    refused: true,
+    content: "refused: only the person can press this",
+    label: 'assistWorld.label.personOnly {"control":"Send"}',
+    cards: ["g"],
+  });
+  expect(h.p.moves).toEqual([
+    { x: 520, y: 720, intent: "assistWorld.intent.personOnly" },
+  ]);
+  expect(h.p.rings).toEqual([
+    { left: 500, top: 700, width: 40, height: 40, label: "" },
+  ]);
+  expect(lasted).toEqual([WORLD_TIMES.pointing]);
+  expect(h.p.acts).toEqual([]);
+  // Of no card: none to look at.
+  const back = await h.run("type_text", { control: "c2", text: "a" });
+  expect(back).toMatchObject({ refused: true });
+  expect(back).not.toHaveProperty("cards");
+  expect(h.p.moves).toHaveLength(2);
+  expect(h.p.rings).toHaveLength(2);
+
+  // A secret is not marked, and nothing is while any window is open.
+  h.p.moves.length = 0;
+  h.p.rings.length = 0;
+  expect((await h.run("press", { control: "c3" })).refused).toBe(true);
+  expect(
+    (await h.run("type_text", { control: "c3", text: "sk" })).refused,
+  ).toBe(true);
+  for (const personOnly of [true, false]) {
+    h.state.dialog = { title: "Settings", personOnly };
+    expect((await h.run("press", { control: "c1" })).refused).toBe(true);
+  }
+  expect(h.p.moves).toEqual([]);
+  expect(h.p.rings).toEqual([]);
+  expect(h.p.acts).toEqual([]);
+  expect(h.state.calls).toEqual([]);
+});
+
+test("what is theirs but switched off is refused, not shown as theirs to press", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [theirs("c1", { cardID: "g", off: true })];
+  const out = await h.run("press", { control: "c1" });
+  expect(out).toEqual({
+    ok: false,
+    refused: true,
+    content: "refused: only the person can press this",
+    label: 'assistWorld.label.personOnly {"control":"Send"}',
+  });
+  expect(h.p.moves).toEqual([]);
+  expect(h.p.rings).toEqual([]);
+});
+
+test("their press during the glide to what is theirs is no takeover", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [theirs("c1", { cardID: "g" })];
+  // A pointer that arrives when it is let.
+  let arrive = deferred<void>();
+  h.p.pointer.moveTo = () => arrive.promise;
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  expect(run.state.out).toBeUndefined();
+  h.input({ kind: "press", cardID: "g", controlID: "c1" });
+  // It has moved meanwhile: the ring goes where it is on arrival.
+  const moved = { left: 640, top: 600, width: 40, height: 40 };
+  h.page.controlRect = () => moved;
+  arrive.resolve();
+  await run.promise;
+  expect(h.takeovers()).toBe(0);
+  expect(h.p.state.takeovers).toBe(0);
+  expect(run.state.out).toMatchObject({ refused: true, cards: ["g"] });
+  expect(h.p.rings).toEqual([{ ...moved, label: "" }]);
+
+  // 停止 on the way: the same answer, and no ring.
+  arrive = deferred<void>();
+  const stopped = h.start("press", { control: "c1" });
+  await settle();
+  stopped.abort.abort();
+  await stopped.promise;
+  expect(stopped.state.out).toMatchObject({ refused: true });
+  expect(h.p.rings).toHaveLength(1);
+});
+
+test("what is theirs off the stage is not pointed at, and no ring under a window", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [theirs("c1", { name: "Back", where: "header" })];
+  // Above the stage, which begins at 50: no ring could be drawn there.
+  h.page.controlRect = () => ({ left: 120, top: 8, width: 32, height: 32 });
+  const out = await h.run("press", { control: "c1" });
+  expect(out).toEqual({
+    ok: false,
+    refused: true,
+    content: "refused: only the person can press this",
+    label: 'assistWorld.label.personOnly {"control":"Back"}',
+  });
+  expect(h.p.moves).toEqual([]);
+  expect(h.p.rings).toEqual([]);
+
+  // In the stage, and pressed by them on the way: a confirmation is open.
+  h.page.controlRect = () => ({ left: 500, top: 700, width: 40, height: 40 });
+  const arrive = deferred<void>();
+  h.p.pointer.moveTo = () => arrive.promise;
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  h.state.dialog = { title: "Leave?", personOnly: true };
+  arrive.resolve();
+  await run.promise;
+  expect(run.state.out).toMatchObject({ refused: true });
+  expect(h.p.rings).toEqual([]);
+});
+
+test("the moves of press, type_text, write_text and set_options carry the control's or card's name", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    { id: "c1", role: "button", name: "Tidy", where: "toolbar" },
+    {
+      id: "c2",
+      role: "textbox",
+      name: "Search",
+      where: "toolbar",
+      fillable: true,
+    },
+  ];
+  const said = async (name: string, input: Record<string, unknown>) => {
+    h.p.moves.length = 0;
+    await h.run(name, input);
+    return h.p.moves[0].intent;
+  };
+  const its = JSON.stringify({ name: 'assistWorld.name.imagegen {"n":1}' });
+  expect(await said("press", { control: "c1" })).toBe(
+    'assistWorld.intent.press {"control":"Tidy"}',
+  );
+  expect(await said("type_text", { control: "c2", text: "cat" })).toBe(
+    'assistWorld.intent.type {"control":"Search"}',
+  );
+  expect(await said("write_text", { card: "g1", text: "a" })).toBe(
+    `assistWorld.intent.write ${its}`,
+  );
+  expect(await said("set_options", { card: "g1", count: 2 })).toBe(
+    `assistWorld.intent.options ${its}`,
+  );
+});
+
+test("a further move of one tool call keeps the pointer's words", async () => {
+  const h = harness([image("i"), gen("videogen", "v", 300, 0)]);
+  const said = async (name: string, input: Record<string, unknown>) => {
+    h.p.moves.length = 0;
+    expect((await h.run(name, input)).ok).toBe(true);
+    return h.p.moves.map((m) => m.intent);
+  };
+  expect(await said("add_card", { kind: "image_gen" })).toEqual([
+    "assistWorld.intent.add",
+    undefined,
+  ]);
+  expect(await said("connect", { from: "i1", to: "v1" })).toEqual([
+    "assistWorld.intent.connect",
+    undefined,
+  ]);
+  expect(
+    await said("move_cards", { moves: [{ card: "i1", x: 0, y: 0 }] }),
+  ).toEqual(["assistWorld.intent.move", undefined]);
+});
+
 test("look_at_image attaches the picture's asset", async () => {
   const h = harness([
     image("i"),
@@ -799,6 +990,32 @@ test("stopped during a glide: at once, nothing changed", async () => {
     expect(run.state.out!.content, name).toBe("stopped: nothing was changed");
   }
   expect(h.state.calls).toEqual([]);
+});
+
+test("a pointer that was stopped is not moved again", async () => {
+  const h = harness([image("i"), gen("imagegen", "g", 300, 0)]);
+  h.p.state.hold = true;
+  // A line has two ends: stopped on the way to the first, it goes to neither.
+  const linking = h.start("connect", { from: "i1", to: "g1" });
+  await settle();
+  linking.abort.abort();
+  await settle();
+  expect(linking.state.out!.content).toBe("stopped: nothing was changed");
+  expect(h.p.moves).toHaveLength(1);
+  expect(h.p.acts).toEqual([]);
+  expect(h.state.calls).toEqual([]);
+
+  // Nor does a page that opens its window late move it.
+  h.p.moves.length = 0;
+  h.p.state.hold = false;
+  h.state.planning = true;
+  const asking = h.start("request_generation", { card: "g1" });
+  await settle();
+  asking.abort.abort();
+  await asking.promise;
+  h.state.turn!.opening();
+  await settle();
+  expect(h.p.moves).toHaveLength(1);
 });
 
 test("stopped while typing or while waiting: at once, with what happened", async () => {

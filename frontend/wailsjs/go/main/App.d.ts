@@ -16,6 +16,10 @@ export function AnswerMCPRequest(arg1:string,arg2:string,arg3:boolean):Promise<v
 
 export function Appearance():Promise<string>;
 
+export function AssistChat(arg1:string,arg2:string):Promise<core.AssistChat>;
+
+export function AssistChats(arg1:string):Promise<Array<core.AssistChatSummary>>;
+
 export function AssistSettings():Promise<core.AssistSettings>;
 
 export function AssistSpeak(arg1:string,arg2:string,arg3:string):Promise<core.AssistSound>;
@@ -53,6 +57,8 @@ export function CanvasClipStates(arg1:Array<string>):Promise<Array<core.ClipStat
 export function CanvasCloseHeld():Promise<void>;
 
 export function CanvasFilmStates(arg1:Array<string>):Promise<Array<core.FilmState>>;
+
+export function CanvasFilmsCurrent(arg1:string,arg2:Array<string>):Promise<Array<string>>;
 
 export function CanvasFlushed():Promise<void>;
 
@@ -107,6 +113,8 @@ export function CreateCanvas(arg1:string):Promise<core.Canvas>;
 export function CurrentSmartProgress():Promise<core.SmartProgress>;
 
 export function Dashboard():Promise<core.Summary>;
+
+export function DeleteAssistChat(arg1:string,arg2:string):Promise<void>;
 
 export function DeleteCanvas(arg1:string):Promise<void>;
 
@@ -318,6 +326,8 @@ export function RetryFailedAgentImages(arg1:string):Promise<number>;
 
 export function RevealFilm(arg1:string):Promise<void>;
 
+export function SaveAssistChat(arg1:core.AssistChat):Promise<core.AssistChatSummary>;
+
 export function SaveCanvas(arg1:core.Canvas):Promise<core.Canvas>;
 
 export function SaveClipFrame(arg1:string,arg2:number,arg3:string,arg4:string):Promise<core.Asset>;
@@ -341,6 +351,8 @@ export function ScriptFingerprint(arg1:string):Promise<string>;
 export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
 export function SetAppearance(arg1:string):Promise<void>;
+
+export function SetAssistChatPending(arg1:boolean,arg2:number):Promise<void>;
 
 export function SetAssistSettings(arg1:core.AssistPrefs):Promise<core.AssistSettings>;
 
