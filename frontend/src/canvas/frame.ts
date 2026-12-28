@@ -149,11 +149,24 @@ async function withClip<T>(
     new Promise<void>((done) =>
       video.addEventListener(event, () => done(), { once: true }),
     );
+  // "seeked" alone comes before the new frame can be drawn (a sheet then holds
+  // blanks and the frame before): the video's own frame callback says when it
+  // can. The first frame, shown as the clip loads, is not one asked for later.
+  const painted = (seconds: number) =>
+    new Promise<void>((done) => {
+      const look: VideoFrameRequestCallback = (_now, frame) => {
+        if (seconds < 0.2 || frame.mediaTime >= 0.1) done();
+        else video.requestVideoFrameCallback(look);
+      };
+      video.requestVideoFrameCallback(look);
+    });
   const seek = async (seconds: number) => {
     if (video.currentTime !== seconds) {
       const sought = next("seeked");
+      const shown = painted(seconds);
       video.currentTime = seconds;
       await Promise.race([sought, stopped]);
+      await Promise.race([shown, stopped]);
     }
     // The frame may not be decoded yet when the seek is over: wait for it.
     if (video.readyState < 2) await Promise.race([next("canplay"), stopped]);
