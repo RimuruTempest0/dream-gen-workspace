@@ -38,6 +38,7 @@
     "assistSession.cmd.resume": "继续|继续吧|继续做|接着做|接着来",
     "assistSession.say.confirm": "准备好了，请确认是否生成。",
     "assistSession.say.problem": "出了点问题，详情在面板里。",
+    "assistSession.say.stopped": "我先停下了，详情在面板里。",
     "assistSession.filler": "嗯|啊|呃|额|哦|噢|唉|嘶|哎|喂"
   },
   "en": {
@@ -79,6 +80,7 @@
     "assistSession.cmd.resume": "continue|resume|go on|carry on|keep going",
     "assistSession.say.confirm": "Ready. Please confirm the generation.",
     "assistSession.say.problem": "Something went wrong. The details are in the panel.",
+    "assistSession.say.stopped": "I have stopped here. The details are in the panel.",
     "assistSession.filler": "uh|um|er|ah|oh|hmm|mm|hm"
   },
   "vi": {
@@ -120,6 +122,7 @@
     "assistSession.cmd.resume": "tiếp tục|làm tiếp|tiếp đi|làm tiếp đi",
     "assistSession.say.confirm": "Đã sẵn sàng. Bạn hãy xác nhận để tạo.",
     "assistSession.say.problem": "Đã có lỗi. Chi tiết nằm trong bảng.",
+    "assistSession.say.stopped": "Tôi tạm dừng ở đây. Chi tiết nằm trong bảng.",
     "assistSession.filler": "ừ|ờ|à"
   },
   "ja": {
@@ -161,6 +164,7 @@
     "assistSession.cmd.resume": "続けて|つづけて|続けてください|再開|続行",
     "assistSession.say.confirm": "準備ができました。生成してよいか確認してください。",
     "assistSession.say.problem": "問題が起きました。詳しくはパネルをご覧ください。",
+    "assistSession.say.stopped": "ここでいったん止まりました。詳しくはパネルをご覧ください。",
     "assistSession.filler": "えー|あの|うーん"
   },
   "ko": {
@@ -202,6 +206,7 @@
     "assistSession.cmd.resume": "계속|계속해|계속해줘|이어서 해|이어서 해줘",
     "assistSession.say.confirm": "준비됐습니다. 생성할지 확인해 주세요.",
     "assistSession.say.problem": "문제가 생겼습니다. 자세한 내용은 패널에 있습니다.",
+    "assistSession.say.stopped": "여기서 멈췄습니다. 자세한 내용은 패널에 있습니다.",
     "assistSession.filler": "음|어"
   }
 }

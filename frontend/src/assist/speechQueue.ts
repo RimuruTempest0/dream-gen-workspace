@@ -1,10 +1,11 @@
 // Reading the assistant's words aloud. The session chooses what the person must
 // hear; this cuts it into sentences and reads them, at most 500 runes a request.
 // The newest one wins: there is at most one thing being read and one waiting for
-// its sound, so that nothing is heard long after what it was about. clear() is
-// the barge-in: it stops the sound, drops what is waiting and cancels its
-// requests. A failure is reported once and the queue is then quiet until
-// begin() (the next turn); it never stops the task. Pure.
+// its sound, so that nothing is heard long after what it was about. A sentence
+// that is nearly at its end is let end first. clear() is the barge-in: it stops
+// the sound at once, drops what is waiting and cancels its requests. A failure
+// is reported once and the queue is then quiet until begin() (the next turn);
+// it never stops the task. Pure.
 import { ASSIST_LIMITS, type AssistSound } from "./contract";
 
 // A full stop ends a sentence only before a space, so that 3.5 stays whole.
@@ -23,6 +24,11 @@ const weight = (text: string) =>
  * that two may weigh to be read both, and what a start must weigh to be read
  * by itself. */
 const HEADLINE = { first: 140, both: 120, alone: 9 };
+
+/** A sentence with no more than this left to be read is not cut by a newer
+ * one: the newer one follows it. Cutting would save a second and cost the
+ * sentence. */
+const NEARLY_DONE_MS = 1500;
 
 /** Two sentences as one thing to read. */
 const joined = (a: string, b: string) =>
@@ -138,6 +144,9 @@ export type SpeechQueueDeps = {
   onError(error: unknown): void;
   /** A sound starts to play (true), or none plays any more (false). */
   onSound?(playing: boolean): void;
+  /** The time, and a wait. Without it a newer sentence cuts at once, however
+   * little of the one being read is left. */
+  clock?: { now(): number; wait(ms: number): Promise<void> };
 };
 
 /** 1: an opening, dropped when anything else is read or waits. 2: what the
@@ -161,6 +170,12 @@ export type SpeechItem = {
   /** It has been read to its end. */
   done: boolean;
   control?: AbortController;
+  /** When the sentence being read ends, by the clock. */
+  until?: number;
+  /** Settles when the sentence being read has ended or was stopped. */
+  sentence?: Promise<void>;
+  /** A newer one takes over when that sentence has ended: no more of this. */
+  last?: boolean;
 };
 
 export function createSpeechQueue(deps: SpeechQueueDeps) {
@@ -189,12 +204,16 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
     return part.sound;
   }
 
-  /** Its sound is stopped, and what was asked for and not answered is
-   * cancelled. */
-  function drop(item: SpeechItem) {
-    item.control?.abort();
+  /** What was asked for of it and not answered is cancelled. */
+  function forget(item: SpeechItem) {
     for (const part of item.parts)
       if (part.requestID && !part.settled) deps.cancel(part.requestID);
+  }
+
+  /** Its sound is stopped, and its requests are cancelled. */
+  function drop(item: SpeechItem) {
+    item.control?.abort();
+    forget(item);
   }
 
   function clear() {
@@ -211,6 +230,21 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
       const sound = await synthesize(item.parts[0]);
       // Replaced or cleared meanwhile: it is never played.
       if (waiting !== item) return;
+      const current = playing;
+      const left =
+        deps.clock && current?.until !== undefined
+          ? current.until - deps.clock.now()
+          : Infinity;
+      if (current?.sentence && left <= NEARLY_DONE_MS) {
+        // Nearly at its end: it ends, and this one follows it. (The wait is
+        // for a sound that does not end when it should.)
+        current.last = true;
+        await Promise.race([
+          current.sentence,
+          deps.clock!.wait(Math.max(left, 0) + 500),
+        ]);
+        if (waiting !== item) return;
+      }
       waiting = undefined;
       if (playing) drop(playing);
       playing = item;
@@ -240,8 +274,24 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
       if (item.parts[at + 1]) void synthesize(item.parts[at + 1]);
       item.started = true;
       setSounding(true);
-      await deps.play(sound, control.signal);
+      let ended!: () => void;
+      item.sentence = new Promise<void>((resolve) => (ended = resolve));
+      item.until = deps.clock
+        ? deps.clock.now() + sound.seconds * 1000
+        : undefined;
+      try {
+        await deps.play(sound, control.signal);
+      } finally {
+        ended();
+      }
       if (playing !== item) return;
+      if (item.last && waiting) {
+        // The one that waited for this sentence takes over. (Nothing is
+        // stopped, and the mark of a sound stays on between the two.)
+        forget(item);
+        playing = undefined;
+        return;
+      }
       const next = item.parts[++at];
       // (No blink of the sound mark between two sentences that are ready.)
       if (!next?.settled) setSounding(false);

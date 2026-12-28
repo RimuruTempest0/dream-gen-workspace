@@ -266,7 +266,17 @@ test("a very long first sentence is cut at a comma, and only that piece is read"
   expect(more).toBeUndefined();
 });
 
-function queue(over: { enabled?: () => boolean } = {}) {
+function queue(
+  over: {
+    enabled?: () => boolean;
+    /** How long a sound lasts, by its text; 1 s when not said. */
+    seconds?: (text: string) => number;
+    /** With a clock: the time is `time`, and a wait ends when `tick()` says. */
+    clock?: boolean;
+  } = {},
+) {
+  const waits: (() => void)[] = [];
+  const clock = { time: 0 };
   const asked: string[] = [];
   const cancelled: string[] = [];
   const played: string[] = [];
@@ -285,11 +295,18 @@ function queue(over: { enabled?: () => boolean } = {}) {
       asked.push(text);
       return new Promise<AssistSound>((resolve, reject) =>
         answers.set(text, {
-          resolve: () => resolve({ wav: text, seconds: 1 }),
+          resolve: () =>
+            resolve({ wav: text, seconds: over.seconds?.(text) ?? 1 }),
           reject,
         }),
       );
     },
+    clock: over.clock
+      ? {
+          now: () => clock.time,
+          wait: () => new Promise<void>((done) => waits.push(done)),
+        }
+      : undefined,
     cancel: (id) => void cancelled.push(id),
     play: (sound, signal) => {
       played.push(sound.wav);
@@ -309,6 +326,12 @@ function queue(over: { enabled?: () => boolean } = {}) {
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
     speech,
+    /** The clock: set clock.time; tick() ends the waits that were asked for. */
+    clock,
+    async tick() {
+      waits.splice(0).forEach((done) => done());
+      await settle();
+    },
     asked,
     cancelled,
     played,
@@ -487,6 +510,77 @@ test("a second sentence that fails is told when its turn comes", async () => {
   expect(q.errors).toEqual([]);
   await q.end();
   expect(q.errors).toEqual(["no B."]);
+  expect(q.speech.pending()).toBe(false);
+});
+
+test("a sentence that is nearly at its end is let end, and the newer one follows it", async () => {
+  const q = queue({ clock: true, seconds: () => 4 });
+  q.speech.say(["Opening."], 1);
+  await q.sound("Opening.");
+  // 1.5 s of the 4 are left when the result's sound is there.
+  q.clock.time = 2500;
+  q.speech.say(["Result."], 2);
+  await q.sound("Result.");
+  expect(q.stopped).toEqual([]);
+  expect(q.played).toEqual(["Opening."]);
+  expect(q.speech.pending()).toBe(true);
+  await q.end();
+  expect(q.played).toEqual(["Opening.", "Result."]);
+  expect(q.stopped).toEqual([]);
+  // (No blink of the sound mark between the two.)
+  expect(q.sounds).toEqual([true]);
+  await q.end();
+  expect(q.sounds).toEqual([true, false]);
+});
+
+test("a sentence with more than that left is cut as before", async () => {
+  const q = queue({ clock: true, seconds: () => 4 });
+  q.speech.say(["Opening."], 1);
+  await q.sound("Opening.");
+  q.clock.time = 2400;
+  q.speech.say(["Result."], 2);
+  await q.sound("Result.");
+  expect(q.stopped).toEqual(["Opening."]);
+  expect(q.played).toEqual(["Opening.", "Result."]);
+});
+
+test("of what is let end, no further sentence is read", async () => {
+  const q = queue({ clock: true, seconds: () => 2 });
+  q.speech.say(["One.", "Two."], 2);
+  await q.sound("One.");
+  await q.sound("Two.");
+  q.clock.time = 1000;
+  q.speech.say(["Newer."], 2);
+  await q.sound("Newer.");
+  expect(q.stopped).toEqual([]);
+  await q.end();
+  expect(q.played).toEqual(["One.", "Newer."]);
+});
+
+test("a sound that does not end when it should is cut after the wait", async () => {
+  const q = queue({ clock: true, seconds: () => 2 });
+  q.speech.say(["Stuck."], 1);
+  await q.sound("Stuck.");
+  q.clock.time = 1900;
+  q.speech.say(["Result."], 2);
+  await q.sound("Result.");
+  expect(q.stopped).toEqual([]);
+  await q.tick();
+  expect(q.stopped).toEqual(["Stuck."]);
+  expect(q.played).toEqual(["Stuck.", "Result."]);
+});
+
+test("a barge-in does not wait for the end of a sentence", async () => {
+  const q = queue({ clock: true, seconds: () => 2 });
+  q.speech.say(["Opening."], 1);
+  await q.sound("Opening.");
+  q.clock.time = 1900;
+  q.speech.say(["Result."], 2);
+  await q.sound("Result.");
+  q.speech.clear();
+  expect(q.stopped).toEqual(["Opening."]);
+  await q.tick();
+  expect(q.played).toEqual(["Opening."]);
   expect(q.speech.pending()).toBe(false);
 });
 

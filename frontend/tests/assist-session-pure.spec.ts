@@ -1130,13 +1130,17 @@ test("a request_generation reply is read, or the line that asks for the confirma
   await h
     .step()
     .reply(uses("现在请你确认一下。还有一句。", ["request_generation"]));
-  // Its first sentence, which cuts the opening.
+  // Its first sentence. The opening is nearly at its end (the sounds here
+  // last a second), so it ends and the sentence follows it.
   expect(h.said()).toEqual(["好的。", "现在请你确认一下。"]);
-  expect(sound.stopped).toEqual(["好的。"]);
+  expect(sound.stopped).toEqual([]);
+  expect(h.played).toEqual(["好的。"]);
+  await sound.end();
+  expect(h.played).toEqual(["好的。", "现在请你确认一下。"]);
   expect(h.state().reading).toBe(true);
   await confirm();
   // What asked for the click is not read on after it.
-  expect(sound.stopped).toEqual(["好的。", "现在请你确认一下。"]);
+  expect(sound.stopped).toEqual(["现在请你确认一下。"]);
   expect(h.state().reading).toBe(false);
   // With no words of its own: the line that says what is waited for.
   await h.step().reply(uses("", ["request_generation"]));
@@ -1242,6 +1246,24 @@ test("继续 drops what is still being read", async () => {
   h.step().delta("Here again. ");
   await settle();
   expect(h.played).toEqual(["assistSession.say.problem", "Here again."]);
+});
+
+test("when she stops by herself she says so: the same call again and again, or 16 steps", async () => {
+  const h = reading({
+    run: async () => ({ ok: false, content: "switched off", label: "x" }),
+  });
+  await h.send("press it");
+  for (let i = 0; i < 3; i++)
+    await h.step().reply(uses("", ["press", { control: "c1" }]));
+  expect(h.notes()).toEqual(["assistSession.note.repeat"]);
+  expect(h.said()).toEqual(["assistSession.say.stopped"]);
+
+  const long = reading();
+  await long.send("keep going");
+  for (let i = 0; i < ASSIST_LIMITS.steps; i++)
+    await long.step().reply(uses("", ["press", { control: `c${i}` }]));
+  expect(long.notes()).toEqual(["assistSession.note.maxSteps"]);
+  expect(long.said()).toEqual(["assistSession.say.stopped"]);
 });
 
 test("the line about a failed step that cannot be read is left out without a word", async () => {
