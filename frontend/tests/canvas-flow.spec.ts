@@ -714,6 +714,23 @@ test("the save status says 正在保存 only when a save lasts, and its words do
   const saving = seen.find((s) => s.value === "正在保存…")!;
   // The debounce (600 ms) and then the quiet time (400 ms).
   expect(saving.at - dirty.at).toBeGreaterThanOrEqual(900);
+  // A change made while a moved view is being sent is said as any change is:
+  // 有改动 first, and 正在保存 only when that lasts.
+  await slow("SaveCanvas", 2500);
+  await record(texts);
+  await pan();
+  await expect(status()).toHaveAttribute("data-save-state", "saving");
+  await moveCard();
+  await expect(said()).toHaveText("正在保存…");
+  await slow("SaveCanvas", 0);
+  await saved();
+  const during = await recorded();
+  expect(during.slice(0, 3).map((s) => s.value)).toEqual([
+    "已保存",
+    expect.stringMatching(/^有改动/),
+    "正在保存…",
+  ]);
+  expect(during[2].at - during[1].at).toBeGreaterThanOrEqual(350);
   // 立即重试 is answered at once.
   await slow("SaveCanvas", 0, "磁盘已满");
   await moveCard();

@@ -209,6 +209,13 @@ export default function App() {
           afterClose: () => resolve(false),
         }),
       );
+    // What came while that question was open is written before the program
+    // goes; no timer of the program runs then, so the wait has one of its own.
+    const flushChatsAfterAsking = () =>
+      Promise.race([
+        flushChats(),
+        new Promise((r) => window.setTimeout(r, 3000)),
+      ]);
     const close = window.runtime?.EventsOn("app:close-requested", () =>
       modal.confirm({
         title: t("shell.close.title"),
@@ -234,8 +241,10 @@ export default function App() {
               window.setTimeout(() => r(false), 4000),
             ),
           ]);
-          if (!saved && anyCanvasUnsaved() && !(await askCloseUnsaved()))
-            return;
+          if (!saved && anyCanvasUnsaved()) {
+            if (!(await askCloseUnsaved())) return;
+            await flushChatsAfterAsking();
+          }
           await call("ForceQuit");
         },
       }),
@@ -260,12 +269,7 @@ export default function App() {
         try {
           await call("CanvasCloseHeld");
           if (await askCloseUnsaved()) {
-            // What came while the question was open. No timer of the program
-            // runs any more, so the wait for it has one of its own.
-            await Promise.race([
-              flushChats(),
-              new Promise((r) => window.setTimeout(r, 3000)),
-            ]);
+            await flushChatsAfterAsking();
             await call("CanvasFlushed");
           }
         } finally {

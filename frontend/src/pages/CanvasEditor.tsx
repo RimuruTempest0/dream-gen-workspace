@@ -710,7 +710,10 @@ const SaveStatus = memo(function SaveStatus({
     viewOnly && kept === "saved" && (state === "dirty" || state === "saving");
   const holding =
     state === "saving" && !asked && (kept === "dirty" || kept === "failed");
-  if (!still && !holding && kept !== state) setKept(state);
+  // A change made while a moved view is being sent: the words still say
+  // "saved", and go to "changes" first, as for any change.
+  const behind = !viewOnly && !asked && kept === "saved" && state === "saving";
+  if (!still && !holding && kept !== state) setKept(behind ? "dirty" : state);
   useEffect(() => {
     if (state !== "saving") setAsked(false);
   }, [state]);
@@ -778,13 +781,16 @@ const SaveStatus = memo(function SaveStatus({
 
 /**
  * What a screen reader is told about saving: a failure at once, and "saved" once
- * after a burst of changes (not "changes / saving / saved" for every pan).
+ * after a burst of changes (not "changes / saving / saved" for every one). The
+ * save of a moved view alone says nothing.
  */
 function SaveAnnouncement({
   state,
+  viewOnly,
   reason,
 }: {
   state: SaveState;
+  viewOnly: boolean;
   reason: string;
 }) {
   const { t } = useI18n();
@@ -797,6 +803,8 @@ function SaveAnnouncement({
       return;
     }
     if (state !== "saved") {
+      // (A change or a failure still to be told of stays so.)
+      if (viewOnly && !changed.current) return;
       changed.current = true;
       setSaid("");
       return;
@@ -807,7 +815,7 @@ function SaveAnnouncement({
       setSaid("saved");
     }, SAVED_QUIET_MS);
     return () => window.clearTimeout(id);
-  }, [state]);
+  }, [state, viewOnly]);
   return (
     <div className="sr-only" role="status" aria-live="polite">
       {said ? t(`canvas.status.${said}`) : ""}
@@ -5106,7 +5114,11 @@ function Editor({
         count={selected.size}
         holding={gesturing === "box"}
       />
-      <SaveAnnouncement state={saver.state} reason={saver.error} />
+      <SaveAnnouncement
+        state={saver.state}
+        viewOnly={saver.viewOnly}
+        reason={saver.error}
+      />
       <div className="sr-only" role="status" aria-live="polite">
         {announcement}
       </div>

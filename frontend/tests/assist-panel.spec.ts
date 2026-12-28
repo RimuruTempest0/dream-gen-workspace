@@ -4587,6 +4587,7 @@ test("closing the program waits for the conversation to be written", async () =>
           (...a: unknown[]) => Promise<unknown>
         >;
         const real = app.SaveAssistChat;
+        (window as unknown as { __saveChat?: unknown }).__saveChat = real;
         app.SaveAssistChat = async (...a) => {
           await new Promise((done) => setTimeout(done, 1500));
           return real(...a);
@@ -4609,6 +4610,13 @@ test("closing the program waits for the conversation to be written", async () =>
       // That quit goes through the close check again and is not held.
       expect(await go("QACloseAttempt")).toBe(false);
     } finally {
+      await page.evaluate(() => {
+        const real = (window as unknown as { __saveChat?: unknown }).__saveChat;
+        if (real)
+          (
+            window.go!.main!.App as unknown as Record<string, unknown>
+          ).SaveAssistChat = real;
+      });
       await go("QACloseDone");
     }
   });
