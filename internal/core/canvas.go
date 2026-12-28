@@ -31,8 +31,10 @@ const (
 	cardVideoGen = "videogen"
 	cardAudioGen = "audiogen"
 
-	maxGenCards         = 60 // of each of the three kinds on a canvas
-	maxGenPromptRunes   = 2000
+	maxGenCards = 60 // of each of the three kinds on a canvas
+	// The longest prompt of each kind (GEN_PROMPT_MAX in frontend/src/canvas/gen.ts).
+	maxGenPromptRunes   = 2000 // an 出图卡片
+	maxVideoPromptRunes = 6000 // a 视频卡片: its model's prompt form is long
 	maxAudioPromptRunes = 3000 // the text an 音频卡片 reads
 	maxGenImages        = 4    // pictures one request of an 出图卡片 asks for
 	maxGenCandidates    = 24
@@ -668,7 +670,10 @@ func (s *Service) checkCardFields(card CanvasCard) error {
 // card nothing was written on yet.
 func (s *Service) checkGenFields(card CanvasCard) error {
 	most := maxGenPromptRunes
-	if card.Kind == cardAudioGen {
+	switch card.Kind {
+	case cardVideoGen:
+		most = maxVideoPromptRunes
+	case cardAudioGen:
 		most = maxAudioPromptRunes
 	}
 	if utf8.RuneCountInString(card.Prompt) > most {

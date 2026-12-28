@@ -49,10 +49,10 @@ var assistTools = func() []map[string]any {
 	return []map[string]any{
 		assistTool("add_card",
 			"Add one new card in free space on the canvas, optionally writing into it, setting its options and linking cards into it. Pass the options of a generation card (ratio, count, seconds, voice) in this same call; only the ones of its kind are taken, and script and group take none. Use it to start something new; to change a card that already exists use write_text, set_options or connect. "+
-				"Returns {\"card\":\"<ref of the new card>\"}, or ok false with the reason (a limit of the canvas, a link that is not allowed).",
+				"Returns {\"card\":\"<ref of the new card>\"} (with \"form\" as write_text says), or ok false with the reason (a limit of the canvas, a link that is not allowed).",
 			assistObject([]string{"kind"}, map[string]any{
 				"kind":      assistEnum("script: the program's script text card, holding a narration or any text other cards can take as input. image_gen: makes pictures from a prompt. video_gen: makes one video. audio_gen: reads text aloud into a sound file. group: a named frame around cards.", "script", "image_gen", "video_gen", "audio_gen", "group"),
-				"text":      assistString("The script's text, the generation card's prompt, or the group's name. Script and audio up to 3000 characters, image and video prompts up to 2000.", 3000),
+				"text":      assistString("The script's text, the generation card's prompt, or the group's name. Script and audio up to 3000 characters, image prompts up to 2000, video prompts up to 6000.", maxVideoPromptRunes),
 				"near":      assistCard("The ref of a card to put the new one next to."),
 				"link_from": cards("Refs of cards to link into the new generation card as its inputs (pictures, or the text of scripts), in the order they are to be numbered.", 12),
 				"ratio":     assistEnum("image_gen and video_gen: the shape of the result; empty means the canvas's own.", "", "9:16", "16:9", "1:1", "3:4", "4:3"),
@@ -62,10 +62,10 @@ var assistTools = func() []map[string]any {
 			})),
 		assistTool("write_text",
 			"Write the words on a card: the text of a script card, or the prompt of an image_gen, video_gen or audio_gen card. The person sees it being typed. It cannot change shot cards, image cards, films or groups. "+
-				"Returns {\"ok\":true}, or ok false with the reason (too long, the person is using the card).",
+				"Returns {\"ok\":true} (with \"form\": what is wrong with the form of a video_gen prompt, to fix before request_generation), or ok false with the reason (too long, the person is using the card).",
 			assistObject([]string{"card", "text"}, map[string]any{
 				"card": ref,
-				"text": assistString("The words. Script and audio up to 3000 characters, image and video prompts up to 2000.", 3000),
+				"text": assistString("The words. Script and audio up to 3000 characters, image prompts up to 2000, video prompts up to 6000.", maxVideoPromptRunes),
 				"mode": assistEnum("replace (the default) overwrites what is there; append adds to the end. Do not replace words the person wrote unless they asked for it.", "replace", "append"),
 			})),
 		assistTool("set_options",

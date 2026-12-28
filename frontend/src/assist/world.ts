@@ -7,8 +7,10 @@
 import type { CanvasCard } from "../api";
 import {
   genChosen,
+  genInputs,
   isGenCard,
   screenRect,
+  secondsOf,
   type CanvasGenCard,
 } from "../canvas/gen";
 import { boundsOf, type Rect } from "../canvas/geometry";
@@ -84,6 +86,18 @@ const WITHDRAWN =
   "withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent";
 const UNCHANGED =
   "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options), so the result would differ only by chance. Change the card first, or call again with again true if the person asked for another try of the same card.";
+/** A prompt that starts with one of these was written for the video model's
+ * form, whoever wrote it. */
+const FORM_STARTS = [
+  "integrated_multimodal_description:",
+  "subject_definitions:",
+];
+const FORM_NOTE =
+  "the text is on the card, but request_generation will refuse it until the form is right";
+const LINKED_TEXT =
+  "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Disconnect it and put what matters from it into the prompt, then ask again.";
+const WRONG_FORM = (problem: string) =>
+  `blocked: the prompt does not have the form this video model needs: ${problem} Fix it with write_text, then ask again.`;
 
 function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -156,6 +170,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   let calls = 0;
   // What the person did, until a reply shows that the model was told.
   let unheard: PersonAct[] = [];
+  // The prompt the assistant itself last wrote on a card, as it stood then.
+  const wrote = new Map<string, string>();
 
   // ---- the canvas -------------------------------------------------------------
 
@@ -334,6 +350,56 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     }
   }
 
+  // ---- the form of a video prompt -----------------------------------------------
+
+  /** What is wrong with the form of this prompt on this 视频卡片, with what is
+   * linked in now; "" for nothing, for another card, and when it cannot be
+   * asked (or the turn is over): then nothing is held against the prompt. */
+  async function formProblem(op: Op, id: string, prompt: string) {
+    const card = byID(id);
+    if (card?.kind !== "videogen") return "";
+    try {
+      const said = await until(
+        page.checkVideoPrompt(
+          prompt,
+          genInputs(page.doc(), id).pictures.length,
+          secondsOf(card),
+        ),
+        op.signal,
+      );
+      return said === ABORTED ? "" : said;
+    } catch {
+      return "";
+    }
+  }
+
+  /** What a tool that wrote a prompt adds to its result. */
+  async function formFields(op: Op, id: string, prompt: string) {
+    const form = await formProblem(op, id, prompt);
+    return form ? { form, note: FORM_NOTE } : {};
+  }
+
+  /** Why a 视频卡片 is not offered for payment ("" when it is). A prompt in the
+   * person's own words is theirs: never checked, sent as written. */
+  async function formRefusal(op: Op, id: string) {
+    const card = byID(id);
+    if (card?.kind !== "videogen") return "";
+    const prompt = card.prompt ?? "";
+    const its =
+      wrote.get(id) === prompt ||
+      FORM_STARTS.some((start) => prompt.trimStart().startsWith(start));
+    if (!its) return "";
+    // Linked text is sent behind the last field. (An empty prompt is wrong only
+    // for a model that needs the form.)
+    if (
+      genInputs(page.doc(), id).texts.length &&
+      (await formProblem(op, id, ""))
+    )
+      return LINKED_TEXT;
+    const problem = await formProblem(op, id, prompt);
+    return problem ? WRONG_FORM(problem) : "";
+  }
+
   // ---- the tools --------------------------------------------------------------
 
   async function addCard(
@@ -362,11 +428,15 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (!result.ok) return fail(result.reason, plain);
     const card = byID(result.id);
     const made = card ? refs.of(card) : "";
+    // (As the card holds it, before the person can have touched it.)
+    const prompt = card?.kind === "videogen" && cmd.text ? card.prompt : "";
+    if (card && prompt) wrote.set(card.id, prompt);
     if (card) {
       op.cards.add(card.id);
       await show(op, [card.id]);
       mark(op, "point", card.id);
     }
+    const form = prompt ? await formFields(op, result.id, prompt) : {};
     return done(
       JSON.stringify({
         card: made,
@@ -378,6 +448,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
               })),
             }
           : {}),
+        ...form,
       }),
       card && card.kind !== "group"
         ? t("assistWorld.label.add", { name: name(card.id) })
@@ -442,8 +513,12 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
           : fail(result.reason, label, [id]);
       written = upTo;
       last = read() ?? "";
+      // (Also a part, when it stops half way: those words are its own too.)
+      if (card.kind === "videogen") wrote.set(id, last);
     }
-    return done(OK, label, [id]);
+    if (card.kind !== "videogen") return done(OK, label, [id]);
+    const form = await formFields(op, id, last);
+    return done(JSON.stringify({ ok: true, ...form }), label, [id]);
   }
 
   async function setOptions(
@@ -664,6 +739,15 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const late = block(op, [id], label);
     if (late) return late;
     mark(op, "point", id);
+    // A video prompt in the wrong form is not offered for payment.
+    const refusal = await formRefusal(op, id);
+    // The check took a moment.
+    const moved =
+      stopped(op, "no confirmation was opened and nothing was sent", label) ??
+      block(op, [id], label);
+    if (moved) return moved;
+    if (refusal)
+      return fail(refusal, t("assistWorld.label.blocked", { name: its }), [id]);
     const current = byID(id) as CanvasGenCard;
     const sent = {
       card: ref(id),
@@ -869,7 +953,17 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const its = label(found.c);
     if (!found.c.fillable) return fail("this control is not a text field", its);
     pointer()?.act("type");
-    return pressed(op, page.typeInto(control, text, op.signal), its);
+    // The box under a card takes its prompt this way too.
+    const promptNow = () => {
+      const card = found.c.cardID ? byID(found.c.cardID) : undefined;
+      return card?.kind === "videogen" ? card.prompt : undefined;
+    };
+    const before = promptNow();
+    const out = await pressed(op, page.typeInto(control, text, op.signal), its);
+    // Words that were there already and were not typed again stay the person's.
+    if (promptNow() === text && (out.ok || before !== text))
+      wrote.set(found.c.cardID!, text);
+    return out;
   }
 
   async function pressKey(

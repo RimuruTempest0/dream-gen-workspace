@@ -477,6 +477,49 @@ test("the prompt is saved, one undo step a session; the options and what the sen
   await expect(cards()).toHaveCount(1);
 });
 
+test("a video card's box takes a long prompt: it scrolls in the height it has, up to 6000 characters", async () => {
+  const lines = "A paper boat floats down a gutter in the rain.\n";
+  const long = lines.repeat(200).slice(0, 5000);
+  await reset({
+    cards: [gen("v", "videogen", 200, 0, { prompt: "line\n".repeat(8) })],
+  });
+  await fakeDrivers();
+  await pick("v");
+  const size = () =>
+    prompt().evaluate((el: HTMLTextAreaElement) => ({
+      shown: el.clientHeight,
+      all: el.scrollHeight,
+    }));
+  // Its tallest, with a few lines.
+  const short = await size();
+  await prompt().fill(long);
+  await expect(prompt()).toHaveValue(long);
+  const full = await size();
+  expect(full.shown).toBe(short.shown);
+  expect(full.all).toBeGreaterThan(full.shown * 4);
+  // It scrolls, to the last line and back.
+  await prompt().hover();
+  await prompt().evaluate((el) => (el.scrollTop = 0));
+  await page.mouse.wheel(0, 400);
+  await expect
+    .poll(() => prompt().evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await saved();
+  const kept = (await stored()).cards[0];
+  expect(kept.prompt).toBe(long);
+  expect(kept).toMatchObject({ w: 320, h: 300 });
+  await shot("light-composer-long-prompt");
+
+  // 6000 characters are taken, by the box and by the program; no more.
+  await prompt().fill("y".repeat(6001));
+  await expect(prompt()).toHaveValue("y".repeat(6000));
+  await expect(composer().locator(".canvas-composer-count-left")).toContainText(
+    "6000/6000",
+  );
+  await saved();
+  expect((await stored()).cards[0].prompt).toHaveLength(6000);
+});
+
 test("linked by the handle, by letting go on blank, by Alt-drop, by the bar; refusals in words", async () => {
   await reset({
     cards: [

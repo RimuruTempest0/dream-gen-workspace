@@ -279,7 +279,7 @@ export type CanvasImageGenCard = CanvasCardBase & {
 };
 export type CanvasVideoGenCard = CanvasCardBase & {
   kind: "videogen";
-  // At most 2000 characters.
+  // At most 6000 characters.
   prompt?: string;
   // 3..15; missing means 5.
   seconds?: number;
