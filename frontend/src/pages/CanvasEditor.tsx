@@ -690,23 +690,31 @@ const CanvasTitle = memo(function CanvasTitle({
 
 const SaveStatus = memo(function SaveStatus({
   state,
+  viewOnly,
   onRetry,
   onGone,
 }: {
   state: SaveState;
+  viewOnly: boolean;
   onRetry: () => void;
   /** 立即重试 went while it had the keyboard. */
   onGone: () => void;
 }) {
   const { t } = useI18n();
-  // Every pan is saved, and a local write is over in a blink: the words change
-  // to "saving" only when it lasts, or when 立即重试 asked for it. Leaving
-  // "saved" is never held back.
+  // A local write is over in a blink: the words change to "saving" only when it
+  // lasts, or when 立即重试 asked for it. A change leaves "saved" at once. A
+  // moved view is no change to the person: while nothing else is unsaved the
+  // words stay "saved" (a failure and a conflict are still said).
   const [kept, setKept] = useState(state);
   const [asked, setAsked] = useState(false);
+  const still =
+    viewOnly && kept === "saved" && (state === "dirty" || state === "saving");
   const holding =
     state === "saving" && !asked && (kept === "dirty" || kept === "failed");
-  if (!holding && kept !== state) setKept(state);
+  // A change made while a moved view is being sent: the words still say
+  // "saved", and go to "changes" first, as for any change.
+  const behind = !viewOnly && !asked && kept === "saved" && state === "saving";
+  if (!still && !holding && kept !== state) setKept(behind ? "dirty" : state);
   useEffect(() => {
     if (state !== "saving") setAsked(false);
   }, [state]);
@@ -715,7 +723,7 @@ const SaveStatus = memo(function SaveStatus({
     const id = window.setTimeout(() => setKept("saving"), SAVING_QUIET_MS);
     return () => window.clearTimeout(id);
   }, [holding]);
-  const said = holding ? kept : state;
+  const said = still || holding ? kept : state;
   // 立即重试 stays, busy, while the save of a failed one runs: the keyboard on
   // it does not fall to the page.
   const failing = useRef(false);
@@ -734,10 +742,10 @@ const SaveStatus = memo(function SaveStatus({
     handBack.current = false;
     onGone();
   });
-  // Not a live region: it changes on every pan. What the screen reader hears is
-  // in SaveAnnouncement.
+  // Not a live region: it changes with every save. What the screen reader hears
+  // is in SaveAnnouncement. data-save-state is how things really stand.
   return (
-    <span className={`canvas-status is-${said}`}>
+    <span className={`canvas-status is-${said}`} data-save-state={state}>
       {/* Always there, so the words do not step aside for it. */}
       <i className="canvas-status-icon">
         {said === "saving" ? (
@@ -774,13 +782,16 @@ const SaveStatus = memo(function SaveStatus({
 
 /**
  * What a screen reader is told about saving: a failure at once, and "saved" once
- * after a burst of changes (not "changes / saving / saved" for every pan).
+ * after a burst of changes (not "changes / saving / saved" for every one). The
+ * save of a moved view alone says nothing.
  */
 function SaveAnnouncement({
   state,
+  viewOnly,
   reason,
 }: {
   state: SaveState;
+  viewOnly: boolean;
   reason: string;
 }) {
   const { t } = useI18n();
@@ -793,6 +804,8 @@ function SaveAnnouncement({
       return;
     }
     if (state !== "saved") {
+      // (A change or a failure still to be told of stays so.)
+      if (viewOnly && !changed.current) return;
       changed.current = true;
       setSaid("");
       return;
@@ -803,7 +816,7 @@ function SaveAnnouncement({
       setSaid("saved");
     }, SAVED_QUIET_MS);
     return () => window.clearTimeout(id);
-  }, [state]);
+  }, [state, viewOnly]);
   return (
     <div className="sr-only" role="status" aria-live="polite">
       {said ? t(`canvas.status.${said}`) : ""}
@@ -1309,7 +1322,7 @@ function Editor({
       // or a slide takes effect at once); the page's state follows.
       paintView(layer.current, stage.current, next);
       showView();
-      saver.markDirty();
+      saver.markDirty("view");
     },
     [showView, saver.markDirty],
   );
@@ -1326,7 +1339,7 @@ function Editor({
       putView,
       moved: useCallback(() => {
         armSettle();
-        saver.markDirty();
+        saver.markDirty("view");
         // The resting 协作鼠标 goes with every frame: the view state lags behind.
         pointerRef.current?.follow(view.current);
       }, [armSettle, saver.markDirty]),
@@ -4538,8 +4551,12 @@ function Editor({
     scripted: assist.scripted,
     refresh: assist.refresh,
   });
-  // (With the canvas, not the panel: written also while the panel is hidden.)
-  const assistChats = useAssistChats(initial.id, assistSession);
+  // (With the canvas, not the panel: written also while the panel is hidden.
+  // The hosted edition keeps none.)
+  const assistChats = useAssistChats(
+    initial.id,
+    assist.absent ? null : assistSession,
+  );
   const assistPointer = useAssistPointer(
     assistSession,
     assist.live,
@@ -4691,6 +4708,7 @@ function Editor({
           <CanvasTitle name={saver.name} rename={saver.rename} />
           <SaveStatus
             state={saver.state}
+            viewOnly={saver.viewOnly}
             onRetry={retrySave}
             onGone={retryGone}
           />
@@ -5103,7 +5121,11 @@ function Editor({
         count={selected.size}
         holding={gesturing === "box"}
       />
-      <SaveAnnouncement state={saver.state} reason={saver.error} />
+      <SaveAnnouncement
+        state={saver.state}
+        viewOnly={saver.viewOnly}
+        reason={saver.error}
+      />
       <div className="sr-only" role="status" aria-live="polite">
         {announcement}
       </div>

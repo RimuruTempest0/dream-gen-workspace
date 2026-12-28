@@ -31,6 +31,9 @@ export interface ChatStore {
   load(canvasID: string, id: string): Promise<string>;
   save(chat: ChatToKeep): Promise<ChatSummary>;
   remove(canvasID: string, id: string): Promise<void>;
+  /** Whether a conversation, of any canvas, still waits to be written: closing
+   * the program waits while one does. */
+  pending(on: boolean): void;
 }
 
 export type ChatKeeper = {
@@ -50,6 +53,19 @@ export type ChatKeeper = {
   /** Writes what waits, and stops. */
   dispose(): void;
 };
+
+// ---- what closing the program waits for (canvas_close.go) -----------------------
+
+// Every keeper with something still to write, by the function that writes it:
+// also one whose canvas has been left, until its write is done.
+const unwritten = new Set<() => Promise<void>>();
+let reported = false;
+
+/** Writes everything that waits, of every canvas; resolves once each is written,
+ * or could not be. */
+export async function flushChats(): Promise<void> {
+  await Promise.all([...unwritten].map((flush) => flush()));
+}
 
 /** A conversation while the panel has it: its id comes with the first save. */
 type Talk = { id: string; gone?: boolean };
@@ -88,13 +104,27 @@ export function createChatKeeper({
     for (const listener of [...listeners]) listener();
   };
 
+  // Writes handed to the store and not answered yet.
+  let underWay = 0;
+
+  /** Keeps this keeper's place among those with something to write. */
+  function note() {
+    if (underWay || (waiting && chatTitle(waiting.items))) unwritten.add(flush);
+    else unwritten.delete(flush);
+    const on = unwritten.size > 0;
+    if (on === reported) return;
+    reported = on;
+    store.pending(on);
+  }
+
   function write(of: Talk, items: AssistItem[]) {
     const title = chatTitle(items);
     // Nothing of the person yet: nothing to list it under.
     if (!title) return;
+    underWay++;
     writes = writes.then(async () => {
-      if (of.gone) return;
       try {
+        if (of.gone) return;
         const saved = await store.save({
           id: of.id,
           canvasID,
@@ -109,8 +139,12 @@ export function createChatKeeper({
       } catch {
         // Not said: the conversation itself goes on, and its next change is
         // written again whole.
+      } finally {
+        underWay--;
+        note();
       }
     });
+    note();
   }
 
   function flush(): Promise<void> {
@@ -119,6 +153,7 @@ export function createChatKeeper({
     const due = waiting;
     waiting = null;
     if (due) write(due.of, due.items);
+    note();
     return writes;
   }
 
@@ -137,11 +172,16 @@ export function createChatKeeper({
     }
     if (!waiting) waitingSince = Date.now();
     waiting = { of: talk, items };
+    note();
     clearTimeout(timer);
     const left = longest - (Date.now() - waitingSince);
     timer = setTimeout(() => void flush(), Math.max(0, Math.min(delay, left)));
   }
   const off = session.subscribe(changed);
+  // Said once as it begins: the program may still hold the report of a page that
+  // was loaded again before its conversation was written.
+  reported = unwritten.size > 0;
+  store.pending(reported);
 
   return {
     current: () => talk.id,
@@ -192,6 +232,7 @@ export function createChatKeeper({
       clearTimeout(timer);
       timer = undefined;
       waiting = null;
+      note();
       try {
         await writes;
         await store.remove(canvasID, id);

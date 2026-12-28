@@ -48,15 +48,23 @@ export const timings = {
   settle: 6000,
 };
 
+/** What changed: the canvas itself, or only the view of it (a pan, a zoom). */
+export type Change = "doc" | "view";
+
 export type Saver = {
   name: string;
   state: SaveState;
+  /** Everything not saved yet is a moved view, waiting or being sent. */
+  viewOnly: boolean;
   /** Why the last save failed, without the technical marker. */
   error: string;
   /** The latest version on the server, once a conflict has been found. */
   latest: Canvas | null;
-  /** Something changed: save after the debounce. */
-  markDirty: () => void;
+  /**
+   * Something changed: save after the debounce. A moved view is saved like any
+   * change; it only is not said to be one.
+   */
+  markDirty: (what?: Change) => void;
   /** Save now (when something changed); resolves to the state it ended in. */
   flush: () => Promise<SaveState>;
   /** Give the canvas this name; rejects when the program refuses it. */
@@ -93,6 +101,7 @@ export class SaveJob {
   base: Canvas;
   readonly origin: Canvas;
   state: SaveState = "saved";
+  viewOnly = false;
   error = "";
   latest: Canvas | null = null;
   private snap: (() => Snapshot) | null = null;
@@ -162,9 +171,13 @@ export class SaveJob {
             : "saved";
     if (next === this.state) return;
     this.state = next;
-    for (const l of [...this.listeners]) l();
+    if (next === "saved") this.viewOnly = false;
+    this.tell();
     reportPending();
     this.release();
+  }
+  private tell() {
+    for (const l of [...this.listeners]) l();
   }
   /** A saved job with no page is of no more use. */
   private release() {
@@ -190,10 +203,16 @@ export class SaveJob {
     );
   }
 
-  readonly markDirty = () => {
+  readonly markDirty = (what: Change = "doc") => {
+    const { state, viewOnly } = this;
+    if (what === "doc") this.viewOnly = false;
+    else if (state === "saved") this.viewOnly = true;
     this.dirty = true;
     if (this.stopped) return;
     this.publish();
+    // A change of the canvas on top of a moved view: the state may stay where
+    // it was, and the page still has to hear of it.
+    if (viewOnly && !this.viewOnly && this.state === state) this.tell();
     this.schedule(timings.debounce);
   };
 
@@ -224,9 +243,7 @@ export class SaveJob {
       this.error = "";
       this.tries = 0;
       void this.qc.invalidateQueries({ queryKey: ["canvases"] });
-      if (this.base.name !== prevName) {
-        for (const l of [...this.listeners]) l();
-      }
+      if (this.base.name !== prevName) this.tell();
     } catch (e) {
       // The customer gave up while this was running: it is of no concern now.
       if (epoch !== this.epoch) return;
@@ -309,7 +326,7 @@ export class SaveJob {
     const answer = await call<Canvas>("RenameCanvas", this.base.id, name);
     this.renames++;
     this.base = { ...this.base, name: answer.name };
-    for (const l of [...this.listeners]) l();
+    this.tell();
     void this.qc.invalidateQueries({ queryKey: ["canvases"] });
     void this.qc.invalidateQueries({ queryKey: ["projects"] });
   };
@@ -412,6 +429,7 @@ export function useCanvasSaver(
   return {
     name: job.base.name,
     state: job.state,
+    viewOnly: job.viewOnly,
     error: job.error,
     latest: job.latest,
     markDirty: job.markDirty,

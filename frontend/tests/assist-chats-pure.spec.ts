@@ -4,6 +4,7 @@
 import { expect, test } from "@playwright/test";
 import {
   createChatKeeper,
+  flushChats,
   type ChatStore,
   type ChatSummary,
   type ChatToKeep,
@@ -224,6 +225,14 @@ function fakeStore() {
   const kept = new Map<string, ChatToKeep>();
   const saves: ChatToKeep[] = [];
   const fail = { save: 0, remove: 0 };
+  /** What the keeper told about something waiting to be written. */
+  const waits: boolean[] = [];
+  let slow: Promise<void> | undefined;
+  let release = () => {};
+  /** The writes from here on wait for release(). */
+  const hold = () => {
+    slow = new Promise<void>((done) => (release = done));
+  };
   let ids = 0;
   const summary = (chat: ChatToKeep): ChatSummary => ({
     id: chat.id,
@@ -239,7 +248,9 @@ function fakeStore() {
       if (!chat) throw new Error("gone");
       return chat.items;
     },
+    pending: (on) => void waits.push(on),
     save: async (chat) => {
+      await slow;
       saves.push(chat);
       if (fail.save-- > 0) throw new Error("disk full");
       const id = chat.id || `c${++ids}`;
@@ -253,7 +264,16 @@ function fakeStore() {
   };
   const texts = (id: string) =>
     (JSON.parse(kept.get(id)!.items) as { text: string }[]).map((i) => i.text);
-  return { store, kept, saves, fail, texts };
+  return {
+    store,
+    kept,
+    saves,
+    fail,
+    texts,
+    waits,
+    hold,
+    release: () => release(),
+  };
 }
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -416,4 +436,58 @@ test("leaving the canvas writes what waits, and nothing after", async () => {
   await wait(20);
   expect(k.texts("c1")).toEqual(["开始"]);
   expect(k.saves).toHaveLength(1);
+});
+
+test("the program is told while something waits to be written, and until it is", async () => {
+  // (What the cases before left waiting is written first.)
+  await flushChats();
+  const k = keeping(1000);
+  // How things stand is said as the keeper begins.
+  expect(k.waits).toEqual([false]);
+  // Nothing of the person yet: nothing would be written.
+  k.say(says("a0", "你好"));
+  expect(k.waits).toEqual([false]);
+  k.say(user("u1", "开始"));
+  k.say(says("a1", "好"));
+  expect(k.waits).toEqual([false, true]);
+  // Told to write now; under way is still waiting.
+  k.hold();
+  const written = flushChats();
+  await wait(5);
+  expect(k.waits).toEqual([false, true]);
+  k.release();
+  await written;
+  expect(k.waits).toEqual([false, true, false]);
+  expect(k.texts("c1")).toEqual(["你好", "开始", "好"]);
+  // Nothing waits: nothing more is said.
+  k.stir();
+  await flushChats();
+  expect(k.waits).toEqual([false, true, false]);
+  // A canvas that was left is waited for until its write is done.
+  k.hold();
+  k.say(says("a2", "再见"));
+  k.keeper.dispose();
+  expect(k.waits).toEqual([false, true, false, true]);
+  const left = flushChats();
+  k.release();
+  await left;
+  expect(k.waits).toEqual([false, true, false, true, false]);
+  expect(k.texts("c1").at(-1)).toBe("再见");
+});
+
+test("a write that fails is not waited for, nor one of a conversation that is forgotten", async () => {
+  await flushChats();
+  const k = keeping(1000);
+  k.fail.save = 1;
+  k.say(user("u1", "开始"));
+  await flushChats();
+  expect(k.waits).toEqual([false, true, false]);
+  k.say(says("a1", "好"));
+  await flushChats();
+  expect(k.waits).toEqual([false, true, false, true, false]);
+  // Deleted with a change still waiting: there is nothing left to write.
+  k.say(says("a2", "还在"));
+  await k.keeper.remove("c1");
+  expect(k.waits).toEqual([false, true, false, true, false, true, false]);
+  k.keeper.dispose();
 });

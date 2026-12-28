@@ -128,9 +128,13 @@ const cancel = (card = filmCard) => card().locator("[data-component-cancel]");
 const makeButton = () => filmCard().locator("[data-film-make]");
 const bar = (card = filmCard) => card().getByRole("progressbar");
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const axe = async (label: string) => {
   await motionSettled(page);
   const r = await new AxeBuilder({ page })

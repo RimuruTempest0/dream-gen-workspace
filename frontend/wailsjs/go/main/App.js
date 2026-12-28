@@ -698,6 +698,10 @@ export function SetAppearance(arg1) {
   return window['go']['main']['App']['SetAppearance'](arg1);
 }
 
+export function SetAssistChatPending(arg1, arg2) {
+  return window['go']['main']['App']['SetAssistChatPending'](arg1, arg2);
+}
+
 export function SetAssistSettings(arg1) {
   return window['go']['main']['App']['SetAssistSettings'](arg1);
 }

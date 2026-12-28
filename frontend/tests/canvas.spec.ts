@@ -121,9 +121,13 @@ async function drag(
   await page.mouse.up();
 }
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 // The bottom floating toolbar; its pictures come from the 图片 menu (0.9.21).
 const toolbar = () => page.locator(".canvas-toolbar");
 // 显示全部卡片 in the zoom group (the toolbar has no such button).
@@ -2317,15 +2321,29 @@ test("Ctrl + wheel zooms a notch like the plain wheel, and a zoom that changes n
   const withCtrl = (await view()).k;
   expect(withCtrl).toBeCloseTo(plain, 1);
   expect(withCtrl).toBeLessThan(1.3);
-  // At 400 % another notch in changes nothing: no "changes", no new revision.
+  // At 400 % another notch in changes nothing: nothing to save, not even for a
+  // moment (how things stand, as the words say nothing of a moved view), and no
+  // new revision.
   for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -120);
   await expect.poll(async () => (await view()).k).toBeCloseTo(4, 3);
   await saved();
   const rev = (await stored()).revision;
+  await page.evaluate(() => {
+    const status = document.querySelector(".canvas-status")!;
+    const states: (string | null)[] = [];
+    (window as unknown as { __states: unknown }).__states = states;
+    new MutationObserver(() =>
+      states.push(status.getAttribute("data-save-state")),
+    ).observe(status, { attributeFilter: ["data-save-state"] });
+  });
   await page.mouse.wheel(0, -120);
   await page.mouse.wheel(0, -120);
   await page.waitForTimeout(1500);
-  await expect(page.locator(".canvas-status")).toHaveText("已保存");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { __states: unknown }).__states,
+    ),
+  ).toEqual([]);
   expect((await stored()).revision).toBe(rev);
   await page.getByRole("button", { name: "回到 100%" }).click();
   await saved();
@@ -2410,12 +2428,17 @@ test("panning does not make the canvas jump to the top of the list, and is not a
   await page.evaluate(() => {
     const heard: string[] = [];
     (window as unknown as { __heard: string[] }).__heard = heard;
+    // (Each region by itself: one that keeps its words is not heard again
+    // because another one spoke.)
+    const last = new WeakMap<Element, string>();
     const watch = () => {
       for (const el of document.querySelectorAll(
         "[aria-live], [role=status]",
       )) {
         const text = (el.textContent ?? "").trim();
-        if (text && heard.at(-1) !== text) heard.push(text);
+        if (text === (last.get(el) ?? "")) continue;
+        last.set(el, text);
+        if (text) heard.push(text);
       }
     };
     new MutationObserver(watch).observe(document.body, {
@@ -2435,12 +2458,12 @@ test("panning does not make the canvas jump to the top of the list, and is not a
   }
   await saved();
   await page.waitForTimeout(2200);
-  const heard = await page.evaluate(
-    () => (window as unknown as { __heard: string[] }).__heard,
-  );
-  // Neither "changes will be saved" nor "saving" is read out; "saved" once.
-  expect(heard.filter((h) => /有改动|正在保存/.test(h))).toEqual([]);
-  expect(heard.filter((h) => h === "已保存")).toHaveLength(1);
+  const heard = () =>
+    page.evaluate(() => (window as unknown as { __heard: string[] }).__heard);
+  // Nothing about saving is read out: a moved view is no change to the person.
+  expect(
+    (await heard()).filter((h) => /有改动|正在保存|已保存/.test(h)),
+  ).toEqual([]);
   // The pan was saved, but it did not touch the time of the canvas.
   const now = (await stored()) as unknown as {
     updatedAt: string;
@@ -2449,6 +2472,14 @@ test("panning does not make the canvas jump to the top of the list, and is not a
   expect(now.updatedAt).toBe(updated.updatedAt);
   expect(now.viewport.x).not.toBe(0);
   expect(await listOrder()).toEqual(order);
+  // A real change is announced, once: "saved", not the states on the way.
+  await toolbar().getByRole("button", { name: "添加文字稿" }).click();
+  await expect(cards()).toHaveCount(1);
+  await saved();
+  await page.waitForTimeout(2200);
+  expect(
+    (await heard()).filter((h) => /有改动|正在保存|已保存/.test(h)),
+  ).toEqual(["已保存"]);
 });
 
 test("the loading text shows while the canvas is being opened", async () => {

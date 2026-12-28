@@ -48,9 +48,13 @@ type Card = Box & { id: string; kind: string };
 type Stored = { cards: Card[]; generations?: { slots: Box[] }[] };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const stage = () => page.locator(".canvas-stage");
 const cards = () => page.locator(".canvas-card");
 const card = (id: string) => page.locator(`[data-card="${id}"]`);

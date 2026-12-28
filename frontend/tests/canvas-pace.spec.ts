@@ -67,9 +67,13 @@ async function editText(n = 0) {
   await card.getByRole("button", { name: "编辑文字稿" }).click();
 }
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();

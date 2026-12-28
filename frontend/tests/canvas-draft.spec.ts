@@ -53,9 +53,13 @@ const result = () => dialog().locator("[data-draft-result]");
 const step = (key: string) =>
   scriptCard().locator(`[data-next-progress] [data-step="${key}"]`);
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const storedText = async () =>
   (
     (await go<{ cards: { kind: string; text?: string }[] }>(

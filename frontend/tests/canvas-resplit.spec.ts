@@ -43,9 +43,13 @@ const field = () => pace().locator("[data-count-input]");
 const shots = () => page.locator(".canvas-card.is-shot");
 const dialog = () => page.getByRole("dialog");
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 async function reopen() {
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);

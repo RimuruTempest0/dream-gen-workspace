@@ -274,9 +274,11 @@ test("a canvas with one shot and a finished clip", async () => {
     timeout: 20000,
   });
   expect(sentPrompt).toContain("prepared by the QA language model");
-  await expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  await expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    { timeout: 8000 },
+  );
 });
 
 test("with the switch off the card shows no prompt button", async () => {

@@ -88,9 +88,13 @@ const leaveAsk = () =>
 const backButton = () => page.getByRole("button", { name: "返回画布列表" });
 const listHeading = () => page.getByRole("heading", { name: "画布", level: 1 });
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const STATES = ["wcag2a", "wcag2aa", "wcag21aa"];
 const axe = async (label: string) => {
   await motionSettled(page);

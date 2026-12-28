@@ -4830,3 +4830,58 @@ test("历史对话 in both themes, docked and over the canvas, with no accessibi
     await resize(1440, 860);
   }
 });
+
+test("closing the program waits for the conversation to be written", async () => {
+  await consent();
+  await onFreshCanvas("历史 关闭 QA", async (id) => {
+    await open({ id, drawn: 0 });
+    // So long that only the page's answer can quit within the waits below.
+    await go("QACloseProbe", 30000);
+    try {
+      // The canvas is saved: what holds the close is the conversation.
+      await expect(page.locator(".canvas-status")).toHaveAttribute(
+        "data-save-state",
+        "saved",
+      );
+      expect(await go("QACloseAttempt")).toBe(false);
+      // A write that takes its time, so the close comes before it is done.
+      await page.evaluate(() => {
+        const app = window.go!.main!.App as unknown as Record<
+          string,
+          (...a: unknown[]) => Promise<unknown>
+        >;
+        const real = app.SaveAssistChat;
+        (window as unknown as { __saveChat?: unknown }).__saveChat = real;
+        app.SaveAssistChat = async (...a) => {
+          await new Promise((done) => setTimeout(done, 1500));
+          return real(...a);
+        };
+      });
+      await push(
+        { kind: "user", id: "u1", text: "这段故事讲什么？" },
+        { kind: "assistant", id: "a1", text: "讲一只猫找到了家。" },
+      );
+      await expect
+        .poll(() => go<boolean>("QACloseAttempt"), { intervals: [50] })
+        .toBe(true);
+      expect(await go<number>("QAQuitCount")).toBe(0);
+      await expect.poll(() => go<number>("QAQuitCount")).toBe(1);
+      // Written by the time the program would have gone.
+      const list = await chats(id);
+      expect(list.map((c) => c.count)).toEqual([2]);
+      const chat = await go<{ items: string }>("AssistChat", id, list[0].id);
+      expect(chat.items).toContain("讲一只猫找到了家。");
+      // That quit goes through the close check again and is not held.
+      expect(await go("QACloseAttempt")).toBe(false);
+    } finally {
+      await page.evaluate(() => {
+        const real = (window as unknown as { __saveChat?: unknown }).__saveChat;
+        if (real)
+          (
+            window.go!.main!.App as unknown as Record<string, unknown>
+          ).SaveAssistChat = real;
+      });
+      await go("QACloseDone");
+    }
+  });
+});

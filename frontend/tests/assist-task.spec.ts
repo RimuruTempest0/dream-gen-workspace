@@ -273,9 +273,13 @@ type Stored = {
   links: { from: string; to: string; role: string }[];
 };
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText(/已保存|Saved/, {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 async function stored() {
   await saved();
   return go<Stored>("GetCanvas", canvasID);

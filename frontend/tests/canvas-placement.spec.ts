@@ -47,9 +47,13 @@ const savedCards = async () =>
 const byID = (id: string) => page.locator(`[data-card="${id}"]`);
 const dialog = () => page.getByRole("dialog");
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 /** The whole canvas in the window (the canvas's 1 key). */
 async function fit() {
   await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
