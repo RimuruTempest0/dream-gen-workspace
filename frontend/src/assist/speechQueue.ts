@@ -169,6 +169,8 @@ export type SpeechItem = {
   started: boolean;
   /** It has been read to its end. */
   done: boolean;
+  /** It was stopped or dropped by clear() before its end. */
+  cut?: boolean;
   control?: AbortController;
   /** When the sentence being read ends, by the clock. */
   until?: number;
@@ -217,7 +219,11 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
   }
 
   function clear() {
-    for (const item of [waiting, playing]) if (item) drop(item);
+    for (const item of [waiting, playing])
+      if (item) {
+        item.cut = true;
+        drop(item);
+      }
     waiting = playing = undefined;
     setSounding(false);
     deps.silence();
@@ -359,9 +365,12 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
       item.quiet = false;
       if (item === playing) void synthesize(more[0]);
     },
-    /** Something of item was read, or is still going to be. */
+    /** Item was read, or is still going to be. Not when clear() cut it: what
+     * was heard of it may be half a sentence. */
     told: (item: SpeechItem | undefined) =>
-      !!item && (item.started || item === playing || item === waiting),
+      !!item &&
+      !item.cut &&
+      (item.started || item === playing || item === waiting),
     clear,
     /** Something is being read or waits to be. */
     pending: () => !!(playing || waiting),

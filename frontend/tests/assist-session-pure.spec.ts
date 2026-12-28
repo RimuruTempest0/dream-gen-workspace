@@ -1184,6 +1184,31 @@ test("a first reply that asks for a generation is read once", async () => {
   ]);
 });
 
+test("the confirmation is still asked for aloud when the sentence about it was cut", async () => {
+  const h = reading({ run: () => deferred<AssistOutcome>().promise });
+  const sound = holding(h);
+  await h.send("generate");
+  h.step().delta("Please confirm. ");
+  await settle();
+  // They act while the sentence sounds, before the reply is whole.
+  h.act();
+  await h.step().reply(uses("Please confirm. ", ["request_generation"]));
+  expect(sound.stopped).toEqual(["Please confirm."]);
+  expect(h.played).toEqual(["Please confirm.", "assistSession.say.confirm"]);
+  expect(h.state().reading).toBe(true);
+
+  // A sentence that was read to its end has told them: nothing more is said.
+  const heard = reading({ run: () => deferred<AssistOutcome>().promise });
+  const speaker = holding(heard);
+  await heard.send("generate");
+  heard.step().delta("Please confirm. ");
+  await settle();
+  await speaker.end();
+  heard.act();
+  await heard.step().reply(uses("Please confirm. ", ["request_generation"]));
+  expect(heard.played).toEqual(["Please confirm."]);
+});
+
 test("a question is read in whole", async () => {
   const h = reading();
   await h.send("go");
