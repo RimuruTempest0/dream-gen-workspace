@@ -1326,6 +1326,26 @@ test("a video prompt in the wrong form: the model is told at once, and no paymen
       "雨水里的一只纸船，顺着水沟漂下去。",
     );
 
+    // Nor can it be had by pressing the card's own button: on a video card
+    // that one is the person's.
+    await card("v").click({ position: { x: 14, y: 10 } });
+    let send: Seen["controls"][number] | undefined;
+    script = [
+      (seen) => {
+        send = seen.controls.find(
+          (c) => c.where === "composer" && c.name === "生成视频",
+        )!;
+        return { calls: [["press", { control: send.id }]] };
+      },
+      () => ({ text: "那个按钮由你来点。" }),
+    ];
+    await say("按一下生成");
+    await said("由你来点");
+    await finished();
+    expect(send).toMatchObject({ personOnly: true });
+    expect(lastResults()).toEqual(["refused: only the person can press this"]);
+    await expect(confirm()).toHaveCount(0);
+
     // Put right, it is offered as ever.
     const right = [
       "integrated_multimodal_description: [Shot 1] Live-action, cinematic, a low-angle close-up of a folded paper boat in a rain-filled stone gutter. Rainwater gathers behind it, lifts it and carries it toward the camera, which holds a static shot. Rain taps on the paper and the water gurgles. No text or watermarks appear anywhere in the frame.",
