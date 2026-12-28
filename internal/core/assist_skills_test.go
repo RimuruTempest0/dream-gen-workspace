@@ -92,7 +92,7 @@ func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
 			"use exactly these: "+i18n.T(lang, "assist.prompt.words")+".\n")
 	}
 	has("a model that cannot see", assistSystem(assistPromptContext{lang: i18n.En}), true, "cannot see pictures")
-	has("a model that sees", assistSystem(h3), true, "You can see a picture only by calling look_at_image.")
+	has("a model that sees", assistSystem(h3), true, "You can see a picture only by calling look_at_image, and a finished video only as frames from look_at_video.")
 }
 
 // The budget: what every step pays for and reads. A skill that grows past it is

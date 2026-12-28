@@ -43,7 +43,7 @@ func h3Model(model string) bool { return strings.HasPrefix(strings.ToLower(model
 // assistSystem is the system prompt.
 func assistSystem(p assistPromptContext) string {
 	language := assistLanguageNames[operationLanguage(p.lang)]
-	sight := "You can see a picture only by calling look_at_image."
+	sight := "You can see a picture only by calling look_at_image, and a finished video only as frames from look_at_video."
 	if !p.sees {
 		sight = "This language model cannot see pictures: look_at_image and look_at_video will not show you anything, so never describe a picture; ask the person what it shows when it matters."
 	}

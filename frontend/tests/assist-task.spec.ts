@@ -2237,22 +2237,29 @@ test("closing the panel stops the reading aloud", async () => {
   await say("念一段长的");
   await result.arrived;
   await expect.poll(async () => (await sounds()).length).toBe(1);
+  // The opening is over (a stand-in sound lasts 0.2 s) before the result comes:
+  // a sound that follows another keeps the mark on, and nothing would change.
+  await page.waitForTimeout(500);
   await expect(panel().locator(".assist-reading")).toHaveCount(0);
   // Closed in the page, as the mark of the reading comes for the result (a
-  // stand-in sound is too short to be caught from here).
+  // stand-in sound is too short to be caught from here). Looked for when the
+  // panel changes and on a timer, whichever comes first.
   const closed = page.evaluate(
     () =>
       new Promise<void>((done) => {
         const qa = (window as unknown as Record<string, any>).__assistQA;
         const panel = document.querySelector<HTMLElement>(".assist-panel")!;
-        const watch = new MutationObserver(() => {
+        const look = () => {
           if (qa.sounds.length < 2 || !panel.querySelector(".assist-reading"))
             return;
           watch.disconnect();
+          clearInterval(timer);
           panel.querySelector<HTMLElement>('[aria-label="收起面板"]')!.click();
           done();
-        });
+        };
+        const watch = new MutationObserver(look);
         watch.observe(panel, { subtree: true, childList: true });
+        const timer = setInterval(look, 10);
       }),
   );
   result.release();
