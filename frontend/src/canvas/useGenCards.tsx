@@ -33,6 +33,7 @@ import {
   ratioOf,
   recordGenRequest,
   sendKey,
+  sentPrompt,
   withGenResults,
   withOptions,
   withoutMissed,
@@ -41,6 +42,7 @@ import {
   type CanvasGenCard,
 } from "./gen";
 import { markArriving, markLanding } from "./CanvasImage";
+import { ConfirmWords } from "./ConfirmWords";
 import type { GenPatch, GenPlan, GenRequestState } from "./genDriver";
 import { genModule } from "./genRegistry";
 import {
@@ -447,7 +449,19 @@ export function useGenCards({
       if ("why" in now) return { blocked: now.why };
       if (keyOf(now) !== asked)
         return { blocked: t("canvas.make.why.changed") };
-      const { pictures } = genInputs(hist.current.present, id);
+      const doc = hist.current.present;
+      const { pictures } = genInputs(doc, id);
+      // The card as the canvas names it, and the words as the request will
+      // carry them (both of what `asked` holds).
+      const its = t(`canvas.make.label.${card.kind}`, {
+        n:
+          doc.cards
+            .filter((c) => c.kind === card.kind)
+            .findIndex((c) => c.id === id) + 1,
+      });
+      const words = sentPrompt(now, doc, (n) =>
+        t("canvas.make.sentRef", { n }),
+      );
       return await new Promise<GenSendResult>((resolve) => {
         // Under way once OK is pressed: closing the window meanwhile does not
         // make it declined.
@@ -455,6 +469,18 @@ export function useGenCards({
         const opened = actions.confirm(
           t(`canvas.make.confirm.${card.kind}`, { count: countOf(card) }),
           <div className="canvas-gen-confirm" data-gen-confirm={card.kind}>
+            <div className="gen-confirm-name">{its}</div>
+            <ConfirmWords
+              words={words}
+              title={t("canvas.make.confirmWords")}
+              more={t("canvas.make.confirmMore")}
+              less={t("canvas.make.confirmLess")}
+            />
+            {plan.repeat && (
+              <p>
+                <strong>{t("canvas.make.confirmSame")}</strong>
+              </p>
+            )}
             {plan.summary.map((line, i) => (
               <p key={i}>{line}</p>
             ))}

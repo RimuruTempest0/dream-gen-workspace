@@ -8,10 +8,11 @@ import type {
   AssistReply,
   AssistSettings,
   AssistStepInput,
+  AssistTurn,
 } from "../src/assist/contract";
-import type { PageControl } from "../src/assist/page";
+import type { CardActivity, PageControl } from "../src/assist/page";
 import { createAssistSession } from "../src/assist/session";
-import { historyProblem } from "../src/assist/turns";
+import { historyProblem, trimTurns } from "../src/assist/turns";
 import { createWorld, WORLD_TIMES } from "../src/assist/world";
 import {
   deferred,
@@ -414,7 +415,10 @@ test("request_generation: the turn ends with the window open: it is closed, noth
   expect(h.waits).toEqual([true]);
   run.abort.abort();
   await run.promise;
-  expect(run.state.out).toMatchObject({ ok: false, content: WITHDRAWN });
+  expect(run.state.out).toMatchObject({
+    ok: false,
+    content: `${WITHDRAWN}. If the person still wants it, call request_generation again.`,
+  });
   expect(run.state.out!.label).toContain("assistWorld.label.withdrawn");
   expect(h.state.window).toBe(false);
   expect(h.waits).toEqual([true, false]);
@@ -457,6 +461,7 @@ test("request_generation: the wait for the person is told, and its end in every 
 test("request_generation: an unchanged card is not sent again unless another try is asked for", async () => {
   const h = harness([gen("videogen", "v", 0, 0, { prompt: "a street" })]);
   h.state.repeat = true;
+  h.state.activity.set("v", { state: "done" });
   const unchanged = await h.run("request_generation", { card: "v1" });
   expect(unchanged).toMatchObject({
     ok: false,
@@ -484,14 +489,53 @@ test("request_generation: an unchanged card is not sent again unless another try
   expect((await changed.promise).ok).toBe(true);
 });
 
+test("unchanged: what became of the last request is said truly", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: "a street" })]);
+  h.state.repeat = true;
+  const said = async (activity: CardActivity) => {
+    h.state.activity.set("v", activity);
+    const out = await h.run("request_generation", { card: "v1" });
+    expect(out.ok).toBe(false);
+    expect(out.label).toContain("assistWorld.label.unchanged");
+    expect(h.state.window).toBe(false);
+    return out.content;
+  };
+  expect(await said({ state: "failed", error: "refused" })).toBe(
+    "unchanged: this card is exactly as it was for its last request, and that request failed and brought no result. Nothing is wrong with the card. If the person wants it sent again, call again with again true: it is a new paid request.",
+  );
+  expect(await said({ state: "unknown" })).toBe(
+    "unchanged: this card is exactly as it was for its last request, whose result is unknown: it may have been made and charged. Do not send it again on your own. If the person asks for it, call again with again true: it is a new paid request.",
+  );
+  const unknownWithSome = await said({ state: "unknown", brought: ["p"] });
+  expect(unknownWithSome).toContain("whose result is unknown");
+  // It brought something, or what it made can still be had for nothing: not
+  // "brought no result".
+  for (const activity of [
+    { state: "failed", brought: ["p"] },
+    { state: "failed", recoverable: true },
+    { state: "done" },
+  ] as const)
+    expect(await said({ ...activity } as CardActivity)).toContain(
+      "so the result would differ only by chance",
+    );
+  // A dismissed request leaves the card idle, and a held back one was not
+  // sent: no result is spoken of.
+  for (const state of ["idle", "paused"] as const)
+    expect(await said({ state })).toBe(
+      "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options). Change the card first, or call again with again true if the person asked for another try of the same card: it is a new paid request.",
+    );
+});
+
 // ---- the form of a video prompt ----------------------------------------------
 
 const PROBLEM = "The prompt has none of the field names of form A.";
 const NOTE =
   "the text is on the card, but request_generation will refuse it until the form is right";
-const REFUSED_FORM = `blocked: the prompt does not have the form this video model needs: ${PROBLEM} Fix it with write_text, then ask again.`;
+const REFUSED_FORM = `blocked: the prompt does not have the form this video model needs: ${PROBLEM} Fix it with write_text, then ask again. If the person wants exactly their own words sent, leave them as they are: only they can send them, with the card's own send button.`;
 const REFUSED_TEXT =
-  "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Disconnect it and put what matters from it into the prompt, then ask again.";
+  "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Put what matters from it into the prompt and disconnect it, then ask again; ask the person first if they made that link.";
+const LINKED_FORM =
+  "a text is linked into this card: linked text is sent after the prompt and breaks the form. Put what matters from it into the prompt and disconnect it.";
 const FORM_PROMPT = "integrated_multimodal_description: [Shot 1] A street.";
 
 /** A size plan that holds for a card with no picture linked in. */
@@ -593,6 +637,38 @@ test("add_card of a video card with text is checked too; no other card is", asyn
     (await h.run("write_text", { card: "g1", text: "a dog" })).content,
   ).toBe('{"ok":true}');
   expect(h.named("checkVideoPrompt")).toHaveLength(before);
+});
+
+test("write_text and add_card say at once that a linked text breaks the form", async () => {
+  const h = harness(
+    [gen("videogen", "v"), script("s", 400, 0, "words")],
+    [link("s", "v")],
+  );
+  // Also when the prompt itself has something wrong: the link comes first.
+  for (const problem of ["", PROBLEM]) {
+    h.state.formAnswer = problem;
+    const out = await h.run("write_text", { card: "v1", text: FORM_PROMPT });
+    expect(JSON.parse(out.content)).toEqual({
+      ok: true,
+      form: LINKED_FORM,
+      note: NOTE,
+    });
+  }
+  const added = await h.run("add_card", {
+    kind: "video_gen",
+    text: FORM_PROMPT,
+    link_from: ["s1"],
+  });
+  expect(JSON.parse(added.content)).toEqual({
+    card: "v2",
+    form: LINKED_FORM,
+    note: NOTE,
+  });
+  // A video model that needs no form: nothing is held against the link.
+  h.state.videoForm = false;
+  h.state.formAnswer = "";
+  const free = await h.run("write_text", { card: "v1", text: "a street" });
+  expect(free.content).toBe('{"ok":true}');
 });
 
 test("request_generation: a prompt the assistant wrote in the wrong form is not offered", async () => {
@@ -757,7 +833,7 @@ const NO_PLAN =
 const tooSmall = (name: string, size: string, view: string, n: number) =>
   `blocked: ${name} is ${size} m in a view ${view} m wide, 1/${n} of the frame: too small to be a shape.`;
 const UNLINK = (ref: string) =>
-  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`;
+  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`;
 const AS_POINT =
   'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".';
 const thing = (
@@ -1016,10 +1092,9 @@ test("a confirmation that press opened is told as a wait, and as withdrawn when 
   expect(second.state.out).toBeUndefined();
   answer.resolve("confirmed");
   await second.promise;
-  expect(JSON.parse(second.state.out!.content)).toEqual({
-    ok: true,
-    person: "confirmed",
-  });
+  expect(second.state.out!.content).toBe(
+    '{"ok":true,"person":"confirmed","note":"the canvas state shows what became of it"}',
+  );
   expect(h.waits).toEqual([true, false]);
 });
 
@@ -1339,6 +1414,17 @@ test("look_at_image attaches the picture's asset", async () => {
     content: "this card has no picture yet",
   });
   expect(none.image).toBeUndefined();
+
+  // A model that is not shown pictures: said before the pointer goes there.
+  h.state.sees = false;
+  h.p.moves.length = 0;
+  const blind = await h.run("look_at_image", { card: "i1" });
+  expect(blind).toMatchObject({
+    ok: false,
+    content: "this language model cannot see pictures",
+  });
+  expect(blind.image).toBeUndefined();
+  expect(h.p.moves).toEqual([]);
 });
 
 const clips = () =>
@@ -1350,7 +1436,7 @@ test("look_at_video: four frames of the chosen video, or the one asked for", asy
   expect(sheet).toMatchObject({
     ok: true,
     content:
-      "4 frames of the 10 s video of v1 are attached as one picture: 1.0 s, 3.7 s, 6.3 s and 9.0 s, left to right, top to bottom. Frames do not show motion or sound.",
+      "4 frames of the 10 s video of v1 are attached as one picture: 1.0 s, 3.7 s, 6.3 s and 9.0 s, left to right, top to bottom. Frames do not show motion or sound. Small details may be lost at this size: pass at for one larger frame (at 0 is the first frame).",
     image: "kept-1",
     cards: ["v"],
   });
@@ -1377,6 +1463,335 @@ test("look_at_video: four frames of the chosen video, or the one asked for", asy
   const newest = harness([gen("videogen", "v", 0, 0, { clips: ["c1", "c2"] })]);
   await newest.run("look_at_video", { card: "v1" });
   expect(newest.named("captureClip")[0][1]).toBe("c2");
+});
+
+test("look_at_video: an earlier video is not passed off as the newest request's", async () => {
+  const h = harness([clips()]);
+  const ends = async (activity: CardActivity, at?: number) => {
+    h.state.activity.set("v", activity);
+    const out = await h.run("look_at_video", {
+      card: "v1",
+      ...(at === undefined ? {} : { at }),
+    });
+    return out.content;
+  };
+  const EARLIER = " This is the card's earlier video: its newest request ";
+  expect(await ends({ state: "working" })).toMatch(
+    new RegExp(
+      `\\(at 0 is the first frame\\)\\.${EARLIER}is still being made\\.$`,
+    ),
+  );
+  expect(await ends({ state: "failed" }, 0)).toBe(
+    `the frame at 0.0 s of the 10 s video of v1 is attached.${EARLIER}failed.`,
+  );
+  // at 0 is asked for as it is, not taken for no at.
+  expect(h.named("captureClip").at(-1)!.slice(1)).toEqual(["c1", 0]);
+  // A failed request whose video can still be had stays on the card, also after
+  // a later one has finished: it is not called the newest.
+  expect(await ends({ state: "failed", recoverable: true }, 2)).toBe(
+    "the frame at 2.0 s of the 10 s video of v1 is attached. A request of this card failed and its video can still be downloaded; this video is not that one.",
+  );
+  // The shown video is one the newest request brought, or nothing is under way.
+  for (const activity of [
+    { state: "working", brought: ["c1"] },
+    { state: "done" },
+    { state: "unknown" },
+  ] as const)
+    expect(await ends({ ...activity } as CardActivity, 2)).toBe(
+      "the frame at 2.0 s of the 10 s video of v1 is attached",
+    );
+});
+
+// ---- reading a text ----------------------------------------------------------
+
+const LONG = "长".repeat(500);
+const UNSEEN = (n: number) =>
+  `you have seen only the beginning of this card's text (${n} characters): call read_text first, so that nothing of it is lost when you replace it`;
+
+test("read_text: the whole text of a card, plain, and it changes nothing", async () => {
+  const prompt = `<Picture 1>\n{"a":1}\n${"x".repeat(5000)}`;
+  const shot: CanvasCard = {
+    id: "h",
+    kind: "shot",
+    scriptID: "s",
+    order: 1,
+    narration: "the sea at dawn",
+    visual: "a slow push in",
+    seconds: 4,
+    x: 800,
+    y: 0,
+    w: 340,
+    h: 600,
+  };
+  const h = harness([
+    gen("videogen", "v", 0, 0, { prompt }),
+    script("s", 400, 0, LONG),
+    shot,
+    gen("imagegen", "g", 1200, 0),
+  ]);
+  const out = await h.run("read_text", { card: "v1" });
+  expect(out).toEqual({
+    ok: true,
+    content: `the text of v1 (${prompt.length} characters):\n${prompt}`,
+    label:
+      'assistWorld.label.read {"name":"assistWorld.name.videogen {\\"n\\":1}"}',
+    cards: ["v"],
+  });
+  expect(h.p.moves[0].intent).toContain("assistWorld.intent.read");
+  expect(h.p.acts).toEqual(["look"]);
+  expect(h.approvals).toHaveLength(0);
+  expect(h.steps()).toBe(0);
+  expect((await h.run("read_text", { card: "s1" })).content).toBe(
+    `the text of s1 (500 characters):\n${LONG}`,
+  );
+  expect((await h.run("read_text", { card: "h1" })).content).toBe(
+    "the visual of h1 (14 characters):\na slow push in\n\nthe narration of h1 (15 characters):\nthe sea at dawn",
+  );
+  expect(await h.run("read_text", { card: "g1" })).toMatchObject({
+    ok: true,
+    content: "this card has no text",
+  });
+  // Why a card failed is cut in the canvas state too.
+  h.state.activity.set("v", { state: "failed", error: "no such model" });
+  expect((await h.run("read_text", { card: "v1" })).content).toBe(
+    `the text of v1 (${prompt.length} characters):\n${prompt}\n\nthe error of v1 (13 characters):\nno such model`,
+  );
+  // A card the person is typing in may be read; a stopped call reads nothing.
+  h.state.inUse.add("s");
+  expect((await h.run("read_text", { card: "s1" })).ok).toBe(true);
+  h.p.state.hold = true;
+  const run = h.start("read_text", { card: "s1" });
+  await settle();
+  run.abort.abort();
+  await run.promise;
+  expect(run.state.out).toMatchObject({
+    ok: false,
+    content: "stopped: the card was not read",
+  });
+});
+
+test("write_text does not replace a long text that was not seen whole", async () => {
+  const h = harness([
+    script("s", 0, 0, LONG),
+    gen("videogen", "v", 400, 0, { prompt: LONG }),
+    script("t", 800, 0, "x".repeat(400)),
+  ]);
+  for (const ref of ["s1", "v1"]) {
+    const out = await h.run("write_text", { card: ref, text: "new" });
+    expect(out, ref).toMatchObject({ ok: false, content: UNSEEN(500) });
+  }
+  expect(h.named("writeText")).toHaveLength(0);
+  expect(h.p.moves).toEqual([]);
+  // What the canvas state shows whole is never refused.
+  expect((await h.run("write_text", { card: "s2", text: "new" })).ok).toBe(
+    true,
+  );
+  // Read, and a reply later, it may be replaced.
+  await h.run("read_text", { card: "s1" });
+  h.world.heard!();
+  expect((await h.run("write_text", { card: "s1", text: "new" })).ok).toBe(
+    true,
+  );
+  // Words added at the end lose nothing, and show nothing of what was there.
+  expect(
+    (
+      await h.run("write_text", {
+        card: "v1",
+        text: "and rain",
+        mode: "append",
+      })
+    ).ok,
+  ).toBe(true);
+  expect(await h.run("write_text", { card: "v1", text: "new" })).toMatchObject({
+    ok: false,
+    content: UNSEEN(509),
+  });
+});
+
+test("write_text: what it wrote or read counts until the text changes", async () => {
+  const h = harness([script("s"), gen("imagegen", "g", 400, 0)]);
+  const theirs = (id: string, field: string, text: string) =>
+    h.change({
+      ...h.doc(),
+      cards: h
+        .doc()
+        .cards.map((c) =>
+          c.id === id ? ({ ...c, [field]: text } as typeof c) : c,
+        ),
+    });
+  const replace = async (ref: string) =>
+    (await h.run("write_text", { card: ref, text: LONG })).ok;
+  // Its own words, written by write_text, added to, or by add_card.
+  expect(await replace("s1")).toBe(true);
+  expect(await replace("s1")).toBe(true);
+  await h.run("write_text", { card: "s1", text: "more", mode: "append" });
+  expect(await replace("s1")).toBe(true);
+  await h.run("add_card", { kind: "video_gen", text: LONG });
+  expect(await replace("v1")).toBe(true);
+  // The person changed it: unseen again, until it is read again.
+  theirs("s", "text", `${LONG}!`);
+  expect(await replace("s1")).toBe(false);
+  await h.run("read_text", { card: "s1" });
+  h.world.heard!();
+  expect(await replace("s1")).toBe(true);
+  theirs("g", "prompt", `${LONG}?`);
+  await h.run("read_text", { card: "g1" });
+  h.world.heard!();
+  theirs("g", "prompt", `${LONG}??`);
+  expect(await replace("g1")).toBe(false);
+  // Another conversation has read nothing.
+  h.world.forget!();
+  expect(await replace("s1")).toBe(false);
+  expect(await replace("v1")).toBe(false);
+});
+
+test("the session: what read_text returns is not had by a call of the same reply", async () => {
+  const f = fakePage([script("s", 0, 0, LONG)]);
+  const world = createWorld({
+    page: f.page,
+    pointer: fakePointer().pointer,
+    t: words,
+  });
+  let n = 0;
+  const uses = (...names: ("read_text" | "write_text")[]): AssistReply => {
+    const calls = names.map((name) => ({
+      id: `t${++n}`,
+      name,
+      input: { card: "s1", ...(name === "write_text" ? { text: "new" } : {}) },
+    }));
+    return {
+      ...reply(""),
+      blocks: calls.map((c) => ({ type: "tool_use", ...c })),
+      calls,
+      stopReason: "tool_use",
+    };
+  };
+  // Asked to read first, it answers with the reading and the writing at once.
+  const replies = [
+    uses("read_text", "write_text"),
+    uses("write_text"),
+    reply("done"),
+  ];
+  const results: string[][] = [];
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => SETTINGS,
+    backend: {
+      async step(input) {
+        const last = input.turns.at(-1)!;
+        if (last.role === "tool")
+          results.push(last.results.map((r) => r.content));
+        return replies.shift()!;
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  session.send("change one thing");
+  for (let i = 0; i < 6; i++) await settle();
+  expect(results).toEqual([
+    [`the text of s1 (500 characters):\n${LONG}`, UNSEEN(500)],
+    ['{"ok":true}'],
+  ]);
+  session.dispose();
+});
+
+test("write_text: what only trimmed turns held it no longer has", async () => {
+  const h = harness([script("s"), gen("imagegen", "g", 400, 0)]);
+  h.change({
+    ...h.doc(),
+    cards: h
+      .doc()
+      .cards.map((c) =>
+        c.id === "g" ? ({ ...c, prompt: LONG } as typeof c) : c,
+      ),
+  });
+  /** One message of the person with one call, as the history keeps them. */
+  const exchange = async (
+    id: string,
+    name: string,
+    input: Record<string, unknown>,
+  ): Promise<AssistTurn[]> => {
+    const call = { id, name, input };
+    const out = await h.world.run(call, {
+      signal: new AbortController().signal,
+      approve: async () => true,
+    });
+    expect(out.ok, id).toBe(true);
+    h.world.heard!();
+    return [
+      { role: "user", text: id },
+      { role: "assistant", blocks: [{ type: "tool_use", ...call }] },
+      { role: "tool", results: [{ id, content: out.content }] },
+    ];
+  };
+  const talk = Array.from({ length: 20 }, (): AssistTurn[] => [
+    { role: "user", text: "more talk" },
+    { role: "assistant", blocks: [{ type: "text", text: "yes" }] },
+  ]).flat();
+  const refused = async (card: string) =>
+    (await h.run("write_text", { card, text: "new" })).content.startsWith(
+      "you have seen only the beginning",
+    );
+
+  // What it added to its own text rests on both calls.
+  const wrote = await exchange("a", "write_text", { card: "s1", text: LONG });
+  const added = await exchange("b", "write_text", {
+    card: "s1",
+    text: "more",
+    mode: "append",
+  });
+  const read = await exchange("c", "read_text", { card: "g1" });
+  h.world.sending!([...wrote, ...added, ...read]);
+  // The first message is gone: with it the beginning of s1.
+  const sent = trimTurns([...wrote, ...added, ...read, ...talk.slice(0, 34)]);
+  expect(sent[0]).toEqual(added[0]);
+  h.world.sending!(sent);
+  expect(await refused("s1")).toBe(true);
+  // Another call under the same id is not the one that read g1.
+  const other = { type: "tool_use", id: "c", name: "read_text" };
+  const later = trimTurns([
+    ...read,
+    ...talk,
+    { role: "user", text: "again" },
+    { role: "assistant", blocks: [{ ...other, input: { card: "s1" } }] },
+    { role: "tool", results: [{ id: "c", content: "" }] },
+  ]);
+  expect(later).not.toContain(read[1]);
+  h.world.sending!(later);
+  expect(await refused("g1")).toBe(true);
+  // Read in a turn that is still sent, it may be replaced.
+  h.world.sending!(await exchange("d", "read_text", { card: "g1" }));
+  expect(await refused("g1")).toBe(false);
+});
+
+test("write_text: a text that type_text typed is its own", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    {
+      id: "c1",
+      role: "textbox",
+      name: "Prompt",
+      where: "composer",
+      cardID: "g",
+      fillable: true,
+    },
+  ];
+  h.page.typeInto = (_, text) => {
+    h.change({
+      ...h.doc(),
+      cards: h.doc().cards.map((c) => ({ ...c, prompt: text }) as typeof c),
+    });
+    return { ok: true };
+  };
+  await h.run("type_text", { control: "c1", text: LONG });
+  expect((await h.run("write_text", { card: "g1", text: "new" })).ok).toBe(
+    true,
+  );
 });
 
 test("look_at_video: no finished video, or a line that cannot see, captures nothing", async () => {

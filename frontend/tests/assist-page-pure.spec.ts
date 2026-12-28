@@ -332,3 +332,38 @@ test("a card that failed says why, in the words the card shows; an unknown one d
     state: "unknown",
   });
 });
+
+test("what the newest request brought is told beside its state", () => {
+  const asked = (
+    requests: {
+      requestID: string;
+      state: "waiting" | "failed" | "unknown";
+      results: string[];
+      recover?: { label: string; note: string };
+    }[],
+  ) =>
+    cardActivity(
+      gen("videogen", "v", 0, 0, {
+        clipRequests: requests.map((r) => r.requestID),
+      }),
+      input({
+        generating: new Map(requests.map((r) => [r.requestID, r])),
+      }),
+    );
+  const request = (requestID: string, results: string[]) => ({
+    requestID,
+    state: "failed" as const,
+    results,
+  });
+  expect(asked([request("r", ["c"])])).toEqual({
+    state: "failed",
+    brought: ["c"],
+  });
+  // Of the newest request only, not of one before it.
+  expect(asked([request("r", ["c"]), request("s", [])])).toEqual({
+    state: "failed",
+  });
+  expect(
+    asked([{ ...request("r", []), recover: { label: "a", note: "b" } }]),
+  ).toEqual({ state: "failed", recoverable: true });
+});

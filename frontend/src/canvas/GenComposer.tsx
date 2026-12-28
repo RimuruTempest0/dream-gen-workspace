@@ -607,9 +607,10 @@ export function GenComposer({
               type="primary"
               shape="circle"
               className="canvas-composer-send"
-              // A video card's is the person's: request_generation checks the
-              // prompt's form before it asks them to pay, a press would not.
-              data-assist-person={card.kind === "videogen" || undefined}
+              // The person's: request_generation checks the card before it
+              // asks them to pay (its form, its plan, whether it was sent
+              // already), a press would not.
+              data-assist-person
               icon={<ArrowUpOutlined aria-hidden="true" />}
               aria-label={sendLabel}
               aria-disabled={reason ? true : undefined}

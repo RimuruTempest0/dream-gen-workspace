@@ -7,6 +7,7 @@ package core
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -263,5 +264,73 @@ func TestAssistStepSendsAKeptPictureAndStoresNothingOfIt(t *testing.T) {
 		return nil
 	}); e != nil || files == 0 {
 		t.Fatal(files, e)
+	}
+}
+
+// A picture goes with the steps of the exchange in which it was looked at, and
+// with none after the person's next message: its kept bytes go then.
+func TestAssistSendsAPictureOnlyInItsExchange(t *testing.T) {
+	fake := newAssistFake(t, func(n int, w http.ResponseWriter, r *http.Request) { sseSaying(w, "好") })
+	s, conn, canvas := assistService(t, fake.URL)
+	changeConnection(t, s, conn.ID, func(c *Connection) { c.Capabilities = LLMCapabilities{Model: c.Model, Vision: true} })
+	picture := testJPEG(t, 320, 180, 77)
+	id := keep(t, s, picture)
+	// Kept for no result (a stopped look): the next step drops it.
+	keep(t, s, testJPEG(t, 32, 18, 5))
+
+	in := stepInput(canvas, "看看结果")
+	call := func(id, name string) AssistTurn {
+		return AssistTurn{Role: "assistant", Blocks: []map[string]any{{"type": "tool_use", "id": id, "name": name, "input": map[string]any{}}}}
+	}
+	answer := func(r AssistToolResult) AssistTurn { return AssistTurn{Role: "tool", Results: []AssistToolResult{r}} }
+	step := func() []any {
+		t.Helper()
+		in.RequestID = NewID()
+		if _, e := s.AssistStep(in); e != nil {
+			t.Fatal(e)
+		}
+		return fake.call(fake.hits() - 1).body["messages"].([]any)
+	}
+	// The content of the look's own result, wherever it stands by now.
+	looked := func(messages []any) any {
+		t.Helper()
+		for _, m := range messages {
+			for _, b := range contentBlocks(t, m) {
+				if b["tool_use_id"] == "t1" && b["type"] == "tool_result" {
+					return b["content"]
+				}
+			}
+		}
+		t.Fatal("the result is not sent")
+		return nil
+	}
+	sent := func(content any) {
+		t.Helper()
+		parts, ok := content.([]any)
+		if !ok || len(parts) != 2 || !bytes.Equal(sentJPEG(t, parts[1].(map[string]any)), picture) {
+			t.Fatal("the picture did not go along:", content)
+		}
+	}
+
+	in.Turns = append(in.Turns, call("t1", "look_at_video"), answer(AssistToolResult{ID: "t1", Content: "4 frames are attached", Image: id}))
+	sent(looked(step()))
+	if len(s.assist.pictures) != 1 || s.assist.pictures[0].id != id {
+		t.Fatal("kept:", len(s.assist.pictures))
+	}
+	// An answer to ask_user is a result of a tool: the same exchange.
+	in.Turns = append(in.Turns, call("t2", "ask_user"), answer(AssistToolResult{ID: "t2", Content: `{"answer":"继续"}`}))
+	sent(looked(step()))
+
+	in.Turns = append(in.Turns, AssistTurn{Role: "assistant", Blocks: []map[string]any{{"type": "text", "text": "看过了。"}}}, AssistTurn{Role: "user", Text: "换个话题"})
+	messages := step()
+	if content := looked(messages); content != "4 frames are attached\n(This picture was shown earlier and is not sent again.)" {
+		t.Fatal(content)
+	}
+	body, e := json.Marshal(messages)
+	if e != nil || bytes.Contains(body, []byte(`"type":"image"`)) {
+		t.Fatal("a picture went with a later message:", e)
+	}
+	if len(s.assist.pictures) != 0 {
+		t.Fatal("still kept:", len(s.assist.pictures))
 	}
 }

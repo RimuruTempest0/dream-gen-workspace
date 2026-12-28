@@ -351,7 +351,7 @@ test("four frames and one frame of the stand-in video go to the model", async ()
 
   const sheet = resultOf(requests[1]);
   expect(textOf(sheet)).toMatch(
-    /^4 frames of the 1\.5 s video of v1 are attached as one picture: .+ s, left to right, top to bottom\. Frames do not show motion or sound\.$/,
+    /^4 frames of the 1\.5 s video of v1 are attached as one picture: .+ s, left to right, top to bottom\. Frames do not show motion or sound\. Small details may be lost at this size: pass at for one larger frame \(at 0 is the first frame\)\.$/,
   );
   // Two cells of the clip's own size each way, with the 2 px gap.
   expect(await attached(sheet, "sheet-stand-in.jpg")).toEqual([290, 514]);
@@ -414,7 +414,7 @@ test("a wide 10 s video: cells at most 640 wide, their times in the words", asyn
   await ask("看看这条视频", "看过了");
   const sheet = resultOf(requests[1]);
   expect(textOf(sheet)).toBe(
-    "4 frames of the 10 s video of v1 are attached as one picture: 1.0 s, 3.7 s, 6.3 s and 9.0 s, left to right, top to bottom. Frames do not show motion or sound.",
+    "4 frames of the 10 s video of v1 are attached as one picture: 1.0 s, 3.7 s, 6.3 s and 9.0 s, left to right, top to bottom. Frames do not show motion or sound. Small details may be lost at this size: pass at for one larger frame (at 0 is the first frame).",
   );
   expect(await attached(sheet, "sheet-10s-16x9.jpg")).toEqual([1282, 722]);
   // Each cell holds the frame of its own time: none blank, none the one before.

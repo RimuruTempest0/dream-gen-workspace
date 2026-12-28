@@ -330,6 +330,11 @@ test("the cost line and the confirmation say what goes out; one confirmation, on
     ).toHaveAttribute("src", new RegExp(asset.id));
   await expect(confirmOk()).toHaveAttribute("data-assist-person", "true");
   await expect(confirmOk()).not.toBeFocused();
+  await expect(confirm().locator(".gen-confirm-name")).toHaveText("视频卡片 1");
+  const words = await confirm()
+    .locator(".gen-confirm-words-text")
+    .textContent();
+  await expect(confirm()).not.toContainText("完全一样");
   await shot("light-zh-confirm");
   await confirm().getByRole("button", { name: "取消" }).click();
   await expect(confirm()).toHaveCount(0);
@@ -343,6 +348,8 @@ test("the cost line and the confirmation say what goes out; one confirmation, on
   const [{ body, auth }] = posts;
   expect(auth).toBe("Bearer qa-video-key");
   expect(body.prompt).toBe("镜头慢慢推近 @1\n\n参考 1：\n清晨的海边。");
+  // What the confirmation showed is what went.
+  expect(words).toBe(body.prompt);
   expect(body).toMatchObject({
     seconds: 8,
     ratio: "16:9",
@@ -384,6 +391,28 @@ test("the cost line and the confirmation say what goes out; one confirmation, on
   expect(done.clips).toHaveLength(1);
   expect(done.clipRequests).toBeUndefined();
   expect(posts).toHaveLength(1);
+
+  // Asked again with nothing changed, the confirmation says so.
+  const same = "和这张卡片上一次发出的内容完全一样。";
+  await pick();
+  await send().click();
+  await expect(confirm()).toContainText(same);
+  await shot("light-zh-confirm-same");
+  await confirm().getByRole("button", { name: "取消" }).click();
+  await expect(confirm()).toHaveCount(0);
+  // And not of a card that has changed.
+  await composer().locator("textarea").fill("镜头慢慢拉远 @1");
+  await saved();
+  await expect(cost()).toHaveText("约 ¥0.512");
+  await send().click();
+  await expect(confirm()).toContainText("镜头慢慢拉远 @1");
+  await expect(confirm()).not.toContainText(same);
+  await confirm().getByRole("button", { name: "取消" }).click();
+  await expect(confirm()).toHaveCount(0);
+  expect(posts).toHaveLength(1);
+  // (The next case names its saved file from these words.)
+  await composer().locator("textarea").fill("镜头慢慢推近 @1");
+  await saved();
 });
 
 test("the video plays on the card, a second one is switched to and from, and saved", async () => {
@@ -594,7 +623,7 @@ test("in English and in the dark: the composer and the confirmation, and they pa
           h: 120,
           assetID: assets[0].id,
         },
-        video(),
+        video({ prompt: "镜头慢慢推近 @1，雨还在下。".repeat(12) }),
       ],
       [{ from: "i1", to: "v" }],
     );
@@ -606,12 +635,21 @@ test("in English and in the dark: the composer and the confirmation, and they pa
     // (The window fades in: look at it when it has settled.)
     await page.waitForTimeout(600);
     await shot(`${theme}-${lang}-confirm`);
-    const axe = await new AxeBuilder({ page })
-      .include(".ant-modal-confirm")
-      .include(".canvas-composer")
-      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
-      .analyze();
-    expect(axe.violations).toEqual([]);
+    const check = async () =>
+      (
+        await new AxeBuilder({ page })
+          .include(".ant-modal-confirm")
+          .include(".canvas-composer")
+          .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+          .analyze()
+      ).violations;
+    expect(await check()).toEqual([]);
+    // And with all the words that are sent unfolded.
+    await confirm()
+      .getByRole("button", { name: lang === "en" ? "Show all" : "展开全文" })
+      .click();
+    await shot(`${theme}-${lang}-confirm-open`);
+    expect(await check()).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(confirm()).toHaveCount(0);
   }

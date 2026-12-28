@@ -65,12 +65,15 @@ var assistTools = func() []map[string]any {
 			})),
 		assistTool("write_text",
 			"Write the words on a card: the text of a script card, or the prompt of an image_gen, video_gen or audio_gen card. The person sees it being typed. It cannot change shot cards, image cards, films or groups. "+
-				"Returns {\"ok\":true} (with \"form\": what is wrong with the form of a video_gen prompt, to fix before request_generation), or ok false with the reason (too long, the person is using the card).",
+				"Returns {\"ok\":true} (with \"form\": what is wrong with the form of a video_gen prompt, to fix before request_generation), or ok false with the reason (too long, the person is using the card, or a long text you have not read whole: call read_text first).",
 			assistObject([]string{"card", "text"}, map[string]any{
 				"card": ref,
 				"text": assistString("The words. Script and audio up to 3000 characters, image prompts up to 2000, video prompts up to 6000.", maxVideoPromptRunes),
 				"mode": assistEnum("replace (the default) overwrites what is there; append adds to the end. Do not replace words the person wrote unless they asked for it.", "replace", "append"),
 			})),
+		assistTool("read_text",
+			"Read the whole text of a card: a script's text, or the prompt of an image_gen, video_gen or audio_gen card. The canvas state shows only the beginning of a long text (it then ends in … and has textChars or promptChars). Call it before you replace or build on a text that you have not written or read whole in this conversation; write_text refuses to replace such a text unseen. Returns the text.",
+			assistObject([]string{"card"}, map[string]any{"card": ref})),
 		assistTool("set_options",
 			"Set the options of a generation card. Only what you pass changes. Returns {\"ok\":true}, or ok false with what is wrong.",
 			assistObject([]string{"card"}, map[string]any{
@@ -117,11 +120,11 @@ var assistTools = func() []map[string]any {
 				"cards": cards("The cards to delete.", 20),
 			})),
 		assistTool("request_generation",
-			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options, and you have said what it will make. For a video_gen card whose prompt you wrote, pass the size plan too: view_m, subjects, and frames for pictures that are a frame of the shot. The call waits for the person's answer. "+
+			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options. Say in the same reply what is made and that it is one paid request. For a video_gen card whose prompt you wrote, pass the size plan too: view_m, subjects, and frames for pictures that are a frame of the shot. The call waits for the person's answer. "+
 				"Returns \"confirmed\" with what was sent (generating then takes a while, the result appears on the card later), \"declined\" (they said no: say so in a few words, change nothing, and do not ask again unless they want to), \"blocked: <reason>\" (tell them the reason and what they can do), \"unchanged: …\" (nothing was asked: the card is as it was for its last request) or \"withdrawn: …\" (the turn ended while the person was deciding, so the confirmation was closed and nothing was sent). Never call it for a card that is already working.",
 			assistObject([]string{"card"}, map[string]any{
 				"card":   assistCard("The ref of an image_gen, video_gen or audio_gen card."),
-				"again":  map[string]any{"type": "boolean", "description": "True only when the person asked for another try of exactly the same card."},
+				"again":  map[string]any{"type": "boolean", "description": "True only when the person asked for another try of exactly the same card, also after a request that failed."},
 				"view_m": map[string]any{"type": "number", "description": "For a video you wrote: how many metres the frame spans from left to right where the main subject is.", "exclusiveMinimum": 0, "maximum": assistMaxMetres},
 				"subjects": assistList("For a video you wrote: each thing the shot is about, with its real size.", 8, assistObject([]string{"name", "size_m", "shown_as"}, map[string]any{
 					"name":     assistString("What it is.", 60),
@@ -132,7 +135,7 @@ var assistTools = func() []map[string]any {
 				"frames": map[string]any{"type": "array", "description": "For a video you wrote: the linked pictures that are the frame the shot begins from or ends on.", "maxItems": 2, "items": ref},
 			})),
 		assistTool("press",
-			"Press a control listed in canvas_state's controls: a toolbar button, a button on a card, a menu item, a plain button of a dialog. Where a more specific tool does the job (add_card, connect, arrange and so on) use that one. Controls marked personOnly (anything that spends money, confirms, deletes, exports or changes keys) cannot be pressed: show the person where they are instead. When pressing opens a confirmation of the app, the call waits for the person and reports what they chose. "+
+			"Press a control listed in canvas_state's controls: a toolbar button, a button on a card, a menu item, a plain button of a dialog. Where a more specific tool does the job (add_card, connect, arrange and so on) use that one. Controls marked personOnly cannot be pressed (whatever confirms, deletes, exports or changes keys, and a generation card's own send and retry buttons: request_generation is your way to those): the call shows the person where the control is instead. A button of a script's steps (splitting into shots, drawing the shots, making the clips, the one-click run) may be pressed: it opens a confirmation of the app, the call waits for the person and reports what they chose. "+
 				"Returns {\"ok\":true}, \"refused: only the person can press this\", or why it could not be pressed (gone, switched off).",
 			assistObject([]string{"control"}, map[string]any{"control": control})),
 		assistTool("type_text",

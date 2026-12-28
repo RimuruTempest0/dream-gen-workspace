@@ -143,10 +143,14 @@ export function inSight(card: Rect, view: View, area: Size): boolean {
 
 // ---- a card as data ---------------------------------------------------------
 
+/** Runes of a card's text that are shown when nothing has to give: a shorter
+ * text is known whole from the canvas state. */
+export const TEXT_SHOWN = 400;
+
 type Cut = { long: number; short: number };
 /** How hard long texts are cut, from what the spec asks to the least. */
 const CUTS: Cut[] = [
-  { long: 400, short: 200 },
+  { long: TEXT_SHOWN, short: 200 },
   { long: 120, short: 80 },
   { long: 40, short: 40 },
 ];

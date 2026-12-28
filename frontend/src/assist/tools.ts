@@ -69,6 +69,7 @@ export type ToolCommand =
       text: string;
       mode: "replace" | "append";
     }
+  | { tool: "read_text"; card: CanvasCard }
   | { tool: "set_options"; card: CanvasGenCard; patch: GenPatch }
   | { tool: "connect" | "disconnect"; from: CanvasCard; to: CanvasCard }
   | {
@@ -120,6 +121,7 @@ const TAKES: Partial<Record<CanvasCard["kind"], readonly string[]>> = {
 const FIELDS: Record<ToolCommand["tool"], readonly string[]> = {
   add_card: ["kind", "text", "near", "link_from", ...OPTIONS],
   write_text: ["card", "text", "mode"],
+  read_text: ["card"],
   set_options: ["card", ...OPTIONS],
   connect: ["from", "to"],
   disconnect: ["from", "to"],
@@ -355,6 +357,15 @@ function command(
       } else atMost(text, "text", max);
       return { tool: name, card: target, text, mode };
     }
+    case "read_text": {
+      const target = card(lookup, input.card, "card");
+      // The kinds whose words the canvas state can cut short.
+      if (!textMax(target) && target.kind !== "shot")
+        wrong(
+          `read_text works on script, shot, image_gen, video_gen and audio_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
+        );
+      return { tool: name, card: target };
+    }
     case "set_options": {
       const target = card(lookup, input.card, "card");
       if (!isGenCard(target))
@@ -438,12 +449,16 @@ function command(
     }
     case "press":
       return { tool: name, control: filled(input.control, "control") };
-    case "type_text":
-      return {
-        tool: name,
-        control: filled(input.control, "control"),
-        text: atMost(string(input.text, "text"), "text", TOOL_LIMITS.typed),
-      };
+    case "type_text": {
+      const control = filled(input.control, "control");
+      const text = string(input.text, "text");
+      const length = runeCount(text);
+      if (length > TOOL_LIMITS.typed)
+        wrong(
+          `text is too long: ${over(length, TOOL_LIMITS.typed)}; the words of a card are written with write_text`,
+        );
+      return { tool: name, control, text };
+    }
     case "press_key": {
       const key = input.key;
       if (key !== "Escape" && key !== "Enter")

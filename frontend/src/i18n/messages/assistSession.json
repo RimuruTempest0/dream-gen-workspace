@@ -2,6 +2,7 @@
   "zh-CN": {
     "assistSession.tool.add_card": "添加卡片",
     "assistSession.tool.write_text": "写卡片上的文字",
+    "assistSession.tool.read_text": "读卡片上的字",
     "assistSession.tool.set_options": "调整选项",
     "assistSession.tool.connect": "连线",
     "assistSession.tool.disconnect": "去掉连线",
@@ -48,6 +49,7 @@
   "en": {
     "assistSession.tool.add_card": "Add a card",
     "assistSession.tool.write_text": "Write on a card",
+    "assistSession.tool.read_text": "Read a card",
     "assistSession.tool.set_options": "Change options",
     "assistSession.tool.connect": "Link cards",
     "assistSession.tool.disconnect": "Remove a link",
@@ -94,6 +96,7 @@
   "vi": {
     "assistSession.tool.add_card": "Thêm thẻ",
     "assistSession.tool.write_text": "Viết vào thẻ",
+    "assistSession.tool.read_text": "Đọc chữ trên thẻ",
     "assistSession.tool.set_options": "Chỉnh tùy chọn",
     "assistSession.tool.connect": "Nối thẻ",
     "assistSession.tool.disconnect": "Bỏ đường nối",
@@ -140,6 +143,7 @@
   "ja": {
     "assistSession.tool.add_card": "カードを追加",
     "assistSession.tool.write_text": "カードに文章を書く",
+    "assistSession.tool.read_text": "カードの文章を読む",
     "assistSession.tool.set_options": "設定を変える",
     "assistSession.tool.connect": "カードをつなぐ",
     "assistSession.tool.disconnect": "線を外す",
@@ -186,6 +190,7 @@
   "ko": {
     "assistSession.tool.add_card": "카드 추가",
     "assistSession.tool.write_text": "카드에 글 쓰기",
+    "assistSession.tool.read_text": "카드의 글 읽기",
     "assistSession.tool.set_options": "옵션 바꾸기",
     "assistSession.tool.connect": "카드 연결",
     "assistSession.tool.disconnect": "연결선 없애기",

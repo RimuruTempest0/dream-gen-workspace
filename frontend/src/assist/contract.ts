@@ -15,6 +15,7 @@
 export const ASSIST_TOOLS = [
   "add_card",
   "write_text",
+  "read_text",
   "set_options",
   "connect",
   "disconnect",
@@ -161,6 +162,9 @@ export interface AssistWorld {
    * person did need not be told again. Until then observe() repeats it (a step
    * that was stopped or failed never reached the model). */
   heard?(): void;
+  /** These turns are what the model is sent with the step that follows: what
+   * only older ones held (a text written or read) it no longer has. */
+  sending?(turns: readonly AssistTurn[]): void;
   /** A short fingerprint of what observe() would return, for noticing that
    * nothing changes. */
   signature(): string;
@@ -168,6 +172,9 @@ export interface AssistWorld {
    * Never throws for something the model got wrong: that is an outcome with
    * ok false and the reason in content. */
   run(call: AssistCall, context: AssistRunContext): Promise<AssistOutcome>;
+  /** The conversation is another one (新对话, one of 历史对话): it has read no
+   * card, so what was read in the last one counts no more. */
+  forget?(): void;
   /** The session tells the world what it is doing, for the pointer and frame. */
   setPhase(phase: AssistPhase): void;
   /** Called when the person takes over what the assistant is working on. */
