@@ -1,4 +1,4 @@
-﻿param([string]$RuntimeSource, [string]$ClaudeSource = '.tools\claude-code', [string]$Version = '0.9.21', [string]$ReleaseDirectory, [switch]$NoLocalProfile, [string]$LicensePublicKey, [string]$ZipPath, [string]$UpdateURL, [string]$SignThumbprint, [string]$ProductLine, [string]$UpdatePublicKey, [string]$ProfileName)
+﻿param([string]$RuntimeSource, [string]$ClaudeSource = '.tools\claude-code', [string]$Version = '0.9.22', [string]$ReleaseDirectory, [switch]$NoLocalProfile, [string]$LicensePublicKey, [string]$ZipPath, [string]$UpdateURL, [string]$SignThumbprint, [string]$ProductLine, [string]$UpdatePublicKey, [string]$ProfileName)
 $ErrorActionPreference = 'Stop'
 # Compress-Archive 的进度条要读控制台；管理工具以普通权限启动、而承载控制台的终端是管理员权限时会被拒绝访问，构建就断在打包那一步。
 $ProgressPreference = 'SilentlyContinue'
