@@ -33,8 +33,6 @@ A model draws whatever the prompt names at a comfortable, visible size. To keep 
 
 - A picture linked into a video card is followed closely. Give each picture one job and state the job in the prompt: the look of one subject, or the frame the shot starts from.
 - The surest way to an exact composition is a still first (playbook, route 1): make it in the video's ratio, and then describe only what moves.
-- Do not link every picture there is: two pictures with a job beat five without one.
-
 ## Directing: retakes
 
 - Change one thing per retake and say which. Cheapest first: the wording of the weak beat, then seconds or ratio, then the reference picture, then splitting the shot in two.
@@ -44,4 +42,4 @@ A model draws whatever the prompt names at a comfortable, visible size. To keep 
 
 request_generation for a video you wrote needs a size plan: view_m, how many metres the frame spans from left to right where the main subject is; subjects, each thing the shot is about with its real size_m, shown_as ("shape" or "point") and the linked picture that shows it, if one does; and frames, the linked pictures that are a frame of the shot. Decide the plan BEFORE you write the prompt, and write the prompt from it. The program divides size by view: a thing under a fiftieth of the frame can only be shown_as "point": a dot, a glint or a streak, never a labelled subject, and with no picture linked in to show it. Every linked picture needs a job in the plan. A close-up that the person offered for such a shot stays unlinked: tell them why, and that it will serve a close shot.
 
-Before you ask, check once more: one setup, one action, one camera instruction, sounds and physics that agree.
+Before you ask, check once more: one setup, one action, one camera instruction, sounds that agree, physics that fits the place.

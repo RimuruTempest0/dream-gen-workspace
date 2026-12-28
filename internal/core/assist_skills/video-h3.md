@@ -4,7 +4,7 @@ when: the canvas's video model is of the H3 family
 ---
 ## The video prompt form of this canvas's video model
 
-This video model was trained on prompts of one fixed form, written in English. Write every video generation card's prompt in this form. Link the pictures first (link_from in add_card), then write: the form depends on whether pictures are linked. The program checks the form when you write and again before a generation is asked for, and tells you what is wrong; fix exactly that. The prompt stays English; what the clip will show you tell the person in their own language, in the reply that asks for the generation. If the person wants their own words sent as they are, do not rewrite them: the program does not check words that are theirs, so call request_generation for the card as it is (no size plan), or they press the card's own send button.
+This video model was trained on prompts of one fixed form, written in English. Write every video generation card's prompt in this form. Link the pictures first (link_from in add_card), then write: the form depends on whether pictures are linked. The program checks the form when you write and again before a generation is asked for, and tells you what is wrong; fix exactly that. The prompt stays English; what the clip will show you tell the person in their own language, in the reply that asks for the generation. If the person wants their own words sent as they are, do not rewrite them. Words they typed on the card, not in this form, are not checked: call request_generation without a size plan. Words you put on a card are checked as yours: if they lack the form, only the person can send them, with the card's own send button.
 
 ### Form A: a card with NO picture linked in
 

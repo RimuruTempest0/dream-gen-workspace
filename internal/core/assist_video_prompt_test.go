@@ -60,7 +60,7 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 	inB := func(old, new string) string { return change(b, old, new) }
 	// A sentence of the main field of each example, to put something into.
 	const rain = "Rain taps on the paper and the water gurgles."
-	const gulls = "Thin exhaust drifts from the funnel toward the right."
+	const exhaust = "Thin exhaust drifts from the funnel toward the right."
 	sound := "\n\noverall_soundscape:"
 
 	mainA := a[:strings.Index(a, sound)]
@@ -73,7 +73,7 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 	const named = ", each on a line that starts with its name and a colon."
 
 	unseen := func(label string) string {
-		return label + " is defined in `subject_definitions` but never appears in `detailed_description`: name it at the place where it is seen (for a first frame write \"The shot begins from " + label + "\"), or remove its line and unlink the picture."
+		return label + " is defined in `subject_definitions` but never appears in `detailed_description`: name it at the place where it is seen (for a first frame write \"The shot begins from " + label + "\"), or remove its lines, and unlink the picture if nothing else uses it."
 	}
 
 	for _, c := range []struct {
@@ -114,7 +114,7 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		{"no style in B", inB("The target video is live-action and naturalistic, with low golden dawn light from the left and a palette of slate blue, rust red, pale gold and wet grey stone.\n", ""), 2, "`detailed_description` needs one or two sentences on the visual style before [Shot 1]."},
 		// 5: no @1.
 		{"mention", inA(rain, rain+" The boat of @1."), 0, "`integrated_multimodal_description` writes @1, which this video model does not know: describe what you mean in words."},
-		{"mention with pictures", inB(gulls, "@2 turns. "+gulls), 2, "`detailed_description` writes @2, which this video model does not know: name the picture by its label, <Picture N> or <Subject N>."},
+		{"mention with pictures", inB(exhaust, "@2 turns. "+exhaust), 2, "`detailed_description` writes @2, which this video model does not know: name the picture by its label, <Picture N> or <Subject N>."},
 		// 6: English, and speech in <d>.
 		{"not English", inA(rain, rain+" 天色很暗。"), 0, "`integrated_multimodal_description` has Chinese, Japanese or Korean text outside <d>...</d> and double quotes (\"gurgles. 天色很暗。 No te\"): write it in English; only spoken words go inside <d> and only words seen on screen inside straight double quotes."},
 		{"speech not closed", inA(rain, rain+" A girl (S1) says: <d>[Chinese] 走吧。"), 0, "A <d> in `integrated_multimodal_description` is not closed (\"<d>[Chinese] 走吧。 No text, subtitles, tit\"...): end the spoken words with </d>."},
@@ -127,10 +127,10 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		{"label in A", inA(rain, rain+" <Subject 1> waits."), 0, "`integrated_multimodal_description` uses <Subject 1>, but no picture is linked into this card: describe what is there in words instead."},
 		{"media label in A", inA(rain, rain+" <Audio 1> plays."), 0, "`integrated_multimodal_description` uses <Audio 1>, but no picture is linked into this card: describe what is there in words instead."},
 		// Form B only.
-		{"a picture that is not linked", inB(gulls, "<Picture 3> passes. "+gulls), 2, "`detailed_description` uses <Picture 3>, but 2 pictures are linked into this card, so use only <Picture 1> to <Picture 2>."},
+		{"a picture that is not linked", inB(exhaust, "<Picture 3> passes. "+exhaust), 2, "`detailed_description` uses <Picture 3>, but 2 pictures are linked into this card, so use only <Picture 1> to <Picture 2>."},
 		{"a picture without a job", b, 3, "<Picture 3> is linked into this card but has no job in `subject_definitions`: give it a line of its own that starts with <Picture 3>, or name it in a subject's line, or unlink the picture."},
-		{"a subject without a line", inB(gulls, "<Subject 2> waits. "+gulls), 2, "`detailed_description` uses <Subject 2>, but `subject_definitions` has no line that starts with <Subject 2>: add that line."},
-		{"a video label", inB(gulls, "<Video 1> plays. "+gulls), 2, "`detailed_description` uses <Video 1>, but only pictures can be linked into this card: use only <Picture N> and <Subject N>."},
+		{"a subject without a line", inB(exhaust, "<Subject 2> waits. "+exhaust), 2, "`detailed_description` uses <Subject 2>, but `subject_definitions` has no line that starts with <Subject 2>: add that line."},
+		{"a video label", inB(exhaust, "<Video 1> plays. "+exhaust), 2, "`detailed_description` uses <Video 1>, but only pictures can be linked into this card: use only <Picture N> and <Subject N>."},
 		{"no task", inB("[keyframe completion + reference generation] ", ""), 2, "`summary` must start with the task in square brackets: [reference generation], [keyframe completion] or [keyframe completion + reference generation]."},
 		{"the same task twice", inB("[keyframe completion + reference generation]", "[reference generation + reference generation]"), 2, "`summary` must start with the task in square brackets: [reference generation], [keyframe completion] or [keyframe completion + reference generation]."},
 		{"a label not judged", inB("\n<Subject 1> (appears in [Shot 1]): fully_preserved", "\nThe tugboat: fully_preserved"), 2, "`retention_analysis` has no line that starts with <Subject 1>: add one with fully_preserved, partially_preserved or weak_reference."},

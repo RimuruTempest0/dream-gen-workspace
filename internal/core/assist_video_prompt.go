@@ -419,7 +419,7 @@ func (p *cardPrompt) labels() string {
 func (p *cardPrompt) placed() string {
 	for _, label := range ownLabels(p.body[clipSections[0]]) {
 		if !strings.Contains(p.body[p.main], label) {
-			return fmt.Sprintf("%s is defined in `%s` but never appears in `%s`: name it at the place where it is seen (for a first frame write \"The shot begins from %s\"), or remove its line and unlink the picture.", label, clipSections[0], p.main, label)
+			return fmt.Sprintf("%s is defined in `%s` but never appears in `%s`: name it at the place where it is seen (for a first frame write \"The shot begins from %s\"), or remove its lines, and unlink the picture if nothing else uses it.", label, clipSections[0], p.main, label)
 		}
 	}
 	return ""

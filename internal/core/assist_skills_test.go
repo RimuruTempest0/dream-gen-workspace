@@ -110,6 +110,7 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 	prompt := assistSystem(assistPromptContext{lang: i18n.En, sees: true, videoModel: "h3-turbo", videoResolution: "480p"})
 	for _, want := range []string{
 		"The one exception is the reply that calls request_generation, which carries what the person must know before they pay (see the playbook).",
+		"it ends in … and a field ending in Chars gives its full length.",
 		"call read_text before you replace it or build on it.",
 		"a generation card's own send and retry buttons are theirs alone. A button of a script's steps",
 		"(it writes those clip prompts itself) and joins the clips",
@@ -118,7 +119,10 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 		"If their yes comes as a message instead, the window has closed",
 		"Nothing calls you when it is finished",
 		"says how that request ended.",
-		"the program does not check words that are theirs",
+		// The person's words on a video card: typed by them, or put there by her.
+		"Words they typed on the card, not in this form, are not checked: call request_generation without a size plan.",
+		"Words you put on a card are checked as yours: if they lack the form, only the person can send them, with the card's own send button.",
+		"physics that fits the place.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the system prompt lacks %q", want)
