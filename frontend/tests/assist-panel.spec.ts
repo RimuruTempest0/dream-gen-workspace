@@ -1120,8 +1120,31 @@ test("语音对话 and reading aloud; the settings window", async () => {
 
   const speak = button("朗读");
   await expect(speak).toHaveAttribute("aria-pressed", "true");
+  // While a sound plays, three moving bars stand in the loudspeaker's box.
+  const whole = await speak.boundingBox();
+  const glyph = await speak.locator("svg").boundingBox();
+  await set({ reading: true });
+  const bars = speak.locator(".assist-reading i");
+  await expect(bars).toHaveCount(3);
+  await expect(speak.locator("svg")).toHaveCount(0);
+  expect(await speak.boundingBox()).toEqual(whole);
+  expect(await speak.locator(".assist-reading").boundingBox()).toEqual(glyph);
+  await expect(speak).toHaveAccessibleName("朗读");
+  await expect(bars.first()).toHaveCSS("animation-name", "assist-reading");
+  await shot("dark-reading");
+  // With reduced motion they stand still, at different heights.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bars.first()).toHaveCSS("animation-name", "none");
+  const heights = await bars.evaluateAll((all) =>
+    all.map((bar) => Math.round(bar.getBoundingClientRect().height)),
+  );
+  expect(new Set(heights).size).toBe(3);
+  await page.emulateMedia({ reducedMotion: null });
+  // The press does what it did: reading off at once.
   await speak.click();
   expect(await lastCall()).toEqual(["setSpeak", false]);
+  await expect(speak.locator(".assist-reading")).toHaveCount(0);
+  await set({ reading: false });
   await expect(speak).toHaveAttribute("aria-pressed", "false");
   await expect.poll(async () => (await settings()).speak).toBe(false);
 
@@ -1178,6 +1201,49 @@ test("语音对话 and reading aloud; the settings window", async () => {
     .filter({ hasText: "QA 语言模型" })
     .click();
   await expect.poll(async () => (await settings()).lineID).toBe(lineA);
+});
+
+test("the conversation is told once for each start of writing, and at every paste", async () => {
+  await consent();
+  await open();
+  const told = async () =>
+    (await calls()).filter(([name]) => name === "personTyping").length;
+  await box().click();
+  await page.keyboard.type("你好吗");
+  expect(await told()).toBe(1);
+  // Emptied, the next letter starts anew; so it does after sending.
+  await box().fill("");
+  await page.keyboard.type("he");
+  expect(await told()).toBe(2);
+  await page.keyboard.press("Enter");
+  await expect(box()).toHaveValue("");
+  await page.keyboard.type("x");
+  expect(await told()).toBe(3);
+  // A paste, also among words that are there.
+  await box().evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "粘贴");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(await told()).toBe(4);
+  // An input method: from its first stroke, and once.
+  await box().fill("");
+  const before = await told();
+  for (const text of ["n", "ni", "nih"])
+    await screen.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  await screen.send("Input.insertText", { text: "你好" });
+  await expect(box()).toHaveValue("你好");
+  expect(await told()).toBe(before + 1);
 });
 
 test("a service without speech turns 语音对话 and reading off, and says why", async () => {
@@ -3164,6 +3230,17 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
         await picture("on");
         await panel().locator(".assist-talk").click();
         await box().fill("");
+        // The bars of a sound take the loudspeaker's place: the same button,
+        // as large and by the same name.
+        const speaker = panel().locator(".assist-speak");
+        const spoken = (await speaker.getAttribute("aria-label"))!;
+        const still = await at(".assist-speak");
+        await set({ reading: true });
+        await expect(speaker.locator(".assist-reading i")).toHaveCount(3);
+        expect(await at(".assist-speak"), what).toEqual(still);
+        await expect(speaker, what).toHaveAccessibleName(spoken);
+        await set({ reading: false });
+        await expect(speaker.locator(".assist-reading")).toHaveCount(0);
       }
     }
   } finally {
