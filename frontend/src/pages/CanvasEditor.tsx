@@ -49,6 +49,7 @@ import {
 } from "antd";
 import {
   ArrowLeftOutlined,
+  CheckCircleFilled,
   CheckOutlined,
   ExpandOutlined,
   FileAddOutlined,
@@ -66,6 +67,7 @@ import {
   isNeedsLLM,
   type Asset,
   type Canvas,
+  type CanvasFilmCard,
   type CanvasCard,
   type CanvasGeneration,
   type CanvasScriptCard,
@@ -141,6 +143,7 @@ import { AssistPanel } from "../assist/AssistPanel";
 import type { AssistPointer } from "../assist/AssistPointer";
 import { useAssistChats, useAssistSession } from "../assist/useAssistSession";
 import { useAssistBridge } from "../canvas/useAssistBridge";
+import { openSurfaces } from "../assist/controls";
 import { freeStage } from "../assist/panelLogic";
 import {
   useAssist,
@@ -308,7 +311,7 @@ import { InputPicker, LinkPicker, type LinkPick } from "../canvas/LinkPicker";
 import type { SlotInfo } from "../canvas/LinkSlot";
 import { CanvasTipLayer, useCanvasTips } from "../canvas/CanvasTipLayer";
 import { CanvasTourLayer, useCanvasTour } from "../canvas/CanvasTour";
-import { TOUR_BUBBLE, revealView } from "../canvas/tour";
+import { TOUR_BUBBLE, bringView, revealView } from "../canvas/tour";
 import {
   captureClipFrame,
   captureVideoFrame,
@@ -350,6 +353,12 @@ const SAVING_QUIET_MS = 400;
 const SPINNER_QUIET_MS = 200;
 /** And the number of selected cards this long after the selection settled. */
 const SELECTION_QUIET_MS = 300;
+/** The room a card is brought into view with (below: clear of the toolbar). */
+const BRING_ROOM = { pad: 24, below: 64 };
+/** The class of the notice that a film is made. */
+const FILM_NOTICE = "canvas-film-notice";
+/** The class of the question about leaving a run. */
+const RUN_ASK = "canvas-leave-run";
 
 // ---- the page: loads the canvas, then hands it to the editor -----------------
 
@@ -1035,6 +1044,9 @@ function Editor({
   const [focusId, setFocusId] = useState("");
   // Leaving with unsaved changes: the question.
   const [asking, setAsking] = useState(false);
+  // Leaving while 一键做成视频 runs: the customer has answered 离开.
+  const [leaveRun, setLeaveRun] = useState(false);
+  const stayRef = useRef<HTMLButtonElement>(null);
   // The canvas's 出图设置 and 画面比例 (kept with the canvas, not in the undo history).
   const [line, setLine] = useState({
     connectionID: initial.imageConnectionID ?? "",
@@ -1222,22 +1234,36 @@ function Editor({
   // Rail clicks, the back button and the browser's own back all go through the
   // router, which asks here first: with unsaved changes the page stays, saves,
   // and goes only when that worked. When it did not, the customer is asked.
+  // 一键做成视频 goes on only while the canvas is open: with a run going the
+  // customer is asked before anything else. (Not on the way out of a save
+  // conflict: what is here is given up, and the run with it.)
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      saver.unsaved() && currentLocation.pathname !== nextLocation.pathname,
+      currentLocation.pathname !== nextLocation.pathname &&
+      (saver.unsaved() || (!conflict && !!autoRef.current?.anyGoing())),
   );
+  // (A run that ends while the question is open takes the question with it.)
+  const askingRun =
+    blocker.state === "blocked" && !leaveRun && !!autoRef.current?.anyGoing();
+  live.current.asking ||= askingRun;
   useEffect(() => {
-    if (blocker.state !== "blocked") return;
+    if (blocker.state !== "blocked") return setLeaveRun(false);
+    if (askingRun) return;
     let dead = false;
     void saver.flush().then((end) => {
       if (dead) return;
-      if (end === "saved") blocker.proceed();
-      else setAsking(true);
+      if (end === "saved") return blocker.proceed();
+      // A save that failed at once: the run's question is still closing, with
+      // the keyboard on its 离开. This question would hand it back to that
+      // button, which is gone by then, so it goes to the back button first.
+      if (document.activeElement?.closest(`.${RUN_ASK}`))
+        headerRef.current?.querySelector("button")?.focus();
+      setAsking(true);
     });
     return () => {
       dead = true;
     };
-  }, [blocker.state]);
+  }, [blocker.state, askingRun]);
   const stay = () => {
     setAsking(false);
     if (blocker.state === "blocked") blocker.reset();
@@ -2889,6 +2915,112 @@ function Editor({
   );
 
   // ---- 成片: the card, the look-up, asking for a film, exporting ----
+  // 成片做好了, on screen (one notice a script), taken down when the canvas is left.
+  const filmNotices = useRef(new Set<string>());
+  // The scripts whose notice has the way to the film.
+  const filmOffers = useRef(new Set<string>());
+  // The press of 去看成片 that waits for a window to close.
+  const filmWait = useRef<number | undefined>(undefined);
+  // The canvas was left: an answer that comes after says nothing.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    const shown = filmNotices.current;
+    return () => {
+      left.current = true;
+      window.clearTimeout(filmWait.current);
+      for (const key of shown) notification.destroy(key);
+      // (A press on a notice that is on its way out is not heard.)
+      shown.clear();
+    };
+  }, [notification]);
+  const dropFilmNotice = useCallback(
+    (scriptID: string) => {
+      const key = `film-ready-${scriptID}`;
+      filmNotices.current.delete(key);
+      filmOffers.current.delete(scriptID);
+      notification.destroy(key);
+    },
+    [notification],
+  );
+  // The way to the film has nothing left to lead to once the 成片 card or its
+  // script is gone, and nothing left to do once the card has been selected.
+  useEffect(() => {
+    for (const id of filmOffers.current)
+      if (!filmCardOf(doc.cards, id) || !doc.cards.some((c) => c.id === id))
+        dropFilmNotice(id);
+  }, [doc.cards, dropFilmNotice]);
+  useEffect(() => {
+    for (const id of filmOffers.current) {
+      const card = filmCardOf(hist.current.present.cards, id);
+      if (card && selected.has(card.id)) dropFilmNotice(id);
+    }
+  }, [selected, dropFilmNotice]);
+  /**
+   * 去看成片. With a window open over the canvas the keyboard is the window's:
+   * the way there waits until it has closed.
+   */
+  const goToFilm = useCallback(function go(scriptID: string) {
+    window.clearTimeout(filmWait.current);
+    if (hasOpenCanvasModal(live.current))
+      filmWait.current = window.setTimeout(() => go(scriptID), 200);
+    else if (filmCardOf(hist.current.present.cards, scriptID))
+      handlers.current.makeFilm(scriptID);
+  }, []);
+  /**
+   * `offer`: the customer's view was left alone, and the notice has the way to
+   * the film (it stays until pressed or closed). Without it the view has gone
+   * there already: a short notice, seen and not read out a second time.
+   */
+  const filmNotice = useCallback(
+    (scriptID: string, offer: boolean) => {
+      if (left.current) return;
+      const key = `film-ready-${scriptID}`;
+      filmNotices.current.add(key);
+      if (offer) filmOffers.current.add(scriptID);
+      else filmOffers.current.delete(scriptID);
+      const words = offer ? t("canvas.film.ready") : t("canvas.auto.say.done");
+      notification.success({
+        key,
+        className: FILM_NOTICE,
+        icon: (
+          <CheckCircleFilled
+            aria-hidden="true"
+            className="ant-notification-notice-icon-success"
+          />
+        ),
+        message: offer ? words : <span aria-hidden="true">{words}</span>,
+        duration: offer ? 0 : 4,
+        actions: offer ? (
+          <Button
+            size="small"
+            // The keyboard stays in a window that is open (it closes it).
+            onMouseDown={(e) => {
+              if (hasOpenCanvasModal(live.current)) e.preventDefault();
+            }}
+            onClick={() => {
+              if (!filmNotices.current.has(key)) return;
+              dropFilmNotice(scriptID);
+              goToFilm(scriptID);
+            }}
+          >
+            {t("canvas.film.goSee")}
+          </Button>
+        ) : null,
+        // The keyboard is not to go with the notice: to the window that is
+        // open, else to the canvas.
+        onClose: () => {
+          filmOffers.current.delete(scriptID);
+          if (!document.activeElement?.closest(`.${FILM_NOTICE}`)) return;
+          const open = [
+            ...document.querySelectorAll<HTMLElement>(".ant-modal-wrap"),
+          ].find((el) => getComputedStyle(el).display !== "none");
+          (open ?? stage.current)?.focus({ preventScroll: true });
+        },
+      });
+    },
+    [notification, t, dropFilmNotice, goToFilm],
+  );
   // The states of the films on the cards. Looked at once the page opens and then
   // every second while a film waits or is made, else only when something happens.
   const filmKey = pendingFilms(doc.cards).join(",");
@@ -2901,6 +3033,7 @@ function Editor({
     } catch {
       return true;
     }
+    if (left.current) return false;
     const before = filmStatesRef.current;
     const next = new Map<string, FilmState>();
     for (const s of states) {
@@ -2911,8 +3044,19 @@ function Editor({
         old && JSON.stringify(old) === JSON.stringify(s) ? old : s,
       );
       const was = old ? stillMakingFilm(before, s.id) : false;
-      if (was && s.state === "done") setAnnouncement(t("canvas.film.say.done"));
-      else if (was && (s.state === "failed" || s.state === "gone"))
+      if (was && s.state === "done") {
+        const card = hist.current.present.cards.find(
+          (c): c is CanvasFilmCard => isFilm(c) && !!c.films?.includes(s.id),
+        );
+        // A film made by hand, finished out of sight. (一键做成视频 says its own.)
+        if (
+          card &&
+          !autoRef.current?.going(card.scriptID) &&
+          !intersects(card, visibleRect(view.current, live.current.size, 0))
+        )
+          filmNotice(card.scriptID, true);
+        else setAnnouncement(t("canvas.film.say.done"));
+      } else if (was && (s.state === "failed" || s.state === "gone"))
         setAnnouncement(t("canvas.film.say.failed"));
     }
     const same =
@@ -2923,7 +3067,7 @@ function Editor({
       setFilmStates(next);
     }
     return states.some((s) => s.state === "queued" || s.state === "running");
-  }, [t]);
+  }, [t, filmNotice]);
   useEffect(() => {
     if (!filmKey) {
       setFilmStates((old) => (old.size ? new Map() : old));
@@ -2957,7 +3101,7 @@ function Editor({
       const existing = filmCardOf(d.cards, scriptID);
       if (existing) {
         select(new Set([existing.id]));
-        focusCard(existing.id);
+        bringCard(existing.id);
         return;
       }
       if (d.cards.length + 1 > MAX_CARDS) return warnCardsMax();
@@ -2966,7 +3110,7 @@ function Editor({
       if (!card) return;
       change(next);
       select(new Set([card.id]));
-      focusCard(card.id);
+      bringCard(card.id);
     },
     [change, select, warnCardsMax],
   );
@@ -3199,7 +3343,10 @@ function Editor({
       const shot = shotsOf(hist.current.present.cards, scriptID).find(
         (s) => s.order === order,
       );
-      if (shot) focusCard(shot.id);
+      if (!shot) return;
+      // Marked even when the view has nothing to move for it.
+      select(new Set([shot.id]));
+      bringCard(shot.id);
     },
     draw: (id, replaces) =>
       void askDraw([id], replaces ? { [id]: replaces } : {}),
@@ -3545,6 +3692,52 @@ function Editor({
       setFocusId(id);
     },
     [moveView],
+  );
+  /**
+   * A button said "go to that card": the view glides there with the card whole
+   * (never zoomed, and not left under the minimap), and the keyboard follows.
+   * A card that is not drawn yet gets it where the glide ends: not at all when
+   * the glide is stopped on the way (the customer has taken the view), nor when
+   * they have started to type meanwhile.
+   */
+  const bringCard = useCallback(
+    (id: string) => {
+      const c = hist.current.present.cards.find((x) => x.id === id);
+      if (!c) return;
+      const from = glideBase();
+      const at = stage.current?.getBoundingClientRect();
+      const map = root.current
+        ?.querySelector(".canvas-minimap")
+        ?.getBoundingClientRect();
+      const next = bringView(
+        from,
+        live.current.size,
+        c,
+        BRING_ROOM,
+        at &&
+          map && {
+            x: map.x - at.x,
+            y: map.y - at.y,
+            w: map.width,
+            h: map.height,
+          },
+      );
+      const give = () => {
+        wantFocus.current = id;
+        setFocusId(id);
+      };
+      if (cardEls.current.has(id)) {
+        if (next !== from) glideTo(next, VIEW_MS);
+        give();
+        return;
+      }
+      const held = document.activeElement;
+      glideTo(next, VIEW_MS, () => {
+        const now = document.activeElement;
+        if (now === held || !typing(now)) give();
+      });
+    },
+    [glideTo, glideBase],
   );
   useEffect(() => {
     // The card the keyboard was sent to may only now be drawn.
@@ -3945,6 +4138,45 @@ function Editor({
     infos.current.next.set(script.id, next);
     return next;
   };
+  /**
+   * The customer is in the middle of something the view and the keyboard are not
+   * to be taken from (asked at the moment a run would move them).
+   */
+  const engaged = () => {
+    const at = document.activeElement;
+    return (
+      editing !== null ||
+      isGesturing() ||
+      opening.current ||
+      typing(at) ||
+      at instanceof HTMLVideoElement ||
+      (at instanceof HTMLElement && at.isContentEditable) ||
+      // A dialog, the picker, the viewer or a menu.
+      hasOpenCanvasModal(live.current) ||
+      openSurfaces().length > 0 ||
+      // A small dialog that is none of those: 选画风 (which shuts when the view
+      // moves), and the assistant panel's own, which openSurfaces leaves out.
+      !!root.current?.querySelector(
+        "[aria-haspopup='dialog'][aria-expanded='true']",
+      )
+    );
+  };
+  /** 一键做成视频 is over and its film is made: to the film, unless the customer is busy. */
+  const filmReady = (scriptID: string) => {
+    if (engaged()) return filmNotice(scriptID, true);
+    setAnnouncement(t("canvas.auto.say.done"));
+    makeFilm(scriptID);
+    filmNotice(scriptID, false);
+  };
+  /** The run found its 成片 card deleted: it is put back, the view left alone for a busy customer. */
+  const restoreFilmCard = (scriptID: string) => {
+    if (!engaged()) return makeFilm(scriptID);
+    const next = withFilmCard(hist.current.present, scriptID, () =>
+      crypto.randomUUID(),
+    );
+    if (next === hist.current.present) return warnCardsMax();
+    change(next);
+  };
   // 一键做成视频 (0.9.15): the driver and what a script's card shows of it (the
   // rules are autopilot.ts's; which script is on it is in-memory state, not the canvas).
   const auto = useAutopilot({
@@ -3970,7 +4202,8 @@ function Editor({
     submitClips,
     filmStart,
     redownload: redownloadQuiet,
-    makeFilm,
+    restoreFilmCard,
+    filmReady,
     announce: setAnnouncement,
   });
   autoDrive.current = auto;
@@ -4154,7 +4387,8 @@ function Editor({
     selectedCards[0] &&
     isGenCard(selectedCards[0]) &&
     !conflict &&
-    !asking
+    !asking &&
+    !askingRun
       ? selectedCards[0]
       : null;
   // In the smallest layout the banners stand at the foot of the stage, and move
@@ -4444,7 +4678,7 @@ function Editor({
       >
         <div className="canvas-bar-left">
           <BackButton
-            waiting={blocker.state === "blocked" && !asking}
+            waiting={blocker.state === "blocked" && !asking && !askingRun}
             onClick={() => nav("/canvas")}
           />
           <CanvasTitle name={saver.name} rename={saver.rename} />
@@ -4786,6 +5020,7 @@ function Editor({
               !!openSlot ||
               conflict ||
               asking ||
+              askingRun ||
               menu.open
             }
             onAction={handleSelectionBarAction}
@@ -5137,6 +5372,27 @@ function Editor({
             {t("canvas.status.reason", { reason: saver.error })}
           </p>
         )}
+      </Modal>
+      <Modal
+        open={askingRun}
+        title={t("canvas.leave.run.title")}
+        rootClassName={`canvas-dialog assist-person-dialog ${RUN_ASK}`}
+        maskClosable={false}
+        onCancel={stay}
+        // Staying is what a press of Enter does.
+        afterOpenChange={(open) => open && stayRef.current?.focus()}
+        footer={
+          <>
+            <Button ref={stayRef} onClick={stay}>
+              {t("canvas.leave.cancel")}
+            </Button>
+            <Button onClick={() => setLeaveRun(true)}>
+              {t("canvas.leave.run.ok")}
+            </Button>
+          </>
+        }
+      >
+        <p>{t("canvas.leave.run.body")}</p>
       </Modal>
     </div>
   );
