@@ -51,9 +51,13 @@ const miss = (n = 0) => pace(n).locator("[data-count-miss]");
 const estimate = (n = 0) => pace(n).locator("[data-pace-estimate]");
 const note = (n = 0) => pace(n).locator("[data-pace-note]");
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 async function openEditor() {
   await page.goto(`http://wails.localhost/#/canvas/${canvasID}`);
   await expect(page.locator(".canvas-stage")).toBeVisible();

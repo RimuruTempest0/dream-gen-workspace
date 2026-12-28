@@ -52,9 +52,13 @@ async function fromMore(name: string) {
   await page.getByRole("menuitem", { name }).click();
 }
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 type StoredFilm = {
   id: string;
   kind: string;

@@ -75,9 +75,13 @@ const running = () => scriptCard().locator("[data-auto-run]");
 const stopped = () => scriptCard().locator("[data-auto-stopped]");
 const dialog = () => page.getByRole("dialog");
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const STATES = ["wcag2a", "wcag2aa", "wcag21aa"];
 const axe = async (label: string) => {
   await motionSettled(page);

@@ -159,7 +159,8 @@ export function useCanvasPointer({
   stopGlide: () => void;
   /** The view was written straight to the layer: the page follows. */
   showView: () => void;
-  markDirty: () => void;
+  /** A pan is saved; it changes nothing on the canvas. */
+  markDirty: (what: "view") => void;
   /** The empty background was dragged, on a canvas with this many cards. */
   panned: (cards: number) => void;
   select: (next: Set<string>) => void;
@@ -617,7 +618,7 @@ export function useCanvasPointer({
         );
     } else if (g.kind === "pan") {
       if (g.moved) {
-        markDirty();
+        markDirty("view");
         // The first drag of the empty background, with a few cards about.
         if (g.clearOnClick && !cancelled) panned(d.cards.length);
       } else if (g.clearOnClick && !cancelled && live.current.selected.size)

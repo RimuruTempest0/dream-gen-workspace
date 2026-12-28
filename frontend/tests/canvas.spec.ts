@@ -121,9 +121,13 @@ async function drag(
   await page.mouse.up();
 }
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 // The bottom floating toolbar; its pictures come from the 图片 menu (0.9.21).
 const toolbar = () => page.locator(".canvas-toolbar");
 // 显示全部卡片 in the zoom group (the toolbar has no such button).
