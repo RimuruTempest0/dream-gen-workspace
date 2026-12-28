@@ -1096,7 +1096,7 @@ test("a sound while the turn is paused leaves it paused, apart from the phase", 
   const h = harness();
   await h.session.setMic(true);
   await h.send("do it");
-  // While it runs, and while a sound interrupts it, nothing is paused.
+  // While it runs, nothing is paused.
   expect(h.state().paused).toBe(false);
   await h.step().fail("no connection");
   expect(h.state()).toMatchObject({ phase: "paused", paused: true });

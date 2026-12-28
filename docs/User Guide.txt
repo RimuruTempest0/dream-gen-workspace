@@ -148,7 +148,7 @@ Connections & Settings → Open data location: view the current folder in File E
 Connections & Settings → Change save location: choose an empty folder, confirm the move and use it.
 Existing images, tasks, templates and this computer's encrypted keys move together; the original folder is kept.
 The new location takes effect immediately and is remembered for normal starts; finish or stop any active or waiting tasks first.
-Backups contain templates, tasks, images, canvases and your “Past chats” with the assistant, and whoever is given the backup file can read them; keys and temporary result links are not included.
+Backups contain templates, tasks, images, canvases and your "Past chats" with the assistant, and whoever is given the backup file can read them; keys and temporary result links are not included.
 Before restoring, the original data folder is kept; tasks not yet submitted must be resumed by hand after the keys are set up.
 
 Timeouts and quitting:

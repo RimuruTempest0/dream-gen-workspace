@@ -3764,8 +3764,9 @@ function Editor({
    * A button said "go to that card": the view glides there with the card whole
    * (never zoomed, and not left under the minimap), and the keyboard follows.
    * A card that is not drawn yet gets it where the glide ends: not at all when
-   * the glide is stopped on the way (the customer has taken the view), nor while
-   * the keyboard is in a field.
+   * the glide is stopped on the way (the customer has taken the view). Nor does
+   * it leave a field or AI 协作: there the press was the assistant's, or the
+   * person has typed since.
    */
   const bringCard = useCallback(
     (id: string) => {
@@ -3793,15 +3794,20 @@ function Editor({
         wantFocus.current = id;
         setFocusId(id);
       };
+      // A person's own press has the keyboard on the button they pressed. In a
+      // field (typed in since, or the one they type in while the assistant
+      // presses the button) or in AI 协作, it stays where it is.
+      const stays = () => {
+        const el = document.activeElement;
+        return typing(el) || !!el?.closest("[data-assist-ui]");
+      };
       if (cardEls.current.has(id)) {
         if (next !== from) glideTo(next, VIEW_MS);
-        give();
+        if (!stays()) give();
         return;
       }
       glideTo(next, VIEW_MS, () => {
-        // Never from a field: typed in since, or the one the person types in
-        // while the assistant presses the button.
-        if (!typing(document.activeElement)) give();
+        if (!stays()) give();
       });
     },
     [glideTo, glideBase],

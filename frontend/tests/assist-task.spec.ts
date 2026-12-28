@@ -1282,6 +1282,26 @@ test("the assistant's press that goes to a card far away leaves the keyboard in 
   await expect(box()).toHaveValue("he said");
   await shot("light-zh-far-press");
 
+  // Nor from a button of the panel: that press was the assistant's too.
+  await open(list, [], undefined, 2);
+  requests.length = 0;
+  const second = held(press("去拼成片"));
+  script = [second.step, () => ({ text: "到了。" })];
+  await say("再带我去看成片");
+  await second.arrived;
+  await panel().getByRole("button", { name: "收起面板" }).focus();
+  second.release();
+  await said("到了");
+  await finished();
+  await expect(card("f")).toBeInViewport();
+  await page.waitForTimeout(600);
+  await expect(card("f")).not.toBeFocused();
+  expect(
+    await page.evaluate(
+      () => !!document.activeElement?.closest(".assist-panel"),
+    ),
+  ).toBe(true);
+
   // Their own press on the same button takes the keyboard there, as before.
   await open(list, [], undefined, 2);
   await page.getByRole("button", { name: "去拼成片", exact: true }).click();

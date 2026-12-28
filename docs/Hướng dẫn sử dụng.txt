@@ -148,7 +148,7 @@ Kết nối và cài đặt → Mở vị trí dữ liệu: xem thư mục hiệ
 Kết nối và cài đặt → Đổi vị trí lưu: chọn một thư mục trống, xác nhận di chuyển và sử dụng.
 Ảnh, tác vụ, mẫu hiện có và khóa đã mã hóa trên máy này được di chuyển cùng nhau, thư mục cũ vẫn được giữ.
 Vị trí mới có hiệu lực ngay, khởi động bình thường sẽ ghi nhớ vị trí này; nếu có tác vụ đang chạy hoặc đang chờ, cần kết thúc/dừng trước.
-Bản sao lưu gồm mẫu, tác vụ, ảnh, canvas và “Trò chuyện cũ” với trợ lý, ai được đưa tệp sao lưu đều đọc được; không gồm khóa và liên kết kết quả tạm thời.
+Bản sao lưu gồm mẫu, tác vụ, ảnh, canvas và "Trò chuyện cũ" với trợ lý, ai được đưa tệp sao lưu đều đọc được; không gồm khóa và liên kết kết quả tạm thời.
 Trước khi khôi phục, thư mục dữ liệu cũ được giữ lại; tác vụ chưa gửi cần cấu hình khóa rồi tự khôi phục.
 
 Hết thời gian chờ và thoát:
