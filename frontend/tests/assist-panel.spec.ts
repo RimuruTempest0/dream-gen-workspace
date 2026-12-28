@@ -1,6 +1,7 @@
 // 画布 desktop QA (0.9.18): the 「AI 协作」 panel and the drawn pointer. The panel
 // is driven by a scripted stand-in for the conversation (assist-fake-session.ts);
-// the only service is a local one that knows no speech (404), so nothing is paid.
+// the only service is a local one that knows no language model (404) and reads
+// nothing but silence, so nothing is paid.
 import {
   test,
   expect,
@@ -33,6 +34,25 @@ let assets: { id: string }[] = [];
 let lineA = "";
 let lineB = "";
 const problems: string[] = [];
+/** What the program asked to have read. */
+const spoken: string[] = [];
+/** A tenth of a second of silence: 16-bit mono at 16 kHz. */
+const silentWav = (() => {
+  const file = Buffer.alloc(44 + 3200);
+  file.write("RIFF", 0);
+  file.writeUInt32LE(file.length - 8, 4);
+  file.write("WAVEfmt ", 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(1, 20);
+  file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(16000, 24);
+  file.writeUInt32LE(32000, 28);
+  file.writeUInt16LE(2, 32);
+  file.writeUInt16LE(16, 34);
+  file.write("data", 36);
+  file.writeUInt32LE(3200, 40);
+  return file;
+})();
 
 async function go<T>(name: string, ...args: unknown[]): Promise<T> {
   return page.evaluate(
@@ -85,8 +105,12 @@ const endButton = () => page.locator(".canvas-assist-end");
 const kept = () =>
   page.evaluate(() => sessionStorage.getItem("canvas-assist-open"));
 
-const calls = () =>
+const everyCall = () =>
   page.evaluate(() => (window as unknown as FakeWindow).__fake.calls);
+/** What the panel asked the conversation to do. (That the person writes is told
+ * beside it, and has a check of its own.) */
+const calls = async () =>
+  (await everyCall()).filter(([name]) => name !== "personTyping");
 const lastCall = async () => (await calls()).at(-1);
 const push = (...items: object[]) =>
   page.evaluate(
@@ -269,8 +293,23 @@ test.beforeAll(async () => {
   server = http.createServer((req, res) => {
     if (unanswered && req.url === "/llm/v1/messages")
       return void unanswered.push(res);
-    res.statusCode = 404;
-    res.end("not found");
+    const missing = () => {
+      res.statusCode = 404;
+      res.end("not found");
+    };
+    if (req.url !== "/v1/tools/tts") return missing();
+    // A check of a service without speech probes with 你好 and is told there is
+    // none. Anything else is read: a failed step has a line of its own read, and
+    // that must not leave the line of the other checks marked as silent.
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const { text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (text === "你好") return missing();
+      spoken.push(text);
+      res.writeHead(200, { "content-type": "audio/wav" });
+      res.end(silentWav);
+    });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   port = (server.address() as { port: number }).port;
@@ -551,14 +590,18 @@ test("without a 文字稿 the welcome offers to begin, not to carry on", async (
 });
 
 test("with no stand-in the real conversation is mounted: what is sent is shown, and a service that fails is said", async () => {
+  await consent();
   await open({ fake: false });
   await expect(talk()).not.toHaveAttribute("aria-disabled", "true");
+  spoken.length = 0;
   await box().fill("帮我整理一下");
   await page.keyboard.press("Enter");
-  // (This spec's service answers 404 to everything.)
+  // (This spec's language model answers 404.)
   const list = panel().getByRole("log");
   await expect(list.locator(".assist-user")).toContainText("帮我整理一下");
   await expect(list.locator(".assist-note.is-error")).toHaveCount(1);
+  // The failure is said too, in its one line.
+  await expect.poll(() => spoken).toEqual(["出了点问题，详情在面板里。"]);
   await expect(box()).toHaveValue("");
   // The turn is paused, not over: 继续 is in the head and where 发送 was.
   await expect(phase()).toHaveText("已暂停");
@@ -1121,6 +1164,8 @@ test("语音对话 and reading aloud; the settings window", async () => {
   const speak = button("朗读");
   await expect(speak).toHaveAttribute("aria-pressed", "true");
   // While a sound plays, three moving bars stand in the loudspeaker's box.
+  // (The panel has just been opened again: measured where it comes to rest.)
+  await motionSettled(panel());
   const whole = await speak.boundingBox();
   const glyph = await speak.locator("svg").boundingBox();
   await set({ reading: true });
@@ -1207,7 +1252,7 @@ test("the conversation is told once for each start of writing, and at every past
   await consent();
   await open();
   const told = async () =>
-    (await calls()).filter(([name]) => name === "personTyping").length;
+    (await everyCall()).filter(([name]) => name === "personTyping").length;
   await box().click();
   await page.keyboard.type("你好吗");
   expect(await told()).toBe(1);

@@ -1941,6 +1941,7 @@ test("closing the panel stops the reading aloud", async () => {
   await say("念一段长的");
   await result.arrived;
   await expect.poll(async () => (await sounds()).length).toBe(1);
+  await expect(panel().locator(".assist-reading")).toHaveCount(0);
   // Closed in the page, as the mark of the reading comes for the result (a
   // stand-in sound is too short to be caught from here).
   const closed = page.evaluate(
