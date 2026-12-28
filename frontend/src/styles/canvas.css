@@ -5017,6 +5017,35 @@ button.canvas-ref.is-add:focus-visible {
   line-height: 16px;
   text-align: center;
 }
+.gen-confirm-name {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.gen-confirm-words {
+  margin-bottom: 8px;
+}
+.gen-confirm-words-title {
+  color: var(--muted);
+  font-size: 12px;
+}
+/* Three lines; unfolded, all of it, scrolling inside the window. Words with no
+   space in them wrap as well. */
+.gen-confirm-words-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gen-confirm-words-text.is-open {
+  display: block;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.gen-confirm-words .ant-btn {
+  padding-inline: 0;
+}
 /* The composer's ＋ window: texts are rows under the pictures. */
 .canvas-input-pick {
   display: flex;
