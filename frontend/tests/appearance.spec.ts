@@ -2,8 +2,7 @@
 // dark, the choice is saved by the backend, the settings page can go back to
 // following Windows, and the mark stays reachable with the rail collapsed.
 // 0.9.22: the mark is a sun in 明 and a moon in 暗, and one turns into the
-// other; the frames of that movement are written to .scratch for a person to
-// look at (not committed).
+// other; the frames of that movement are written out for a person to look at.
 import {
   test,
   expect,
@@ -16,13 +15,12 @@ import path from "node:path";
 test.describe.configure({ mode: "serial" });
 
 const root = path.resolve(import.meta.dirname, "../..");
-// The main checkout's .scratch, also when the spec runs from a worktree.
-const frames = path.join(
-  root.split(/[\\/]\.claude[\\/]worktrees[\\/]/)[0],
-  ".scratch",
-  "release-0.9.22",
-  "theme-frames",
-);
+// Where a frame of the movement goes: the folder IW_THEME_FRAMES names, else
+// this run's test-results (which git ignores).
+const frameFile = (name: string) =>
+  process.env.IW_THEME_FRAMES
+    ? path.join(process.env.IW_THEME_FRAMES, name)
+    : test.info().outputPath(name);
 const cdp = process.env.DESKTOP_CDP_URL || "http://127.0.0.1:9223";
 let browser: Browser, page: Page, before: string;
 
@@ -176,6 +174,140 @@ test("a sun with eight rays in 明, a moon with none in 暗, and a movement betw
   }
 });
 
+test("a second click in mid-movement turns the mark back from where it is", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.mouse.move(600, 400);
+  await startIn("dark");
+  // All in the page, so that the second click lands in mid-movement: it is made
+  // when the first few rays are out. `from` is the mark as it was when the mode
+  // went back to 暗, `after` every frame from then on.
+  type Sample = { disc: number; rays: number[] };
+  const { from, after } = await page.evaluate(
+    () =>
+      new Promise<{ from: Sample; after: Sample[] }>((done, fail) => {
+        const mark = document.querySelector<HTMLButtonElement>(".rail-mark")!;
+        const sample = (): Sample => ({
+          disc: Number(mark.querySelector("circle")!.getAttribute("r")),
+          rays: [...mark.querySelectorAll("line")].map((l) =>
+            l.getAttribute("visibility") === "visible" ? l.getTotalLength() : 0,
+          ),
+        });
+        const after: Sample[] = [];
+        let from: Sample | undefined;
+        let clickedBack = false;
+        // Told of the new mode before the mark has drawn anything for it.
+        const observer = new MutationObserver(() => {
+          if (clickedBack && document.documentElement.dataset.mode === "dark")
+            from ??= sample();
+        });
+        observer.observe(document.documentElement, {
+          attributeFilter: ["data-mode"],
+        });
+        const start = performance.now();
+        const look = () => {
+          const now = sample();
+          const out = now.rays.filter((n) => n > 0).length;
+          if (from) after.push(now);
+          else if (!clickedBack && out >= 1 && out <= 4) {
+            clickedBack = true;
+            mark.click();
+          }
+          if (performance.now() - start < 1600)
+            return void requestAnimationFrame(look);
+          observer.disconnect();
+          if (from) done({ from, after });
+          else fail(new Error("the mark did not switch back"));
+        };
+        mark.click();
+        look();
+      }),
+  );
+  expect(from.rays.filter((n) => n > 0).length).toBeLessThan(8);
+  // It goes on from there: the first ray, which draws back last, and the disc
+  // are still where they were.
+  expect(after[0].rays[0]).toBeCloseTo(from.rays[0], 2);
+  expect(after[0].disc).toBeCloseTo(from.disc, 2);
+  // And it goes one way: no ray grows again and the disc does not shrink.
+  [from, ...after].reduce((last, next) => {
+    expect(next.disc).toBeGreaterThanOrEqual(last.disc - 0.01);
+    next.rays.forEach((n, k) =>
+      expect(n).toBeLessThanOrEqual(last.rays[k] + 0.01),
+    );
+    return next;
+  });
+  expect(after.at(-1)).toEqual({ disc: 12.5, rays: Array(8).fill(0) });
+  expect(await mode()).toBe("dark");
+});
+
+test("under the pointer in 明 the rays turn and draw in, and come back", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.mouse.move(600, 400);
+  await startIn("light");
+  const first = page.locator(".rail-mark-ray").first();
+  const end = async () => [
+    Number(await first.getAttribute("x2")),
+    Number(await first.getAttribute("y2")),
+  ];
+  // Straight up at rest.
+  expect(await end()).toEqual([14, 1.5]);
+  await page.locator(".rail-mark").hover();
+  // A fifth shorter and 22.5 degrees anticlockwise.
+  await expect.poll(end).toEqual([9.465, 3.052]);
+  await page.mouse.move(600, 400);
+  await expect.poll(end).toEqual([14, 1.5]);
+});
+
+test("the glyph gives under the press, also while the colours are changing", async () => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.mouse.move(600, 400);
+  await startIn("light");
+  // The glyph's scale in every frame until it reaches `end`.
+  const scalesUntil = (end: number) =>
+    page.evaluate(
+      (end) =>
+        new Promise<number[]>((done) => {
+          const svg = document.querySelector(".rail-mark svg")!;
+          const seen: number[] = [];
+          const start = performance.now();
+          const look = () => {
+            const scale = getComputedStyle(svg).scale;
+            seen.push(scale === "none" ? 1 : parseFloat(scale));
+            if (seen.at(-1) !== end && performance.now() - start < 2000)
+              requestAnimationFrame(look);
+            else done(seen);
+          };
+          look();
+        }),
+      end,
+    );
+  const between = (scales: number[]) => scales.some((s) => s > 0.94 && s < 1);
+  // The release is what switches the mode, and .theme-switching, which is on
+  // then (and for a second press soon after), leaves only colours moving.
+  await page.evaluate(() =>
+    document.documentElement.classList.add("theme-switching"),
+  );
+  try {
+    await page.locator(".rail-mark").hover();
+    const pressed = scalesUntil(0.94);
+    await page.mouse.down();
+    const down = await pressed;
+    expect(down.at(-1)).toBe(0.94);
+    expect(between(down)).toBe(true);
+    // Let go away from the button, so that nothing is switched.
+    const released = scalesUntil(1);
+    await page.mouse.move(600, 400);
+    await page.mouse.up();
+    const up = await released;
+    expect(up.at(-1)).toBe(1);
+    expect(between(up)).toBe(true);
+    expect(await mode()).toBe("light");
+  } finally {
+    await page.evaluate(() =>
+      document.documentElement.classList.remove("theme-switching"),
+    );
+  }
+});
+
 test("with reduced motion the mark is at its end state on the next frame", async () => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   try {
@@ -209,7 +341,6 @@ test("with reduced motion the mark is at its end state on the next frame", async
 });
 
 test("the frames of the movement, both ways, in both themes' colours", async () => {
-  fs.mkdirSync(frames, { recursive: true });
   const cdp = await page.context().newCDPSession(page);
   const freeze = (from: string, to: string, progress: number) =>
     page.evaluate(
@@ -254,13 +385,11 @@ test("the frames of the movement, both ways, in both themes' colours", async () 
             clip: { ...box, scale: 1 },
           });
           const png = Buffer.from(data, "base64");
-          fs.writeFileSync(
-            path.join(
-              frames,
-              `to-${to}-${String(progress * 100).padStart(3, "0")}-${theme}-theme.png`,
-            ),
-            png,
+          const file = frameFile(
+            `to-${to}-${String(progress * 100).padStart(3, "0")}-${theme}-theme.png`,
           );
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, png);
           // 40 px of button at four device pixels each.
           expect(png.readUInt32BE(16)).toBe(160);
         }

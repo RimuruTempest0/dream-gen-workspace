@@ -116,6 +116,16 @@ h1 {
   transition-duration: var(--motion-layout) !important;
   transition-timing-function: var(--ease-out) !important;
 }
+/* Letting go of the mark is what starts the switch: its way back from the
+   press goes on beside the colours instead of being cut to them. */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-switching .rail-mark svg {
+    transition-property: color, fill, stroke, scale !important;
+    transition-duration:
+      var(--motion-layout), var(--motion-layout), var(--motion-layout),
+      var(--motion-instant) !important;
+  }
+}
 .rail-wordmark {
   flex: 1;
   min-width: 0;
