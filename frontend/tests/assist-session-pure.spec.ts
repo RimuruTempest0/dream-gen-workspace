@@ -1332,6 +1332,73 @@ test("a spoken yes leaves her confirmation open and says where to click, once", 
   }
 });
 
+test("a yes begun at her window is no message when the click came before it was written down", async () => {
+  const { h, click } = confirming();
+  await h.session.setMic(true);
+  await h.send("generate");
+  await h.step().reply(uses("", ["request_generation"]));
+  const words = speakInto(h);
+  // Recognition is slow: the window is gone and the turn goes on by then.
+  await click();
+  words.resolve("确认");
+  await settle();
+  expect(h.of("user").at(-1)).toMatchObject({ text: "确认", spoken: true });
+  expect(h.steps).toHaveLength(2);
+  expect(h.cancelled).toEqual([]);
+  expect(h.notes()).toEqual([]);
+  expect(h.said()).toEqual(["assistSession.say.confirm"]);
+  await h.step().reply(says("好了。"));
+  // Also when the turn has ended meanwhile: no step is paid for it.
+  await h.send("again");
+  await h.step().reply(uses("", ["request_generation"]));
+  const late = speakInto(h);
+  await click();
+  await h.step().reply(says("好了。"));
+  late.resolve("好的");
+  await settle();
+  expect(h.steps).toHaveLength(4);
+  expect(h.state().phase).toBe("ready");
+  expect(h.problems).toEqual([]);
+});
+
+test("after such a yes, a turn that a cough stopped goes on", async () => {
+  const { h, click } = confirming();
+  await h.session.setMic(true);
+  await h.send("generate");
+  await h.step().reply(uses("", ["request_generation"]));
+  const words = speakInto(h);
+  await click();
+  const cough = speakInto(h);
+  words.resolve("确认");
+  cough.resolve("咳");
+  await settle();
+  expect(h.of("user").at(-1)).toMatchObject({ text: "确认" });
+  // The step that was stopped is asked for again, with no new message.
+  expect(h.steps).toHaveLength(3);
+  expect(h.step().input.turns.at(-1)!.role).toBe("tool");
+  expect(h.state().busy).toBe(true);
+  await h.step().reply(says("好了。"));
+  expect(h.state().phase).toBe("ready");
+  expect(h.problems).toEqual([]);
+});
+
+test("once they have acted, a window that is still there is not spoken of", async () => {
+  for (const sound of ["嘶", "好的"]) {
+    const { h, click } = confirming();
+    await h.session.setMic(true);
+    await h.send("generate");
+    await h.step().reply(uses("", ["request_generation"]));
+    // Their click: the window stays until the request is sent.
+    h.act();
+    await speak(h, sound);
+    expect(h.said(), sound).toEqual(["assistSession.say.confirm"]);
+    expect(h.notes(), sound).toEqual([]);
+    expect(h.state().phase, sound).toBe("asking");
+    expect(h.steps, sound).toHaveLength(1);
+    await click();
+  }
+});
+
 test("a no, or a yes with a wish, is a new message while her confirmation is open", async () => {
   for (const words of ["不要", "好的，把时长改成八秒", "确认一下价格"]) {
     const { h } = confirming();

@@ -101,6 +101,9 @@ type Confirmation = {
   nudged: boolean;
   /** words were said again after a noise. */
   repeated: boolean;
+  /** The person did something since it opened: their click, most likely, which
+   * the window outlives while the request is sent. Nothing more is said of it. */
+  acted: boolean;
 };
 
 /** What a reply leaves for its calls: what of it is read, and the sentence that
@@ -127,6 +130,8 @@ type Utterance = {
   id: string;
   /** The question that was open when the person began to say it. */
   about: string | undefined;
+  /** Likewise the confirmation, when no question was. */
+  confirming: Confirmation | undefined;
   done: boolean;
   text: string;
   failed: string;
@@ -236,6 +241,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let voiceEpoch = 0;
   let speakingEpoch = 0;
   let speakingAbout: string | undefined;
+  let speakingConfirming: Confirmation | undefined;
   let utterances: Utterance[] = [];
   let speakChoice: boolean | undefined;
   let speechError = "";
@@ -438,7 +444,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         ];
     if (speech.told(lead.told)) speech.keep(lead.told, words);
     else speech.say(words, 2);
-    return { words, nudged: false, repeated: false };
+    return { words, nudged: false, repeated: false, acted: false };
   }
 
   /** After a noise: what waits for the person was cut by it, and is said once
@@ -450,7 +456,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       if (repeated || !noises.some((u) => u.about === id)) return;
       pending.repeated = true;
       speech.say(cutSentences(text, true).pieces, 2);
-    } else if (open && !open.repeated) {
+    } else if (open && !open.repeated && !open.acted) {
       open.repeated = true;
       speech.say(open.words, 2);
     }
@@ -899,9 +905,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   /** Something of the person's words has not been acted on yet. */
   const wordsOpen = () => speaking || utterances.length > 0;
 
-  /** Words of the person, typed, spoken or a suggestion. about: the question
-   * that was open when spoken words were begun. */
-  function say(text: string, source: AssistSendSource, about?: string) {
+  /** Words of the person, typed, spoken or a suggestion. about, at: the question
+   * or the confirmation that was open when spoken words were begun. */
+  function say(
+    text: string,
+    source: AssistSendSource,
+    about?: string,
+    at?: Confirmation,
+  ) {
     if (disposed) return;
     const value = text.trim();
     if (!value) return;
@@ -923,11 +934,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       else pause();
       return;
     }
-    // A spoken yes is no click: her window stays where their hand is going.
-    const open = run?.confirming;
-    if (source === "spoken" && open && !pending && isYes(value)) {
+    // A spoken yes is no click: her window stays where their hand is going. One
+    // begun at a window was for that window, also when their click was quicker
+    // than the words were written down: it starts nothing.
+    const open = pending ? undefined : run?.confirming;
+    if (source === "spoken" && (at || open) && isYes(value)) {
       show();
-      if (!open.nudged) {
+      if (open && (!at || at === open) && !open.nudged && !open.acted) {
         open.nudged = true;
         const line = t("assistSession.say.click");
         note(line);
@@ -1055,21 +1068,30 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       const about = said.every((u) => u.about === said[0].about)
         ? said[0].about
         : undefined;
-      say(clampRunes(text, ASSIST_LIMITS.message), "spoken", about);
+      // For a window only when all of it was begun at one.
+      const at = said.every((u) => u.confirming)
+        ? said[said.length - 1].confirming
+        : undefined;
+      say(clampRunes(text, ASSIST_LIMITS.message), "spoken", about, at);
+      // (A yes at her window starts nothing.)
+      if (held) goOn(!!failed);
       // A new turn clears the line: say again that part of the words was lost.
       if (failed) speechFailed(failed);
       return;
     }
-    if (held && failed) {
-      // Something was said and could not be written down: better not go on.
-      held = false;
-      paused = true;
-      return emit();
-    }
-    // Only a noise: what it cut that waits for the person is said again, and a
-    // turn it stopped goes on by itself.
+    // Only a noise: what it cut that waits for the person is said again.
     if (!failed) sayAgain(all);
-    if (held) return start(null, true);
+    if (held) return goOn(!!failed);
+    emit();
+  }
+
+  /** A turn that stopped as the person began to speak, when nothing they said
+   * ends it: it goes on by itself. Not when something they said could not be
+   * written down: better they decide. */
+  function goOn(lost: boolean) {
+    if (!lost) return start(null, true);
+    held = false;
+    paused = true;
     emit();
   }
 
@@ -1081,6 +1103,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         speaking = true;
         speakingEpoch = voiceEpoch;
         speakingAbout = pending?.id;
+        speakingConfirming = pending ? undefined : run?.confirming;
         speech.clear();
         // An open question or confirmation waits for the person; anything else
         // stops.
@@ -1097,6 +1120,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         const utterance: Utterance = {
           id: newID(),
           about: speakingAbout,
+          confirming: speakingConfirming,
           done: false,
           text: "",
           failed: "",
@@ -1140,7 +1164,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     note(t("assistSession.note.takeover"));
   });
   // What is being said was true before their act: it stops. Nothing else does.
-  const offAct = world.onAct(() => speech.clear());
+  const offAct = world.onAct(() => {
+    if (run?.confirming) run.confirming.acted = true;
+    speech.clear();
+  });
 
   return {
     getState() {
