@@ -71,7 +71,7 @@ func TestSaveCanvasGeneratingCardFields(t *testing.T) {
 	}
 	rules := []rule{
 		{"prompt of an 出图卡片", "imagegen", func(c *CanvasCard) { c.Prompt = long(2000) }, func(c *CanvasCard) { c.Prompt = long(2001) }, "canvas.gen.prompt", []any{"max", 2000}},
-		{"prompt of a 视频卡片", "videogen", func(c *CanvasCard) { c.Prompt = long(2000) }, func(c *CanvasCard) { c.Prompt = long(2001) }, "canvas.gen.prompt", []any{"max", 2000}},
+		{"prompt of a 视频卡片", "videogen", func(c *CanvasCard) { c.Prompt = long(6000) }, func(c *CanvasCard) { c.Prompt = long(6001) }, "canvas.gen.prompt", []any{"max", 6000}},
 		{"text of an 音频卡片", "audiogen", func(c *CanvasCard) { c.Prompt = long(3000) }, func(c *CanvasCard) { c.Prompt = long(3001) }, "canvas.gen.prompt", []any{"max", 3000}},
 		{"count", "imagegen", func(c *CanvasCard) { c.Count = 4 }, func(c *CanvasCard) { c.Count = 5 }, "canvas.imagegen.count", []any{"max", 4}},
 		{"count below nothing", "imagegen", func(c *CanvasCard) { c.Count = 1 }, func(c *CanvasCard) { c.Count = -1 }, "canvas.imagegen.count", []any{"max", 4}},

@@ -226,7 +226,25 @@ test("write_text: the whole of what the card would hold is measured", () => {
     "must not be empty",
   );
   // Characters, not UTF-16 units.
-  good("write_text", { card: "v1", text: "😀".repeat(2000) });
+  good("write_text", { card: "v1", text: "😀".repeat(6000) });
+});
+
+test("a video card's prompt may be 6000 characters, the other cards' as before", () => {
+  const long = (n: number) => "x".repeat(n);
+  good("write_text", { card: "v1", text: long(6000) });
+  good("add_card", { kind: "video_gen", text: long(6000) });
+  expect(bad("write_text", { card: "v1", text: long(6001) })).toBe(
+    "text is too long: 6001 characters, at most 6000",
+  );
+  expect(bad("add_card", { kind: "video_gen", text: long(6001) })).toBe(
+    "text is too long: 6001 characters, at most 6000",
+  );
+  expect(bad("add_card", { kind: "image_gen", text: long(2001) })).toBe(
+    "text is too long: 2001 characters, at most 2000",
+  );
+  expect(bad("add_card", { kind: "audio_gen", text: long(3001) })).toContain(
+    "at most 3000",
+  );
 });
 
 test("set_options", () => {

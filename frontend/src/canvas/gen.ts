@@ -35,7 +35,8 @@ export const isGenCard = (card: CanvasCard): card is CanvasGenCard =>
 export const MAX_GEN_CARDS = 60;
 export const GEN_PROMPT_MAX: Record<GenKind, number> = {
   imagegen: 2000,
-  videogen: 2000,
+  // (The video model's prompt form, with pictures linked in, is long.)
+  videogen: 6000,
   audiogen: 3000,
 };
 export const GEN_MAX_COUNT = 4;
