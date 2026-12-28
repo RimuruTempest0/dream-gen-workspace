@@ -505,7 +505,7 @@
     "assist.unavailable.link": "‘시스템 → 연결’로 가기",
     "assist.disclosure.title": "시작하기 전에",
     "assist.disclosure.sendTitle": "무엇을 어디로 보내는지",
-    "assist.disclosure.send": "언어 모델 서비스 ‘{line}’(으)로 보냅니다: 내 메시지, 이 캔버스 카드의 글과 상태. 그림이나 동영상은 도우미가 볼 때만 그 그림이나 동영상에서 잘라 낸 몇 프레임을 보냅니다. 음성 대화 중에는 말한 음성 조각도 보냅니다.",
+    "assist.disclosure.send": "언어 모델 서비스 ‘{line}’(으)로 보냅니다: 내 메시지, 이 캔버스 카드의 글과 상태. 그림은 도우미가 볼 때만 보내고, 동영상은 도우미가 볼 때만 거기서 잘라 낸 몇 프레임을 보냅니다. 음성 대화 중에는 말한 음성 조각도 보냅니다.",
     "assist.disclosure.costTitle": "비용",
     "assist.disclosure.cost": "도우미의 한 단계마다 언어 모델 요청이 한 번 발생하고 그 서비스가 요금을 청구합니다. 읽어 주기와 음성 인식은 따로 청구됩니다.",
     "assist.disclosure.moneyTitle": "지출은 내가 결정",
