@@ -953,11 +953,16 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const its = label(found.c);
     if (!found.c.fillable) return fail("this control is not a text field", its);
     pointer()?.act("type");
-    const out = await pressed(op, page.typeInto(control, text, op.signal), its);
     // The box under a card takes its prompt this way too.
-    const card = found.c.cardID ? byID(found.c.cardID) : undefined;
-    if (card?.kind === "videogen" && card.prompt === text)
-      wrote.set(card.id, text);
+    const promptNow = () => {
+      const card = found.c.cardID ? byID(found.c.cardID) : undefined;
+      return card?.kind === "videogen" ? card.prompt : undefined;
+    };
+    const before = promptNow();
+    const out = await pressed(op, page.typeInto(control, text, op.signal), its);
+    // Words that were there already and were not typed again stay the person's.
+    if (promptNow() === text && (out.ok || before !== text))
+      wrote.set(found.c.cardID!, text);
     return out;
   }
 

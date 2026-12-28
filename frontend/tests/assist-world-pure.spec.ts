@@ -636,6 +636,51 @@ test("request_generation: the person's own words are never checked, a field name
   await offered(h);
 });
 
+test("request_generation: what type_text typed into a video card's box is the assistant's too", async () => {
+  const h = harness([gen("videogen", "v")]);
+  h.state.formAnswer = PROBLEM;
+  h.state.controls = [
+    {
+      id: "c1",
+      role: "textbox",
+      name: "Prompt",
+      where: "composer",
+      cardID: "v",
+      fillable: true,
+    },
+  ];
+  const put = (prompt: string) =>
+    h.change({
+      ...h.doc(),
+      cards: h.doc().cards.map((c) => ({ ...c, prompt }) as typeof c),
+    });
+  h.page.typeInto = (_, text) => {
+    put(text);
+    return { ok: true };
+  };
+  await h.run("type_text", { control: "c1", text: "a street" });
+  await refused(h, REFUSED_FORM);
+
+  // Stopped once the words were in the box: they are still the assistant's.
+  h.page.typeInto = (_, text) => {
+    put(text);
+    return new Promise<never>(() => {});
+  };
+  const run = h.start("type_text", { control: "c1", text: "a lane" });
+  await settle();
+  run.abort.abort();
+  await run.promise;
+  expect(run.state.out).toMatchObject({ ok: false });
+  await refused(h, REFUSED_FORM);
+
+  // Nothing was typed, and the person had written just those words: theirs.
+  put("一条街道");
+  h.page.typeInto = () => ({ ok: false, reason: "they are typing" });
+  const out = await h.run("type_text", { control: "c1", text: "一条街道" });
+  expect(out.ok).toBe(false);
+  await offered(h);
+});
+
 test("request_generation: the form is checked with the pictures linked now", async () => {
   const h = harness([gen("videogen", "v"), image("i", 400, 0)]);
   await h.run("write_text", { card: "v1", text: FORM_PROMPT });
