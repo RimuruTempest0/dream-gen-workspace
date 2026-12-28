@@ -286,6 +286,8 @@ func (c *probeCanvas) call(call AssistCall) string {
 		return "confirmed: " + string(sent)
 	case "look_at_image":
 		return "This probe has no pictures, so there is nothing to look at."
+	case "look_at_video":
+		return "This probe has no videos, so there is nothing to look at."
 	case "ask_user":
 		answer := os.Getenv("IW_PROBE_ANSWER")
 		if options, _ := in["options"].([]any); answer == "" && len(options) > 0 {
