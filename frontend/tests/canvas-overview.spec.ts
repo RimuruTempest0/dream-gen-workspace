@@ -68,9 +68,13 @@ const filmCard = () => page.locator(".canvas-card.is-film");
 const groupCard = () => page.locator(".canvas-card.is-group");
 const faces = () => page.locator(".canvas-card.is-face");
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 type Stored = {
   revision: number;
   viewport: { x: number; y: number; k: number };

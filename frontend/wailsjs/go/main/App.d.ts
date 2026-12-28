@@ -350,6 +350,8 @@ export function SetAgentDraft(arg1:core.AgentInput):Promise<void>;
 
 export function SetAppearance(arg1:string):Promise<void>;
 
+export function SetAssistChatPending(arg1:boolean,arg2:number):Promise<void>;
+
 export function SetAssistSettings(arg1:core.AssistPrefs):Promise<core.AssistSettings>;
 
 export function SetCanvasPending(arg1:boolean,arg2:number):Promise<void>;
