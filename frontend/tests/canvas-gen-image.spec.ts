@@ -91,9 +91,13 @@ const stored = () => go<{ cards: StoredCard[] }>("GetCanvas", canvasID);
 const storedCard = async (id: string) =>
   (await stored()).cards.find((c) => c.id === id)!;
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText(/已保存|Saved/, {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const taskCount = (status: string) =>
   go<{ total: number }>("ListTasks", status, 0, 1).then((p) => p.total);
 

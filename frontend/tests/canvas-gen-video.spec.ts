@@ -70,9 +70,13 @@ const stored = async (id = "v") =>
     (c) => c.id === id,
   )!;
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText(/已保存|Saved/, {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const stage = () => page.locator(".canvas-stage");
 const cards = () => page.locator(".canvas-card");
 const card = (id = "v") => page.locator(`[data-card="${id}"]`);
