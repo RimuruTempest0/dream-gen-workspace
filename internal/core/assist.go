@@ -604,8 +604,9 @@ func (s *Service) AssistStep(in AssistStepInput) (AssistReply, error) {
 	if e == nil && !validCanvasID(in.CanvasID) {
 		e = s.fail("assist.err.request")
 	}
+	var canvas Canvas
 	if e == nil {
-		_, e = s.loadCanvas(in.CanvasID)
+		canvas, e = s.loadCanvas(in.CanvasID)
 	}
 	if e != nil {
 		s.mu.Unlock()
@@ -619,11 +620,20 @@ func (s *Service) AssistStep(in AssistStepInput) (AssistReply, error) {
 	run := assistRun{line: line, requestID: in.RequestID, sink: s.assist.sink, client: s.assistClientLocked(), afterTools: in.Turns[len(in.Turns)-1].Role == "tool"}
 	lineKey := line.c.ID + "|" + line.c.BaseURL + "|" + line.c.Model
 	thinkingOff := !s.assist.noThinking[lineKey]
-	lang := s.Language()
+	// What the canvas makes its videos and pictures with, for the system prompt:
+	// model ids and the resolution only.
+	prompt := assistPromptContext{lang: s.Language()}
+	if video := s.videoLineLocked(canvas); video.Ready {
+		prompt.videoModel, prompt.videoResolution = video.Model, video.Resolution
+	}
+	if pictures := s.imageLineLocked(canvas); pictures.Ready {
+		prompt.pictureModel = pictures.Model
+	}
 	s.mu.Unlock()
 	defer done()
 
 	sees := takesImages(line.c)
+	prompt.sees = sees
 	picture := s.assistPicture
 	if !sees {
 		picture = nil
@@ -631,7 +641,7 @@ func (s *Service) AssistStep(in AssistStepInput) (AssistReply, error) {
 	body := map[string]any{
 		"model":      line.c.Model,
 		"max_tokens": min(LLMOutputLimit(line.c.MaxOutputTokens), assistMaxTokens),
-		"system":     assistSystem(lang, sees),
+		"system":     assistSystem(prompt),
 		"tools":      assistTools,
 		"messages":   assistMessages(in.Turns, in.Observation, picture),
 		"stream":     true,
