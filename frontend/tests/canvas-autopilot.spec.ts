@@ -1108,7 +1108,7 @@ test("leaving during a run asks first: staying keeps it going; leaving ends it: 
   // The back button asks, and the stage stays. Staying has the keyboard.
   await backButton().click();
   await expect(leaveAsk()).toContainText(
-    "离开后，已经发出的会继续做，但不会开始下一步。回来可以再点一键做成视频，只做剩下的。",
+    "离开后，已经发出的会继续做，但不会开始下一步。回来后可以在文字稿卡片上接着做剩下的。",
   );
   const stay = leaveAsk().getByRole("button", { name: "留在画布" });
   const leave = leaveAsk().getByRole("button", { name: "离开", exact: true });

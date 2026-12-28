@@ -102,7 +102,8 @@ while (-not $haveLock) {
         Write-Output "QA lock: the holder (pid $holder) is gone; taking the lock over."
         # Only the lock that was read: another waiting run may have taken it over in the meantime.
         if ((Get-LockOwnerPid) -eq $holder) { Remove-Item -LiteralPath $lockDir -Recurse -Force -ErrorAction SilentlyContinue }
-        continue
+        # A folder that could not be removed goes on to the deadline and the pause, not round at once.
+        if (-not (Test-Path -LiteralPath $lockDir)) { continue }
     }
     $who = (Get-LockOwner).Trim()
     if (-not $who) { $who = 'unknown (no owner.txt)' }

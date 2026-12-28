@@ -231,6 +231,8 @@ test("一次生成多张 of the toolbar's 图片 menu opens a window with the de
     "竖屏 9:16",
   );
   await expect(dialog()).toContainText("画布上没有选中图片卡");
+  // The way back into the window is named as the menu names it.
+  await expect(dialog()).toContainText("先选中图片卡，再点“一次生成多张”");
   // The model that draws is named, and the cost is said even without records.
   await expect(dialog()).toContainText("QA 图片模型");
   await expect(dialog()).toContainText("qa-image");
