@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -137,6 +138,57 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		}
 	}
 
+	// A time on the first shot, however it is written.
+	const timed = "[Shot 1] in `integrated_multimodal_description` has a time: the first shot has none, so remove it."
+	for _, time := range []string{"(00:00.000) ", "[00:00] ", "(At 00:00.000) ", "At (00:00) ", "00:00, ", "00:00 - ", "00:00- ", "- 00:00 "} {
+		want := timed
+		if strings.HasPrefix(time, "-") {
+			want = "" // a dash before it is no time form
+		}
+		if got := checkCardVideoPrompt(inA("[Shot 1] ", "[Shot 1] "+time), 0, 8); got != want {
+			t.Errorf("first shot %q:\n got %s\nwant %s", time, got, want)
+		}
+	}
+
+	// A quote with no partner: the sentence says so, not that the words are
+	// outside quotes.
+	lone := inA(rain, rain+` a " pipe beside a sign reading "营业中".`)
+	const odd = "`integrated_multimodal_description` has a line with an odd number of straight double quotes, so \"rgles. a 营业中\\\". No te\" there counts as outside them: give every quote on that line its partner."
+	if got := checkCardVideoPrompt(lone, 0, 8); got != odd {
+		t.Errorf("a lone quote:\n got %s\nwant %s", got, odd)
+	}
+
+	// A linked picture that only a loose line speaks of has no job.
+	loose := inB("\n\nsummary:", "\nThe colours follow <Picture 3>.\n\nsummary:")
+	const jobless = "<Picture 3> is linked into this card but not named in `subject_definitions`: give it a line of its own or name it in a subject's line, or unlink the picture."
+	if got := checkCardVideoPrompt(loose, 3, 8); got != jobless {
+		t.Errorf("a picture in a loose line:\n got %s\nwant %s", got, jobless)
+	}
+
+	// A subject that no picture shows gets no label.
+	invented := inB("\n\nsummary:", "\n<Subject 2> is a grey gull on the quay.\n\nsummary:")
+	const unsourced = "The `subject_definitions` line of <Subject 2> names no linked picture: name the picture it comes from, such as <Picture 1>, in that line, or drop the label and describe it in plain words inside the shot."
+	if got := checkCardVideoPrompt(invented, 2, 8); got != unsourced {
+		t.Errorf("a subject of no picture:\n got %s\nwant %s", got, unsourced)
+	}
+
+	// The last field is one line: a further one right under it would be sent to
+	// the video model.
+	const after = "There is text after the text of `non_diegetic_music` (%s): remove it, nothing may follow the last field."
+	for _, c := range []struct {
+		prompt   string
+		pictures int
+		extra    string
+	}{
+		{a + "\nLet me know if you want changes.", 0, `"Let me know if you want changes."`},
+		{inB("non_diegetic_music:\nN/A", "non_diegetic_music:\nSoft strings, slow.\nThat is all."), 2, `"That is all."`},
+		{inB("non_diegetic_music:\nN/A", "non_diegetic_music: Soft strings, slow.\nThat is all."), 2, `"That is all."`},
+	} {
+		if got, want := checkCardVideoPrompt(c.prompt, c.pictures, 8), fmt.Sprintf(after, c.extra); got != want {
+			t.Errorf("a second line of the last field:\n got %s\nwant %s", got, want)
+		}
+	}
+
 	long := inA(rain, rain+strings.Repeat(" Rain falls.", 600))
 	if got := checkCardVideoPrompt(long, 0, 8); !strings.HasPrefix(got, "The prompt has ") || !strings.HasSuffix(got, " characters and may have at most 6000: shorten it, starting with `integrated_multimodal_description`.") {
 		t.Error(got)
@@ -157,6 +209,15 @@ func TestCardVideoPromptAllowsWhatTheFormAllows(t *testing.T) {
 		"N/A for both sounds":        {a[:strings.Index(a, "overall_soundscape:")] + "overall_soundscape: N/A\n\nnon_diegetic_music: N/A\n", 0},
 		"one task":                   {strings.Replace(b, "[keyframe completion + reference generation]", "[keyframe completion]", 1), 2},
 		"the tasks the other way":    {strings.Replace(b, "[keyframe completion + reference generation]", "[reference generation + keyframe completion]", 1), 2},
+		// An aspect ratio is no time.
+		"a wide ratio first":     {strings.Replace(a, "[Shot 1] ", "[Shot 1] 2.35:1 widescreen, ", 1), 0},
+		"16:9 first":             {strings.Replace(a, "[Shot 1] ", "[Shot 1] 16:9 ", 1), 0},
+		"21:9 first":             {strings.Replace(a, "[Shot 1] ", "[Shot 1] 21:9, ", 1), 0},
+		"a ratio in brackets":    {strings.Replace(a, "[Shot 1] ", "[Shot 1] (16:9) ", 1), 0},
+		"an inch mark":           {strings.Replace(a, rain, rain+` A 6" pipe beside a sign reading "营业中".`, 1), 0},
+		"a digit before closing": {strings.Replace(a, rain, rain+` A door plate reads "第5".`, 1), 0},
+		"two inch marks":         {strings.Replace(a, rain, rain+` A 6" pipe and a 4" pipe.`, 1), 0},
+		"music on its own line":  {strings.Replace(b, "non_diegetic_music:\nN/A", "non_diegetic_music:\nSoft strings, slow. Quiet at the end.", 1), 2},
 	} {
 		if got := checkCardVideoPrompt(c.prompt, c.pictures, 8); got != "" {
 			t.Errorf("%s: %s", name, got)
@@ -194,11 +255,23 @@ func TestAssistCheckVideoPrompt(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	// The page asks with an empty prompt whether the model needs a form at all.
+	empty := func() string {
+		t.Helper()
+		got, e := s.AssistCheckVideoPrompt(canvas.ID, "", 1, 5)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return got
+	}
 	save("seedance-video")
-	if got := check(); got != "" {
+	if got := check() + empty(); got != "" {
 		t.Fatal("another video model:", got)
 	}
 	save("H3-Turbo")
+	if got := empty(); !strings.HasPrefix(got, "The prompt is empty") {
+		t.Fatal(got)
+	}
 	if got := check(); !strings.HasPrefix(got, "The prompt has none of the field names of form A") {
 		t.Fatal(got)
 	}

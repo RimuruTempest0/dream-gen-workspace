@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -28,8 +29,6 @@ const (
 var cardFieldsA = []string{cardMainFieldA, cardSoundField, cardMusicField}
 
 const (
-	// maxCardVideoPromptRunes bounds the whole prompt.
-	maxCardVideoPromptRunes = 6000
 	// The fewest words the main field of each form has.
 	minCardMainWordsA = 40
 	minCardMainWordsB = 100
@@ -39,10 +38,12 @@ var (
 	cardHeadingPattern  = regexp.MustCompile(`^\s*#{1,6}(\s|$)`)
 	cardShotPattern     = regexp.MustCompile(`\[Shot (\d+)\]`)
 	cardShotTimePattern = regexp.MustCompile(`^ At (\d{2}):([0-5]\d)\.(\d{3}),`)
-	cardFirstShotTimed  = regexp.MustCompile(`^[\s,]*(?:(?i:at)\s+)?\d{1,2}:\d{2}`)
+	// cardFirstShotTimed finds a time at the start of a shot: MM:SS or
+	// MM:SS.mmm, perhaps after "At", perhaps in a bracket. An aspect ratio
+	// (16:9, 2.35:1) is none.
+	cardFirstShotTimed  = regexp.MustCompile(`^[\s,]*(?:(?i:at)\s+)?[(\[]?\s*(?:(?i:at)\s+)?\d{2}:[0-5]\d(?:\.\d{3})?(?:[\s,)\]\-–—]|$)`)
 	cardMentionPattern  = regexp.MustCompile(`@\d+`)
 	cardSpeechTag       = regexp.MustCompile(`^\s*\[[A-Za-z][^\]\n]*\]`)
-	cardQuotedPattern   = regexp.MustCompile(`"[^"\n]*"`)
 	cardMediaLabel      = regexp.MustCompile(`<(?:Video|Audio) \d+>`)
 	cardTaskPattern     = regexp.MustCompile(`^\[(reference generation|keyframe completion)(?: \+ (reference generation|keyframe completion))?\]`)
 	cardSpeakerPattern  = regexp.MustCompile(`\(S\d+\)`)
@@ -147,15 +148,11 @@ func (p *cardPrompt) split(text string) string {
 }
 
 // textAfterMusic is what follows the text of the last field: its text is one
-// paragraph, or N/A on a line of its own.
+// line (one to three sentences, or N/A), after the name or under it. A second
+// line would go to the video model with the prompt.
 func textAfterMusic(body string) string {
-	lines := strings.Split(body, "\n")
-	for i, line := range lines {
-		if t := strings.TrimSpace(line); t == "" || (i == 0 && (t == "N/A" || t == "N/A.")) {
-			return strings.TrimSpace(strings.Join(lines[i+1:], "\n"))
-		}
-	}
-	return ""
+	_, after, _ := strings.Cut(body, "\n")
+	return strings.TrimSpace(after)
 }
 
 // fields checks the field names found against those of the form.
@@ -306,12 +303,43 @@ func (p *cardPrompt) speech() string {
 // what is written on screen.
 func (p *cardPrompt) language() string {
 	for _, name := range p.names {
-		outside := cardQuotedPattern.ReplaceAllString(voicePattern.ReplaceAllString(p.body[name], " "), " ")
-		if found := foreignScript(outside); found != "" {
-			return fmt.Sprintf("`%s` has Chinese, Japanese or Korean text outside <d>...</d> and double quotes (%s): write it in English; only spoken words go inside <d> and only words seen on screen inside straight double quotes.", name, cardSnippet(found))
+		for _, line := range strings.Split(voicePattern.ReplaceAllString(p.body[name], " "), "\n") {
+			outside, lone := cardOutsideQuotes(line)
+			switch found := foreignScript(outside); {
+			case found == "":
+			case lone:
+				return fmt.Sprintf("`%s` has a line with an odd number of straight double quotes, so %s there counts as outside them: give every quote on that line its partner.", name, cardSnippet(found))
+			default:
+				return fmt.Sprintf("`%s` has Chinese, Japanese or Korean text outside <d>...</d> and double quotes (%s): write it in English; only spoken words go inside <d> and only words seen on screen inside straight double quotes.", name, cardSnippet(found))
+			}
 		}
 	}
 	return ""
+}
+
+// cardOutsideQuotes is a line without what stands in straight double quotes. A
+// quote directly after a digit opens none: it is an inch mark (6"). lone says
+// that a quote which opens has no partner.
+func cardOutsideQuotes(line string) (outside string, lone bool) {
+	var out strings.Builder
+	// kept bytes of line are dealt with; open is where a quote is open, or -1.
+	kept, open := 0, -1
+	var before rune
+	for i, r := range line {
+		if r == '"' {
+			switch {
+			case open >= 0:
+				out.WriteString(line[kept:open])
+				out.WriteByte(' ')
+				kept, open = i+1, -1
+			case !unicode.IsDigit(before):
+				open = i
+			}
+		}
+		before = r
+	}
+	out.WriteString(line[kept:])
+	return out.String(), open >= 0
 }
 
 // length is rule 7.
@@ -323,8 +351,8 @@ func (p *cardPrompt) length(text string) string {
 	if words := len(strings.Fields(p.body[p.main])); words < least {
 		return fmt.Sprintf("`%s` has only %d words and needs at least %d: describe the composition, the subjects, the action as beats, the camera, the light and the sounds.", p.main, words, least)
 	}
-	if n := utf8.RuneCountInString(strings.TrimSpace(text)); n > maxCardVideoPromptRunes {
-		return fmt.Sprintf("The prompt has %d characters and may have at most %d: shorten it, starting with `%s`.", n, maxCardVideoPromptRunes, p.main)
+	if n := utf8.RuneCountInString(strings.TrimSpace(text)); n > maxVideoPromptRunes {
+		return fmt.Sprintf("The prompt has %d characters and may have at most %d: shorten it, starting with `%s`.", n, maxVideoPromptRunes, p.main)
 	}
 	return ""
 }
@@ -363,7 +391,7 @@ func (p *cardPrompt) labels() string {
 		}
 	}
 	for n := 1; n <= p.pictures; n++ {
-		if label := fmt.Sprintf("<Picture %d>", n); !strings.Contains(definitions, label) {
+		if label := fmt.Sprintf("<Picture %d>", n); !pictureHasJob(definitions, label) {
 			return fmt.Sprintf("%s is linked into this card but not named in `%s`: give it a line of its own or name it in a subject's line, or unlink the picture.", label, clipSections[0])
 		}
 	}
@@ -374,12 +402,38 @@ func (p *cardPrompt) labels() string {
 			}
 		}
 	}
+	for _, line := range strings.Split(definitions, "\n") {
+		if subject := subjectOfLine(line); subject != "" && !strings.Contains(line, "<Picture ") {
+			return fmt.Sprintf("The `%s` line of %s names no linked picture: name the picture it comes from, such as <Picture 1>, in that line, or drop the label and describe it in plain words inside the shot.", clipSections[0], subject)
+		}
+	}
 	for _, name := range p.names {
 		if found := cardMediaLabel.FindString(p.body[name]); found != "" {
 			return fmt.Sprintf("`%s` uses %s, but only pictures can be linked into this card: use only <Picture N> and <Subject N>.", name, found)
 		}
 	}
 	return ""
+}
+
+// subjectOfLine is the <Subject N> a definition line starts with, or "".
+func subjectOfLine(line string) string {
+	line = strings.TrimSpace(line)
+	if m := labelPattern.FindStringIndex(line); m != nil && m[0] == 0 && strings.HasPrefix(line, "<Subject ") {
+		return line[:m[1]]
+	}
+	return ""
+}
+
+// pictureHasJob reports whether a picture has a line of its own in the
+// definitions or is named in a subject's line. A loose sentence about it is
+// neither.
+func pictureHasJob(definitions, picture string) bool {
+	for _, line := range strings.Split(definitions, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), picture) || (subjectOfLine(line) != "" && strings.Contains(line, picture)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ownLabels are the labels that have a line of their own: one that starts with it.
