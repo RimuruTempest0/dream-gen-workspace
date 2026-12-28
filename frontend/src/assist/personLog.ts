@@ -7,6 +7,23 @@ import type { CanvasCard, CanvasLink } from "../api";
 import type { History } from "../canvas/history";
 import type { PersonAct } from "./page";
 
+/** Keys that are only held, for another to be pressed with them. */
+const HELD = ["Control", "Meta", "Shift", "Alt", "AltGraph"];
+
+/**
+ * Whether a key of the person does something to the canvas, rather than only
+ * moving about or being held: Delete, Backspace or Enter outside a field (in a
+ * field their typing is heard as such), and any key with Ctrl or Meta (undo,
+ * paste, copy, select all and the like).
+ */
+export function commandKey(
+  e: { key: string; ctrlKey: boolean; metaKey: boolean },
+  inField: boolean,
+): boolean {
+  if (e.ctrlKey || e.metaKey) return !HELD.includes(e.key);
+  return !inField && ["Delete", "Backspace", "Enter"].includes(e.key);
+}
+
 /** More cards than this moved at once is a tidy-up, said once. */
 const MANY = 5;
 

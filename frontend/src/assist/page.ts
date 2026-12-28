@@ -111,10 +111,15 @@ export type PersonAct = {
   title?: string;
 };
 
-/** A real (isTrusted) press or Escape of the person, as it happens. */
+/** A real (isTrusted) press or Escape of the person, as it happens; and "act":
+ * they did something to the canvas page, outside the assistant's interface (a
+ * press on a card or a control, typing, a command key, a paste or a drop).
+ * Looking around (the wheel, the pointer, the empty canvas, keys that only move
+ * or are held) is none. */
 export type PersonInput =
   | { kind: "press"; cardID?: string; controlID?: string }
-  | { kind: "escape" };
+  | { kind: "escape" }
+  | { kind: "act" };
 
 export type ActResult = { ok: true } | { ok: false; reason: string };
 
@@ -225,8 +230,8 @@ export interface AssistPage {
   /** What the person did since the last call, oldest first; forgets it. */
   takePersonActs(): PersonAct[];
   /** Every press on a card or listed control and every Escape of the person on
-   * the canvas page (not in the panel). The world decides what is a takeover.
-   * Returns the unsubscribe. */
+   * the canvas page (not in the panel), and every "act" of theirs there. The
+   * world decides what is a takeover. Returns the unsubscribe. */
   onPersonInput(listener: (input: PersonInput) => void): () => void;
 
   // ---- looking at a video (nothing on the canvas changes) --------------------

@@ -1598,6 +1598,33 @@ test("a press on the card being worked on, or Escape, takes over", async () => {
   }
 });
 
+test("an act of the person is told on, during a call or not, and takes nothing over", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  let acts = 0;
+  const off = h.world.onAct(() => void acts++);
+  // With no call running.
+  h.input({ kind: "act" });
+  expect(acts).toBe(1);
+  h.p.state.hold = true;
+  const run = h.start("write_text", { card: "g1", text: "a" });
+  await settle();
+  // (A press and Escape are not acts by themselves: the page tells those.)
+  h.input({ kind: "press", cardID: "elsewhere" });
+  h.input({ kind: "act" });
+  await settle();
+  expect(acts).toBe(2);
+  expect(run.state.out).toBeUndefined();
+  expect(h.takeovers()).toBe(0);
+  h.input({ kind: "escape" });
+  await run.promise;
+  expect(acts).toBe(2);
+  expect(h.takeovers()).toBe(1);
+  off();
+  h.input({ kind: "act" });
+  expect(acts).toBe(2);
+  expect(h.listening()).toBe(0);
+});
+
 test("a press on the control being pressed takes over", async () => {
   const h = harness();
   h.state.controls = [

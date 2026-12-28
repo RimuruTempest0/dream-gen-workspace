@@ -27,6 +27,8 @@ export type AssistQA = {
   utter(input: number[] | string): boolean;
   /** What play() was given, oldest first. */
   sounds: AssistQASound[];
+  /** How long a sound lasts at most, for a test that acts while one plays. */
+  playMs?: number;
 };
 
 declare global {
@@ -45,7 +47,7 @@ export type AssistVoiceOptions = {
 };
 
 const CHUNK = 512;
-/** How long a QA "sound" lasts at most. */
+/** How long a QA "sound" lasts at most, unless a test says otherwise. */
 const QA_PLAY_MS = 300;
 /** How long a sound that is stopped takes to fade out. */
 const FADE_SECONDS = 0.12;
@@ -292,7 +294,7 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
       };
       const timer = setTimeout(
         end,
-        Math.min(QA_PLAY_MS, Math.max(0, sound.seconds * 1000)),
+        Math.min(qa!.playMs ?? QA_PLAY_MS, Math.max(0, sound.seconds * 1000)),
       );
       signal.addEventListener("abort", stop, { once: true });
       stopPlaying = stop;

@@ -172,6 +172,10 @@ export interface AssistWorld {
   setPhase(phase: AssistPhase): void;
   /** Called when the person takes over what the assistant is working on. */
   onTakeover(listener: () => void): () => void;
+  /** Called whenever the person does something on the canvas (not in the
+   * assistant's interface, and not by only looking around), during a turn or
+   * not. */
+  onAct(listener: () => void): () => void;
 }
 
 export type AssistPhase =

@@ -1115,8 +1115,10 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         if (!op.armed || op.signal.aborted) return;
         const mine =
           input.kind === "escape" ||
-          (input.cardID !== undefined && op.cards.has(input.cardID)) ||
-          (input.controlID !== undefined && input.controlID === op.control);
+          (input.kind === "press" &&
+            ((input.cardID !== undefined && op.cards.has(input.cardID)) ||
+              (input.controlID !== undefined &&
+                input.controlID === op.control)));
         if (!mine) return;
         op.takenOver = true;
         stop.abort();
@@ -1189,6 +1191,11 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     onTakeover(listener) {
       takeovers.add(listener);
       return () => void takeovers.delete(listener);
+    },
+    onAct(listener) {
+      return page.onPersonInput((input) => {
+        if (input.kind === "act") listener();
+      });
     },
   };
 }
