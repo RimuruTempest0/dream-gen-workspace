@@ -29,6 +29,7 @@ export function useCardViewer({
   choose,
   splitting,
   root,
+  onNextShot,
 }: {
   cards: CanvasCard[];
   /** The card's own choose: one undo step. */
@@ -36,6 +37,8 @@ export function useCardViewer({
   /** A shot about to be replaced cannot be chosen for. */
   splitting: (card: CanvasCard) => boolean;
   root: { current: HTMLElement | null };
+  /** 下一个 took the window on to this shot. */
+  onNextShot: (cardID: string) => void;
 }): {
   open: (cardID: string, assetID?: string, opener?: HTMLElement) => void;
   save: (cardID: string) => void;
@@ -169,13 +172,15 @@ export function useCardViewer({
           done = !next && allPicked(cards, card);
           if (next && splitting(next)) next = null;
         }
-        const goNext = (shot: CanvasShotCard) =>
+        const goNext = (shot: CanvasShotCard) => {
+          onNextShot(shot.id);
           setTarget((v) => ({
             ...v,
             cardID: shot.id,
             assetID: picturesOf(shot)[0],
             jump: (v.jump ?? 0) + 1,
           }));
+        };
         // Keyed: a part that comes or goes must not put a new button in the
         // place of the one that has the keyboard.
         const parts: ReactNode[] = [];

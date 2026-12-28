@@ -58,6 +58,8 @@ export function CanvasCloseHeld():Promise<void>;
 
 export function CanvasFilmStates(arg1:Array<string>):Promise<Array<core.FilmState>>;
 
+export function CanvasFilmsCurrent(arg1:string,arg2:Array<string>):Promise<Array<string>>;
+
 export function CanvasFlushed():Promise<void>;
 
 export function CanvasImageStates(arg1:Array<string>):Promise<Array<core.ShotImageState>>;

@@ -353,9 +353,28 @@ test("解散分组 says neither", async () => {
     .getByRole("button", { name: "解散分组" })
     .click();
   await expect(cards()).toHaveCount(1);
+  // The button went with the frame: the keyboard is the canvas's.
+  await expect(stage()).toBeFocused();
   await saved();
   await expect(said("已删除")).toHaveCount(0);
   await expect(notices()).toHaveCount(0);
+});
+
+test("after a delete the keyboard is on the canvas, from a focused card and from the bin", async () => {
+  await open([image("a", 0, 0), image("b", 340, 0), image("c", 680, 0)], []);
+  await card("a").click();
+  await card("a").focus();
+  await expect(card("a")).toBeFocused();
+  await page.keyboard.press("Delete");
+  await expect(cards()).toHaveCount(2);
+  await expect(stage()).toBeFocused();
+  // Enter on the bin, which goes away with the selection.
+  await card("b").click();
+  await bin().focus();
+  await page.keyboard.press("Enter");
+  await expect(cards()).toHaveCount(1);
+  await expect(bin()).toHaveCount(0);
+  await expect(stage()).toBeFocused();
 });
 
 test("the toast in the dark appearance and in Vietnamese", async () => {

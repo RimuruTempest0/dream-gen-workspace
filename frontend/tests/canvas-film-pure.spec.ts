@@ -326,8 +326,9 @@ test("a new film is written on the card; failed ones make way and no more than t
   next = addFilm(four, "f1", "d", allDone);
   const films = (next.cards[1] as CanvasFilmCard).films!;
   expect(films).toHaveLength(MAX_FILMS);
+  // The one that was shown ("a") is not the one dropped, and its pin is gone.
   expect(films).toEqual(["a", "c", "d"]);
-  expect((next.cards[1] as CanvasFilmCard).chosenFilm).toBe("a");
+  expect("chosenFilm" in next.cards[1]).toBe(false);
   // Writing the same film again changes nothing.
   expect(
     (addFilm(next, "f1", "d", allDone).cards[1] as CanvasFilmCard).films,
@@ -335,6 +336,44 @@ test("a new film is written on the card; failed ones make way and no more than t
   // Another card or a card that is not a film is left alone.
   expect(addFilm(doc, "s1", "z", known)).toBe(doc);
   expect(addFilm(doc, "nothing", "z", known)).toBe(doc);
+});
+
+test("a film asked for anew ends the choice among the old ones, in every undo step", () => {
+  // The older of two films was chosen (one undo step), then the title typed.
+  let h = startHistory({
+    cards: [script, film({ films: ["a", "b"] })],
+    links: [],
+  });
+  h = commit(h, {
+    ...h.present,
+    cards: [script, film({ films: ["a", "b"], chosenFilm: "a" })],
+  });
+  h = commit(h, {
+    ...h.present,
+    cards: [
+      script,
+      film({ films: ["a", "b"], chosenFilm: "a", title: "标题" }),
+    ],
+  });
+  const known = states(
+    state("a", "done"),
+    state("b", "done"),
+    state("n", "queued"),
+  );
+  h = mapAll(h, (d) => addFilm(d, "f1", "n", known));
+  const done = states(
+    state("a", "done"),
+    state("b", "done"),
+    state("n", "done"),
+  );
+  const card = (x: typeof h) => x.present.cards[1] as CanvasFilmCard;
+  // Until the new one is done the newest finished film is shown, then the new one.
+  expect(chosenFilmOf(card(h), known)).toBe("b");
+  expect(chosenFilmOf(card(h), done)).toBe("n");
+  for (let back = undo(h); back !== h; h = back, back = undo(h)) {
+    expect("chosenFilm" in card(back)).toBe(false);
+    expect(chosenFilmOf(card(back), done)).toBe("n");
+  }
 });
 
 test("a film is let go of its card, and its choice with it", () => {

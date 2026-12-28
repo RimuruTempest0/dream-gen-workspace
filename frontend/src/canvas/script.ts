@@ -1583,7 +1583,10 @@ export function pendingFilms(cards: CanvasCard[]) {
   return cards.filter(isFilm).flatMap((c) => c.films ?? []);
 }
 
-/** The film a card shows as its own: the chosen one, else the newest finished. */
+/**
+ * The film a card shows as its own: the one chosen since the last film was asked
+ * for (see addFilm), else the newest finished.
+ */
 export function chosenFilmOf(
   card: CanvasFilmCard,
   states: Map<string, FilmState>,
@@ -1605,10 +1608,13 @@ export function filmInProgress(
 }
 
 /**
- * The document with a new film written on its 成片 card. Films that failed, were
- * canceled or are gone make way first; when more than three would be kept, the
- * oldest ones that are not the chosen one are let go (their files stay in the
- * data folder).
+ * The document with a new film written on its 成片 card. Asking for a film ends
+ * the choice among the old ones: the card's chosenFilm is taken away, so the new
+ * film is the one shown (and exported) once it is done, and the newest finished
+ * one until then. Films that failed, were canceled or are gone make way first;
+ * when more than three would be kept, the oldest ones that are not the one shown
+ * until now are let go (their files stay in the data folder). Applied to every
+ * undo step (mapAll), so no undo brings the old choice back over the new film.
  */
 export function addFilm(
   doc: Doc,
@@ -1634,7 +1640,7 @@ export function addFilm(
       list = list.filter((_, i) => i !== drop);
     }
     const next: CanvasFilmCard = { ...c, films: list };
-    if (c.chosenFilm && !list.includes(c.chosenFilm)) delete next.chosenFilm;
+    delete next.chosenFilm;
     return next;
   });
   return changed ? { ...doc, cards } : doc;

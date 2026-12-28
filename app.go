@@ -561,7 +561,8 @@ func (a *App) ClipPromptDetail(requestID string) (core.ClipPromptDetail, error) 
 
 // 成片 on the canvas (0.9.3; see internal/core/film.go). The page saves the canvas,
 // asks StartFilm, writes the film's id on the 成片 card and watches it with
-// CanvasFilmStates. Exporting asks for a place with ChooseExportPath first.
+// CanvasFilmStates; CanvasFilmsCurrent says which finished films still match
+// their card. Exporting asks for a place with ChooseExportPath first.
 func (a *App) PlanFilm(canvasID, cardID string) (core.FilmPlan, error) {
 	return a.service.PlanFilm(canvasID, cardID)
 }
@@ -570,6 +571,9 @@ func (a *App) StartFilm(canvasID, cardID string) (core.FilmState, error) {
 }
 func (a *App) CanvasFilmStates(ids []string) ([]core.FilmState, error) {
 	return a.service.CanvasFilmStates(ids)
+}
+func (a *App) CanvasFilmsCurrent(canvasID string, ids []string) ([]string, error) {
+	return a.service.CanvasFilmsCurrent(canvasID, ids)
 }
 func (a *App) CancelFilm(id string) error { return a.service.CancelFilm(id) }
 func (a *App) ExportFilmToPath(id, kind, path string) error {
