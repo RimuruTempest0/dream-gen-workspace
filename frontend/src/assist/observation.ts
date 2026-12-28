@@ -25,6 +25,9 @@ export const OBSERVATION_LIMITS = {
   whole: 30,
 } as const;
 
+/** Runes of the reason a card gives for having failed. */
+const ERROR_RUNES = 160;
+
 // ---- kinds and refs ---------------------------------------------------------
 
 /** The kind as the model knows it (the names add_card takes). */
@@ -221,7 +224,12 @@ function cardData(
     put(out, "prompt", card.prompt, cut.long);
     out.options = genOptions(card, input.ratio);
     out.results = genResults(card).length;
-    out.state = input.activity(card.id).state;
+    // How many videos or recordings there are, to speak of the newest one.
+    if (card.kind !== "imagegen" && out.results) out.versions = out.results;
+    const { state, error } = input.activity(card.id);
+    out.state = state;
+    // Why it failed, cut as the shorter texts are when there is too much.
+    put(out, "error", error, Math.min(ERROR_RUNES, cut.short));
     const inputs = inputRefs(input, card.id, refs);
     if (inputs.length) out.inputs = inputs;
     return out;
@@ -489,8 +497,8 @@ export function canvasSignature(input: {
       input.cards,
       input.links,
       input.cards.map((c) => {
-        const { state, clip, step } = input.activity(c.id);
-        return `${state}/${clip ?? ""}/${step ?? ""}`;
+        const { state, clip, step, error } = input.activity(c.id);
+        return `${state}/${clip ?? ""}/${step ?? ""}/${error ?? ""}`;
       }),
       input.dialog && [
         input.dialog.title,

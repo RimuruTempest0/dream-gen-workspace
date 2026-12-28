@@ -34,6 +34,7 @@ type CardClipPlan = {
   trialLeft: number;
   blocked: string;
   token: string;
+  repeat: boolean;
 };
 
 /** The words of the prompt a saved file's name starts with. */
@@ -89,6 +90,7 @@ async function plan(canvasID: string, cardID: string): Promise<GenPlan> {
         ? t("genVideo.cost", { yuan: yuan(p.estimateYuan) })
         : t("genVideo.costUnknown"),
     token: p.token,
+    repeat: p.repeat,
   };
 }
 

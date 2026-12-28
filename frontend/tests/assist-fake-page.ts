@@ -108,6 +108,12 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     generation: null as null | ReturnType<typeof deferred<GenDecision>>,
     /** The plan of a generation is still being made: no window yet. */
     planning: false,
+    /** The plan says the card is as it was for its newest request. */
+    repeat: false,
+    /** A confirmation of a generation is open. */
+    window: false,
+    /** The person has pressed 确认: the request is under way. */
+    confirmed: false,
     /** What the world passed for the last request. */
     turn: null as null | GenTurn,
     press: { ok: true } as PressResult | Promise<PressResult>,
@@ -155,10 +161,12 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
           h: 360,
           ...(request.text ? { title: request.text } : {}),
         };
-      else
+      else {
         card = gen(request.kind, id, spot.x, spot.y, {
           ...(request.text ? { prompt: request.text } : {}),
         });
+        card = (request.options && withOptions(card, request.options)) || card;
+      }
       let next: Doc = { ...doc(), cards: [...doc().cards, card] };
       const refused: { from: string; reason: string }[] = [];
       for (const from of request.links ?? []) {
@@ -250,12 +258,27 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
       change(removeCards(doc(), new Set(list)));
       return ok;
     },
+    // As useGenCards.send and ui.tsx's confirm do it: the plan is asked about
+    // before the window opens, and a signal takes back a window that the person
+    // has not confirmed.
     requestGeneration(id, turn) {
       log("requestGeneration", id);
       state.turn = turn;
-      if (!state.planning) turn.opening();
-      state.generation = deferred<GenDecision>();
-      return state.generation.promise;
+      const asked = deferred<GenDecision>();
+      state.generation = asked;
+      if (state.planning) return asked.promise;
+      if (!turn.planned({ repeat: state.repeat })) {
+        asked.resolve("unchanged");
+        return asked.promise;
+      }
+      turn.opening();
+      state.window = true;
+      turn.signal.addEventListener("abort", () => {
+        if (!state.window || state.confirmed) return;
+        state.window = false;
+        asked.resolve("withdrawn");
+      });
+      return asked.promise.finally(() => (state.window = false));
     },
     reveal(list) {
       log("reveal", list);

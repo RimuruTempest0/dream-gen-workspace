@@ -1159,6 +1159,74 @@ test("once confirmed it stays confirmed, also when Escape closes the window whil
   expect(await started()).toHaveLength(1);
 });
 
+test("a new message while the confirmation is open withdraws it, and the next tool call works", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  // The window covers the panel: their next words are spoken.
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await card("g").click({ position: { x: 14, y: 10 } });
+  // The window the assistant asks for, and the one that its press opens.
+  for (const [step, row] of [
+    [generate, "已关闭生成确认，没有发出"],
+    [press(/^生成 1 张/), "生成 1 张"],
+  ] as const) {
+    requests.length = 0;
+    script = [
+      step,
+      (seen) => ({
+        calls: [
+          [
+            "add_card",
+            {
+              kind: "image_gen",
+              text: "一把椅子",
+              near: refOf(seen, "image_gen"),
+              ratio: "1:1",
+              count: 3,
+            },
+          ],
+        ],
+      }),
+      () => ({ text: "换了一张卡片。" }),
+    ];
+    await say("生成吧");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    heard = "先别生成，换一张卡片";
+    await page.evaluate(
+      (b64) => (window as unknown as Record<string, any>).__assistQA.utter(b64),
+      wav(16000, 0.5).toString("base64"),
+    );
+    await expect(confirm()).toHaveCount(0);
+    await said("换了一张卡片");
+    await finished();
+    expect(resultsOf(requests[1])[0]).toContain(
+      "withdrawn: the turn ended while the confirmation was open",
+    );
+    expect(resultsOf(requests[2])[0]).toContain('"card":');
+    // Nothing was sent, and taking the window back is no act of the person.
+    expect(await started()).toEqual([]);
+    for (const request of requests)
+      expect(observationOf(request).person).not.toContainEqual(
+        expect.stringMatching(/^(declined|confirmed)/),
+      );
+    await expect(actions().filter({ hasText: row }).first()).toBeVisible();
+    // The card came with its options, in one undo step.
+    const made = (await stored()).cards.filter((c) => c.prompt === "一把椅子");
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ ratio: "1:1", count: 3 });
+    await undo();
+    expect((await stored()).cards.map((c) => c.id)).toEqual(["g"]);
+    await card("g").click({ position: { x: 14, y: 10 } });
+  }
+  // The person's own press asks, and their 取消 closes it as ever.
+  await page.getByRole("button", { name: /^生成 1 张/ }).click();
+  await expect(confirm()).toBeVisible();
+  await no().click();
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
+});
+
 test("a window the person opened stays theirs, and Enter presses nothing kept from the assistant", async () => {
   await open([image("a", 0, 0, 40)]);
   requests.length = 0;

@@ -36,6 +36,8 @@ export type ToolCommand =
       text: string;
       near?: CanvasCard;
       links: CanvasCard[];
+      /** The options of the new card ({} when none are given). */
+      patch: GenPatch;
     }
   | {
       tool: "write_text";
@@ -52,7 +54,8 @@ export type ToolCommand =
   | { tool: "arrange" }
   | { tool: "point_at"; cards: CanvasCard[]; note: string }
   | { tool: "delete_cards"; cards: CanvasCard[] }
-  | { tool: "request_generation"; card: CanvasGenCard }
+  /** again: the person asked for another try of exactly the same card. */
+  | { tool: "request_generation"; card: CanvasGenCard; again: boolean }
   | { tool: "press"; control: string }
   | { tool: "type_text"; control: string; text: string }
   | { tool: "press_key"; key: "Escape" | "Enter" }
@@ -73,17 +76,26 @@ const ADD_KINDS: Record<string, AddRequest["kind"]> = {
   group: "group",
 };
 
+/** The options of the cards that generate, as add_card and set_options take
+ * them; a kind that is not here takes none. */
+const OPTIONS = ["ratio", "count", "seconds", "voice"] as const;
+const TAKES: Partial<Record<CanvasCard["kind"], readonly string[]>> = {
+  imagegen: ["ratio", "count"],
+  videogen: ["ratio", "seconds"],
+  audiogen: ["voice"],
+};
+
 const FIELDS: Record<ToolCommand["tool"], readonly string[]> = {
-  add_card: ["kind", "text", "near", "link_from"],
+  add_card: ["kind", "text", "near", "link_from", ...OPTIONS],
   write_text: ["card", "text", "mode"],
-  set_options: ["card", "ratio", "count", "seconds", "voice"],
+  set_options: ["card", ...OPTIONS],
   connect: ["from", "to"],
   disconnect: ["from", "to"],
   move_cards: ["moves"],
   arrange: [],
   point_at: ["cards", "note"],
   delete_cards: ["cards"],
-  request_generation: ["card"],
+  request_generation: ["card", "again"],
   press: ["control"],
   type_text: ["control", "text"],
   press_key: ["key"],
@@ -158,6 +170,46 @@ export const appendBase = (before: string) =>
 const textMax = (c: CanvasCard) =>
   c.kind === "script" ? SCRIPT_MAX : isGenCard(c) ? GEN_PROMPT_MAX[c.kind] : 0;
 
+const takesWords = (kind: CanvasCard["kind"]) =>
+  `a ${MODEL_KIND[kind]} card takes ${TAKES[kind]?.join(" and ") ?? "no options"}`;
+
+/** The options in the input, checked for a card of this kind. */
+function options(
+  kind: CanvasCard["kind"],
+  input: Record<string, unknown>,
+): GenPatch {
+  const other = OPTIONS.find(
+    (key) => input[key] !== undefined && !TAKES[kind]?.includes(key),
+  );
+  if (other)
+    wrong(`${other} is not an option of this card: ${takesWords(kind)}`);
+  const patch: GenPatch = {};
+  if (input.ratio !== undefined) {
+    const ratio = string(input.ratio, "ratio");
+    if (ratio && !(GEN_RATIOS as readonly string[]).includes(ratio))
+      wrong(
+        `ratio must be one of ${GEN_RATIOS.join(", ")}, or "" for the canvas's own`,
+      );
+    patch.ratio = ratio;
+  }
+  if (input.count !== undefined)
+    patch.count = whole(input.count, "count", 1, GEN_MAX_COUNT);
+  if (input.seconds !== undefined)
+    patch.seconds = whole(
+      input.seconds,
+      "seconds",
+      GEN_MIN_SECONDS,
+      GEN_MAX_SECONDS,
+    );
+  if (input.voice !== undefined) {
+    const voice = string(input.voice, "voice");
+    if (!(GEN_VOICES as readonly string[]).includes(voice))
+      wrong('voice must be "", stella or tide');
+    patch.voice = voice as GenPatch["voice"];
+  }
+  return patch;
+}
+
 function command(
   name: ToolCommand["tool"],
   input: Record<string, unknown>,
@@ -191,7 +243,8 @@ function command(
         wrong(
           "link_from is only for image_gen, video_gen and audio_gen; to give an image card to a script use connect",
         );
-      return { tool: name, kind, text, near, links };
+      const patch = options(kind, input);
+      return { tool: name, kind, text, near, links, patch };
     }
     case "write_text": {
       const target = card(lookup, input.card, "card");
@@ -220,43 +273,9 @@ function command(
         return wrong(
           `set_options works on image_gen, video_gen and audio_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
         );
-      const takes = {
-        imagegen: ["ratio", "count"],
-        videogen: ["ratio", "seconds"],
-        audiogen: ["voice"],
-      }[target.kind];
-      const given = ["ratio", "count", "seconds", "voice"].filter(
-        (key) => input[key] !== undefined,
-      );
-      const names = `a ${MODEL_KIND[target.kind]} card takes ${takes.join(" and ")}`;
-      if (!given.length) wrong(`nothing to set: ${names}`);
-      const other = given.find((key) => !takes.includes(key));
-      if (other) wrong(`${other} is not an option of this card: ${names}`);
-      const patch: GenPatch = {};
-      if (input.ratio !== undefined) {
-        const ratio = string(input.ratio, "ratio");
-        if (ratio && !(GEN_RATIOS as readonly string[]).includes(ratio))
-          wrong(
-            `ratio must be one of ${GEN_RATIOS.join(", ")}, or "" for the canvas's own`,
-          );
-        patch.ratio = ratio;
-      }
-      if (input.count !== undefined)
-        patch.count = whole(input.count, "count", 1, GEN_MAX_COUNT);
-      if (input.seconds !== undefined)
-        patch.seconds = whole(
-          input.seconds,
-          "seconds",
-          GEN_MIN_SECONDS,
-          GEN_MAX_SECONDS,
-        );
-      if (input.voice !== undefined) {
-        const voice = string(input.voice, "voice");
-        if (!(GEN_VOICES as readonly string[]).includes(voice))
-          wrong('voice must be "", stella or tide');
-        patch.voice = voice as GenPatch["voice"];
-      }
-      return { tool: name, card: target, patch };
+      if (!OPTIONS.some((key) => input[key] !== undefined))
+        wrong(`nothing to set: ${takesWords(target.kind)}`);
+      return { tool: name, card: target, patch: options(target.kind, input) };
     }
     case "connect":
     case "disconnect": {
@@ -322,7 +341,10 @@ function command(
         return wrong(
           `request_generation works on image_gen, video_gen and audio_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
         );
-      return { tool: name, card: target };
+      const again = input.again === undefined ? false : input.again;
+      if (typeof again !== "boolean")
+        return wrong("again must be true or false");
+      return { tool: name, card: target, again };
     }
     case "press":
       return { tool: name, control: filled(input.control, "control") };

@@ -64,6 +64,8 @@ function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
   world.onTakeover(() => void takeovers++);
   let calls = 0;
   const approvals: { question: string; answer(yes: boolean): void }[] = [];
+  // What the calls told of their waiting for the person, in order.
+  const waits: boolean[] = [];
   const start = (name: string, input: Record<string, unknown> = {}) => {
     const abort = new AbortController();
     const state: { out?: AssistOutcome } = {};
@@ -78,6 +80,7 @@ function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
             abort.signal.addEventListener("abort", () => answer.resolve(false));
             return answer.promise;
           },
+          waiting: (on) => void waits.push(on),
         },
       )
       .then((out) => (state.out = out));
@@ -90,6 +93,7 @@ function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     world,
     start,
     approvals,
+    waits,
     takeovers: () => takeovers,
     run: (name: string, input: Record<string, unknown> = {}) =>
       start(name, input).promise,
@@ -127,6 +131,35 @@ test("add_card: written, linked and placed in one undo step; nothing selected", 
   expect(h.p.acts).toContain("press");
   // The next look lists it under the ref the model was told.
   expect(h.world.observe()).toContain('"ref":"g1"');
+});
+
+test("add_card: the card's options with it, one undo step and one act", async () => {
+  const h = harness();
+  const out = await h.run("add_card", {
+    kind: "video_gen",
+    text: "a street",
+    ratio: "16:9",
+    seconds: 9,
+  });
+  expect(out).toMatchObject({ ok: true, content: '{"card":"v1"}' });
+  expect(h.named("addCard")[0][1]).toEqual({
+    kind: "videogen",
+    text: "a street",
+    options: { ratio: "16:9", seconds: 9 },
+  });
+  expect(h.named("setOptions")).toHaveLength(0);
+  expect(card(h, "new1")).toMatchObject({ ratio: "16:9", seconds: 9 });
+  expect(h.steps()).toBe(1);
+  expect(h.p.acts).toEqual(["press", "point"]);
+  // Refused before anything is added.
+  expect(
+    await h.run("add_card", { kind: "script", ratio: "1:1" }),
+  ).toMatchObject({
+    ok: false,
+    content:
+      "ratio is not an option of this card: a script card takes no options",
+  });
+  expect(h.named("addCard")).toHaveLength(1);
 });
 
 test("add_card: a link the page refuses is reported, a refused card too", async () => {
@@ -365,7 +398,10 @@ test("request_generation opens the person's confirmation and reports what they c
   );
 });
 
-test("request_generation: stopped while the window is open, it returns at once and leaves it", async () => {
+const WITHDRAWN =
+  "withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent";
+
+test("request_generation: the turn ends with the window open: it is closed, nothing is sent", async () => {
   const h = harness([gen("imagegen", "g")]);
   const run = h.start("request_generation", { card: "g1" });
   await settle();
@@ -373,16 +409,117 @@ test("request_generation: stopped while the window is open, it returns at once a
   h.input({ kind: "escape" });
   h.input({ kind: "press", cardID: "g" });
   expect(h.takeovers()).toBe(0);
+  expect(h.state.window).toBe(true);
+  expect(h.waits).toEqual([true]);
   run.abort.abort();
   await run.promise;
-  expect(run.state.out!.ok).toBe(false);
-  expect(run.state.out!.content).toContain(
-    "nothing is sent unless they confirm",
-  );
+  expect(run.state.out).toMatchObject({ ok: false, content: WITHDRAWN });
+  expect(run.state.out!.label).toContain("assistWorld.label.withdrawn");
+  expect(h.state.window).toBe(false);
+  expect(h.waits).toEqual([true, false]);
   expect(h.named("requestGeneration")).toHaveLength(1);
-  // A late answer is nobody's concern any more.
-  h.state.generation!.reject(new Error("closed"));
+});
+
+test("request_generation: the person's 确认 that came before the turn ended stands", async () => {
+  const h = harness([gen("imagegen", "g", 0, 0, { prompt: "a cat" })]);
+  const run = h.start("request_generation", { card: "g1" });
   await settle();
+  // Pressed, and being sent, when the turn ends.
+  h.state.confirmed = true;
+  run.abort.abort();
+  await settle();
+  expect(run.state.out).toBeUndefined();
+  expect(h.waits).toEqual([true]);
+  h.state.generation!.resolve("confirmed");
+  await run.promise;
+  expect(run.state.out!.ok).toBe(true);
+  expect(run.state.out!.content.startsWith("confirmed: ")).toBe(true);
+  expect(h.waits).toEqual([true, false]);
+});
+
+test("request_generation: the wait for the person is told, and its end in every outcome", async () => {
+  for (const how of ["confirmed", "declined", "blocked", "failed"] as const) {
+    const h = harness([gen("imagegen", "g")]);
+    const run = h.start("request_generation", { card: "g1" });
+    await settle();
+    expect(h.waits, how).toEqual([true]);
+    if (how === "failed") h.state.generation!.reject(new Error("closed"));
+    else
+      h.state.generation!.resolve(
+        how === "blocked" ? { blocked: "not saved" } : how,
+      );
+    await run.promise;
+    expect(h.waits, how).toEqual([true, false]);
+  }
+});
+
+test("request_generation: an unchanged card is not sent again unless another try is asked for", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: "a street" })]);
+  h.state.repeat = true;
+  const unchanged = await h.run("request_generation", { card: "v1" });
+  expect(unchanged).toMatchObject({
+    ok: false,
+    content:
+      "unchanged: this card is exactly as it was for its last request (same prompt, pictures and options), so the result would differ only by chance. Change the card first, or call again with again true if the person asked for another try of the same card.",
+  });
+  expect(unchanged.label).toContain("assistWorld.label.unchanged");
+  expect(h.state.window).toBe(false);
+  expect(h.waits).toEqual([]);
+  expect(h.p.moves.map((m) => m.intent)).not.toContain(
+    "assistWorld.intent.decide",
+  );
+  // Asked for: the person is asked.
+  const again = h.start("request_generation", { card: "v1", again: true });
+  await settle();
+  expect(h.state.window).toBe(true);
+  h.state.generation!.resolve("declined");
+  expect((await again.promise).content).toBe("declined");
+  // A changed card is asked about as ever.
+  h.state.repeat = false;
+  const changed = h.start("request_generation", { card: "v1" });
+  await settle();
+  expect(h.state.window).toBe(true);
+  h.state.generation!.resolve("confirmed");
+  expect((await changed.promise).ok).toBe(true);
+});
+
+test("a confirmation that press opened is told as a wait, and as withdrawn when it is closed", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [
+    { id: "c1", role: "button", name: "Draw", where: "toolbar" },
+  ];
+  // As the page does it: the signal closes the window it opened, unless the
+  // person has confirmed it.
+  let confirmed = false;
+  let answer = deferred<"confirmed" | "declined" | "withdrawn">();
+  h.page.pressControl = (_id, signal) => {
+    answer = deferred();
+    signal!.addEventListener("abort", () => {
+      if (!confirmed) answer.resolve("withdrawn");
+    });
+    return { ok: true, decision: answer.promise };
+  };
+  const run = h.start("press", { control: "c1" });
+  await settle();
+  expect(h.waits).toEqual([true]);
+  run.abort.abort();
+  await run.promise;
+  expect(run.state.out).toMatchObject({ ok: false, content: WITHDRAWN });
+  expect(h.waits).toEqual([true, false]);
+  h.waits.length = 0;
+  const second = h.start("press", { control: "c1" });
+  await settle();
+  confirmed = true;
+  second.abort.abort();
+  await settle();
+  expect(second.state.out).toBeUndefined();
+  answer.resolve("confirmed");
+  await second.promise;
+  expect(JSON.parse(second.state.out!.content)).toEqual({
+    ok: true,
+    person: "confirmed",
+  });
+  expect(h.waits).toEqual([true, false]);
 });
 
 test("press, type_text and press_key over the page's controls", async () => {
@@ -776,6 +913,7 @@ test("request_generation: stopped or taken over while the cost is worked out, no
     else if (how === "escape") h.input({ kind: "escape" });
     else h.input({ kind: "press", cardID: "g" });
     await run.promise;
+    expect(h.waits, how).toEqual([]);
     expect(run.state.out!.content, how).toBe(
       `${how === "stop" ? "stopped" : "the person took over"}: no confirmation was opened and nothing was sent`,
     );

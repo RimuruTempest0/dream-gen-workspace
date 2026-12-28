@@ -272,3 +272,23 @@ test("how a card's work stands", () => {
   expect(waiting(held("a", "quota"))).toBe("paused");
   expect(waiting(held("a", "quota"), held("b"))).toBe("working");
 });
+
+test("a card that failed says why, in the words the card shows; an unknown one does not", () => {
+  const asked = (state: "failed" | "unknown", error?: string) =>
+    cardActivity(
+      gen("videogen", "v", 0, 0, { clipRequests: ["r"] }),
+      input({
+        generating: new Map([
+          ["r", { requestID: "r", state, results: [], error }],
+        ]),
+      }),
+    );
+  expect(asked("failed", "no money left")).toEqual({
+    state: "failed",
+    error: "no money left",
+  });
+  expect(asked("failed")).toEqual({ state: "failed" });
+  expect(asked("unknown", "the connection was cut")).toEqual({
+    state: "unknown",
+  });
+});

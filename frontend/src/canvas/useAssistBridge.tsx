@@ -19,6 +19,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { t } from "../i18n";
+import { APP_CONFIRM } from "../ui";
 import { cardActivity } from "../assist/activity";
 import {
   cardOfElement,
@@ -44,6 +45,7 @@ import type {
   PersonAct,
   PersonInput,
   PressResult,
+  Verdict,
 } from "../assist/page";
 import { restPoint, showPlan } from "../assist/panelLogic";
 import { personActs } from "../assist/personLog";
@@ -64,6 +66,7 @@ import {
   cutPrompt,
   isGenCard,
   isGenKind,
+  withOptions,
 } from "./gen";
 import { openSlots } from "./generate";
 import {
@@ -624,10 +627,13 @@ function makePage(deps: () => AssistBridgeDeps) {
         from ? beside(from, GEN_SIZE[kind]) : undefined,
       );
       if (!made) return no(t("canvas.cardsMax", { max: MAX_CARDS }));
-      card = {
+      const written: CanvasCard = {
         ...made.card,
         ...(text ? { prompt: cutPrompt(text, GEN_PROMPT_MAX[kind]) } : {}),
       };
+      // Its options with it, so that adding the card is one undo step.
+      card =
+        (request.options && withOptions(written, request.options)) || written;
     }
     let next: Doc = { ...doc, cards: [...doc.cards, card] };
     const refused: { from: string; reason: string }[] = [];
@@ -788,17 +794,36 @@ function makePage(deps: () => AssistBridgeDeps) {
     }
   }
 
-  /** What the person chooses in this confirmation, once it has gone. */
-  const decisionOf = (wrap: HTMLElement) =>
-    new Promise<"confirmed" | "declined">((resolve) => {
+  /**
+   * What the person chooses in this confirmation, once it has gone. The signal
+   * aborting while it is open takes it back, by a press of its 取消 that is the
+   * program's and so no act of the person: unless they have confirmed it, and
+   * only a question about an action (not one about closing the program).
+   */
+  const decisionOf = (wrap: HTMLElement, signal?: AbortSignal) =>
+    new Promise<Verdict>((resolve) => {
       let closed = 0;
+      let withdrawn = false;
+      const withdraw = () => {
+        if (verdicts.has(wrap) || !dialogOpen(wrap)) return;
+        if (!wrap.querySelector(`.${APP_CONFIRM}`)) return;
+        const cancel = wrap.querySelector<HTMLButtonElement>(
+          ".ant-modal-confirm-btns button:not([data-assist-person])",
+        );
+        if (!cancel) return;
+        withdrawn = true;
+        cancel.click();
+      };
       const timer = window.setInterval(() => {
         if (dialogOpen(wrap)) return;
         closed ||= Date.now();
         if (leaving() && Date.now() - closed < 1000) return;
         window.clearInterval(timer);
-        resolve(verdicts.get(wrap) ?? "declined");
+        signal?.removeEventListener("abort", withdraw);
+        resolve(verdicts.get(wrap) ?? (withdrawn ? "withdrawn" : "declined"));
       }, 100);
+      if (signal?.aborted) withdraw();
+      else signal?.addEventListener("abort", withdraw, { once: true });
     });
 
   /** What a press took from the person, given back. */
@@ -884,7 +909,7 @@ function makePage(deps: () => AssistBridgeDeps) {
     if (flight === mine && answering())
       void settled(() => flight !== mine, FLOW_MS).then(drop);
     else drop();
-    if (wrap) return { ok: true, decision: decisionOf(wrap) };
+    if (wrap) return { ok: true, decision: decisionOf(wrap, signal) };
     return mine.typed ? no(t("assistWorld.why.typing")) : { ok: true };
   }
 
@@ -1176,12 +1201,16 @@ function makePage(deps: () => AssistBridgeDeps) {
       flight = null;
       // Asked when the plan is there, just before the confirmation: it takes
       // the keyboard, so not from someone typing, and not after a stop.
-      const out = await deps().genCards.send(id, "", async () => {
-        const why = await pause(turn.signal);
-        if (why) return why;
-        guardButtons();
-        turn.opening();
-        return "";
+      const out = await deps().genCards.send(id, "", {
+        signal: turn.signal,
+        planned: (plan) => turn.planned({ repeat: !!plan.repeat }),
+        async gate() {
+          const why = await pause(turn.signal);
+          if (why) return why;
+          guardButtons();
+          turn.opening();
+          return "";
+        },
       });
       return typeof out === "string" ? out : { blocked: out.blocked };
     },
