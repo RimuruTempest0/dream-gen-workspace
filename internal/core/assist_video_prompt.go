@@ -38,6 +38,11 @@ var (
 	cardHeadingPattern  = regexp.MustCompile(`^\s*#{1,6}(\s|$)`)
 	cardShotPattern     = regexp.MustCompile(`\[Shot (\d+)\]`)
 	cardShotTimePattern = regexp.MustCompile(`^ At (\d{2}):([0-5]\d)\.(\d{3}),`)
+	// cardCameraPattern finds a sentence of a shot that is about the camera:
+	// "The camera " at the start of the shot's text, after the end of a
+	// sentence or on a new line. cardSentenceEnd is where such a sentence ends.
+	cardCameraPattern = regexp.MustCompile(`(?:^|[.!?] |\n)\s*(The camera )`)
+	cardSentenceEnd   = regexp.MustCompile(`[.!?](?:\s|$)|\n`)
 	// cardFirstShotTimed finds a time at the start of a shot: MM:SS or
 	// MM:SS.mmm, perhaps after "At", perhaps in a bracket. An aspect ratio
 	// (16:9, 2.35:1) is none.
@@ -78,7 +83,7 @@ func checkCardVideoPrompt(prompt string, pictures, seconds int) string {
 	if problem := p.split(text); problem != "" {
 		return problem
 	}
-	checks := []func() string{p.empty, p.shots, p.mentions, p.speech, p.language, func() string { return p.length(text) }}
+	checks := []func() string{p.empty, p.shots, p.camera, p.mentions, p.speech, p.language, func() string { return p.length(text) }}
 	if p.form == "A" {
 		checks = append(checks, p.noLabels)
 	} else {
@@ -254,6 +259,34 @@ func (p *cardPrompt) shots() string {
 		return fmt.Sprintf("`%s` must start with [Shot 1]: move the text before it (%s) into the shot.", p.main, cardSnippet(before))
 	case p.form == "B" && before == "":
 		return fmt.Sprintf("`%s` needs one or two sentences on the visual style before [Shot 1].", p.main)
+	}
+	return ""
+}
+
+// camera: a shot has one camera sentence at most, one move or a static shot.
+// It comes after shots, which has seen to the markers.
+func (p *cardPrompt) camera() string {
+	body := p.body[p.main]
+	marks := cardShotPattern.FindAllStringIndex(body, -1)
+	for i, m := range marks {
+		end := len(body)
+		if i+1 < len(marks) {
+			end = marks[i+1][0]
+		}
+		shot := body[m[1]:end]
+		found := cardCameraPattern.FindAllStringSubmatchIndex(shot, -1)
+		if len(found) < 2 {
+			continue
+		}
+		var first [2]string
+		for k := range first {
+			sentence := shot[found[k][2]:]
+			if stop := cardSentenceEnd.FindStringIndex(sentence); stop != nil {
+				sentence = sentence[:stop[0]+1]
+			}
+			first[k] = cardSnippet(sentence)
+		}
+		return fmt.Sprintf("[Shot %d] in `%s` gives the camera %d instructions (%s; %s): write one camera sentence per shot, one move or a static shot.", i+1, p.main, len(found), first[0], first[1])
 	}
 	return ""
 }
