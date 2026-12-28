@@ -11,12 +11,13 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import type {
-  CanvasCard,
-  CanvasGeneration,
-  ClipState,
-  FilmState,
-  ShotImageState,
+import {
+  call,
+  type CanvasCard,
+  type CanvasGeneration,
+  type ClipState,
+  type FilmState,
+  type ShotImageState,
 } from "../api";
 import { t } from "../i18n";
 import { APP_CONFIRM, APP_CONFIRM_FAILED } from "../ui";
@@ -114,6 +115,7 @@ export type AssistBridgeDeps = {
   connect: MutableRefObject<ConnectApi | null>;
   /** The document as drawn: a change to it is when the person's acts are read. */
   doc: Doc;
+  canvasID: string;
   name: string;
   ratio: string;
   /** The card edited in place ("" none). */
@@ -163,7 +165,7 @@ const ARM_MS = 1500;
 const CHOICES =
   "button, [role='button'], [role='menuitem'], [role='option'], .ant-select, .ant-select-item-option";
 /** What the program answers that says nothing about a press. */
-const UNRELATED = /Assist(Step|Speak|Transcribe)|States-/;
+const UNRELATED = /Assist(Step|Speak|Transcribe|CheckVideoPrompt)|States-/;
 /** The words the program may still be answering are quiet this long. */
 const QUIET_TICKS = 5;
 const GLIDE_CLASS = "is-assist-gliding";
@@ -1142,6 +1144,14 @@ function makePage(deps: () => AssistBridgeDeps) {
         step: d.stepOf(id),
       });
     },
+    checkVideoPrompt: (prompt, pictures, seconds) =>
+      call<string>(
+        "AssistCheckVideoPrompt",
+        deps().canvasID,
+        prompt,
+        pictures,
+        seconds,
+      ),
     controls() {
       // Nearest the assistant's work first: its pointer while that is on the
       // canvas, else where it would rest (never its home, outside the stage).

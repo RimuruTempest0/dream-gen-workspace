@@ -483,6 +483,213 @@ test("request_generation: an unchanged card is not sent again unless another try
   expect((await changed.promise).ok).toBe(true);
 });
 
+// ---- the form of a video prompt ----------------------------------------------
+
+const PROBLEM = "The prompt has none of the field names of form A.";
+const NOTE =
+  "the text is on the card, but request_generation will refuse it until the form is right";
+const REFUSED_FORM = `blocked: the prompt does not have the form this video model needs: ${PROBLEM} Fix it with write_text, then ask again.`;
+const REFUSED_TEXT =
+  "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Disconnect it and put what matters from it into the prompt, then ask again.";
+const FORM_PROMPT = "integrated_multimodal_description: [Shot 1] A street.";
+
+/** request_generation on v1 up to the person's window, which they close. */
+async function offered(h: ReturnType<typeof harness>) {
+  const run = h.start("request_generation", { card: "v1" });
+  await settle();
+  expect(run.state.out, "the window is open").toBeUndefined();
+  expect(h.state.window).toBe(true);
+  h.state.generation!.resolve("declined");
+  expect((await run.promise).content).toBe("declined");
+}
+
+/** request_generation on v1 that is turned down before anything opens. */
+async function refused(h: ReturnType<typeof harness>, content: string) {
+  const asked = h.named("requestGeneration").length;
+  const out = await h.run("request_generation", { card: "v1" });
+  expect(out).toMatchObject({ ok: false, content, cards: ["v"] });
+  expect(out.label).toContain("assistWorld.label.blocked");
+  expect(h.named("requestGeneration")).toHaveLength(asked);
+  expect(h.state.window).toBe(false);
+  expect(h.waits).not.toContain(true);
+}
+
+test("write_text on a video card says at once that the form is wrong; the text is written either way", async () => {
+  const h = harness(
+    [gen("videogen", "v", 0, 0, { seconds: 8 }), image("i", 400, 0)],
+    [link("i", "v")],
+  );
+  h.state.formAnswer = PROBLEM;
+  const wrong = await h.run("write_text", { card: "v1", text: "a street" });
+  expect(wrong).toMatchObject({ ok: true, cards: ["v"] });
+  expect(JSON.parse(wrong.content)).toEqual({
+    ok: true,
+    form: PROBLEM,
+    note: NOTE,
+  });
+  expect(card(h, "v").prompt).toBe("a street");
+  // The whole prompt, the pictures linked now, the card's seconds.
+  await h.run("write_text", { card: "v1", text: "at dusk", mode: "append" });
+  expect(h.named("checkVideoPrompt").at(-1)!.slice(1)).toEqual([
+    "a street\nat dusk",
+    1,
+    8,
+  ]);
+  h.state.formAnswer = "";
+  const right = await h.run("write_text", { card: "v1", text: FORM_PROMPT });
+  expect(right.content).toBe('{"ok":true}');
+  expect(card(h, "v").prompt).toBe(FORM_PROMPT);
+  // A check that cannot be made changes nothing.
+  h.state.formAnswer = new Error("no program");
+  const unknown = await h.run("write_text", { card: "v1", text: "a lane" });
+  expect(unknown).toMatchObject({ ok: true, content: '{"ok":true}' });
+  expect(card(h, "v").prompt).toBe("a lane");
+});
+
+test("add_card of a video card with text is checked too; no other card is", async () => {
+  const h = harness([image("i")]);
+  h.state.formAnswer = PROBLEM;
+  const wrong = await h.run("add_card", {
+    kind: "video_gen",
+    text: "a street",
+    link_from: ["i1"],
+  });
+  expect(JSON.parse(wrong.content)).toEqual({
+    card: "v1",
+    form: PROBLEM,
+    note: NOTE,
+  });
+  // The pictures linked into the new card, and the usual seconds.
+  expect(h.named("checkVideoPrompt")).toEqual([
+    ["checkVideoPrompt", "a street", 1, 5],
+  ]);
+  h.state.formAnswer = "";
+  const right = await h.run("add_card", { kind: "video_gen", text: "a lane" });
+  expect(right.content).toBe('{"card":"v2"}');
+
+  h.state.formAnswer = PROBLEM;
+  const before = h.named("checkVideoPrompt").length;
+  expect((await h.run("add_card", { kind: "video_gen" })).content).toBe(
+    '{"card":"v3"}',
+  );
+  const picture = await h.run("add_card", { kind: "image_gen", text: "a cat" });
+  expect(picture.content).toBe('{"card":"g1"}');
+  expect(
+    (await h.run("write_text", { card: "g1", text: "a dog" })).content,
+  ).toBe('{"ok":true}');
+  expect(h.named("checkVideoPrompt")).toHaveLength(before);
+});
+
+test("request_generation: a prompt the assistant wrote in the wrong form is not offered", async () => {
+  const h = harness([gen("videogen", "v")]);
+  h.state.formAnswer = PROBLEM;
+  await h.run("write_text", { card: "v1", text: "a street" });
+  await refused(h, REFUSED_FORM);
+  // Before the unchanged-card guard, and again true changes nothing.
+  h.state.repeat = true;
+  const again = await h.run("request_generation", { card: "v1", again: true });
+  expect(again.content).toBe(REFUSED_FORM);
+  await refused(h, REFUSED_FORM);
+  h.state.repeat = false;
+  // Put right: offered.
+  h.state.formAnswer = "";
+  await h.run("write_text", { card: "v1", text: FORM_PROMPT });
+  await offered(h);
+  // Also one that add_card wrote.
+  h.state.formAnswer = PROBLEM;
+  await h.run("add_card", { kind: "video_gen", text: "a lane" });
+  const added = await h.run("request_generation", { card: "v2" });
+  expect(added.content).toBe(REFUSED_FORM);
+});
+
+test("request_generation: the person's own words are never checked, a field name at the start is", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: "一条街道" })]);
+  h.state.formAnswer = PROBLEM;
+  await offered(h);
+  expect(h.named("checkVideoPrompt")).toHaveLength(0);
+
+  // Words they changed after the assistant wrote are theirs again.
+  await h.run("write_text", { card: "v1", text: "a street" });
+  const theirs = (prompt: string) =>
+    h.change({
+      ...h.doc(),
+      cards: h
+        .doc()
+        .cards.map((c) => (c.id === "v" ? ({ ...c, prompt } as typeof c) : c)),
+    });
+  theirs("a street, and rain");
+  const checks = h.named("checkVideoPrompt").length;
+  await offered(h);
+  expect(h.named("checkVideoPrompt")).toHaveLength(checks);
+
+  // A prompt of the form, whoever wrote it, is checked.
+  for (const start of [
+    "\n  integrated_multimodal_description: x",
+    "subject_definitions:\n<Subject 1>",
+  ]) {
+    theirs(start);
+    const out = await h.run("request_generation", { card: "v1" });
+    expect(out.content, start).toBe(REFUSED_FORM);
+  }
+  // A check that cannot be made holds nothing back.
+  h.state.formAnswer = new Error("no program");
+  await offered(h);
+});
+
+test("request_generation: the form is checked with the pictures linked now", async () => {
+  const h = harness([gen("videogen", "v"), image("i", 400, 0)]);
+  await h.run("write_text", { card: "v1", text: FORM_PROMPT });
+  await h.run("connect", { from: "i1", to: "v1" });
+  h.state.formAnswer = PROBLEM;
+  await refused(h, REFUSED_FORM);
+  expect(h.named("checkVideoPrompt").at(-1)!.slice(1)).toEqual([
+    FORM_PROMPT,
+    1,
+    5,
+  ]);
+});
+
+test("request_generation: a linked text breaks the form of a prompt, not of the person's words", async () => {
+  const h = harness(
+    [gen("videogen", "v"), script("s", 400, 0, "words")],
+    [link("s", "v")],
+  );
+  await h.run("write_text", { card: "v1", text: FORM_PROMPT });
+  // Before the form check: also a prompt of the right form, and a wrong one.
+  await refused(h, REFUSED_TEXT);
+  h.state.formAnswer = PROBLEM;
+  await refused(h, REFUSED_TEXT);
+  // A video model that needs no form: offered as today.
+  h.state.videoForm = false;
+  h.state.formAnswer = "";
+  await offered(h);
+
+  const own = harness(
+    [
+      gen("videogen", "v", 0, 0, { prompt: "一条街道" }),
+      script("s", 400, 0, "words"),
+    ],
+    [link("s", "v")],
+  );
+  own.state.formAnswer = PROBLEM;
+  await offered(own);
+});
+
+test("request_generation: stopped while the form is checked: no window", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT })]);
+  h.page.checkVideoPrompt = () => new Promise<string>(() => {});
+  const run = h.start("request_generation", { card: "v1" });
+  await settle();
+  expect(run.state.out).toBeUndefined();
+  run.abort.abort();
+  await run.promise;
+  expect(run.state.out).toMatchObject({
+    ok: false,
+    content: "stopped: no confirmation was opened and nothing was sent",
+  });
+  expect(h.named("requestGeneration")).toHaveLength(0);
+});
+
 test("a confirmation that press opened is told as a wait, and as withdrawn when it is closed", async () => {
   const h = harness([gen("imagegen", "g")]);
   h.state.controls = [

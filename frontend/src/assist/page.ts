@@ -189,6 +189,15 @@ export interface AssistPage {
    * held; 0 when never. */
   lastTouch(): number;
   activity(cardID: string): CardActivity;
+  /** One sentence on what is wrong with the form of a 视频卡片's prompt for
+   * the canvas's video model, with this many pictures linked in and this many
+   * seconds; "" when it has the form or the model needs none (an empty prompt
+   * is "" only for those). Rejects when it cannot be asked. */
+  checkVideoPrompt(
+    prompt: string,
+    pictures: number,
+    seconds: number,
+  ): Promise<string>;
   /** The controls in sight: the toolbar, the buttons of cards in view, an open
    * menu, an open app dialog. While a modal dialog is open, only its own. */
   controls(): PageControl[];

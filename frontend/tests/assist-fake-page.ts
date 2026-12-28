@@ -117,6 +117,11 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     /** What the world passed for the last request. */
     turn: null as null | GenTurn,
     press: { ok: true } as PressResult | Promise<PressResult>,
+    /** The canvas's video model needs a prompt form: an empty prompt is wrong. */
+    videoForm: true,
+    /** What the check says of a prompt that is not empty ("": it has the form);
+     * an Error makes the check fail. */
+    formAnswer: "" as string | Error,
   };
   const log = (...call: unknown[]) => state.calls.push(call);
 
@@ -129,6 +134,15 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     inUse: () => state.inUse,
     lastTouch: () => state.touched,
     activity: (id) => state.activity.get(id) ?? { state: "idle" },
+    checkVideoPrompt(prompt, pictures, seconds) {
+      log("checkVideoPrompt", prompt, pictures, seconds);
+      if (state.formAnswer instanceof Error)
+        return Promise.reject(state.formAnswer);
+      if (!state.videoForm) return Promise.resolve("");
+      return Promise.resolve(
+        prompt.trim() ? state.formAnswer : "The prompt is empty.",
+      );
+    },
     controls: () => state.controls,
     controlRect: (id) =>
       state.controls.some((c) => c.id === id)

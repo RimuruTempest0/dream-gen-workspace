@@ -4580,6 +4580,7 @@ function Editor({
     generations: gensRef,
     connect: connectRef,
     doc,
+    canvasID: initial.id,
     name: saver.name,
     ratio: line.ratio,
     editing: editing?.id ?? "",

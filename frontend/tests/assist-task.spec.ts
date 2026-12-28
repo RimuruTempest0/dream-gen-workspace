@@ -1280,6 +1280,72 @@ test("an unchanged card is not asked about again by itself; with again true it i
   await expect(confirm()).toHaveCount(0);
 });
 
+test("a video prompt in the wrong form: the model is told at once, and no payment is asked for", async () => {
+  const root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  // A video model of the family that needs the form. (Nothing is sent to it:
+  // the cards that generate have stand-ins.)
+  const video = await go<{ id: string }>("SaveConnection", {
+    kind: "video",
+    name: "QA 视频",
+    baseURL: `${root}/vid/v1`,
+    model: "h3-enhanced-fast",
+    key: "qa-video-key",
+  });
+  try {
+    await open([{ id: "v", kind: "videogen", x: 200, y: 80, w: 320, h: 300 }]);
+    requests.length = 0;
+    const ask: Step = (seen) => ({
+      calls: [["request_generation", { card: refOf(seen, "video_gen") }]],
+    });
+    const write =
+      (text: string): Step =>
+      (seen) => ({
+        calls: [["write_text", { card: refOf(seen, "video_gen"), text }]],
+      });
+    script = [
+      write("雨水里的一只纸船，顺着水沟漂下去。"),
+      ask,
+      () => ({ text: "写法不对，还不能生成。" }),
+    ];
+    await say("做一段纸船的视频");
+    await said("写法不对");
+    await finished();
+    const told = JSON.parse(resultsOf(requests[1])[0]);
+    expect(told).toEqual({
+      ok: true,
+      form: expect.stringMatching(
+        /^The prompt has none of the field names of form A/,
+      ),
+      note: "the text is on the card, but request_generation will refuse it until the form is right",
+    });
+    expect(resultsOf(requests[2])[0]).toBe(
+      `blocked: the prompt does not have the form this video model needs: ${told.form} Fix it with write_text, then ask again.`,
+    );
+    await expect(confirm()).toHaveCount(0);
+    expect((await stored()).cards[0].prompt).toBe(
+      "雨水里的一只纸船，顺着水沟漂下去。",
+    );
+
+    // Put right, it is offered as ever.
+    const right = [
+      "integrated_multimodal_description: [Shot 1] Live-action, cinematic, a low-angle close-up of a folded paper boat in a rain-filled stone gutter. Rainwater gathers behind it, lifts it and carries it toward the camera, which holds a static shot. Rain taps on the paper and the water gurgles. No text or watermarks appear anywhere in the frame.",
+      "overall_soundscape: Steady rain on asphalt and water running in a stone gutter.",
+      "non_diegetic_music: N/A",
+    ].join("\n\n");
+    script = [write(right), ask, () => ({ text: "这次可以了。" })];
+    await say("改好再生成");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    await no().click();
+    await said("这次可以了");
+    await finished();
+    expect(resultsOf(requests[requests.length - 2])).toEqual(['{"ok":true}']);
+    expect(lastResults()[0]).toBe("declined");
+    expect(await started()).toEqual([]);
+  } finally {
+    await go("DeleteConnection", video.id);
+  }
+});
+
 test("a confirmation whose action failed is withdrawn when the turn ends", async () => {
   await open(splitScript());
   const before = problems.length;
