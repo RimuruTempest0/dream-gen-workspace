@@ -118,6 +118,8 @@ export type AutopilotApi = {
   splitEnded: (scriptID: string, error: string) => void;
   /** This script has a run that goes on (not stopped): a way to cut it again is shut meanwhile. */
   going: (scriptID: string) => boolean;
+  /** Some run goes on: leaving the canvas asks first. */
+  anyGoing: () => boolean;
 };
 
 export type AutopilotDeps = {
@@ -157,8 +159,10 @@ export type AutopilotDeps = {
   filmStart: (id: string, quiet?: boolean) => Promise<string>;
   /** Asks the program for the download of a finished clip again (free) and looks the clips up again; the error's words ("" when none). */
   redownload: (requestID: string) => Promise<string>;
-  /** Goes to the 成片 card of a script (and makes one when it was deleted). */
-  makeFilm: (scriptID: string) => void;
+  /** Puts back the deleted 成片 card of a script (and goes to it, unless the customer is busy). */
+  restoreFilmCard: (scriptID: string) => void;
+  /** A run is over, its film is made: says so (and goes to it, unless the customer is busy). */
+  filmReady: (scriptID: string) => void;
   announce: (text: string) => void;
 };
 
@@ -364,11 +368,10 @@ export function useAutopilot(deps: AutopilotDeps) {
           return;
         case "done":
           drop(id);
-          L.announce(tt("canvas.auto.say.done"));
-          L.makeFilm(id);
+          L.filmReady(id);
           return;
         case "filmCard": {
-          // The card was deleted: this makes one (and goes to it), once.
+          // The card was deleted: this makes one, once.
           const key = `${id}:${rid}`;
           if (filmTried.current.has(key)) {
             stopRun(id, {
@@ -379,7 +382,7 @@ export function useAutopilot(deps: AutopilotDeps) {
             return;
           }
           filmTried.current.add(key);
-          L.makeFilm(id);
+          L.restoreFilmCard(id);
           setTick((n) => n + 1);
           return;
         }
@@ -844,6 +847,7 @@ export function useAutopilot(deps: AutopilotDeps) {
       });
     },
     going: (scriptID) => autoGoing(runsRef.current.get(scriptID)),
+    anyGoing: () => [...runsRef.current.values()].some(autoGoing),
   });
 
   /** What the card shows for this script (the same object while it says the same). */

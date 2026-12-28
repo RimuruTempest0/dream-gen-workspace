@@ -10,6 +10,7 @@ import {
   expect,
   chromium,
   type Browser,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -603,6 +604,64 @@ test("while the clips are made the card says 片段 done/total and how long it h
   await expect(ring()).toHaveCount(0, { timeout: 30000 });
 });
 
+/** Once the glide has ended (the box holds still), the card is whole inside the stage. */
+async function wholeInStage(card: Locator) {
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const now = JSON.stringify(await card.boundingBox());
+        const still = now === last;
+        last = now;
+        return still;
+      },
+      { intervals: [200] },
+    )
+    .toBe(true);
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  const box = (await card.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(stage.x - 1);
+  expect(box.y).toBeGreaterThanOrEqual(stage.y - 1);
+  expect(box.x + box.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
+  expect(box.y + box.height).toBeLessThanOrEqual(stage.y + stage.height + 1);
+}
+
+test("a failed shot that shows only a sliver at the edge is brought in whole, at the same zoom", async () => {
+  await farCanvas("只露一条边的镜头", 2, false);
+  imageFails = true;
+  await askFor("images", [1]);
+  await openCanvas();
+  const stage = (await page.locator(".canvas-stage").boundingBox())!;
+  await leaveCanvas();
+  // Shot 1 with 20 pixels of it inside the right edge (the view is at x = 28).
+  const doc = await go<Doc>("GetCanvas", canvasID);
+  await go("SaveCanvas", {
+    ...doc,
+    cards: doc.cards.map((c) =>
+      c.id === "h1" ? { ...c, x: Math.round(stage.width) - 48 } : c,
+    ),
+  });
+  await openCanvas();
+  const failed = scriptCard().locator('[data-step-failed="images"]');
+  await expect(failed.getByRole("button")).toHaveText([/^镜头 1 出图失败/], {
+    timeout: 15000,
+  });
+  const before = (await shotCard(1).boundingBox())!;
+  expect(before.x).toBeLessThan(stage.x + stage.width);
+  expect(before.x + before.width).toBeGreaterThan(stage.x + stage.width);
+  await failed.getByRole("button", { name: /镜头 1/ }).click();
+  await expect(shotCard(1)).toBeFocused();
+  await wholeInStage(shotCard(1));
+  await expect(shotCard(1)).toHaveClass(/is-selected/);
+  // The least slide: 24 from the edge, and no zoom.
+  const after = (await shotCard(1).boundingBox())!;
+  expect(after.width).toBeCloseTo(before.width, 0);
+  expect(stage.x + stage.width - (after.x + after.width)).toBeCloseTo(24, 0);
+  imageFails = false;
+  await leaveCanvas();
+  await expect(ring()).toHaveCount(0, { timeout: 20000 });
+});
+
 test("failed shots are written in the step, each takes the view to its shot; with work under way the card still fits", async () => {
   await farCanvas("卡片上的失败", 4, false);
   imageFails = true;
@@ -618,13 +677,11 @@ test("failed shots are written in the step, each takes the view to its shot; wit
   await expect(scriptCard().locator("[data-next-line]")).toBeVisible();
   await fits("two failed shots");
   // The shots are out of sight; pressing a failed shot takes the view to it and the keyboard onto it.
-  const stage = (await page.locator(".canvas-stage").boundingBox())!;
   await expect(shotCard(2)).toHaveCount(0);
   await failed.getByRole("button", { name: /镜头 2/ }).click();
   await expect(shotCard(2)).toBeFocused();
-  const after = (await shotCard(2).boundingBox())!;
-  expect(after.x).toBeGreaterThanOrEqual(stage.x - 1);
-  expect(after.x + after.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
+  await wholeInStage(shotCard(2));
+  await expect(shotCard(2)).toHaveClass(/is-selected/);
   // Failed shots 1 and 2, and the other two being drawn: both are in the step.
   await leaveCanvas();
   imageFails = false;
