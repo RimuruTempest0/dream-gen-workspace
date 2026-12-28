@@ -112,6 +112,17 @@ test("the two directions are mirror images", () => {
   }
 });
 
+test("a ray that is all but drawn back fades instead of leaving a speck", () => {
+  const at = (out: number) =>
+    markShape({ ...restState("light"), rays: Array<number>(8).fill(out) })
+      .rays[0];
+  expect(at(0)).toBeNull();
+  expect(at(1)!.opacity).toBe(1);
+  expect(at(0.8)!.opacity).toBe(1);
+  // A tenth of 3.25 units.
+  expect(at(0.1)!.opacity).toBeCloseTo(0.325, 3);
+});
+
 test("no ray reaches past the moon's ring and nothing is NaN", () => {
   for (const move of [toLight, toDark]) {
     for (const p of steps) {

@@ -159,10 +159,18 @@ export function terminator(phase: number, radius: number) {
   return `A${rx} ${num(radius)} 0 0 ${phase > 0 ? 0 : 1} ${centre} ${top}Z`;
 }
 
-export type Ray = { x1: number; y1: number; x2: number; y2: number };
+export type Ray = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  opacity: number;
+};
 
 /** What is drawn: the lit part, the shade, the ring and the rays (null for a
-    ray that has no length, which would otherwise leave its round cap). */
+    ray that has no length, which would otherwise leave its round cap). A ray
+    under one unit long fades: the curve lingers at its end, where the cap alone
+    would stay behind as a speck. */
 export function markShape(s: MarkState) {
   const r = num(s.radius);
   const half = (sweep: 0 | 1) =>
@@ -178,7 +186,13 @@ export function markShape(s: MarkState) {
       const angle = ((k * (360 / rayCount) + s.turn) * Math.PI) / 180;
       const x = (d: number) => num(centre + d * Math.sin(angle));
       const y = (d: number) => num(centre - d * Math.cos(angle));
-      return { x1: x(inner), y1: y(inner), x2: x(outer), y2: y(outer) };
+      return {
+        x1: x(inner),
+        y1: y(inner),
+        x2: x(outer),
+        y2: y(outer),
+        opacity: num(Math.min(1, outer - inner)),
+      };
     }),
   };
 }
