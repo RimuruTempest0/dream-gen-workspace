@@ -13,6 +13,7 @@ import {
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { clipReply, requestText } from "./clip-llm";
+import { callsSettled } from "./settle";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -341,8 +342,42 @@ test("托管版没有 AI 协作和音频生成；画布上原有的音频卡片�
       ),
     ).toMatchObject({ token: "", blocked: "托管版暂不提供音频生成" });
   };
-  await open(canvasID);
+  // The hosted edition keeps no conversations: nothing is reported to the
+  // program for the close to wait for, and nothing is written. (Watched from
+  // before the canvas is opened, with the licence already known.)
+  await page.goto("http://wails.localhost/#/canvas");
+  await page.reload();
+  await page.waitForFunction(() => !!window.go?.main?.App);
+  await callsSettled(page);
+  await page.evaluate(() => {
+    const app = window.go!.main!.App as unknown as Record<
+      string,
+      (...a: unknown[]) => Promise<unknown>
+    >;
+    const calls: unknown[][] = [];
+    (window as unknown as { __chatCalls: unknown }).__chatCalls = calls;
+    for (const name of ["SetAssistChatPending", "SaveAssistChat"]) {
+      const real = app[name];
+      app[name] = (...a) => {
+        calls.push([name, a[0]]);
+        return real(...a);
+      };
+    }
+  });
+  const chatCalls = () =>
+    page.evaluate(
+      () => (window as unknown as { __chatCalls: unknown }).__chatCalls,
+    );
+  await page.evaluate((id) => (location.hash = `#/canvas/${id}`), canvasID);
   await absent();
+  await callsSettled(page);
+  expect(await chatCalls()).toEqual([]);
+  // (Leaving the canvas is when what waits is written.)
+  await page.evaluate(() => (location.hash = "#/canvas"));
+  await expect(page.locator(".canvas-stage")).toHaveCount(0);
+  await callsSettled(page);
+  expect(await chatCalls()).toEqual([]);
+  await open(canvasID);
 
   // The card with a recording plays it and can save it; sending says why not.
   const player = card("heard").locator(".canvas-gen-audio");

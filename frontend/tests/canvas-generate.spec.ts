@@ -66,9 +66,13 @@ type Stored = {
 };
 const stored = () => go<Stored>("GetCanvas", canvasID);
 const saved = () =>
-  expect(page.locator(".canvas-status")).toHaveText("已保存", {
-    timeout: 8000,
-  });
+  expect(page.locator(".canvas-status")).toHaveAttribute(
+    "data-save-state",
+    "saved",
+    {
+      timeout: 8000,
+    },
+  );
 const imageCards = () => page.locator(".canvas-card:not(.is-doc)");
 const slots = () => page.locator(".canvas-slot");
 const dialog = () => page.getByRole("dialog");

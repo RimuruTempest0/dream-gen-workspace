@@ -28,14 +28,23 @@ const canvasGraceDefault = 3 * time.Second
 //     quit. It does not clear pending: that is the page's own report, and the
 //     page keeps believing it made it (so a later change would not be reported
 //     again).
+//
+// A conversation with the 协作助手 that is not written yet (历史对话) holds the
+// close in the same way and for the same time (setChatPending, bound as
+// SetAssistChatPending, with numbers of its own). The page writes it and answers
+// with the same finish. By itself it never leads to the page's question.
 type canvasGate struct {
 	grace time.Duration
 
 	mu      sync.Mutex
 	pending bool
 	seq     int64
+	chat    bool
+	chatSeq int64
 	held    bool
 	waiting bool
+	// timedOut: the last wait ended without an answer (cleared by the next one).
+	timedOut bool
 	// bypass lets the next close request through, once: the quit that the timer
 	// or the page's answer just started.
 	bypass bool
@@ -56,6 +65,17 @@ func (g *canvasGate) setPending(on bool, seq int64) {
 	if !on {
 		g.held = false
 	}
+}
+
+// setChatPending takes the page's report of a conversation not written yet.
+func (g *canvasGate) setChatPending(on bool, seq int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if seq <= g.chatSeq {
+		return
+	}
+	g.chatSeq = seq
+	g.chat = on
 }
 
 func (g *canvasGate) isPending() bool {
@@ -83,7 +103,7 @@ func (g *canvasGate) begin(quit func()) (hold, flush bool) {
 		g.bypass = false
 		return false, false
 	}
-	if !g.pending {
+	if !g.pending && !g.chat {
 		g.held = false
 		return false, false
 	}
@@ -93,7 +113,7 @@ func (g *canvasGate) begin(quit func()) (hold, flush bool) {
 	if g.waiting {
 		return true, false
 	}
-	g.waiting = true
+	g.waiting, g.timedOut = true, false
 	g.gen++
 	gen := g.gen
 	g.timer = time.AfterFunc(g.graceTime(), func() {
@@ -102,7 +122,7 @@ func (g *canvasGate) begin(quit func()) (hold, flush bool) {
 			g.mu.Unlock()
 			return
 		}
-		g.waiting = false
+		g.waiting, g.timedOut = false, true
 		g.timer = nil
 		g.bypass = true
 		g.mu.Unlock()
@@ -126,7 +146,8 @@ func (g *canvasGate) stopWait() {
 func (g *canvasGate) hold() {
 	g.mu.Lock()
 	g.stopWait()
-	g.held = true
+	// A question is not a late answer, though the timer may have run before it.
+	g.held, g.timedOut = true, false
 	g.mu.Unlock()
 }
 
@@ -137,7 +158,9 @@ func (g *canvasGate) hold() {
 func (g *canvasGate) finish() (quit bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if !g.waiting && !g.held && g.pending {
+	// (After the timer the answer is late whatever the page has reported since:
+	// the save or the write may have ended meanwhile.)
+	if !g.waiting && !g.held && (g.pending || g.timedOut) {
 		return false
 	}
 	g.stopWait()
@@ -152,5 +175,6 @@ func (g *canvasGate) reset() {
 	g.mu.Lock()
 	g.stopWait()
 	g.pending, g.held, g.bypass, g.seq = false, false, false, 0
+	g.chat, g.chatSeq, g.timedOut = false, 0, false
 	g.mu.Unlock()
 }

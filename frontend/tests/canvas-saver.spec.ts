@@ -119,6 +119,11 @@ async function page(id: string, doc: Canvas = canvas(id)) {
       held = { ...held, ...next };
       job.markDirty();
     },
+    /** A pan: only the view moves. */
+    pan(x: number) {
+      held = { ...held, viewport: { x, y: 0, k: 1 } };
+      job.markDirty("view");
+    },
   };
 }
 
@@ -400,5 +405,74 @@ test("a refused rename leaves the name and the job as they were", async () => {
   expect(p.job.state).toBe("saved");
   expect(p.job.unsaved()).toBe(false);
   expect(p.job.error).toBe("");
+  p.job.detach();
+});
+
+test("a moved view is saved like any change, and marked as only the view", async () => {
+  const p = await page("v1");
+  p.pan(40);
+  expect(p.job.state).toBe("dirty");
+  expect(p.job.viewOnly).toBe(true);
+  // Unsaved all the same: the program is told, leaving and closing wait.
+  expect(p.job.unsaved()).toBe(true);
+  expect(pending).toEqual([true]);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("v1")!.viewport.x).toBe(40);
+  expect(p.job.viewOnly).toBe(false);
+  expect(pending).toEqual([true, false]);
+  p.job.detach();
+});
+
+test("a change on top of a moved view is heard of, though the state stays", async () => {
+  const p = await page("v2");
+  p.pan(10);
+  let told = 0;
+  p.job.subscribe(() => told++);
+  p.pan(20);
+  expect(told).toBe(0);
+  p.change({ cards: [card(1)] });
+  expect(p.job.state).toBe("dirty");
+  expect(p.job.viewOnly).toBe(false);
+  expect(told).toBe(1);
+  // A pan after it does not take the change back.
+  p.pan(30);
+  expect(p.job.viewOnly).toBe(false);
+  expect(await p.job.flush()).toBe("saved");
+  p.job.detach();
+});
+
+test("a change made while a moved view is being sent shows as a change", async () => {
+  const p = await page("v3");
+  saveDelay = 80;
+  p.pan(10);
+  await sleep(40); // the debounce is over: the view is on its way
+  expect(p.job.state).toBe("saving");
+  expect(p.job.viewOnly).toBe(true);
+  let told = 0;
+  p.job.subscribe(() => told++);
+  p.change({ cards: [card(1)] });
+  expect(p.job.state).toBe("saving");
+  expect(p.job.viewOnly).toBe(false);
+  expect(told).toBe(1);
+  expect(await p.job.flush()).toBe("saved");
+  expect(stored.get("v3")!.cards[0].x).toBe(1);
+  // Saved: the next pan is only the view again.
+  p.pan(20);
+  expect(p.job.viewOnly).toBe(true);
+  expect(await p.job.flush()).toBe("saved");
+  expect(p.job.viewOnly).toBe(false);
+  p.job.detach();
+});
+
+test("a moved view that cannot be saved shows as failed", async () => {
+  const p = await page("v4");
+  failures = Array(50).fill("offline");
+  p.pan(10);
+  expect(await p.job.flush()).toBe("failed");
+  expect(p.job.unsaved()).toBe(true);
+  p.pan(20);
+  expect(p.job.state).toBe("failed");
+  p.job.discard();
+  expect(p.job.viewOnly).toBe(false);
   p.job.detach();
 });
