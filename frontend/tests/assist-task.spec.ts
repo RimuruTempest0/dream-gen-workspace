@@ -79,6 +79,8 @@ const spoken: string[] = [];
 let heard = "";
 let heardCount = 0;
 let noSpeech = false;
+/** How long the sound of a sentence is. */
+let speechSeconds = 0.2;
 let callNo = 0;
 /** Requests that would have made a picture. */
 let pictures = 0;
@@ -198,7 +200,7 @@ function serve(req: http.IncomingMessage, res: http.ServerResponse) {
       if (req.url === "/v1/tools/tts") {
         spoken.push(JSON.parse(body.toString("utf8")).text);
         res.writeHead(200, { "content-type": "audio/wav" });
-        return res.end(wav(24000, 0.2));
+        return res.end(wav(24000, speechSeconds));
       }
       heardCount++;
       res.writeHead(200, { "content-type": "application/json" });
@@ -411,8 +413,9 @@ async function open(
     // (Kept by the web view from run to run: a test that stopped half way must
     // not leave the minimap folded for the next one.)
     localStorage.removeItem("canvas-minimap-collapsed");
-    // (The once-only line about kept chats is the panel spec's.)
+    // (The once-only lines about what changed are the panel spec's.)
     localStorage.setItem("assist-history-told", "1");
+    localStorage.setItem("assist-frames-told", "1");
   });
   const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", {
@@ -2362,6 +2365,170 @@ test("closing the panel stops the reading aloud", async () => {
   expect(spoken.slice(2).every((text) => text === "这是第2句。")).toBe(true);
   expect(spoken.length).toBeLessThanOrEqual(3);
   await reading(false);
+});
+
+test("what the person does on the canvas stops the reading; looking around and the assistant's own press do not", async () => {
+  await reading(true);
+  await open(
+    [
+      note("s", 0, 0, "一段旁白。"),
+      gen("g", 320, 0, { prompt: "一盏灯" }),
+      image("a", 0, 700, 40),
+    ],
+    [["a", "g"]],
+  );
+  // A sound that is still there when something is done about it.
+  speechSeconds = 60;
+  await page.evaluate(() => {
+    (window as unknown as Record<string, any>).__assistQA.playMs = 60_000;
+  });
+  try {
+    const mark = panel().locator(".assist-reading");
+    /** The newest sound is still being read. */
+    const stillRead = async () => {
+      await expect(mark).toHaveCount(1);
+      expect((await sounds()).at(-1)!.stopped).toBe(false);
+    };
+    const stoppedNow = async () => {
+      await expect(mark).toHaveCount(0);
+      expect((await sounds()).at(-1)!.stopped).toBe(true);
+    };
+
+    // The assistant's own press of a button, while its opening is read.
+    requests.length = 0;
+    const after = held(() => ({ text: "小地图按过了。" }));
+    script = [
+      (seen) => ({
+        text: "我先按一下。",
+        calls: [
+          [
+            "press",
+            {
+              control: seen.controls.find((c) => c.name.includes("小地图"))!.id,
+            },
+          ],
+        ],
+      }),
+      after.step,
+    ];
+    await say("按一下小地图");
+    await after.arrived;
+    expect(lastResults()[0]).toBe('{"ok":true}');
+    await stillRead();
+
+    // Looking around: the wheel, a press on the empty canvas and a drag
+    // there, and keys that only move or are held.
+    const stage = (await page.locator(".canvas-stage").boundingBox())!;
+    const empty = { x: stage.x + 100, y: stage.y + stage.height - 150 };
+    expect(
+      await page.evaluate(({ x, y }) => {
+        const at = document.elementFromPoint(x, y)!;
+        return (
+          !!at.closest(".canvas-stage") && !at.closest("[data-card], button")
+        );
+      }, empty),
+    ).toBe(true);
+    await page.mouse.move(empty.x, empty.y);
+    await page.mouse.wheel(0, 40);
+    await page.mouse.down();
+    await page.mouse.move(empty.x + 60, empty.y - 30, { steps: 4 });
+    await page.mouse.up();
+    await page.mouse.click(empty.x, empty.y);
+    for (const key of ["ArrowLeft", "Shift", "Control", "Alt", " ", "Tab"])
+      await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+    await stillRead();
+
+    // A real press on a card stops it; the turn goes on, and what is said
+    // after that is read.
+    await card("a").click({ position: { x: 20, y: 20 } });
+    await stoppedNow();
+    const played = (await sounds()).length;
+    after.release();
+    await said("小地图按过了");
+    await finished();
+    await expect.poll(async () => (await sounds()).length).toBe(played + 1);
+    await stillRead();
+
+    // The other things that are acts, each while an answer is read.
+    let turns = 0;
+    const readAgain = async () => {
+      const text = `这是第${++turns}个回答。`;
+      script = [() => ({ text })];
+      const before = (await sounds()).length;
+      await say("再说一句");
+      await expect.poll(async () => (await sounds()).length).toBe(before + 1);
+      await finished();
+      await stillRead();
+    };
+    // The × of a line between two cards is no button, but it deletes.
+    // (Before the box under a card is open: it would lie over the line.)
+    await readAgain();
+    await page.locator(".canvas-link-x").click();
+    await expect(page.locator(".canvas-link-x")).toHaveCount(0);
+    await stoppedNow();
+    await card("g").click({ position: { x: 14, y: 10 } });
+    const prompt = page.locator('[data-composer="g"] textarea');
+    await expect(prompt).toBeVisible();
+    const dropped = test.info().outputPath("dropped.txt");
+    fs.writeFileSync(dropped, "not a picture");
+    const acts: [string, () => Promise<unknown>][] = [
+      [
+        "a button",
+        () => page.getByRole("button", { name: "显示小地图" }).click(),
+      ],
+      [
+        "a button from the keyboard",
+        async () => {
+          await page.getByRole("button", { name: "收起小地图" }).focus();
+          await page.keyboard.press(" ");
+        },
+      ],
+      [
+        "typing into a card",
+        async () => {
+          await prompt.focus();
+          await page.keyboard.type("暖");
+        },
+      ],
+      [
+        // (Not copy: that would take the computer's clipboard.)
+        "undo",
+        async () => {
+          await page.locator(".canvas-stage").focus();
+          await page.keyboard.press("Control+z");
+        },
+      ],
+      [
+        "Delete",
+        async () => {
+          await page.locator(".canvas-stage").focus();
+          await page.keyboard.press("Delete");
+        },
+      ],
+      [
+        "a drop",
+        async () => {
+          const data = { items: [], files: [dropped], dragOperationsMask: 1 };
+          for (const type of ["dragEnter", "dragOver", "drop"] as const)
+            await screen.send("Input.dispatchDragEvent", {
+              type,
+              ...empty,
+              data,
+            });
+        },
+      ],
+    ];
+    for (const [what, act] of acts) {
+      await readAgain();
+      await act();
+      await expect(mark, what).toHaveCount(0);
+      expect((await sounds()).at(-1)!.stopped, what).toBe(true);
+    }
+  } finally {
+    speechSeconds = 0.2;
+    await reading(false);
+  }
 });
 
 test("speech: what is said is sent and marked, the reply is read; a service without speech says so", async () => {

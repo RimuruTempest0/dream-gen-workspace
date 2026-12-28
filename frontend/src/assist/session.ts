@@ -1021,6 +1021,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     pause();
     note(t("assistSession.note.takeover"));
   });
+  // What is being said was true before their act: it stops. Nothing else does.
+  const offAct = world.onAct(() => speech.clear());
 
   return {
     getState() {
@@ -1128,6 +1130,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       interrupt("end");
       disposed = true;
       offTakeover();
+      offAct();
       micRun++;
       mic = false;
       dropVoice();

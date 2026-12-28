@@ -35,6 +35,23 @@ export function freeStage(
   return { area, aside: true, tight: area.w < OVERLAY_ROOM };
 }
 
+/** What changed for those who agreed to the words before the first turn when
+ * those did not say it, each told once: the key in localStorage and the line,
+ * the older first. */
+const NOTICES = [
+  { key: "assist-history-told", line: "assist.history.notice" },
+  { key: "assist-frames-told", line: "assist.frames.notice" },
+] as const;
+export type Notice = (typeof NOTICES)[number];
+
+/** Those the person has not been told. */
+export const untoldNotices = (told: (key: string) => boolean): Notice[] =>
+  NOTICES.filter((notice) => !told(notice.key));
+
+/** The keys that are written once they have read them, or agreed to the words
+ * as they are now. */
+export const noticeKeys: string[] = NOTICES.map((notice) => notice.key);
+
 /** Enter sends; Shift + Enter is a new line; while an input method is composing
  * (Chinese, Japanese, Korean) Enter only confirms the candidate. */
 export function sendsOnKey(e: {

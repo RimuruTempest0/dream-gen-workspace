@@ -53,7 +53,7 @@ import type {
   Verdict,
 } from "../assist/page";
 import { restPoint, showPlan } from "../assist/panelLogic";
-import { personActs } from "../assist/personLog";
+import { commandKey, personActs } from "../assist/personLog";
 import { typeOn } from "../assist/typing";
 import { ASSIST_SETTINGS_KEY } from "../assist/useAssist";
 import {
@@ -380,6 +380,7 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
     const tell = (input: PersonInput) => {
       for (const listener of [...listeners]) listener(input);
     };
+    const acted = () => tell({ kind: "act" });
     const press = (target: Element) => {
       // A button or a choice of their own: what it asks is theirs. (A click on
       // the canvas or in a field is not: the assistant's press stays held.)
@@ -391,6 +392,11 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
         ...(cardID ? { cardID } : {}),
         ...(controlID ? { controlID } : {}),
       });
+      // (On the empty canvas it pans or starts a marquee: looking around. A
+      // button the assistant has not listed yet is a control all the same, and
+      // so is the × of a line between two cards, which is no button at all.)
+      if (cardID || controlID || target.closest(`${CHOICES}, [data-link]`))
+        acted();
     };
     const touch = () => {
       touched = Date.now();
@@ -422,6 +428,12 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
     const other = (e: Event) => {
       if (e.isTrusted && !inUI(e.target)) touch();
     };
+    // A paste or a drop: it puts something on the page.
+    const put = (e: Event) => {
+      if (!e.isTrusted || inUI(e.target)) return;
+      touch();
+      acted();
+    };
     // (What an input method composes arrives as input events.)
     const input = (e: Event) => {
       // (A click on a checkbox or radio, also the assistant's own, makes the
@@ -430,7 +442,9 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
       if (!e.isTrusted || box === "checkbox" || box === "radio") return;
       used(e.target);
       inField(e.target);
-      if (!inUI(e.target)) touch();
+      if (inUI(e.target)) return;
+      touch();
+      acted();
     };
     const composition = (e: Event) => {
       if (!e.isTrusted) return;
@@ -451,6 +465,7 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
       }
       if (inUI(e.target)) return;
       touch();
+      if (commandKey(e, typing(e.target))) acted();
       // Enter does things (in a text of several lines it is only a character);
       // Space presses a choice of a list or menu, elsewhere it pans.
       if (
@@ -495,8 +510,8 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
       ["focusout", left],
       ["click", click],
       ["wheel", other],
-      ["paste", other],
-      ["drop", other],
+      ["paste", put],
+      ["drop", put],
     ];
     for (const [name, on] of events)
       document.addEventListener(name, on as EventListener, true);

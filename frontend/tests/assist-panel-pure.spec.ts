@@ -18,10 +18,12 @@ import {
   intentSlide,
   keptIn,
   messageLength,
+  noticeKeys,
   onStage,
   restPoint,
   sendsOnKey,
   showPlan,
+  untoldNotices,
   PANEL_OVER,
   POINTER_MARGIN,
   POINTER_TIMES,
@@ -256,4 +258,16 @@ test("看看 keeps the view when the cards are in sight and moves it when not", 
   expect(far.rect.x + far.rect.w / 2).toBeCloseTo(400);
   expect(far.rect.y + far.rect.h / 2).toBeCloseTo(300);
   expect(showPlan(view, [], area)).toBeNull();
+});
+
+test("what changed since they agreed is told once, the older first", () => {
+  const of = (...told: string[]) =>
+    untoldNotices((key) => told.includes(key)).map((n) => n.line);
+  // Told of neither: both, in the order the changes came.
+  expect(of()).toEqual(["assist.history.notice", "assist.frames.notice"]);
+  // Told that chats are kept: only the new one.
+  expect(of("assist-history-told")).toEqual(["assist.frames.notice"]);
+  // After 知道了 and after a fresh agreement every key is written: none.
+  expect(noticeKeys).toEqual(["assist-history-told", "assist-frames-told"]);
+  expect(of(...noticeKeys)).toEqual([]);
 });

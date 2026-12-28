@@ -114,6 +114,7 @@ function harness(
   let signature = "s0";
   let looks = 0;
   let takeover: (() => void) | undefined;
+  let acted: (() => void) | undefined;
   let handlers: Parameters<AssistVoice["listen"]>[0] | undefined;
   let ids = 0;
   // Set holdSpeech to keep the sounds from arriving until ready() is called.
@@ -200,6 +201,10 @@ function harness(
         takeover = listener;
         return () => (takeover = undefined);
       },
+      onAct(listener) {
+        acted = listener;
+        return () => (acted = undefined);
+      },
     },
     voice,
     t: (key, params) =>
@@ -242,6 +247,8 @@ function harness(
     state: () => session.getState(),
     setSignature: (s: string) => (signature = s),
     takeover: () => takeover?.(),
+    /** The person does something on the canvas. */
+    act: () => acted?.(),
     heard: () => handlers!,
     async send(text: string) {
       session.send(text);
@@ -1177,6 +1184,31 @@ test("a first reply that asks for a generation is read once", async () => {
   ]);
 });
 
+test("the confirmation is still asked for aloud when the sentence about it was cut", async () => {
+  const h = reading({ run: () => deferred<AssistOutcome>().promise });
+  const sound = holding(h);
+  await h.send("generate");
+  h.step().delta("Please confirm. ");
+  await settle();
+  // They act while the sentence sounds, before the reply is whole.
+  h.act();
+  await h.step().reply(uses("Please confirm. ", ["request_generation"]));
+  expect(sound.stopped).toEqual(["Please confirm."]);
+  expect(h.played).toEqual(["Please confirm.", "assistSession.say.confirm"]);
+  expect(h.state().reading).toBe(true);
+
+  // A sentence that was read to its end has told them: nothing more is said.
+  const heard = reading({ run: () => deferred<AssistOutcome>().promise });
+  const speaker = holding(heard);
+  await heard.send("generate");
+  heard.step().delta("Please confirm. ");
+  await settle();
+  await speaker.end();
+  heard.act();
+  await heard.step().reply(uses("Please confirm. ", ["request_generation"]));
+  expect(heard.played).toEqual(["Please confirm."]);
+});
+
 test("a question is read in whole", async () => {
   const h = reading();
   await h.send("go");
@@ -1216,6 +1248,77 @@ test("typing silences what is read and nothing else", async () => {
   await settle();
   expect(h.played).toEqual(["Hello there."]);
   expect(h.state().busy).toBe(true);
+});
+
+test("what the person does on the canvas stops the reading and nothing else", async () => {
+  const running = deferred<AssistOutcome>();
+  const h = reading({ run: () => running.promise });
+  const sound = holding(h);
+  await h.send("go");
+  // Nothing is read yet: nothing changes.
+  const before = h.state();
+  h.act();
+  expect(h.state()).toEqual(before);
+  // One sentence is read and the next one waits behind it.
+  h.step().delta("Hello there. ");
+  await settle();
+  await h.step().reply(uses("Hello there. ", ["arrange"]));
+  expect(h.state()).toMatchObject({ phase: "acting", reading: true });
+  h.act();
+  expect(sound.stopped).toEqual(["Hello there."]);
+  expect(h.state()).toMatchObject({
+    phase: "acting",
+    busy: true,
+    reading: false,
+  });
+  expect(h.cancelled).toEqual([]);
+  // The turn goes on, and what is said after the act is read as usual.
+  running.resolve({ ok: true, content: "ok", label: "x" });
+  await settle();
+  await h.step().reply(says("All done. Have a look."));
+  expect(h.played).toEqual(["Hello there.", "All done."]);
+  // The second sentence is fetched while the first is read; the act drops both.
+  h.act();
+  await settle();
+  expect(sound.stopped).toEqual(["Hello there.", "All done."]);
+  expect(h.played).toEqual(["Hello there.", "All done."]);
+  expect(h.state()).toMatchObject({ phase: "ready", reading: false });
+  expect(h.notes()).toEqual([]);
+
+  // A sound still being made is cancelled.
+  h.voice.holdSpeech = true;
+  await h.send("again");
+  h.step().delta("Much more. ");
+  await settle();
+  h.act();
+  expect(h.cancelled).toEqual([h.synthesis[0].id]);
+  h.synthesis[0].ready();
+  await settle();
+  expect(h.played).toEqual(["Hello there.", "All done."]);
+  expect(h.state().busy).toBe(true);
+});
+
+test("an act leaves an open question open, to be answered", async () => {
+  const h = reading();
+  const sound = holding(h);
+  await h.send("go");
+  await h
+    .step()
+    .reply(uses("", ["ask_user", { question: "Two ratios. Which one?" }]));
+  expect(h.played).toEqual(["Two ratios."]);
+  h.act();
+  await settle();
+  expect(sound.stopped).toEqual(["Two ratios."]);
+  expect(h.played).toEqual(["Two ratios."]);
+  expect(h.state()).toMatchObject({ phase: "asking", reading: false });
+  expect(h.of("question")).toMatchObject([{ state: "open" }]);
+  h.session.answer(h.of("question")[0].id, "the wide one");
+  await settle();
+  expect(h.of("question")).toMatchObject([
+    { state: "answered", answer: "the wide one" },
+  ]);
+  expect(h.steps).toHaveLength(2);
+  expect(h.problems).toEqual([]);
 });
 
 test("a sound that arrives after its turn was ended is not played", async () => {

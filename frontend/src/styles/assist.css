@@ -1258,9 +1258,9 @@
   }
 }
 
-/* ---- the line that says once that chats are now kept ----
-   It stays at the top of the list; pressed, it fades and keeps its place, so
-   that nothing under it moves. */
+/* ---- the lines that say once what changed since the person agreed ----
+   They stay at the top of the list; pressed, the box fades and keeps its place,
+   so that nothing under it moves. */
 .assist-told {
   position: sticky;
   z-index: 1;
@@ -1279,10 +1279,15 @@
     opacity var(--motion-base) var(--ease-out),
     visibility var(--motion-base);
 }
-.assist-told p {
+.assist-told > div {
   flex: 1;
   min-width: 0;
+}
+.assist-told p {
   margin: 0;
+}
+.assist-told p + p {
+  margin-top: 4px;
 }
 .assist-told.is-gone {
   opacity: 0;
