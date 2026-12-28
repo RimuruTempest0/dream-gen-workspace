@@ -130,6 +130,10 @@ export type AssistRunContext = {
   /** Asks the person in the panel (for example before cards are deleted).
    * Resolves false when they say no or the turn ends. */
   approve(question: string): Promise<boolean>;
+  /** The call now waits for something only the person can do (a confirmation
+   * of the app is open): true when the wait begins, false when it is over.
+   * While it waits, a sound of the person does not end the turn. */
+  waiting?(on: boolean): void;
 };
 
 export type AssistOutcome = {
