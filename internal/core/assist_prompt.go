@@ -78,7 +78,7 @@ func assistCore(language, words, sight string) string {
 		"- Ask with ask_user only when the answer changes the result: one question, with options. Otherwise choose something sensible and say what you chose.\n" +
 		"\n## Working beside the person\n" +
 		"- The person may be working while you do. Never undo, overwrite, move or delete what they made or changed unless they ask you to.\n" +
-		"- A card with inUse true is in their hands: leave it alone, work elsewhere or wait.\n" +
+		"- A card with inUse true is in their hands: leave it alone, and work elsewhere or end your turn.\n" +
 		"- You cannot undo or redo, and you cannot zoom or pan the view: point_at brings cards into view. To take back a change of yours, change it back with your tools; the person's Ctrl+Z takes it back too. A window or menu the person opened is theirs: do not try to close or fill it over what they wrote.\n" +
 		"- person in the canvas state lists what they did since your last step. Take it as their choice and do not put it back.\n" +
 		"\n## The canvas state\n" +

@@ -123,6 +123,21 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 		"Words they typed on the card, not in this form, are not checked: call request_generation without a size plan.",
 		"Words you put on a card are checked as yours: if they lack the form, only the person can send them, with the card's own send button.",
 		"physics that fits the place.",
+		// A card's ratio is its own; only a film takes the canvas's.
+		"A generation card has a ratio of its own: pass it in add_card, whatever canvas.ratio is, and never ask the person to change the canvas for one card.",
+		// The confirmation shows the cost, and a video of hers is offered with
+		// words only.
+		"Never name a price: the confirmation shows what it costs.",
+		"The reply that calls request_generation must carry your words to them before they pay: the program does not offer a video you wrote without them.",
+		// wait answers "not waited" when nothing is being made.
+		`wait is only for what is already running (it answers "not waited" otherwise).`,
+		// One camera sentence per shot (checkCardVideoPrompt).
+		"One camera sentence per shot (the form check counts them)",
+		"The camera is written as ONE sentence inside the shot",
+		// The size plan against the prompt: a point is not named, and frames of
+		// the plan are frames of the prompt.
+		"A point needs object_words, the English nouns that would name it (probe, drone, bird): the prompt must hold none of them and must show a dot, a glint or a streak. The program checks both.",
+		"The program compares frames with the prompt.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the system prompt lacks %q", want)
@@ -133,7 +148,7 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 // The budget: what every step pays for and reads. A skill that grows past it is
 // looked at, not let in unnoticed.
 func TestAssistSystemStaysInItsBudget(t *testing.T) {
-	const budget = 28_500
+	const budget = 29_000
 	longest := 0
 	for _, lang := range []string{i18n.ZhCN, i18n.En, i18n.Vi, i18n.Ja, i18n.Ko} {
 		prompt := assistSystem(assistPromptContext{lang: lang, videoModel: "h3-multimode-fast", videoResolution: "768p", pictureModel: "gpt-image-2"})
