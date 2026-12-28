@@ -155,6 +155,92 @@ test("look_at_video takes a video_gen card, and a second of it or none", () => {
   expect(bad("look_at_video", {})).toContain("card must be a string");
 });
 
+test("request_generation: the size plan of a video card", () => {
+  const subject = {
+    name: " probe ",
+    size_m: 3.5,
+    shown_as: "point",
+    picture: "i1",
+  };
+  const fleet = { name: "fleet", size_m: 1e13, shown_as: "shape" };
+  expect(
+    good("request_generation", {
+      card: "v1",
+      view_m: 5000,
+      subjects: [subject, fleet, { ...fleet, picture: "" }],
+      frames: ["i1", "g1"],
+    }),
+  ).toMatchObject({
+    plan: {
+      viewM: 5000,
+      subjects: [
+        { name: "probe", sizeM: 3.5, shownAs: "point", picture: cards.i1 },
+        { name: "fleet", sizeM: 1e13, shownAs: "shape" },
+        { name: "fleet", sizeM: 1e13, shownAs: "shape" },
+      ],
+      frames: [cards.i1, cards.g1],
+    },
+  });
+  // What is left out is for the world to ask for.
+  expect(good("request_generation", { card: "v1" })).toEqual({
+    tool: "request_generation",
+    card: cards.v1,
+    again: false,
+    plan: { frames: [] },
+  });
+  expect(good("request_generation", { card: "v1", frames: [] })).toMatchObject({
+    plan: { frames: [] },
+  });
+
+  const plan = (more: object) =>
+    bad("request_generation", { card: "v1", ...more });
+  const metres = "must be a number of metres, more than 0 and at most 1e13";
+  for (const size of [0, -1, 1.1e13, "5", null, NaN, Infinity]) {
+    expect(plan({ view_m: size })).toBe(`view_m ${metres}`);
+    expect(plan({ subjects: [{ ...fleet, size_m: size }] })).toBe(
+      `subjects[0].size_m ${metres}`,
+    );
+  }
+  for (const subjects of [[], Array(9).fill(fleet), fleet, "fleet", null])
+    expect(plan({ subjects })).toBe(
+      "subjects must be a list of 1 to 8 of {name, size_m, shown_as, picture}",
+    );
+  expect(plan({ subjects: [fleet, "probe"] })).toBe(
+    "subjects[1] must be {name, size_m, shown_as, picture}",
+  );
+  const of = (more: object) => plan({ subjects: [{ ...fleet, ...more }] });
+  expect(of({ name: undefined })).toBe("subjects[0].name must be a string");
+  expect(of({ name: " " })).toBe("subjects[0].name must not be empty");
+  expect(of({ name: "x".repeat(61) })).toBe(
+    "subjects[0].name is too long: 61 characters, at most 60: shorten it by at least 1",
+  );
+  for (const shown_as of [undefined, "", "dot", 1])
+    expect(of({ shown_as })).toBe(
+      "subjects[0].shown_as must be shape or point",
+    );
+  expect(of({ picture: 1 })).toBe("subjects[0].picture must be a string");
+  expect(of({ picture: "x1" })).toContain(
+    'subjects[0].picture: there is no card with ref "x1"',
+  );
+  for (const frames of [["i1", "i1", "i1"], "i1", null])
+    expect(plan({ frames })).toBe("frames must be a list of at most 2 refs");
+  expect(plan({ frames: ["i1", 2] })).toBe("frames[1] must be a string");
+  expect(plan({ frames: ["g9"] })).toContain(
+    "frames[0]: the card g9 is no longer on the canvas",
+  );
+
+  // Another card takes them and reads none of them.
+  for (const card of ["g1", "a1"])
+    expect(
+      good("request_generation", {
+        card,
+        view_m: -1,
+        subjects: "x",
+        frames: 3,
+      }),
+    ).toMatchObject({ plan: { frames: [] } });
+});
+
 test("add_card", () => {
   expect(bad("add_card", {})).toContain("kind must be a string");
   expect(bad("add_card", { kind: "shot" })).toContain("kind must be one of");
@@ -239,9 +325,12 @@ test("write_text: the whole of what the card would hold is measured", () => {
     "at most 2000",
   );
   // 1999 there, a new line and one more: 2001.
-  expect(
-    bad("write_text", { card: "g1", text: "a", mode: "append" }),
-  ).toContain("2001 characters, at most 2000");
+  expect(bad("write_text", { card: "g1", text: "a", mode: "append" })).toBe(
+    "text is too long to append: the card would hold 2001 characters, at most 2000: shorten it by at least 1",
+  );
+  expect(bad("write_text", { card: "g1", text: "x".repeat(2158) })).toBe(
+    "text is too long: 2158 characters, at most 2000: shorten it by at least 158",
+  );
   expect(bad("write_text", { card: "v1", text: "", mode: "append" })).toContain(
     "must not be empty",
   );
@@ -254,13 +343,13 @@ test("a video card's prompt may be 6000 characters, the other cards' as before",
   good("write_text", { card: "v1", text: long(6000) });
   good("add_card", { kind: "video_gen", text: long(6000) });
   expect(bad("write_text", { card: "v1", text: long(6001) })).toBe(
-    "text is too long: 6001 characters, at most 6000",
+    "text is too long: 6001 characters, at most 6000: shorten it by at least 1",
   );
   expect(bad("add_card", { kind: "video_gen", text: long(6001) })).toBe(
-    "text is too long: 6001 characters, at most 6000",
+    "text is too long: 6001 characters, at most 6000: shorten it by at least 1",
   );
-  expect(bad("add_card", { kind: "image_gen", text: long(2001) })).toBe(
-    "text is too long: 2001 characters, at most 2000",
+  expect(bad("add_card", { kind: "image_gen", text: long(2158) })).toBe(
+    "text is too long: 2158 characters, at most 2000: shorten it by at least 158",
   );
   expect(bad("add_card", { kind: "audio_gen", text: long(3001) })).toContain(
     "at most 3000",

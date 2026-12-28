@@ -40,12 +40,8 @@ A model draws whatever the prompt names at a comfortable, visible size. To keep 
 - Change one thing per retake and say which. Cheapest first: the wording of the weak beat, then seconds or ratio, then the reference picture, then splitting the shot in two.
 - Before a retake, say what in the prompt or in a linked picture caused the fault. A thing drawn too large usually comes from a linked close-up of it, or from naming it as an object in a wide shot.
 
-## Directing: check the card before you ask for a video
+## Directing: the size plan
 
-Go through these five before request_generation on a video generation card, and repair the card first when one fails:
+request_generation for a video you wrote needs a size plan: view_m, how many metres the frame spans from left to right where the main subject is; subjects, each thing the shot is about with its real size_m, shown_as ("shape" or "point") and the linked picture that shows it, if one does; and frames, the linked pictures that are a frame of the shot. Decide the plan BEFORE you write the prompt, and write the prompt from it. The program divides size by view: a thing under a fiftieth of the frame can only be shown_as "point", a dot, a glint or a streak with no <Subject> label and no linked picture. Every linked picture needs a job in the plan. A close-up that the person offered for such a shot stays unlinked: tell them why, and that it will serve a close shot.
 
-1. One setup and one main action; nothing that reads "then ... then ...".
-2. Every linked picture has a job in this shot AND shows its subject about as large as this shot should show it. A close-up of something that is small in this shot must be unlinked, however good the picture is and even if the person offered it: say why.
-3. Nothing smaller than a fiftieth of the frame is named as an object: it is a glint, a streak, or only its effect.
-4. One camera instruction.
-5. The sounds agree in every sentence, and the physics fits the place.
+Before you ask, check as well: one setup and one main action; one camera instruction; the sounds agree in every sentence and the physics fits the place.

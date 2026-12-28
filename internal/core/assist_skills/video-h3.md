@@ -26,7 +26,7 @@ non_diegetic_music: N/A
 
 ### Form B: a card WITH pictures linked in
 
-Six sections in this order, each name on a line of its own with a colon. The linked pictures are <Picture 1>, <Picture 2>, ... in the order of the card's links; a look taken from a picture is a <Subject N> that you number yourself from 1.
+Six sections in this order, each name on a line of its own with a colon. The linked pictures are <Picture 1>, <Picture 2>, ... in the order of this card's own links (its inputs in the canvas state: the first is <Picture 1>, whatever the ref of that picture card is); a look taken from a picture is a <Subject N> that you number yourself from 1.
 
 subject_definitions:
 One line for everything you take from the pictures. A look to keep: "<Subject 1> is the WHAT in <Picture 2>, with THE FEATURES TO KEEP." A frame: "<Picture 1> is the first frame of [Shot 1], showing WHAT." A picture that only gives a subject its look is named inside that subject's line and gets no line of its own. A <Subject N> always comes from a linked picture and its line names that picture; something that no linked picture shows gets no label: describe it in plain words inside the shot.

@@ -1280,31 +1280,38 @@ test("an unchanged card is not asked about again by itself; with again true it i
   await expect(confirm()).toHaveCount(0);
 });
 
-test("a video prompt in the wrong form: the model is told at once, and no payment is asked for", async () => {
-  const root = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  // A video model of the family that needs the form. (Nothing is sent to it:
-  // the cards that generate have stand-ins.)
-  const video = await go<{ id: string }>("SaveConnection", {
+/** A video service of the family that needs the prompt form. (Nothing is sent
+ * to it: the cards that generate have stand-ins.) */
+const videoService = () =>
+  go<{ id: string }>("SaveConnection", {
     kind: "video",
     name: "QA 视频",
-    baseURL: `${root}/vid/v1`,
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/vid/v1`,
     model: "h3-enhanced-fast",
     key: "qa-video-key",
   });
+const askVideo =
+  (plan: (seen: Seen) => object = () => ({})): Step =>
+  (seen) => ({
+    calls: [
+      ["request_generation", { card: refOf(seen, "video_gen"), ...plan(seen) }],
+    ],
+  });
+const writeVideo =
+  (text: string): Step =>
+  (seen) => ({
+    calls: [["write_text", { card: refOf(seen, "video_gen"), text }]],
+  });
+
+test("a video prompt in the wrong form: the model is told at once, and no payment is asked for", async () => {
+  const video = await videoService();
   try {
     await open([{ id: "v", kind: "videogen", x: 200, y: 80, w: 320, h: 300 }]);
     requests.length = 0;
-    const ask: Step = (seen) => ({
-      calls: [["request_generation", { card: refOf(seen, "video_gen") }]],
-    });
-    const write =
-      (text: string): Step =>
-      (seen) => ({
-        calls: [["write_text", { card: refOf(seen, "video_gen"), text }]],
-      });
+    // (A wrong form is told before a size plan is asked for.)
     script = [
-      write("雨水里的一只纸船，顺着水沟漂下去。"),
-      ask,
+      writeVideo("雨水里的一只纸船，顺着水沟漂下去。"),
+      askVideo(),
       () => ({ text: "写法不对，还不能生成。" }),
     ];
     await say("做一段纸船的视频");
@@ -1352,7 +1359,15 @@ test("a video prompt in the wrong form: the model is told at once, and no paymen
       "overall_soundscape: Steady rain on asphalt and water running in a stone gutter.",
       "non_diegetic_music: N/A",
     ].join("\n\n");
-    script = [write(right), ask, () => ({ text: "这次可以了。" })];
+    const plan = () => ({
+      view_m: 1,
+      subjects: [{ name: "纸船", size_m: 0.2, shown_as: "shape" }],
+    });
+    script = [
+      writeVideo(right),
+      askVideo(plan),
+      () => ({ text: "这次可以了。" }),
+    ];
     await say("改好再生成");
     await expect(confirm()).toBeVisible({ timeout: 20_000 });
     await no().click();
@@ -1360,6 +1375,78 @@ test("a video prompt in the wrong form: the model is told at once, and no paymen
     await finished();
     expect(resultsOf(requests[requests.length - 2])).toEqual(['{"ok":true}']);
     expect(lastResults()[0]).toBe("declined");
+    expect(await started()).toEqual([]);
+  } finally {
+    await go("DeleteConnection", video.id);
+  }
+});
+
+test("a video the assistant wrote needs a size plan, and the program divides", async () => {
+  const video = await videoService();
+  try {
+    await open(
+      [
+        image("i", 0, 20, 80),
+        { id: "v", kind: "videogen", x: 220, y: 80, w: 320, h: 300 },
+      ],
+      [["i", "v"]],
+    );
+    requests.length = 0;
+    const sounds = [
+      "overall_soundscape:\nA low hum heard inside a ship and muffled thuds through the hull.",
+      "non_diegetic_music:\nN/A",
+    ];
+    // With the close-up of the probe linked in (form B), then without (form A).
+    const linked = [
+      "subject_definitions:\n<Subject 1> is the probe in <Picture 1>, a dark needle with two short fins.",
+      "summary:\n[reference generation] One continuous wide shot in which <Subject 1> crosses a line of warships.",
+      "retention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - the dark needle body and the two fins are kept.",
+      "detailed_description:\nThe target video is cinematic 3D CG with hard white light from the left and a palette of black, steel grey and pale blue.\n[Shot 1] An extreme wide shot at eye level frames a line of long grey warships hanging in open space, their hulls filling the lower half of the frame from left to right, with stars behind them. <Subject 1> enters at the left edge, drawn small, and crosses the frame in a straight line toward the right. As it passes each ship in turn, a brief white burst opens along the hull, one after another, and glowing fragments fly off in straight lines. The engines of the ships glow pale blue without any smoke. The camera holds a static shot for the whole clip. A low hum is heard inside a hull. No text, subtitles, titles or watermarks appear anywhere in the frame.",
+      ...sounds,
+    ].join("\n\n");
+    const plain = [
+      "integrated_multimodal_description: [Shot 1] Cinematic 3D CG, an extreme wide shot at eye level of a line of long grey warships in open space, filling the lower half of the frame from left to right under hard white light. A hair-thin straight streak of light enters at the left edge and crosses toward the right, and along each hull a brief white burst opens, one after another. The camera holds a static shot. A low hum is heard inside a hull. No text or watermarks appear anywhere in the frame.",
+      ...sounds,
+    ].join("\n\n");
+    const fleet = { name: "战舰", size_m: 1200, shown_as: "shape" };
+    const probe = { name: "探测器", size_m: 3.5 };
+    let picture = "";
+    script = [
+      writeVideo(linked),
+      askVideo(),
+      askVideo((seen) => {
+        picture = refOf(seen, "image");
+        return {
+          view_m: 5000,
+          subjects: [fleet, { ...probe, shown_as: "shape", picture }],
+        };
+      }),
+      (seen) => ({
+        calls: [
+          ["disconnect", { from: picture, to: refOf(seen, "video_gen") }],
+        ],
+      }),
+      writeVideo(plain),
+      askVideo(() => ({
+        view_m: 5000,
+        subjects: [fleet, { ...probe, shown_as: "point" }],
+      })),
+      () => ({ text: "探测器只画成一道细光。" }),
+    ];
+    await say("做一段探测器穿过舰队的视频");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    expect(resultsOf(requests[1])).toEqual(['{"ok":true}']);
+    expect(resultsOf(requests[2])[0]).toMatch(
+      /^blocked: a video you wrote needs a size plan\. Pass view_m /,
+    );
+    expect(resultsOf(requests[3])[0]).toBe(
+      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`,
+    );
+    await no().click();
+    await said("一道细光");
+    await finished();
+    expect(lastResults()).toEqual(["declined"]);
+    expect((await stored()).links).toEqual([]);
     expect(await started()).toEqual([]);
   } finally {
     await go("DeleteConnection", video.id);

@@ -27,7 +27,31 @@ export const TOOL_LIMITS = {
   links: 12,
   typed: 2000,
   coordinate: 1_000_000,
+  subjects: 8,
+  subjectName: 60,
+  frames: 2,
+  metres: 1e13,
 } as const;
+
+/** One thing a shot is about, with its real longest side. */
+export type PlanSubject = {
+  name: string;
+  sizeM: number;
+  /** A thing with a form, or only a dot, a glint or a thin streak. */
+  shownAs: "shape" | "point";
+  /** The linked picture that shows it. */
+  picture?: CanvasCard;
+};
+
+/** What the assistant states before a video it wrote is asked for: the world
+ * divides size by view (spec 0.9.22). Never stored. */
+export type SizePlan = {
+  /** The metres the frame spans from left to right at the main subject. */
+  viewM?: number;
+  subjects?: PlanSubject[];
+  /** The linked pictures that are the first or the last frame of the shot. */
+  frames: CanvasCard[];
+};
 
 export type ToolCommand =
   | {
@@ -54,8 +78,14 @@ export type ToolCommand =
   | { tool: "arrange" }
   | { tool: "point_at"; cards: CanvasCard[]; note: string }
   | { tool: "delete_cards"; cards: CanvasCard[] }
-  /** again: the person asked for another try of exactly the same card. */
-  | { tool: "request_generation"; card: CanvasGenCard; again: boolean }
+  /** again: the person asked for another try of exactly the same card. plan:
+   * read for a video card only, empty for the others. */
+  | {
+      tool: "request_generation";
+      card: CanvasGenCard;
+      again: boolean;
+      plan: SizePlan;
+    }
   | { tool: "press"; control: string }
   | { tool: "type_text"; control: string; text: string }
   | { tool: "press_key"; key: "Escape" | "Enter" }
@@ -97,7 +127,7 @@ const FIELDS: Record<ToolCommand["tool"], readonly string[]> = {
   arrange: [],
   point_at: ["cards", "note"],
   delete_cards: ["cards"],
-  request_generation: ["card", "again"],
+  request_generation: ["card", "again", "view_m", "subjects", "frames"],
   press: ["control"],
   type_text: ["control", "text"],
   press_key: ["key"],
@@ -122,12 +152,14 @@ const filled = (value: unknown, field: string): string => {
   return text ? text : wrong(`${field} must not be empty`);
 };
 
+/** How much of a text is over, so that it is cut enough at the first try. */
+const over = (length: number, max: number) =>
+  `${length} characters, at most ${max}: shorten it by at least ${length - max}`;
+
 const atMost = (text: string, field: string, max: number) =>
   runeCount(text) <= max
     ? text
-    : wrong(
-        `${field} is too long: ${runeCount(text)} characters, at most ${max}`,
-      );
+    : wrong(`${field} is too long: ${over(runeCount(text), max)}`);
 
 const whole = (value: unknown, field: string, lo: number, hi: number) =>
   typeof value === "number" &&
@@ -213,6 +245,59 @@ function options(
   return patch;
 }
 
+const metres = (value: unknown, field: string) =>
+  typeof value === "number" && value > 0 && value <= TOOL_LIMITS.metres
+    ? value
+    : wrong(
+        `${field} must be a number of metres, more than 0 and at most 1e13`,
+      );
+
+function sizePlan(
+  lookup: ToolLookup,
+  input: Record<string, unknown>,
+): SizePlan {
+  const plan: SizePlan = { frames: [] };
+  if (input.view_m !== undefined) plan.viewM = metres(input.view_m, "view_m");
+  const { subjects, frames } = input;
+  if (subjects !== undefined) {
+    const shape = "{name, size_m, shown_as, picture}";
+    if (
+      !Array.isArray(subjects) ||
+      subjects.length < 1 ||
+      subjects.length > TOOL_LIMITS.subjects
+    )
+      return wrong(
+        `subjects must be a list of 1 to ${TOOL_LIMITS.subjects} of ${shape}`,
+      );
+    plan.subjects = subjects.map((entry: unknown, i) => {
+      const at = `subjects[${i}]`;
+      if (!object(entry)) return wrong(`${at} must be ${shape}`);
+      const name = atMost(
+        filled(entry.name, `${at}.name`),
+        `${at}.name`,
+        TOOL_LIMITS.subjectName,
+      );
+      const sizeM = metres(entry.size_m, `${at}.size_m`);
+      const shownAs = entry.shown_as;
+      if (shownAs !== "shape" && shownAs !== "point")
+        return wrong(`${at}.shown_as must be shape or point`);
+      const picture =
+        entry.picture === undefined || entry.picture === ""
+          ? undefined
+          : card(lookup, entry.picture, `${at}.picture`);
+      return { name, sizeM, shownAs, ...(picture ? { picture } : {}) };
+    });
+  }
+  if (frames !== undefined) {
+    if (!Array.isArray(frames) || frames.length > TOOL_LIMITS.frames)
+      return wrong(
+        `frames must be a list of at most ${TOOL_LIMITS.frames} refs`,
+      );
+    plan.frames = frames.map((ref, i) => card(lookup, ref, `frames[${i}]`));
+  }
+  return plan;
+}
+
 function command(
   name: ToolCommand["tool"],
   input: Record<string, unknown>,
@@ -265,7 +350,7 @@ function command(
         const total = appendBase(textOf(target)) + text;
         if (runeCount(total) > max)
           wrong(
-            `text is too long to append: the card would hold ${runeCount(total)} characters, at most ${max}`,
+            `text is too long to append: the card would hold ${over(runeCount(total), max)}`,
           );
       } else atMost(text, "text", max);
       return { tool: name, card: target, text, mode };
@@ -347,7 +432,9 @@ function command(
       const again = input.again === undefined ? false : input.again;
       if (typeof again !== "boolean")
         return wrong("again must be true or false");
-      return { tool: name, card: target, again };
+      const plan =
+        target.kind === "videogen" ? sizePlan(lookup, input) : { frames: [] };
+      return { tool: name, card: target, again, plan };
     }
     case "press":
       return { tool: name, control: filled(input.control, "control") };
