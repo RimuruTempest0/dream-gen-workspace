@@ -48,6 +48,7 @@ import {
   appendBase,
   checkTool,
   textOf,
+  type SizePlan,
   type ToolCommand,
   type ToolLookup,
 } from "./tools";
@@ -98,6 +99,18 @@ const LINKED_TEXT =
   "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Disconnect it and put what matters from it into the prompt, then ask again.";
 const WRONG_FORM = (problem: string) =>
   `blocked: the prompt does not have the form this video model needs: ${problem} Fix it with write_text, then ask again.`;
+
+/** A thing narrower than this share of the frame is no shape in the shot (the
+ * small margin lets exactly a fiftieth pass, whatever the division rounds to). */
+const SHAPE_SHARE = (1 / 50) * (1 - 1e-9);
+const NO_PLAN =
+  'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
+/** A number of metres for a sentence: three digits, never an exponent. */
+const figure = (n: number) =>
+  n.toLocaleString("en-US", {
+    useGrouping: false,
+    maximumSignificantDigits: 3,
+  });
 
 function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -379,16 +392,24 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     return form ? { form, note: FORM_NOTE } : {};
   }
 
-  /** Why a 视频卡片 is not offered for payment ("" when it is). A prompt in the
-   * person's own words is theirs: never checked, sent as written. */
-  async function formRefusal(op: Op, id: string) {
+  /** The prompt of a 视频卡片 that the assistant answers for: one it wrote, or
+   * one of the form whoever wrote it. A prompt in the person's own words is
+   * theirs (undefined): never checked, sent as written. */
+  function ownVideoPrompt(id: string) {
     const card = byID(id);
-    if (card?.kind !== "videogen") return "";
+    if (card?.kind !== "videogen") return undefined;
     const prompt = card.prompt ?? "";
-    const its =
-      wrote.get(id) === prompt ||
-      FORM_STARTS.some((start) => prompt.trimStart().startsWith(start));
-    if (!its) return "";
+    return wrote.get(id) === prompt ||
+      FORM_STARTS.some((start) => prompt.trimStart().startsWith(start))
+      ? prompt
+      : undefined;
+  }
+
+  /** Why the form of its prompt keeps a 视频卡片 from being offered for payment
+   * ("" when it does not). */
+  async function formRefusal(op: Op, id: string) {
+    const prompt = ownVideoPrompt(id);
+    if (prompt === undefined) return "";
     // Linked text is sent behind the last field. (An empty prompt is wrong only
     // for a model that needs the form.)
     if (
@@ -398,6 +419,39 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       return LINKED_TEXT;
     const problem = await formProblem(op, id, prompt);
     return problem ? WRONG_FORM(problem) : "";
+  }
+
+  // ---- the size plan of a video --------------------------------------------------
+
+  /** Why its size plan keeps a video the assistant wrote from being offered for
+   * payment ("" when it does not). The program does the division: the model
+   * knows the sizes, and does not divide them unasked. */
+  function planRefusal(id: string, { viewM, subjects, frames }: SizePlan) {
+    if (ownVideoPrompt(id) === undefined) return "";
+    if (viewM === undefined || !subjects) return NO_PLAN;
+    const linked = genInputs(page.doc(), id).pictures.map((p) => p.card.id);
+    const named = [...subjects.flatMap((s) => s.picture ?? []), ...frames].map(
+      (c) => c.id,
+    );
+    const stray = named.find((picture) => !linked.includes(picture));
+    if (stray !== undefined)
+      return `blocked: ${ref(stray)} is not a picture linked into this card.`;
+    const idle = linked.find((picture) => !named.includes(picture));
+    if (idle !== undefined)
+      return `blocked: ${ref(idle)} is linked into this card but the size plan gives it no job. Name it as the picture of a subject or in frames, or disconnect it.`;
+    for (const { name, sizeM, shownAs, picture } of subjects) {
+      if (sizeM / viewM >= SHAPE_SHARE || (!picture && shownAs === "point"))
+        continue;
+      const n = (viewM / sizeM).toLocaleString("en-US", {
+        useGrouping: false,
+        maximumFractionDigits: 0,
+      });
+      const small = `blocked: ${name} is ${figure(sizeM)} m in a view ${figure(viewM)} m wide, 1/${n} of the frame: too small to be a shape.`;
+      return picture
+        ? `${small} Disconnect ${ref(picture.id)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`
+        : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".`;
+    }
+    return "";
   }
 
   // ---- the tools --------------------------------------------------------------
@@ -727,7 +781,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
 
   async function requestGeneration(
     op: Op,
-    { card, again }: Extract<ToolCommand, { tool: "request_generation" }>,
+    { card, again, plan }: Extract<ToolCommand, { tool: "request_generation" }>,
   ): Promise<AssistOutcome> {
     const id = card.id;
     const its = name(id);
@@ -739,13 +793,15 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const late = block(op, [id], label);
     if (late) return late;
     mark(op, "point", id);
-    // A video prompt in the wrong form is not offered for payment.
-    const refusal = await formRefusal(op, id);
+    // A video prompt in the wrong form is not offered for payment, nor is one
+    // whose size plan does not hold.
+    const wrongForm = await formRefusal(op, id);
     // The check took a moment.
     const moved =
       stopped(op, "no confirmation was opened and nothing was sent", label) ??
       block(op, [id], label);
     if (moved) return moved;
+    const refusal = wrongForm || planRefusal(id, plan);
     if (refusal)
       return fail(refusal, t("assistWorld.label.blocked", { name: its }), [id]);
     const current = byID(id) as CanvasGenCard;

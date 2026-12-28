@@ -494,9 +494,19 @@ const REFUSED_TEXT =
   "blocked: a text is linked into this card, and linked text is sent after the prompt, which breaks the form this video model needs. Disconnect it and put what matters from it into the prompt, then ask again.";
 const FORM_PROMPT = "integrated_multimodal_description: [Shot 1] A street.";
 
-/** request_generation on v1 up to the person's window, which they close. */
-async function offered(h: ReturnType<typeof harness>) {
-  const run = h.start("request_generation", { card: "v1" });
+/** A size plan that holds for a card with no picture linked in. */
+const PLAN = {
+  view_m: 10,
+  subjects: [{ name: "street", size_m: 8, shown_as: "shape" }],
+};
+
+/** request_generation on v1 up to the person's window, which they close. (The
+ * plan is read only for a video the assistant answers for.) */
+async function offered(
+  h: ReturnType<typeof harness>,
+  plan: Record<string, unknown> = PLAN,
+) {
+  const run = h.start("request_generation", { card: "v1", ...plan });
   await settle();
   expect(run.state.out, "the window is open").toBeUndefined();
   expect(h.state.window).toBe(true);
@@ -505,9 +515,13 @@ async function offered(h: ReturnType<typeof harness>) {
 }
 
 /** request_generation on v1 that is turned down before anything opens. */
-async function refused(h: ReturnType<typeof harness>, content: string) {
+async function refused(
+  h: ReturnType<typeof harness>,
+  content: string,
+  plan: Record<string, unknown> = {},
+) {
   const asked = h.named("requestGeneration").length;
-  const out = await h.run("request_generation", { card: "v1" });
+  const out = await h.run("request_generation", { card: "v1", ...plan });
   expect(out).toMatchObject({ ok: false, content, cards: ["v"] });
   expect(out.label).toContain("assistWorld.label.blocked");
   expect(h.named("requestGeneration")).toHaveLength(asked);
@@ -734,6 +748,187 @@ test("request_generation: stopped while the form is checked: no window", async (
     content: "stopped: no confirmation was opened and nothing was sent",
   });
   expect(h.named("requestGeneration")).toHaveLength(0);
+});
+
+// ---- the size plan of a video --------------------------------------------------
+
+const NO_PLAN =
+  'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
+const tooSmall = (name: string, size: string, view: string, n: number) =>
+  `blocked: ${name} is ${size} m in a view ${view} m wide, 1/${n} of the frame: too small to be a shape.`;
+const UNLINK = (ref: string) =>
+  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak without a <Subject> label, and ask again with shown_as "point".`;
+const AS_POINT =
+  'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".';
+const thing = (
+  name: string,
+  size_m: number,
+  shown_as = "shape",
+  picture?: string,
+) => ({ name, size_m, shown_as, ...(picture ? { picture } : {}) });
+
+/** A video card with a prompt of the form and two pictures linked (i1, i2),
+ * and a third picture that is not (i3). */
+const fleet = () =>
+  harness(
+    [
+      gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT }),
+      image("i", 400, 0),
+      image("j", 700, 0),
+      image("k", 1000, 0),
+    ],
+    [link("i", "v"), link("j", "v")],
+  );
+
+test("size plan: a video the assistant wrote is not offered without one", async () => {
+  const h = fleet();
+  const { view_m, subjects } = PLAN;
+  for (const plan of [{}, { view_m }, { subjects }, { frames: ["i1", "i2"] }])
+    await refused(h, NO_PLAN, plan);
+  // One that write_text wrote, in whatever words.
+  const own = harness([gen("videogen", "v")]);
+  await own.run("write_text", { card: "v1", text: "a street" });
+  await refused(own, NO_PLAN);
+  own.state.repeat = true;
+  await refused(own, NO_PLAN, { again: true });
+  own.state.repeat = false;
+  await offered(own);
+});
+
+test("size plan: every picture it names is linked, and every linked picture has a job", async () => {
+  const h = fleet();
+  const view = { view_m: 100 };
+  await refused(h, "blocked: i3 is not a picture linked into this card.", {
+    ...view,
+    subjects: [thing("ship", 50, "shape", "i3")],
+  });
+  await refused(h, "blocked: v1 is not a picture linked into this card.", {
+    ...view,
+    subjects: [thing("ship", 50)],
+    frames: ["v1"],
+  });
+  const noJob = (ref: string) =>
+    `blocked: ${ref} is linked into this card but the size plan gives it no job. Name it as the picture of a subject or in frames, or disconnect it.`;
+  await refused(h, noJob("i1"), { ...view, subjects: [thing("ship", 50)] });
+  await refused(h, noJob("i2"), {
+    ...view,
+    subjects: [thing("ship", 50, "shape", "i1")],
+  });
+  // A frame of the shot needs no size; both frames can be.
+  await offered(h, {
+    ...view,
+    subjects: [thing("ship", 50, "shape", "i1")],
+    frames: ["i2"],
+  });
+  await offered(h, {
+    ...view,
+    subjects: [thing("ship", 50)],
+    frames: ["i1", "i2"],
+  });
+});
+
+test("size plan: the program divides, and a thing under a fiftieth is no shape", async () => {
+  const h = fleet();
+  const frames = ["i2"];
+  // With its picture, whatever it is said to be shown as.
+  for (const shown of ["shape", "point"])
+    await refused(
+      h,
+      `${tooSmall("probe", "3.5", "5000", 1429)} ${UNLINK("i1")}`,
+      {
+        view_m: 5000,
+        subjects: [thing("probe", 3.5, shown, "i1")],
+        frames,
+      },
+    );
+  // Without one, as a shape. The first that fails is the one named.
+  const own = harness([gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT })]);
+  for (const [size, view, n, sizeSaid, viewSaid] of [
+    [0.004, 2, 500, "0.004", "2"],
+    [12000000, 1e9, 83, "12000000", "1000000000"],
+    [1234.5678, 5000000, 4050, "1230", "5000000"],
+    [1e-7, 1e-4, 1000, "0.0000001", "0.0001"],
+    [3.4999, 1200, 343, "3.5", "1200"],
+  ] as const)
+    await refused(
+      own,
+      `${tooSmall("probe", sizeSaid, viewSaid, n)} ${AS_POINT}`,
+      {
+        view_m: view,
+        subjects: [
+          thing("sea", view),
+          thing("probe", size),
+          thing("speck", size / 10),
+        ],
+      },
+    );
+  // Exactly a fiftieth is a shape, however the division rounds.
+  for (const [size, view] of [
+    [100, 5000],
+    [0.07, 3.5],
+    [0.7, 35],
+    [2e11, 1e13],
+  ])
+    await offered(own, { view_m: view, subjects: [thing("thing", size)] });
+  // As a point, with no picture: the person is asked.
+  await offered(own, {
+    view_m: 5000,
+    subjects: [thing("fleet", 1200), thing("probe", 3.5, "point")],
+  });
+  expect(own.named("requestGeneration")).toHaveLength(5);
+});
+
+test("size plan: the person's own words and other cards are not gated", async () => {
+  const h = harness(
+    [
+      gen("videogen", "v", 0, 0, { prompt: "一条街道" }),
+      image("i", 400, 0),
+      gen("imagegen", "g", 700, 0, { prompt: FORM_PROMPT }),
+    ],
+    [link("i", "v")],
+  );
+  await offered(h, {});
+  // A plan that would not hold is not looked at.
+  await offered(h, { view_m: 5000, subjects: [thing("probe", 3.5)] });
+  // What the assistant wrote on a picture card, and whatever it passes.
+  await h.run("write_text", { card: "g1", text: "a cat" });
+  const run = h.start("request_generation", {
+    card: "g1",
+    view_m: -1,
+    subjects: "none",
+    frames: ["x9"],
+  });
+  await settle();
+  expect(h.state.window).toBe(true);
+  h.state.generation!.resolve("confirmed");
+  expect((await run.promise).ok).toBe(true);
+});
+
+test("size plan: after a linked text and a wrong form, before the unchanged card", async () => {
+  const h = harness(
+    [gen("videogen", "v"), script("s", 400, 0, "words")],
+    [link("s", "v")],
+  );
+  await h.run("write_text", { card: "v1", text: FORM_PROMPT });
+  h.state.formAnswer = PROBLEM;
+  h.state.repeat = true;
+  await refused(h, REFUSED_TEXT);
+  await h.run("disconnect", { from: "s1", to: "v1" });
+  await refused(h, REFUSED_FORM);
+  h.state.formAnswer = "";
+  await refused(h, NO_PLAN);
+  const unchanged = await h.run("request_generation", { card: "v1", ...PLAN });
+  expect(unchanged.content.startsWith("unchanged: ")).toBe(true);
+  // What is sent on says nothing of the plan.
+  h.state.repeat = false;
+  const run = h.start("request_generation", { card: "v1", ...PLAN });
+  await settle();
+  h.state.generation!.resolve("confirmed");
+  const yes = await run.promise;
+  expect(yes.content.startsWith("confirmed: ")).toBe(true);
+  expect(
+    Object.keys(JSON.parse(yes.content.slice("confirmed: ".length))),
+  ).toEqual(["card", "kind", "prompt", "options", "inputs"]);
 });
 
 test("a confirmation that press opened is told as a wait, and as withdrawn when it is closed", async () => {
