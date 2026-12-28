@@ -201,12 +201,20 @@ const bare = (text: string) =>
     .normalize("NFC")
     .toLowerCase()
     .replace(/[\p{P}\p{S}\s]/gu, "");
-/** Whether the part says text, by itself or among other things. (A text too
- * short to say anything by itself is only said by itself: "Delete?" is not asked
- * by "I will delete two cards.") */
-const says = (part: Part, text: string) =>
-  bare(part.text) === bare(text) ||
-  (weight(text) >= HEADLINE.alone && bare(part.text).includes(bare(text)));
+/** Whether the part says text: by itself, at the end of one of its sentences
+ * (all of it, or what follows a comma or a colon), or anywhere when the text is
+ * long enough to say something by itself. ("Delete?" is not asked by "I will
+ * delete two cards.", nor by "I will delete.") */
+function says(part: Part, text: string): boolean {
+  const asked = bare(text);
+  if (weight(text) >= HEADLINE.alone && bare(part.text).includes(asked))
+    return true;
+  return cutSentences(part.text, true).pieces.some((sentence) =>
+    sentence
+      .split(/[，,、：:]/)
+      .some((_, at, clauses) => bare(clauses.slice(at).join("")) === asked),
+  );
+}
 
 /** One thing to say, its sentences read one after another. */
 export type SpeechItem = {

@@ -640,6 +640,11 @@ test("a question its lead holds is read once, punctuation and spaces aside", asy
     ["好的。你要横的还是竖的？", "你要横的还是竖的?"],
     ["Which one ?", "which one?"],
     ["Say which one, please.", "Which one?"],
+    // A short question, as the end of a sentence or all of one.
+    ["好的。哪一张？", "哪一张？"],
+    ["好的。可以吗？", "可以吗?"],
+    ["Okay. Which?", "Which?"],
+    ["好的，哪一张？", "哪一张？"],
   ]) {
     // While it is read, and once it has been.
     for (const read of [false, true]) {
@@ -651,6 +656,18 @@ test("a question its lead holds is read once, punctuation and spaces aside", asy
       if (!read) await q.end();
       expect(q.asked, `${said} ${read}`).toEqual([said]);
     }
+  }
+  // A short question that a sentence only holds, or ends with, is still asked.
+  for (const [said, asked] of [
+    ["I will delete two cards.", "Delete?"],
+    ["I will delete.", "Delete?"],
+    ["先看看要删哪一张。", "哪一张？"],
+  ]) {
+    const other = queue();
+    const lead = other.speech.say([said], 1)!;
+    await other.sound(said);
+    other.speech.after(lead, [asked]);
+    expect(other.asked, said).toEqual([said, asked]);
   }
   // Stopped before it was through, the question is said.
   const q = queue();
@@ -903,6 +920,12 @@ test("a plain yes: one to three words of assent and interjections", () => {
     "はいどうぞ",
     "네, 생성해 주세요.",
     "좋아요",
+    "可以的",
+    "确认吧。",
+    "行吧",
+    "好呀",
+    "Yes, please.",
+    "Please.",
   ])
     expect(isYes(yes), yes).toBe(true);
   for (const words of [

@@ -41,7 +41,7 @@
     "assistSession.say.stopped": "我先停下了，详情在面板里。",
     "assistSession.say.decide": "请看一下弹出的窗口，由你决定。",
     "assistSession.say.click": "请点窗口里的按钮，说话不算确认。",
-    "assistSession.yes": "确认|确定|好|好的|好吧|可以|行|是|是的|对|对的|生成|生成吧|开始|开始吧|同意|没问题|ok",
+    "assistSession.yes": "确认|确认吧|确定|好|好的|好吧|好呀|可以|可以的|行|行吧|是|是的|对|对的|生成|生成吧|开始|开始吧|同意|没问题|ok",
     "assistSession.noise": "咳|咳咳|哼|唔|呼|嘶|啧|呵|诶|欸",
     "assistSession.filler": "嗯|啊|呃|额|哦|噢|唉|哎|喂"
   },
@@ -87,7 +87,7 @@
     "assistSession.say.stopped": "I have stopped here. The details are in the panel.",
     "assistSession.say.decide": "Please look at the window. It is yours to decide.",
     "assistSession.say.click": "Please click the button in the window. Saying yes does not confirm it.",
-    "assistSession.yes": "yes|yeah|yep|ok|okay|sure|confirm|confirmed|go|go ahead|do it|generate|please do|fine|alright",
+    "assistSession.yes": "yes|yeah|yep|ok|okay|sure|confirm|confirmed|go|go ahead|do it|generate|please|please do|yes please|fine|alright",
     "assistSession.noise": "ahem|huh|eh|ugh|phew|tsk|cough",
     "assistSession.filler": "uh|um|er|ah|oh|hmm|mm|hm"
   },
