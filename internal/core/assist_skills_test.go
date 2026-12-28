@@ -71,7 +71,9 @@ func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
 	prompt = assistSystem(other)
 	has("another model", prompt, true, playbookHeading, directingHeading, sizePlanHeading, videoPlainHeading, "- Video model: seedance-video at 480p.",
 		"- Pictures: no picture service is set up, so image generation cards cannot be generated; the person adds one under System, Connections.")
-	has("another model", prompt, false, videoH3Heading, "### Form A", "### Form B")
+	// Neither the form check nor the comparison of frames runs for such a model.
+	has("another model", prompt, false, videoH3Heading, "### Form A", "### Form B", "the form check", "The program compares")
+	has("another model", prompt, true, "for a first frame, that the shot begins from it")
 	if !strings.HasSuffix(prompt, assistSkillDirecting+"\n\n"+assistSkillVideoPlain) {
 		t.Error("the skills are not in their order at the end")
 	}
@@ -127,17 +129,18 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 		"A generation card has a ratio of its own: pass it in add_card, whatever canvas.ratio is, and never ask the person to change the canvas for one card.",
 		// The confirmation shows the cost, and a video of hers is offered with
 		// words only.
-		"Never name a price: the confirmation shows what it costs.",
+		"Never name a price: the confirmation shows the cost, or that it is unknown.",
 		"The reply that calls request_generation must carry your words to them before they pay: the program does not offer a video you wrote without them.",
 		// wait answers "not waited" when nothing is being made.
 		`wait is only for what is already running (it answers "not waited" otherwise).`,
 		// One camera sentence per shot (checkCardVideoPrompt).
-		"One camera sentence per shot (the form check counts them)",
-		"The camera is written as ONE sentence inside the shot",
+		"One camera sentence per shot:",
+		"The camera is written as ONE sentence inside the shot (the form check counts them)",
 		// The size plan against the prompt: a point is not named, and frames of
 		// the plan are frames of the prompt.
 		"A point needs object_words, the English nouns that would name it (probe, drone, bird): the prompt must hold none of them and must show a dot, a glint or a streak. The program checks both.",
-		"The program compares frames with the prompt.",
+		"The program compares these lines with frames in the size plan.",
+		"A close-up of a thing that is a point in this shot stays unlinked",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the system prompt lacks %q", want)
