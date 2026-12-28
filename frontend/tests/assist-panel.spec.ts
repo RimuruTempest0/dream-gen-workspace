@@ -793,8 +793,9 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   const before = (await calls()).length;
   await box().press("Enter");
   expect((await calls()).length).toBe(before);
-  // The typed words gone, 发送 has only just become 继续 and waits a moment; the
-  // head's button was 继续 all along, and does not.
+  // Long after the pause, the typed words gone: 发送 has only just become 继续
+  // and waits a moment; the head's button was 继续 all along, and does not.
+  await page.waitForTimeout(700);
   await box().fill("再想想");
   await box().fill("");
   await sendButton().click();
