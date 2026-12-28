@@ -2531,6 +2531,91 @@ test("what the person does on the canvas stops the reading; looking around and t
   }
 });
 
+test("the request to confirm is said when the window is there; a spoken yes leaves it, and 取消 or 生成 stops the reading at once", async () => {
+  await reading(true);
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  // (The speech test counts from where the file left it.)
+  const before = heardCount;
+  // Sounds that are still there when something is done about them.
+  speechSeconds = 60;
+  await page.evaluate(() => {
+    (window as unknown as Record<string, any>).__assistQA.playMs = 60_000;
+  });
+  try {
+    const mark = panel().locator(".assist-reading");
+    const stoppedNow = async () => {
+      await expect(mark).toHaveCount(0, { timeout: 1000 });
+      expect((await sounds()).at(-1)!.stopped).toBe(true);
+    };
+    const mic = panel().getByRole("button", { name: "语音对话", exact: true });
+    await mic.click();
+    await expect(mic).toHaveAttribute("aria-pressed", "true");
+    const utter = () =>
+      page.evaluate(
+        (b64) =>
+          (window as unknown as Record<string, any>).__assistQA.utter(b64),
+        wav(16000, 0.5).toString("base64"),
+      );
+    const rounds = [
+      [no, 0, "那就先不做。"],
+      // What they confirmed takes a while to be sent: the click itself stops
+      // the reading, not the end of the call.
+      [yes, 3000, "发出去了。"],
+    ] as const;
+    for (const [button, delay, after] of rounds) {
+      await finished();
+      spoken.length = 0;
+      requests.length = 0;
+      await qa("planDelay", 2000);
+      await qa("startDelay", delay);
+      const planned = await qa<number>("planning");
+      script = [
+        () => ({ text: "先整理一下。", calls: [["arrange", {}]] }),
+        (seen) => ({
+          text: "请你确认一下。",
+          calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
+        }),
+        () => ({ text: after }),
+      ];
+      await say("生成吧");
+      // While the cost is worked out there is no window, and no asking.
+      await expect.poll(() => qa<number>("planning")).toBeGreaterThan(planned);
+      expect(spoken).toEqual(["先整理一下。"]);
+      await expect(confirm()).toHaveCount(0);
+      await expect(confirm()).toBeVisible({ timeout: 20_000 });
+      await expect
+        .poll(() => spoken)
+        .toEqual(["先整理一下。", "请你确认一下。"]);
+      await expect(mark).toHaveCount(1);
+
+      // A spoken yes is no click: the window stays, and they are told so.
+      heard = "好的，生成吧";
+      expect(await utter()).toBe(true);
+      const click = "请点窗口里的按钮，说话不算确认。";
+      await expect.poll(() => spoken.at(-1)).toBe(click);
+      await expect(log().locator(".assist-note").last()).toHaveText(click);
+      await expect(log().locator(".assist-user").last()).toContainText(heard);
+      await expect(confirm()).toBeVisible();
+      await expect(mark).toHaveCount(1);
+      expect(requests).toHaveLength(2);
+
+      await button().click();
+      // (A confirmed window stays until what was confirmed is sent.)
+      await stoppedNow();
+      await expect(confirm()).toHaveCount(0);
+      await said(after);
+      await finished();
+    }
+    expect(await started()).toHaveLength(1);
+  } finally {
+    speechSeconds = 0.2;
+    heardCount = before;
+    await qa("planDelay", 0);
+    await qa("startDelay", 0);
+    await reading(false);
+  }
+});
+
 test("speech: what is said is sent and marked, the reply is read; a service without speech says so", async () => {
   await go("SetAssistSettings", {
     lineID,
