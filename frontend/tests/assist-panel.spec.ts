@@ -8,6 +8,7 @@ import {
   type Browser,
   type CDPSession,
   type Page,
+  type Locator,
 } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import fs from "node:fs";
@@ -792,6 +793,15 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   const before = (await calls()).length;
   await box().press("Enter");
   expect((await calls()).length).toBe(before);
+  // The typed words gone, 发送 has only just become 继续 and waits a moment; the
+  // head's button was 继续 all along, and does not.
+  await box().fill("再想想");
+  await box().fill("");
+  await sendButton().click();
+  expect((await calls()).length).toBe(before);
+  await head().getByRole("button", { name: "继续" }).click();
+  expect(await lastCall()).toEqual(["resume"]);
+  await set({ phase: "paused", busy: false });
   // (Past the moment in which a press was still meant for what was there.)
   await page.waitForTimeout(700);
   await sendButton().click();
@@ -838,37 +848,54 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   await expect(box()).toBeFocused();
 });
 
-test("a double click on 继续 leaves the turn it resumed running", async () => {
-  await consent();
-  await onFreshCanvas("继续 双击 QA", async (id) => {
-    await open({ id, drawn: 0, fake: false });
-    const log = panel().getByRole("log");
-    await box().fill("帮我整理一下");
-    await page.keyboard.press("Enter");
-    // (This spec's service answers 404: the turn is paused.)
-    await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
-    await page.waitForTimeout(700);
-    unanswered = [];
-    try {
-      await sendButton().dblclick();
-      await expect.poll(() => unanswered!.length).toBe(1);
-      await page.waitForTimeout(600);
-      await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
-      await expect(sendButton()).toHaveAccessibleName("停止");
-      await expect(phase()).toHaveText("正在想");
-      await expect(log).not.toContainText("已停下");
-      expect(unanswered.length).toBe(1);
-      // Meant as 停止, later: it stops.
-      await sendButton().click();
-      await expect(log).toContainText("已停下");
-      await expect(phase()).toHaveText("等待指令");
-      await expect(head().getByRole("button", { name: "继续" })).toHaveCount(0);
-    } finally {
-      for (const res of unanswered) res.destroy();
-      unanswered = null;
-    }
+const headResume = () => head().getByRole("button", { name: "继续" });
+/** Enter held on a button past the guard: the keyboard repeats it. */
+const holdEnter = async (button: Locator) => {
+  await button.focus();
+  await page.keyboard.down("Enter");
+  await page.waitForTimeout(600);
+  // (A key already down comes again as a repeat.)
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+};
+
+for (const [how, press] of [
+  ["a double click on 继续", () => sendButton().dblclick()],
+  ["a double click on the head's 继续", () => headResume().dblclick()],
+  ["Enter held on 继续", () => holdEnter(sendButton())],
+  ["Enter held on the head's 继续", () => holdEnter(headResume())],
+] as const)
+  test(`${how} leaves the turn it resumed running`, async () => {
+    await consent();
+    await onFreshCanvas(`继续 ${how}`, async (id) => {
+      await open({ id, drawn: 0, fake: false });
+      const log = panel().getByRole("log");
+      await box().fill("帮我整理一下");
+      await page.keyboard.press("Enter");
+      // (This spec's service answers 404: the turn is paused.)
+      await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+      await page.waitForTimeout(700);
+      unanswered = [];
+      try {
+        await press();
+        await expect.poll(() => unanswered!.length).toBe(1);
+        await page.waitForTimeout(600);
+        await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
+        await expect(sendButton()).toHaveAccessibleName("停止");
+        await expect(phase()).toHaveText("正在想");
+        await expect(log).not.toContainText("已停下");
+        expect(unanswered.length).toBe(1);
+        // Meant as 停止, later: it stops.
+        await sendButton().click();
+        await expect(log).toContainText("已停下");
+        await expect(phase()).toHaveText("等待指令");
+        await expect(headResume()).toHaveCount(0);
+      } finally {
+        for (const res of unanswered) res.destroy();
+        unanswered = null;
+      }
+    });
   });
-});
 
 test("a stopped step says 已停下 and is not drawn as a failure, in both themes", async () => {
   await consent();
@@ -1483,7 +1510,7 @@ test("once it thinks, the pointer's words go with the ring of the act", async ()
   // A line drawn between two cards ends by pointing at the second one.
   await actOn("连线");
   await pointerDo("act", "drag");
-  await goTo("连线");
+  await pointerDo("moveTo", at.x + 60, at.y + 30);
   await pointerDo("act", "point");
   await ask();
   await expect(words).toHaveText("", { timeout: 2500 });
@@ -1495,6 +1522,14 @@ test("once it thinks, the pointer's words go with the ring of the act", async ()
   await goTo("要删除这里");
   await ask();
   await expect(ring()).toBeHidden();
+  await page.waitForTimeout(1900);
+  await expect(words).toHaveText("要删除这里");
+  // Asked again in the same words (a second 删除 in one reply): the press the
+  // first one ended with is not what they say.
+  await set({ phase: "acting", busy: true });
+  await pointerDo("act", "press");
+  await goTo("要删除这里");
+  await ask();
   await page.waitForTimeout(1900);
   await expect(words).toHaveText("要删除这里");
   // With a ring of their own, they stay as long as it does.

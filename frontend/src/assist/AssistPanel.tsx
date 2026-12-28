@@ -32,7 +32,7 @@ import { errorText } from "../api";
 import { useI18n } from "../i18n";
 import { motion } from "../tokens";
 import { useLineNames } from "../ui";
-import { AssistComposer } from "./AssistComposer";
+import { AssistComposer, pressedOnce, RESUME_GUARD_MS } from "./AssistComposer";
 import { AssistHistoryMenu } from "./AssistHistoryMenu";
 import { AssistHome } from "./AssistHome";
 import {
@@ -68,9 +68,9 @@ const NOTHING: AssistState = {
   steps: 0,
 };
 
-/** A press this soon after a button became 继续 was meant for what it was
- * before (停止 or 暂停, most of all): it sends no request. */
-const RESUME_GUARD_MS = 600;
+/** A press as 暂停 or 停止 this soon after a press as 继续 was the second of a
+ * double click: the turn it resumed goes on. */
+const STOP_GUARD_MS = 400;
 
 /** The phases that wait for the person. */
 const NEEDS_PERSON: AssistState["phase"][] = ["ready", "asking", "paused"];
@@ -328,16 +328,20 @@ function Panel({
     void persist({ speak: on });
   };
   const paused = state.phase === "paused";
-  // When 继续 last took the place of another button: kept here for both 继续,
-  // the head's and the composer's.
-  const resumeSince = useRef(0);
+  // When the turn became paused, and 继续 came where 停止 or 暂停 was: kept here
+  // for both 继续, the head's and the composer's.
+  const pausedSince = useRef(0);
   useLayoutEffect(() => {
-    if (paused) resumeSince.current = performance.now();
+    if (paused) pausedSince.current = performance.now();
   }, [paused]);
+  // When 继续 last went through: both buttons it was on stop or pause next.
+  const resumedAt = useRef(-Infinity);
   const resume = () => {
-    if (performance.now() - resumeSince.current >= RESUME_GUARD_MS)
-      session?.resume();
+    if (performance.now() - pausedSince.current < RESUME_GUARD_MS) return;
+    resumedAt.current = performance.now();
+    session?.resume();
   };
+  const goesOn = () => performance.now() - resumedAt.current < STOP_GUARD_MS;
   const streaming = state.items.some(
     (i) => i.kind === "assistant" && i.streaming,
   );
@@ -437,9 +441,10 @@ function Panel({
                   type="button"
                   className="assist-pause"
                   aria-label={overlay ? pauseWords : undefined}
+                  onKeyDown={pressedOnce}
                   onClick={() => {
                     if (paused) resume();
-                    else {
+                    else if (!goesOn()) {
                       pointer?.takeover();
                       session.pause();
                     }
@@ -611,11 +616,12 @@ function Panel({
               value={draft}
               onChange={setDraft}
               onSend={send}
-              onStop={() => session?.stop()}
+              onStop={() => {
+                if (!goesOn()) session?.stop();
+              }}
               busy={state.busy}
               paused={paused}
               onResume={resume}
-              resumeSince={resumeSince}
               asking={asking?.purpose ?? ""}
               options={!!asking?.options.length}
               lines={lines}

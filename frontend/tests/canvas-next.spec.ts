@@ -1220,6 +1220,19 @@ test("after 停下 with pictures to pick, 继续一键做成视频 is the one so
   await expect(scriptCard().locator(".ant-btn-primary")).toHaveCount(1);
   await fits("stopped, with shots to pick");
   await peek("stopped-pick.png");
+  // 继续 pressed where nothing can join the film and no download is offered: the
+  // line gives way to words with no button, so 去挑图 is the solid one.
+  await go("StartTestComponent", "");
+  try {
+    await resume.click();
+    await expect(scriptCard().locator('[data-component="none"]')).toBeVisible();
+    await expect(resume).toHaveCount(0);
+    await expect(main()).toHaveClass(/ant-btn-primary/);
+    await expect(scriptCard().locator(".ant-btn-primary")).toHaveCount(1);
+    await peek("stopped-no-component.png");
+  } finally {
+    await go("StopTestComponent");
+  }
 });
 
 test("no errors or warnings were logged while all of this was used", async () => {

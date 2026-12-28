@@ -649,6 +649,26 @@ test("the moves of press, type_text, write_text and set_options carry the contro
   );
 });
 
+test("a further move of one tool call keeps the pointer's words", async () => {
+  const h = harness([image("i"), gen("videogen", "v", 300, 0)]);
+  const said = async (name: string, input: Record<string, unknown>) => {
+    h.p.moves.length = 0;
+    expect((await h.run(name, input)).ok).toBe(true);
+    return h.p.moves.map((m) => m.intent);
+  };
+  expect(await said("add_card", { kind: "image_gen" })).toEqual([
+    "assistWorld.intent.add",
+    undefined,
+  ]);
+  expect(await said("connect", { from: "i1", to: "v1" })).toEqual([
+    "assistWorld.intent.connect",
+    undefined,
+  ]);
+  expect(
+    await said("move_cards", { moves: [{ card: "i1", x: 0, y: 0 }] }),
+  ).toEqual(["assistWorld.intent.move", undefined]);
+});
+
 test("look_at_image attaches the picture's asset", async () => {
   const h = harness([
     image("i"),

@@ -50,7 +50,8 @@ export type PointerHome = { x: number; y: number; drawn: boolean };
 export type AssistPointer = {
   /** Glides there (jumps with reduced motion); resolves on arrival, or when
    * another move takes over. `intent` replaces the words; "" removes them;
-   * left out, they stay. */
+   * left out, they stay. Words given are said anew, the same ones again
+   * included: a further move of one act leaves them out. */
   moveTo(clientX: number, clientY: number, intent?: string): Promise<void>;
   act(kind: AssistAct): void;
   /** A ring round a rect of the window; null takes it away. With `ms` it goes
@@ -518,9 +519,8 @@ export function createPointer(
       if (intentText !== undefined) {
         window.clearTimeout(spentTimer);
         spent = false;
-        // (The same words again, as on the way to a second card, stay what
-        // they were.)
-        if (intentText !== intent.textContent) acted = ringed = false;
+        // What was done under the words before is not about these.
+        acted = ringed = false;
         words(intentText);
       }
       appear();
