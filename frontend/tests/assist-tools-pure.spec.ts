@@ -172,6 +172,7 @@ test("request_generation: the size plan of a video card", () => {
     name: " probe ",
     size_m: 3.5,
     shown_as: "point",
+    object_words: [" Probe ", "drone", "probe"],
     picture: "i1",
   };
   const fleet = { name: "fleet", size_m: 1e13, shown_as: "shape" };
@@ -186,7 +187,13 @@ test("request_generation: the size plan of a video card", () => {
     plan: {
       viewM: 5000,
       subjects: [
-        { name: "probe", sizeM: 3.5, shownAs: "point", picture: cards.i1 },
+        {
+          name: "probe",
+          sizeM: 3.5,
+          shownAs: "point",
+          objectWords: ["probe", "drone"],
+          picture: cards.i1,
+        },
         { name: "fleet", sizeM: 1e13, shownAs: "shape" },
         { name: "fleet", sizeM: 1e13, shownAs: "shape" },
       ],
@@ -230,6 +237,44 @@ test("request_generation: the size plan of a video card", () => {
     expect(of({ shown_as })).toBe(
       "subjects[0].shown_as must be shape or point",
     );
+  // A point says which words would name it as an object.
+  const point = (object_words: unknown) =>
+    of({ shown_as: "point", object_words });
+  const list =
+    'subjects[0].object_words: for a thing shown as a point, list 1 to 6 English nouns that would name it as an object (for example "probe", "drone", "bird"); the prompt must not contain them';
+  for (const words of [
+    undefined,
+    [],
+    "probe",
+    Array(7).fill("probe"),
+    ["probe", 2],
+    ["水滴"],
+    ["a"],
+    ["probe 2"],
+    ["-probe"],
+    ["x".repeat(25)],
+  ])
+    expect(point(words), JSON.stringify(words)).toBe(list);
+  for (const word of [
+    ..."glint dot speck spark light streak line trail point pinpoint flash glare star".split(
+      " ",
+    ),
+    "Glint ",
+    "lights",
+    "flashes",
+    "lines",
+  ])
+    expect(point(["probe", word]), word).toBe(
+      "subjects[0].object_words must name the thing itself (probe, drone, bird), not the light it shows as",
+    );
+  // For a shape they say nothing, whatever they hold.
+  const shape = good("request_generation", {
+    card: "v1",
+    subjects: [{ ...fleet, object_words: "light" }],
+  });
+  expect(shape).toMatchObject({ plan: { subjects: [{ shownAs: "shape" }] } });
+  expect(JSON.stringify(shape)).not.toContain("objectWords");
+
   expect(of({ picture: 1 })).toBe("subjects[0].picture must be a string");
   expect(of({ picture: "x1" })).toContain(
     'subjects[0].picture: there is no card with ref "x1"',

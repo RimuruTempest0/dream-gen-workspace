@@ -79,6 +79,9 @@ const NOT_RUN: Record<Why, string> = {
   end: "not run",
 };
 const NOT_RUN_REPEAT = "not run: the same action kept giving the same result";
+/** A wait with nothing to wait for: it would only be waiting for the person. */
+const NOT_WAITED =
+  "not waited: nothing on the canvas is being made, and wait is only for that. If the next step is the person's, say which one and end your turn.";
 
 type Run = {
   abort: AbortController;
@@ -620,13 +623,18 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           });
           continue;
         }
-        const result = await runCall(turn, call, born, lead);
+        // A wait that waited for what is being made.
+        let slept = false;
+        const result = await runCall(turn, call, born, {
+          lead,
+          said: words.trim().length > 0,
+          slept: () => (slept = true),
+        });
         if (born !== generation) return;
         results.push(result);
         // Waiting for a generation and pointing change nothing by their nature;
         // the limit of steps still bounds them.
-        if (signal.aborted || call.name === "wait" || call.name === "point_at")
-          continue;
+        if (signal.aborted || slept || call.name === "point_at") continue;
         const key = `${call.name} ${sameForm(call.input)} ${result.content} ${world.signature()}`;
         const times = (count.seen.get(key) ?? 0) + 1;
         count.seen.set(key, times);
@@ -730,15 +738,17 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       : t(`assistSession.tool.${tool}`);
   }
 
-  /** lead: what the reply that made the call leaves for it. */
+  /** of: the reply that made the call. lead: what it leaves for it; said: it
+   * has words for the person. slept() is called by a wait that waits. */
   async function runCall(
     turn: Run,
     call: AssistCall,
     born: number,
-    lead: Lead,
+    of: { lead: Lead; said: boolean; slept(): void },
   ): Promise<AssistToolResult> {
+    const { lead, said } = of;
     if (call.name === "ask_user") return askUser(turn, call, lead.told);
-    if (call.name === "wait") return waitTool(turn, call);
+    if (call.name === "wait") return waitTool(turn, call, of.slept);
     turn.phase = "acting";
     const signal = turn.abort.signal;
     const itemID = push({
@@ -784,6 +794,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           signal,
           approve: (question) => approve(turn, question, lead.told),
           waiting,
+          said,
         }),
       )
       .catch(
@@ -899,10 +910,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   async function waitTool(
     turn: Run,
     call: AssistCall,
+    slept: () => void,
   ): Promise<AssistToolResult> {
     const seconds = call.input.seconds;
     if (typeof seconds !== "number" || !(seconds >= 1 && seconds <= 20))
       return wrong(call, "seconds must be a number from 1 to 20");
+    if (world.working && !world.working()) return result(call, NOT_WAITED);
+    slept();
     const reason =
       typeof call.input.reason === "string" ? call.input.reason.trim() : "";
     turn.phase = "waiting";

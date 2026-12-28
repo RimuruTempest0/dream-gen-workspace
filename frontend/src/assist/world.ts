@@ -49,6 +49,7 @@ import {
   appendBase,
   checkTool,
   textOf,
+  type PlanSubject,
   type SizePlan,
   type ToolCommand,
   type ToolLookup,
@@ -119,7 +120,50 @@ const WRONG_FORM = (problem: string) =>
  * small margin lets exactly a fiftieth pass, whatever the division rounds to). */
 const SHAPE_SHARE = (1 / 50) * (1 - 1e-9);
 const NO_PLAN =
-  'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
+  'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it, and object_words for a point); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
+const NOT_SAID =
+  "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
+/** What a prompt shows a thing as, when it shows it only as a point. */
+const POINT_SHOWN =
+  /\b(glint|dot|speck|spark|pinpoint|point of light|streak|thin line|trail)s?\b/i;
+/** Letters or marks on both sides of a cut: the cut goes through a word.
+ * (Chinese and the like may be cut anywhere.) */
+const IN_WORD = /^[\x21-\x7e\u00c0-\u024f’]{2}$/;
+/** How much of the prompt is quoted before and after a word found in it. */
+const AROUND = 30;
+
+/** The place in the text, with what is around it, cut at word boundaries. */
+function quoted(text: string, at: number, length: number) {
+  const found = at + length;
+  let start = Math.max(0, at - AROUND);
+  let end = Math.min(text.length, found + AROUND);
+  const inWord = (cut: number) => IN_WORD.test(text.slice(cut - 1, cut + 1));
+  while (start < at && inWord(start)) start++;
+  while (end > found && inWord(end)) end--;
+  const part = text.slice(start, end).trim();
+  return `"${start > 0 ? "…" : ""}${part}${end < text.length ? "…" : ""}"`;
+}
+
+/** Why its words keep a thing planned as a point from being one: a video model
+ * draws what is named. ("" when they do not.) */
+function pointRefusal(prompt: string, subjects: readonly PlanSubject[]) {
+  const text = prompt.replace(/\s+/g, " ").trim();
+  for (const { name, shownAs, objectWords = [] } of subjects) {
+    if (shownAs !== "point") continue;
+    const found = objectWords.flatMap((word) => {
+      const match = new RegExp(`\\b${word}(?:es|s)?\\b`, "i").exec(text);
+      return match ? [{ word, at: match.index, length: match[0].length }] : [];
+    });
+    if (found.length) {
+      const first = found.reduce((a, b) => (b.at < a.at ? b : a));
+      const words = found.map((f) => `"${f.word}"`).join(", ");
+      return `blocked: ${name} is planned as a point, but the prompt still names it as an object (${quoted(text, first.at, first.length)}). In this shot it is only a dot, a glint or a thin streak, and what it does to the large things: take ${words} out of the prompt, with every word about its shape, its surface or how near it is, then ask again.`;
+    }
+    if (!POINT_SHOWN.test(text))
+      return `blocked: ${name} is planned as a point, but the prompt shows no dot, glint or streak for it. Write what is seen of it (a pinpoint glint of light, the hair-thin straight streak it draws) and what it does to the large things, then ask again.`;
+  }
+  return "";
+}
 /** A number of metres for a sentence: three digits, never an exponent. */
 const figure = (n: number) =>
   n.toLocaleString("en-US", {
@@ -214,6 +258,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   const wrote = new Map<string, string>();
   // The 视频卡片 it added itself.
   const itsOwn = new Set<string>();
+  // The prompt of a card it was refused for because it asked without a word.
+  const unsaid = new Map<string, string>();
   // The canvas state it was last given.
   let lastState = "";
   // The text of a card as the assistant last had the whole of it, as long as
@@ -476,11 +522,31 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
 
   // ---- the size plan of a video --------------------------------------------------
 
+  /** A prompt of the six sections says itself which pictures are frames of the
+   * shot; why it and the plan disagree ("" when they do not, and for a prompt of
+   * another form). The pictures are numbered as the card links them. */
+  function frameRefusal(prompt: string, linked: string[], frames: string[]) {
+    if (!/^\s*subject_definitions:/m.test(prompt)) return "";
+    for (const [i, picture] of linked.entries()) {
+      const n = i + 1;
+      const planned = frames.includes(picture);
+      const called = new RegExp(
+        `<Picture ${n}> is the (first|last) frame`,
+      ).test(prompt);
+      if (planned && !called)
+        return `blocked: the size plan calls ${ref(picture)} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or name it as the picture of a subject instead.`;
+      if (!planned && called)
+        return `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref(picture)} in frames.`;
+    }
+    return "";
+  }
+
   /** Why its size plan keeps a video the assistant wrote from being offered for
    * payment ("" when it does not). The program does the division: the model
    * knows the sizes, and does not divide them unasked. */
   function planRefusal(id: string, { viewM, subjects, frames }: SizePlan) {
-    if (ownVideoPrompt(id) === undefined) return "";
+    const prompt = ownVideoPrompt(id);
+    if (prompt === undefined) return "";
     if (viewM === undefined || !subjects) return NO_PLAN;
     const linked = genInputs(page.doc(), id).pictures.map((p) => p.card.id);
     const named = [...subjects.flatMap((s) => s.picture ?? []), ...frames].map(
@@ -516,7 +582,14 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`
         : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".`;
     }
-    return "";
+    return (
+      pointRefusal(prompt, subjects) ||
+      frameRefusal(
+        prompt,
+        linked,
+        frames.map((c) => c.id),
+      )
+    );
   }
 
   /** Whether the assistant was shown only a part of this text of a card: it is
@@ -981,6 +1054,15 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       options: genOptions(current, page.info().ratio),
       inputs: inputRefs(page.doc(), id, refs),
     };
+    // A video of hers is not offered without words: the person would be asked
+    // to pay with nothing said about the clip. Once for a prompt: a model that
+    // cannot put words and a call in one reply is not locked out.
+    const prompt = ownVideoPrompt(id);
+    const quiet =
+      prompt !== undefined &&
+      op.context.said === false &&
+      unsaid.get(id) !== prompt;
+    let held = false;
     let opened = false;
     let waiting = false;
     let decision: GenDecision;
@@ -988,8 +1070,13 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       const asked = page.requestGeneration(id, {
         signal: op.signal,
         // An unchanged card is not asked about again, unless another try of it
-        // is what the person asked for.
-        planned: ({ repeat }) => again || !repeat,
+        // is what the person asked for. Words are asked for only here, where
+        // the window would open.
+        planned: ({ repeat }) => {
+          if (repeat && !again) return false;
+          held = quiet;
+          return !held;
+        },
         // Until its window is there a press on the card or Escape is still a
         // takeover: from here on they are the person's answer.
         opening() {
@@ -1018,6 +1105,11 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     }
     if (decision === "withdrawn")
       return notAsked(WITHDRAWN + ASK_AGAIN, "withdrawn");
+    // (The page's word for a window that planned() kept closed.)
+    if (decision === "unchanged" && held) {
+      unsaid.set(id, prompt!);
+      return notAsked(NOT_SAID, "checked");
+    }
     if (decision === "unchanged") {
       // What became of the request it is unchanged since.
       const { state, brought, recoverable } = page.activity(id);
@@ -1459,10 +1551,17 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         return "";
       }
     },
+    working() {
+      return page.doc().cards.some((c) => {
+        const { state, clip } = page.activity(c.id);
+        return state === "working" || clip === "working";
+      });
+    },
     run,
     forget() {
       seen.clear();
       reading.clear();
+      unsaid.clear();
     },
     setPhase(phase) {
       pointer()?.setPhase(phase);
