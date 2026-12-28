@@ -1229,6 +1229,7 @@ test("after 停下 with pictures to pick, 继续一键做成视频 is the one so
     await expect(resume).toHaveCount(0);
     await expect(main()).toHaveClass(/ant-btn-primary/);
     await expect(scriptCard().locator(".ant-btn-primary")).toHaveCount(1);
+    await motionSettled(scriptCard());
     await peek("stopped-no-component.png");
   } finally {
     await go("StopTestComponent");
