@@ -4308,8 +4308,12 @@ function Editor({
     scripted: assist.scripted,
     refresh: assist.refresh,
   });
-  // (With the canvas, not the panel: written also while the panel is hidden.)
-  const assistChats = useAssistChats(initial.id, assistSession);
+  // (With the canvas, not the panel: written also while the panel is hidden.
+  // The hosted edition keeps none.)
+  const assistChats = useAssistChats(
+    initial.id,
+    assist.absent ? null : assistSession,
+  );
   const assistPointer = useAssistPointer(
     assistSession,
     assist.live,

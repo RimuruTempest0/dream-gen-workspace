@@ -229,3 +229,85 @@ func TestCanvasGateResetClearsEverything(t *testing.T) {
 		t.Fatal("held after reset")
 	}
 }
+
+// pendChat reports "a conversation waits to be written" the way the page does.
+func pendChat(g *canvasGate, on bool) {
+	g.mu.Lock()
+	next := g.chatSeq + 1
+	g.mu.Unlock()
+	g.setChatPending(on, next)
+}
+
+func TestCanvasGateAWaitingConversationHoldsTheCloseOfASavedCanvas(t *testing.T) {
+	g := &canvasGate{grace: time.Hour}
+	pend(g, true)
+	pend(g, false) // the canvas is saved
+	pendChat(g, true)
+	hold, flush := g.begin(func() { t.Fatal("timeout fired") })
+	if !hold || !flush {
+		t.Fatal("the page was not asked to write the conversation", hold, flush)
+	}
+	// The page wrote it, says so, and answers.
+	pendChat(g, false)
+	if !g.finish() {
+		t.Fatal("the answer must quit")
+	}
+	if hold, _ = g.begin(func() {}); hold {
+		t.Fatal("the quit after the answer was held")
+	}
+}
+
+func TestCanvasGateAConversationThatIsNotWrittenWaitsNoLongerThanTheGraceTime(t *testing.T) {
+	g := &canvasGate{grace: 30 * time.Millisecond}
+	pendChat(g, true)
+	quit := make(chan struct{}, 1)
+	g.begin(func() { quit <- struct{}{} })
+	select {
+	case <-quit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the window stayed stuck")
+	}
+	// A late answer does not quit a second time; the quit still has its pass.
+	if g.finish() {
+		t.Fatal("the answer quit a second time")
+	}
+	if hold, _ := g.begin(func() {}); hold {
+		t.Fatal("the timer's own quit was held")
+	}
+	g.reset()
+}
+
+func TestCanvasGateClosingAnywayQuitsThoughAConversationStillWaits(t *testing.T) {
+	g := &canvasGate{grace: time.Hour}
+	pend(g, true)
+	pendChat(g, true)
+	g.begin(func() { t.Fatal("quit") })
+	g.hold()       // the question about the canvas is open
+	pend(g, false) // and it is saved after all
+	// The person chooses to close: that must quit, whatever is still to be written.
+	if !g.finish() {
+		t.Fatal("the answer to the question did not quit")
+	}
+}
+
+func TestCanvasGateConversationReportsAreNumberedApart(t *testing.T) {
+	g := &canvasGate{grace: time.Hour}
+	g.setPending(true, 10)
+	g.setPending(false, 11)
+	// Lower numbers than the canvas's: they are another reporter's.
+	g.setChatPending(true, 2)
+	g.setChatPending(false, 1) // older, arrived late
+	if hold, _ := g.begin(func() { t.Fatal("quit") }); !hold {
+		t.Fatal("a stale report overwrote a newer one")
+	}
+	g.reset()
+	if hold, _ := g.begin(func() {}); hold {
+		t.Fatal("still held after reset")
+	}
+	// The numbering starts over with the gate.
+	g.setChatPending(true, 1)
+	if hold, _ := g.begin(func() {}); !hold {
+		t.Fatal("a report after reset was ignored")
+	}
+	g.reset()
+}

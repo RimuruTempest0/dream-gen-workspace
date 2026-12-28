@@ -31,9 +31,17 @@ const wails: AssistBindings = {
   on: (event, listener) => window.runtime?.EventsOn(event, listener),
 };
 
+// Every report of what waits carries a rising number, as the save jobs' do
+// (useCanvasSaver.ts): the calls can reach the program out of order.
+let seq = 0;
+
 /** 历史对话 in the program's data (app_assist.go, internal/core/assist_chat.go). */
 export function createChatStore(bindings: AssistBindings = wails): ChatStore {
   return {
+    pending(on) {
+      seq = Math.max(seq + 1, Date.now());
+      void bindings.call("SetAssistChatPending", on, seq).catch(() => {});
+    },
     list: async (canvasID) =>
       (await bindings.call<ChatSummary[] | null>("AssistChats", canvasID)) ??
       [],
