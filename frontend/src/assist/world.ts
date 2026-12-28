@@ -53,7 +53,7 @@ import {
   type ToolCommand,
   type ToolLookup,
 } from "./tools";
-import { clampRunes, runeCount } from "./turns";
+import { clampRunes, runeCount, toolUses } from "./turns";
 
 export type AssistWorldDeps = {
   page: AssistPage;
@@ -172,12 +172,24 @@ function until<T>(
   });
 }
 
+/** A tool call of the conversation, as the history holds it. (A model may give
+ * the same id to two calls: what was asked tells them apart.) */
+const callKey = ({ id, name, input }: AssistCall) =>
+  JSON.stringify([id, name, input]);
+
+/** Words of a card that the assistant has had whole, and the calls (callKey)
+ * of the conversation that together gave them to it. */
+type Known = { text: string; calls: string[] };
+
 /** One tool call being carried out. */
 type Op = {
   /** The turn was ended, or the person took over. */
   signal: AbortSignal;
   context: AssistRunContext;
+  /** The call's name in the undo history. */
   id: string;
+  /** callKey of the call. */
+  call: string;
   /** False while the person is being asked: their answer is no takeover. */
   armed: boolean;
   cards: Set<string>;
@@ -200,9 +212,22 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   let unheard: PersonAct[] = [];
   // The prompt the assistant itself last wrote on a card, as it stood then.
   const wrote = new Map<string, string>();
-  // The text of a card as the assistant last had the whole of it (written or
-  // read), in this conversation.
-  const seen = new Map<string, string>();
+  // The text of a card as the assistant last had the whole of it, as long as
+  // what the model is sent still holds the calls that gave it: what it wrote,
+  // and what it read once a reply shows that the result reached it. Until then
+  // what it read waits in `reading`: a call of the same reply as the reading
+  // was made up before a word of it was seen.
+  const seen = new Map<string, Known>();
+  const reading = new Map<string, Known>();
+  const know = (
+    into: Map<string, Known>,
+    id: string,
+    text: string,
+    calls: string[],
+  ) => {
+    (into === seen ? reading : seen).delete(id);
+    into.set(id, { text, calls });
+  };
 
   // ---- the canvas -------------------------------------------------------------
 
@@ -518,7 +543,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     // (As the card holds it, before the person can have touched it.)
     const prompt = card?.kind === "videogen" && cmd.text ? card.prompt : "";
     if (card && prompt) wrote.set(card.id, prompt);
-    if (card && cmd.text) seen.set(card.id, textOf(card));
+    if (card && cmd.text) know(seen, card.id, textOf(card), [op.call]);
     if (card) {
       op.cards.add(card.id);
       await show(op, [card.id]);
@@ -560,7 +585,9 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const unseen = () => {
       const now = read() ?? "";
       const length = runeCount(now);
-      return mode === "replace" && length > TEXT_SHOWN && seen.get(id) !== now
+      return mode === "replace" &&
+        length > TEXT_SHOWN &&
+        seen.get(id)?.text !== now
         ? fail(
             `you have seen only the beginning of this card's text (${length} characters): call read_text first, so that nothing of it is lost when you replace it`,
             label,
@@ -576,11 +603,14 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (late) return late;
     mark(op, "type", id);
     const before = read()!;
-    // Words added to what it has not seen whole leave that unseen.
-    const whole =
-      mode === "replace" ||
-      runeCount(before) <= TEXT_SHOWN ||
-      seen.get(id) === before;
+    // Where what it will know of the whole goes. Words added to a long text
+    // keep what it had of that text: nothing, when it has not seen it whole;
+    // words read and not yet received stay so.
+    const added = mode === "append" && runeCount(before) > TEXT_SHOWN;
+    const into = added
+      ? [seen, reading].find((m) => m.get(id)?.text === before)
+      : seen;
+    const calls = [...(added ? (into?.get(id)?.calls ?? []) : []), op.call];
     const base = mode === "append" ? appendBase(before) : "";
     const letters = [...text];
     const pieces = Math.min(
@@ -621,7 +651,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       last = read() ?? "";
       // (Also a part, when it stops half way: those words are its own too.)
       if (card.kind === "videogen") wrote.set(id, last);
-      if (whole) seen.set(id, last);
+      if (into) know(into, id, last, calls);
     }
     if (card.kind !== "videogen") return done(OK, label, [id]);
     const form = await formFields(op, id, last);
@@ -660,7 +690,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const now = byID(id);
     if (!now) return fail("the card is no longer on the canvas", label);
     mark(op, "look", id);
-    seen.set(id, textOf(now));
+    // (It has them when the next reply arrives: heard().)
+    reading.set(id, { text: textOf(now), calls: [op.call] });
     // Plain text, not JSON, and nothing cut: it is what the card holds.
     const parts = textsOf(now).flatMap(([part, text]) =>
       text
@@ -1136,7 +1167,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const out = await pressed(op, page.typeInto(control, text, op.signal), its);
     // It knows the whole of what it typed, whoever had written that before.
     const held = itsCard();
-    if (held && textOf(held) === text) seen.set(held.id, text);
+    if (held && textOf(held) === text) know(seen, held.id, text, [op.call]);
     // Words that were there already and were not typed again stay the person's.
     if (promptNow() === text && (out.ok || before !== text))
       wrote.set(found.c.cardID!, text);
@@ -1299,6 +1330,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       signal: stop.signal,
       context,
       id: `${++calls}:${call.id}`,
+      call: callKey(call),
       armed: true,
       cards: new Set(),
       control: "",
@@ -1362,6 +1394,20 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     },
     heard() {
       unheard = [];
+      // What was read went with that step.
+      for (const [id, known] of reading) seen.set(id, known);
+      reading.clear();
+    },
+    sending(turns) {
+      // Old turns are trimmed away: what only they held it no longer has.
+      const there = new Set(
+        turns.flatMap((turn) =>
+          turn.role === "assistant" ? toolUses(turn.blocks).map(callKey) : [],
+        ),
+      );
+      for (const known of [seen, reading])
+        for (const [id, { calls }] of known)
+          if (!calls.every((call) => there.has(call))) known.delete(id);
     },
     signature() {
       try {
@@ -1382,6 +1428,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     run,
     forget() {
       seen.clear();
+      reading.clear();
     },
     setPhase(phase) {
       pointer()?.setPhase(phase);

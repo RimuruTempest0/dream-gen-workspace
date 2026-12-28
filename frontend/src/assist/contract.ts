@@ -162,6 +162,9 @@ export interface AssistWorld {
    * person did need not be told again. Until then observe() repeats it (a step
    * that was stopped or failed never reached the model). */
   heard?(): void;
+  /** These turns are what the model is sent with the step that follows: what
+   * only older ones held (a text written or read) it no longer has. */
+  sending?(turns: readonly AssistTurn[]): void;
   /** A short fingerprint of what observe() would return, for noticing that
    * nothing changes. */
   signature(): string;

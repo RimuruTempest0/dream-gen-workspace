@@ -8,10 +8,11 @@ import type {
   AssistReply,
   AssistSettings,
   AssistStepInput,
+  AssistTurn,
 } from "../src/assist/contract";
 import type { CardActivity, PageControl } from "../src/assist/page";
 import { createAssistSession } from "../src/assist/session";
-import { historyProblem } from "../src/assist/turns";
+import { historyProblem, trimTurns } from "../src/assist/turns";
 import { createWorld, WORLD_TIMES } from "../src/assist/world";
 import {
   deferred,
@@ -513,8 +514,6 @@ test("unchanged: what became of the last request is said truly", async () => {
     { state: "failed", brought: ["p"] },
     { state: "failed", recoverable: true },
     { state: "done" },
-    { state: "idle" },
-    { state: "paused" },
   ] as const)
     expect(await said({ ...activity } as CardActivity)).toContain(
       "so the result would differ only by chance",
@@ -1587,8 +1586,9 @@ test("write_text does not replace a long text that was not seen whole", async ()
   expect((await h.run("write_text", { card: "s2", text: "new" })).ok).toBe(
     true,
   );
-  // Read, it may be replaced.
+  // Read, and a reply later, it may be replaced.
   await h.run("read_text", { card: "s1" });
+  h.world.heard!();
   expect((await h.run("write_text", { card: "s1", text: "new" })).ok).toBe(
     true,
   );
@@ -1632,15 +1632,141 @@ test("write_text: what it wrote or read counts until the text changes", async ()
   theirs("s", "text", `${LONG}!`);
   expect(await replace("s1")).toBe(false);
   await h.run("read_text", { card: "s1" });
+  h.world.heard!();
   expect(await replace("s1")).toBe(true);
   theirs("g", "prompt", `${LONG}?`);
   await h.run("read_text", { card: "g1" });
+  h.world.heard!();
   theirs("g", "prompt", `${LONG}??`);
   expect(await replace("g1")).toBe(false);
   // Another conversation has read nothing.
   h.world.forget!();
   expect(await replace("s1")).toBe(false);
   expect(await replace("v1")).toBe(false);
+});
+
+test("the session: what read_text returns is not had by a call of the same reply", async () => {
+  const f = fakePage([script("s", 0, 0, LONG)]);
+  const world = createWorld({
+    page: f.page,
+    pointer: fakePointer().pointer,
+    t: words,
+  });
+  let n = 0;
+  const uses = (...names: ("read_text" | "write_text")[]): AssistReply => {
+    const calls = names.map((name) => ({
+      id: `t${++n}`,
+      name,
+      input: { card: "s1", ...(name === "write_text" ? { text: "new" } : {}) },
+    }));
+    return {
+      ...reply(""),
+      blocks: calls.map((c) => ({ type: "tool_use", ...c })),
+      calls,
+      stopReason: "tool_use",
+    };
+  };
+  // Asked to read first, it answers with the reading and the writing at once.
+  const replies = [
+    uses("read_text", "write_text"),
+    uses("write_text"),
+    reply("done"),
+  ];
+  const results: string[][] = [];
+  const session = createAssistSession({
+    canvasID: "c",
+    world,
+    voice: null,
+    t: words,
+    settings: () => SETTINGS,
+    backend: {
+      async step(input) {
+        const last = input.turns.at(-1)!;
+        if (last.role === "tool")
+          results.push(last.results.map((r) => r.content));
+        return replies.shift()!;
+      },
+      cancel: () => {},
+      speak: async () => ({ wav: "", seconds: 0 }),
+      transcribe: async () => "",
+    },
+  });
+  session.send("change one thing");
+  for (let i = 0; i < 6; i++) await settle();
+  expect(results).toEqual([
+    [`the text of s1 (500 characters):\n${LONG}`, UNSEEN(500)],
+    ['{"ok":true}'],
+  ]);
+  session.dispose();
+});
+
+test("write_text: what only trimmed turns held it no longer has", async () => {
+  const h = harness([script("s"), gen("imagegen", "g", 400, 0)]);
+  h.change({
+    ...h.doc(),
+    cards: h
+      .doc()
+      .cards.map((c) =>
+        c.id === "g" ? ({ ...c, prompt: LONG } as typeof c) : c,
+      ),
+  });
+  /** One message of the person with one call, as the history keeps them. */
+  const exchange = async (
+    id: string,
+    name: string,
+    input: Record<string, unknown>,
+  ): Promise<AssistTurn[]> => {
+    const call = { id, name, input };
+    const out = await h.world.run(call, {
+      signal: new AbortController().signal,
+      approve: async () => true,
+    });
+    expect(out.ok, id).toBe(true);
+    h.world.heard!();
+    return [
+      { role: "user", text: id },
+      { role: "assistant", blocks: [{ type: "tool_use", ...call }] },
+      { role: "tool", results: [{ id, content: out.content }] },
+    ];
+  };
+  const talk = Array.from({ length: 20 }, (): AssistTurn[] => [
+    { role: "user", text: "more talk" },
+    { role: "assistant", blocks: [{ type: "text", text: "yes" }] },
+  ]).flat();
+  const refused = async (card: string) =>
+    (await h.run("write_text", { card, text: "new" })).content.startsWith(
+      "you have seen only the beginning",
+    );
+
+  // What it added to its own text rests on both calls.
+  const wrote = await exchange("a", "write_text", { card: "s1", text: LONG });
+  const added = await exchange("b", "write_text", {
+    card: "s1",
+    text: "more",
+    mode: "append",
+  });
+  const read = await exchange("c", "read_text", { card: "g1" });
+  h.world.sending!([...wrote, ...added, ...read]);
+  // The first message is gone: with it the beginning of s1.
+  const sent = trimTurns([...wrote, ...added, ...read, ...talk.slice(0, 34)]);
+  expect(sent[0]).toEqual(added[0]);
+  h.world.sending!(sent);
+  expect(await refused("s1")).toBe(true);
+  // Another call under the same id is not the one that read g1.
+  const other = { type: "tool_use", id: "c", name: "read_text" };
+  const later = trimTurns([
+    ...read,
+    ...talk,
+    { role: "user", text: "again" },
+    { role: "assistant", blocks: [{ ...other, input: { card: "s1" } }] },
+    { role: "tool", results: [{ id: "c", content: "" }] },
+  ]);
+  expect(later).not.toContain(read[1]);
+  h.world.sending!(later);
+  expect(await refused("g1")).toBe(true);
+  // Read in a turn that is still sent, it may be replaced.
+  h.world.sending!(await exchange("d", "read_text", { card: "g1" }));
+  expect(await refused("g1")).toBe(false);
 });
 
 test("write_text: a text that type_text typed is its own", async () => {

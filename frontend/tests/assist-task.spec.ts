@@ -1508,43 +1508,67 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
   }
 });
 
-test("a long text is read before it is replaced, and again in another conversation", async () => {
+test("a long text is read before it is replaced, and again when the reading is no longer sent", async () => {
   const long = "海风很轻，灯还亮着。".repeat(60);
   await open([note("s", 0, 0, long)]);
   requests.length = 0;
-  const write: Step = (seen) => ({
-    calls: [["write_text", { card: refOf(seen, "script"), text: "改过了。" }]],
-  });
+  const writing = (seen: Seen): [string, object] => [
+    "write_text",
+    { card: refOf(seen, "script"), text: "改过了。" },
+  ];
+  const reading = (seen: Seen): [string, object] => [
+    "read_text",
+    { card: refOf(seen, "script") },
+  ];
+  const write: Step = (seen) => ({ calls: [writing(seen)] });
+  const read: Step = (seen) => ({ calls: [reading(seen)] });
+  const unseen = `you have seen only the beginning of this card's text (${long.length} characters)`;
   script = [
     write,
-    (seen) => ({
-      calls: [["read_text", { card: refOf(seen, "script") }]],
-    }),
+    // Told to read first, it does both at once: the words of this writing were
+    // made up before the reading had brought anything.
+    (seen) => ({ calls: [reading(seen), writing(seen)] }),
     () => ({ text: "读完了。" }),
   ];
   await say("改一下文字稿");
   await said("读完了");
   await finished();
-  expect(resultsOf(requests[1])[0]).toContain(
-    `you have seen only the beginning of this card's text (${long.length} characters)`,
-  );
+  expect(resultsOf(requests[1])[0]).toContain(unseen);
   expect(resultsOf(requests[2])[0]).toBe(
     `the text of s1 (${long.length} characters):\n${long}`,
   );
+  expect(resultsOf(requests[2])[1]).toContain(unseen);
   await expect(actions().filter({ hasText: "读了文字稿 1的全文" })).toHaveClass(
     /is-done/,
   );
+  /** A message that needs no tool. */
+  const talk = async (n: number) => {
+    const before = requests.length;
+    await say(`闲聊第 ${n} 句`);
+    await expect.poll(() => requests.length).toBe(before + 1);
+    await finished();
+  };
+  // So many messages later that only 40 turns are sent, the reading is not
+  // among them.
+  for (let n = 1; n <= 17; n++) await talk(n);
+  requests.length = 0;
+  script = [write, read, () => ({ text: "又读了一遍。" })];
+  await say("改一下文字稿");
+  await said("又读了一遍");
+  await finished();
+  expect(JSON.stringify(requests[0].messages)).not.toContain("read_text");
+  expect(resultsOf(requests[1])[0]).toContain(unseen);
   // 新对话: the new one has not read it.
   await panel().getByRole("button", { name: "新对话" }).click();
   requests.length = 0;
-  script = [write, () => ({ text: "还没读过。" })];
+  script = [write, read, write, () => ({ text: "这次改好了。" })];
   await say("改一下文字稿");
-  await said("还没读过");
+  await said("这次改好了");
   await finished();
-  expect(resultsOf(requests[1])[0]).toContain(
-    "you have seen only the beginning",
-  );
-  expect((await stored()).cards[0].text).toBe(long);
+  expect(resultsOf(requests[1])[0]).toContain(unseen);
+  // Read, and a reply later, it is replaced.
+  expect(resultsOf(requests[3])).toEqual(['{"ok":true}']);
+  expect((await stored()).cards[0].text).toBe("改过了。");
 });
 
 test("a confirmation whose action failed is withdrawn when the turn ends", async () => {
