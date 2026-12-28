@@ -47,6 +47,8 @@ export type AssistVoiceOptions = {
 const CHUNK = 512;
 /** How long a QA "sound" lasts at most. */
 const QA_PLAY_MS = 300;
+/** How long a sound that is stopped takes to fade out. */
+const FADE_SECONDS = 0.12;
 
 export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
   const win = options.window ?? window;
@@ -222,22 +224,35 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
       throw new Error(t("assistSession.voice.blocked"));
     const node = ctx.createBufferSource();
     node.buffer = buffer;
-    node.connect(ctx.destination);
+    // Its own, so that the next sound starts at full while this one fades.
+    const level = ctx.createGain();
+    node.connect(level);
+    level.connect(ctx.destination);
     await new Promise<void>((resolve) => {
-      const end = () => {
-        signal.removeEventListener("abort", stop);
+      const release = () => {
         node.onended = null;
         node.disconnect();
+        level.disconnect();
+      };
+      const end = () => {
+        signal.removeEventListener("abort", stop);
+        if (stopPlaying === stop) stopPlaying = undefined;
         resolve();
       };
+      // Softly: whoever waited for this sound goes on at once, and the node is
+      // let go when it has faded.
       const stop = () => {
         playing = false;
-        node.stop();
+        const now = ctx.currentTime;
+        level.gain.setValueAtTime(1, now);
+        level.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
+        node.onended = release;
+        node.stop(now + FADE_SECONDS);
         end();
       };
       node.onended = () => {
         playing = false;
-        stopPlaying = undefined;
+        release();
         end();
       };
       signal.addEventListener("abort", stop, { once: true });
