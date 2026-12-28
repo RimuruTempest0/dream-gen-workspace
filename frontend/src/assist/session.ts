@@ -240,6 +240,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       reading = on;
       emit();
     },
+    clock: {
+      now: () => performance.now(),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    },
   });
 
   function snapshot(): AssistState {
@@ -349,7 +353,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   /** (The line about a failure is best effort: its own sound may fail for the
    * same reason, and that is no second failure to tell of.) */
-  const sayLine = (key: "confirm" | "problem") =>
+  const sayLine = (key: "confirm" | "problem" | "stopped") =>
     speech.say([t(`assistSession.say.${key}`)], 2, key === "problem");
 
   /** What of a whole reply is read now. first: no reply with words has come
@@ -451,6 +455,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         run = null;
         paused = true;
         note(t("assistSession.note.maxSteps"));
+        // She stopped by herself: the person may not be looking.
+        sayLine("stopped");
         return;
       }
       history = trimTurns(history);
@@ -508,6 +514,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       history.push({ role: "tool", results });
       if (repeated && !signal.aborted) {
         note(t("assistSession.note.repeat"));
+        sayLine("stopped");
         break;
       }
     }
