@@ -37,11 +37,11 @@ import { AssistHistoryMenu } from "./AssistHistoryMenu";
 import { AssistHome } from "./AssistHome";
 import {
   AssistDisclosure,
-  AssistHistoryNotice,
+  AssistNotice,
   AssistUnavailable,
   AssistWelcome,
-  markToldOfHistory,
-  toldOfHistory,
+  markTold,
+  untold,
 } from "./AssistIntro";
 import { AssistItemView } from "./AssistList";
 import type { AssistPointer } from "./AssistPointer";
@@ -151,9 +151,11 @@ function Panel({
   // So was all of a kept conversation that is being taken up again.
   const takingUp = useRef(false);
   if (takingUp.current) for (const item of state.items) there.add(item.id);
-  // The line about kept chats: shown, fading away where it stands, or gone.
+  // The lines about what changed since they agreed: shown, fading away where
+  // they stand, or gone.
+  const [notices] = useState(untold);
   const [told, setTold] = useState<"new" | "read" | "none">(() =>
-    toldOfHistory() ? "none" : "new",
+    notices.length ? "new" : "none",
   );
   const [draft, setDraftState] = useState(assist.draft.current);
   // A card's words did not fit after the typed ones: said until the box changes.
@@ -381,7 +383,7 @@ function Panel({
           onStart={() => {
             setStarting(true);
             wantFocus.current = true;
-            markToldOfHistory();
+            markTold();
             setTold("none");
             void persist({ consent: true }).finally(() => setStarting(false));
           }}
@@ -540,10 +542,11 @@ function Panel({
           >
             {body()}
             {ready && told !== "none" && (
-              <AssistHistoryNotice
+              <AssistNotice
+                notices={notices}
                 gone={told === "read"}
                 onOk={() => {
-                  markToldOfHistory();
+                  markTold();
                   setTold("read");
                   focusComposer();
                 }}

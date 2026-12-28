@@ -1,11 +1,12 @@
 // What the panel shows before there is a conversation: that it cannot be used and
 // why, what is sent where (until the person agrees), and the welcome with three
-// ideas to start from. And the one line that tells earlier users that chats are
-// now kept.
+// ideas to start from. And the lines that tell earlier users what has changed in
+// what is kept and sent since they agreed.
 import { Link } from "react-router-dom";
 import { Button } from "antd";
 import { BookOpen, Film, Images, StepForward, Unplug } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
+import { noticeKeys, untoldNotices, type Notice } from "./panelLogic";
 
 export function AssistUnavailable({ reason }: { reason: string }) {
   const { t } = useI18n();
@@ -28,28 +29,31 @@ const TERMS: [MessageKey, MessageKey][] = [
   ["assist.disclosure.saveTitle", "assist.disclosure.save"],
 ];
 
-// Those who agreed before chats were kept read that they were not: they are told
-// once. Whoever agrees to the words above has just read it.
-const TOLD_KEY = "assist-history-told";
-
-export function toldOfHistory(): boolean {
-  try {
-    return localStorage.getItem(TOLD_KEY) === "1";
-  } catch {
-    return true;
-  }
+// Those who agreed before chats were kept read that they were not, and before
+// videos could be looked at that only a picture was sent: they are told once.
+// Whoever agrees to the words above has just read both.
+export function untold(): Notice[] {
+  return untoldNotices((key) => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return true;
+    }
+  });
 }
 
-export function markToldOfHistory() {
+export function markTold() {
   try {
-    localStorage.setItem(TOLD_KEY, "1");
+    for (const key of noticeKeys) localStorage.setItem(key, "1");
   } catch {}
 }
 
-export function AssistHistoryNotice({
+export function AssistNotice({
+  notices,
   gone,
   onOk,
 }: {
+  notices: Notice[];
   /** It was read: it fades out where it stands. */
   gone: boolean;
   onOk: () => void;
@@ -57,7 +61,11 @@ export function AssistHistoryNotice({
   const { t } = useI18n();
   return (
     <div className={"assist-told" + (gone ? " is-gone" : "")}>
-      <p>{t("assist.history.notice")}</p>
+      <div>
+        {notices.map(({ key, line }) => (
+          <p key={key}>{t(line)}</p>
+        ))}
+      </div>
       <button type="button" className="assist-chip" onClick={onOk}>
         {t("assist.history.noticeOk")}
       </button>

@@ -78,8 +78,15 @@ const resize = (width: number, height: number) =>
 
 const panel = () => page.locator(".assist-panel");
 const toggle = () => page.locator("[data-assist-toggle]");
-/** The key that keeps the once-only line about kept chats away. */
+/** The keys that keep the once-only lines away: that chats are kept, and that
+ * frames of a video are sent. */
 const TOLD = "assist-history-told";
+const FRAMES_TOLD = "assist-frames-told";
+const toldKeys = () =>
+  page.evaluate(
+    (keys) => keys.map((key) => localStorage.getItem(key)),
+    [TOLD, FRAMES_TOLD],
+  );
 const box = () => panel().locator("textarea.assist-input");
 const sendButton = () => panel().locator(".assist-send");
 const head = () => panel().locator(".assist-head");
@@ -152,9 +159,10 @@ async function open(
     id?: string;
     drawn?: number | "any";
     view?: { x: number; y: number; k: number };
-    /** The once-only line about kept chats: true, as to someone who has not
-     * read it; "keep", as it was left; else read. */
-    notice?: true | "keep";
+    /** The once-only lines: true, as to someone who has read neither;
+     * "frames", as to someone told only that chats are kept; "keep", as they
+     * were left; else read. */
+    notice?: true | "frames" | "keep";
   } = {},
 ) {
   const id = opts.id ?? canvasID;
@@ -164,13 +172,16 @@ async function open(
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(
-    ({ hidden, notice, TOLD }) => {
+    ({ hidden, notice, TOLD, FRAMES_TOLD }) => {
       if (hidden) sessionStorage.setItem("canvas-assist-open", "hidden");
       else sessionStorage.removeItem("canvas-assist-open");
+      if (notice === "keep") return;
       if (notice === true) localStorage.removeItem(TOLD);
-      else if (!notice) localStorage.setItem(TOLD, "1");
+      else localStorage.setItem(TOLD, "1");
+      if (notice) localStorage.removeItem(FRAMES_TOLD);
+      else localStorage.setItem(FRAMES_TOLD, "1");
     },
-    { hidden: !!opts.hidden, notice: opts.notice, TOLD },
+    { hidden: !!opts.hidden, notice: opts.notice, TOLD, FRAMES_TOLD },
   );
   // The view is kept with the canvas: put it back where every check starts.
   const saved = await go<Record<string, unknown>>("GetCanvas", id);
@@ -456,6 +467,7 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   ])
     await expect(panel().getByText(term, { exact: true })).toBeVisible();
   await expect(panel()).toContainText("语音对话开着时");
+  await expect(panel()).toContainText("从视频里截的几帧画面");
   await expect(box()).toHaveCount(0);
   const start = button("开始使用");
   await expect(start).toHaveAttribute("data-assist-person", "true");
@@ -466,11 +478,9 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   await expect(box()).toBeFocused();
   expect((await settings()).consent).toBe(true);
   await expect(phase()).toHaveText("等待指令");
-  // Who agreed to these words has just read them: the line never comes.
+  // Who agreed to these words has just read them: no line comes.
   await expect(panel().locator(".assist-told")).toHaveCount(0);
-  expect(await page.evaluate((key) => localStorage.getItem(key), TOLD)).toBe(
-    "1",
-  );
+  expect(await toldKeys()).toEqual(["1", "1"]);
 });
 
 test("the welcome's three ideas fill the box and send nothing; on a canvas with a 文字稿 the first goes on with it", async () => {
@@ -4719,14 +4729,22 @@ test("历史对话 says what failed, shows what loads, and never loses the keybo
   });
 });
 
-test("the line about kept chats is shown until 知道了, and nothing moves when it goes", async () => {
+test("the lines about what changed are shown until 知道了, and nothing moves when they go", async () => {
   await consent();
   await onFreshCanvas("历史 提示 QA", async (id) => {
     const line = panel().locator(".assist-told");
+    const chats = "新：对话现在会保存在这台电脑上，可在“历史对话”里删除。";
+    const frames =
+      "新：助手现在能看视频卡片里做好的视频。它看的时候，会把从视频里截的几帧画面发给语言模型服务。";
+    // Told only that chats are kept: the new line alone.
+    await open({ id, drawn: 0, notice: "frames" });
+    await expect(line.locator("p")).toHaveText([frames]);
+    await shot("dark-frames-line");
+    // Told of neither: both, the older first, in one box with one button.
     await open({ id, drawn: 0, notice: true });
-    await expect(line).toContainText(
-      "新：对话现在会保存在这台电脑上，可在“历史对话”里删除。",
-    );
+    await expect(line).toHaveCount(1);
+    await expect(line.locator("p")).toHaveText([chats, frames]);
+    await expect(line.getByRole("button")).toHaveCount(1);
     await shot("dark-history-line");
     // Not read yet, it is there again the next time.
     await open({ id, drawn: 0, notice: "keep" });
@@ -4737,6 +4755,7 @@ test("the line about kept chats is shown until 知道了, and nothing moves when
     await expect(line).toBeHidden();
     await expect(box()).toBeFocused();
     expect(await title.boundingBox()).toEqual(at);
+    expect(await toldKeys()).toEqual(["1", "1"]);
     await button(HIDE).click();
     await expect(panel()).toHaveCount(0);
     await toggle().click();

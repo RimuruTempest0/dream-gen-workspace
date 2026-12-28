@@ -176,6 +176,7 @@ async function open(only: object) {
   await page.evaluate(() => {
     sessionStorage.removeItem("canvas-assist-open");
     localStorage.setItem("assist-history-told", "1");
+    localStorage.setItem("assist-frames-told", "1");
   });
   const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", {
