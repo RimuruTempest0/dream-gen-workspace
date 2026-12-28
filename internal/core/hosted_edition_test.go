@@ -76,6 +76,10 @@ func TestHostedEditionHasNoAssistantSpeechOrReadings(t *testing.T) {
 					t.Error("speech:", e)
 				}
 			}
+			_, kept := s.AssistKeepPicture(base64.StdEncoding.EncodeToString(testJPEG(t, 32, 18, 10)))
+			if kept == nil || kept.Error() != s.msg("assist.err.hosted") || len(s.assist.pictures) != 0 {
+				t.Error("picture:", kept)
+			}
 			plan := planAudio(t, s, canvasID, "a")
 			if plan.Blocked != s.msg("genAudio.err.hosted") || plan.Token != "" || plan.Line != (CardAudioLine{}) {
 				t.Errorf("plan: %+v", plan)

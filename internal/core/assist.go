@@ -590,6 +590,9 @@ func (s *Service) keepAssistPicture(data []byte) (string, error) {
 	id := assistKeptPrefix + NewID()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.hostedLocked() {
+		return "", s.fail("assist.err.hosted")
+	}
 	if s.ctx.Err() != nil {
 		return "", s.fail("assist.canceled")
 	}
