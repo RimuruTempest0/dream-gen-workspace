@@ -44,6 +44,7 @@ const (
 	directingHeading  = "## Directing: what one clip can hold"
 	videoH3Heading    = "## The video prompt form of this canvas's video model"
 	videoPlainHeading = "## The video prompt for this canvas's video model"
+	sizePlanHeading   = "## Directing: the size plan"
 )
 
 func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
@@ -60,7 +61,7 @@ func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
 		}
 	}
 	prompt := assistSystem(h3)
-	has("H3", prompt, true, playbookHeading, directingHeading, videoH3Heading, "### Form A", "### Form B",
+	has("H3", prompt, true, playbookHeading, directingHeading, sizePlanHeading, videoH3Heading, "### Form A", "### Form B",
 		"## This canvas's services\n- Video model: H3-multimode-fast at 768p. A video generation card makes one clip of 3 to 15 seconds.\n- Picture model: gpt-image-2. An image generation card makes 1 to 4 pictures per request.\n\n"+playbookHeading)
 	has("H3", prompt, false, videoPlainHeading, "name: video-h3", "no video service", "no picture service")
 	if !strings.HasSuffix(prompt, assistSkillPlaybook+"\n\n"+assistSkillDirecting+"\n\n"+assistSkillVideoH3) {
@@ -68,7 +69,7 @@ func TestAssistSystemFollowsWhatTheCanvasUses(t *testing.T) {
 	}
 
 	prompt = assistSystem(other)
-	has("another model", prompt, true, playbookHeading, directingHeading, videoPlainHeading, "- Video model: seedance-video at 480p.",
+	has("another model", prompt, true, playbookHeading, directingHeading, sizePlanHeading, videoPlainHeading, "- Video model: seedance-video at 480p.",
 		"- Pictures: no picture service is set up, so image generation cards cannot be generated; the person adds one under System, Connections.")
 	has("another model", prompt, false, videoH3Heading, "### Form A", "### Form B")
 	if !strings.HasSuffix(prompt, assistSkillDirecting+"\n\n"+assistSkillVideoPlain) {

@@ -34,6 +34,9 @@ func assistList(description string, max int, items map[string]any) map[string]an
 
 func assistCard(description string) map[string]any { return assistString(description, 0) }
 
+// assistMaxMetres is the largest size a size plan may state.
+const assistMaxMetres = 1e13
+
 func assistTool(name, description string, schema map[string]any) map[string]any {
 	return map[string]any{"name": name, "description": description, "input_schema": schema}
 }
@@ -78,7 +81,7 @@ var assistTools = func() []map[string]any {
 				"voice":   assistEnum("audio_gen: an empty string is the service's default, stella is a female voice, tide a male voice.", "", "stella", "tide"),
 			})),
 		assistTool("connect",
-			"Link card from into card to, as the person does by dragging a line. What a link means: a picture (an image card, or an image_gen card's chosen result) into image_gen or video_gen is a reference picture; a script's text into image_gen, video_gen or audio_gen is input text; an image card into a shot is that shot's reference image; an image card into a script is a character image for all its shots. Nothing else can be linked, there are no loops, and a card takes at most 4 pictures (image_gen) or 9 (video_gen) and 3 texts. "+
+			"Link card from into card to, as the person does by dragging a line. What a link means: a picture (an image card, or an image_gen card's chosen result) into image_gen or video_gen is a reference picture; a script's text into image_gen, video_gen or audio_gen is input text; an image card into a shot is that shot's reference image; an image card into a script is a character image for all its shots. Nothing else can be linked, there are no loops, and a card takes at most 4 pictures (image_gen) or 9 (video_gen) and 3 texts. Into a video_gen card link only a picture the shot needs: the frame it begins from, or a subject that the shot shows about as large as the picture does. "+
 				"Returns {\"ok\":true}, or the reason it was refused; do not try the same link again.",
 			assistObject([]string{"from", "to"}, map[string]any{
 				"from": assistCard("The ref of the card that gives its picture or text."),
@@ -114,11 +117,19 @@ var assistTools = func() []map[string]any {
 				"cards": cards("The cards to delete.", 20),
 			})),
 		assistTool("request_generation",
-			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options, and you have said what it will make. The call waits for the person's answer. "+
-				"Returns \"confirmed\" with what was sent (generating then takes a while, the result appears on the card later), \"declined\" (do not ask again unless they want to), \"blocked: <reason>\" (tell them the reason and what they can do), \"unchanged: …\" (nothing was asked: the card is as it was for its last request) or \"withdrawn: …\" (the turn ended while the person was deciding, so the confirmation was closed and nothing was sent). Never call it for a card that is already working.",
+			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options, and you have said what it will make. For a video_gen card whose prompt you wrote, pass the size plan too: view_m, subjects, and frames for pictures that are a frame of the shot. The call waits for the person's answer. "+
+				"Returns \"confirmed\" with what was sent (generating then takes a while, the result appears on the card later), \"declined\" (they said no: say so in a few words, change nothing, and do not ask again unless they want to), \"blocked: <reason>\" (tell them the reason and what they can do), \"unchanged: …\" (nothing was asked: the card is as it was for its last request) or \"withdrawn: …\" (the turn ended while the person was deciding, so the confirmation was closed and nothing was sent). Never call it for a card that is already working.",
 			assistObject([]string{"card"}, map[string]any{
-				"card":  assistCard("The ref of an image_gen, video_gen or audio_gen card."),
-				"again": map[string]any{"type": "boolean", "description": "True only when the person asked for another try of exactly the same card."},
+				"card":   assistCard("The ref of an image_gen, video_gen or audio_gen card."),
+				"again":  map[string]any{"type": "boolean", "description": "True only when the person asked for another try of exactly the same card."},
+				"view_m": map[string]any{"type": "number", "description": "For a video you wrote: how many metres the frame spans from left to right where the main subject is.", "exclusiveMinimum": 0, "maximum": assistMaxMetres},
+				"subjects": assistList("For a video you wrote: each thing the shot is about, with its real size.", 8, assistObject([]string{"name", "size_m", "shown_as"}, map[string]any{
+					"name":     assistString("What it is.", 60),
+					"size_m":   map[string]any{"type": "number", "description": "Its real longest side in metres.", "exclusiveMinimum": 0, "maximum": assistMaxMetres},
+					"shown_as": assistEnum("\"shape\" when the prompt shows it as a thing with a form, \"point\" when only as a dot, a glint or a thin streak.", "shape", "point"),
+					"picture":  assistCard("The ref of the linked picture that shows it, if one does."),
+				})),
+				"frames": map[string]any{"type": "array", "description": "For a video you wrote: the linked pictures that are the frame the shot begins from or ends on.", "maxItems": 2, "items": ref},
 			})),
 		assistTool("press",
 			"Press a control listed in canvas_state's controls: a toolbar button, a button on a card, a menu item, a plain button of a dialog. Where a more specific tool does the job (add_card, connect, arrange and so on) use that one. Controls marked personOnly (anything that spends money, confirms, deletes, exports or changes keys) cannot be pressed: show the person where they are instead. When pressing opens a confirmation of the app, the call waits for the person and reports what they chose. "+

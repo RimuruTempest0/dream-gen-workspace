@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1195,5 +1196,29 @@ func TestAssistToolsMatchTheContract(t *testing.T) {
 				t.Error(tool["name"], "requires what it does not declare:", name)
 			}
 		}
+	}
+}
+
+// The size plan of a video (0.9.22): the fields frontend/src/assist/tools.ts
+// reads, none of them required of a picture or a sound.
+func TestAssistRequestGenerationDeclaresTheSizePlan(t *testing.T) {
+	at := slices.IndexFunc(assistTools, func(tool map[string]any) bool { return tool["name"] == "request_generation" })
+	schema := assistTools[at]["input_schema"].(map[string]any)
+	properties := schema["properties"].(map[string]any)
+	subjects := properties["subjects"].(map[string]any)
+	subject := subjects["items"].(map[string]any)
+	frames := properties["frames"].(map[string]any)
+	names := func(m map[string]any) []string { return slices.Sorted(maps.Keys(m)) }
+	if got := names(properties); !slices.Equal(got, []string{"again", "card", "frames", "subjects", "view_m"}) {
+		t.Error(got)
+	}
+	if got := names(subject["properties"].(map[string]any)); !slices.Equal(got, []string{"name", "picture", "shown_as", "size_m"}) {
+		t.Error(got)
+	}
+	if !slices.Equal(schema["required"].([]string), []string{"card"}) || !slices.Equal(subject["required"].([]string), []string{"name", "size_m", "shown_as"}) {
+		t.Error("what is required changed")
+	}
+	if subjects["minItems"] != 1 || subjects["maxItems"] != 8 || frames["maxItems"] != 2 {
+		t.Error("the lengths of the lists changed")
 	}
 }
