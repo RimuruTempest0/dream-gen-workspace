@@ -37,7 +37,10 @@ import (
 	"time"
 )
 
-func TestAssistProbe(t *testing.T) {
+// assistProbeLine is the language model connection a probe asks, with its key,
+// read from the canvas test data. Nothing is written there and neither is shown.
+func assistProbeLine(t *testing.T) (Connection, string) {
+	t.Helper()
 	root := os.Getenv("IW_PROBE_ROOT")
 	if root == "" {
 		root = filepath.Join("..", "..", ".local", "canvas-data")
@@ -80,6 +83,11 @@ func TestAssistProbe(t *testing.T) {
 	}
 	key := strings.TrimSpace(string(plain))
 	t.Logf("connection %q, model %q, mode %s, auth %s", llm.Name, llm.Model, llm.Mode, llm.AuthMode)
+	return *llm, key
+}
+
+func TestAssistProbe(t *testing.T) {
+	llm, key := assistProbeLine(t)
 
 	client := llmHTTPClient()
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
@@ -104,7 +112,7 @@ func TestAssistProbe(t *testing.T) {
 			body["thinking"] = map[string]any{"type": "disabled"}
 		}
 		started := time.Now()
-		resp, e := messagesRequest(ctx, client, *llm, key, body)
+		resp, e := messagesRequest(ctx, client, llm, key, body)
 		if e != nil {
 			t.Fatalf("%s: no answer: %v", label, redactIn("en", e.Error(), key))
 		}
