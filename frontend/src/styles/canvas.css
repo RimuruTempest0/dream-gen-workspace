@@ -5068,6 +5068,25 @@ button.canvas-ref.is-add:focus-visible {
   }
 }
 
+/* ---- notices on a canvas ----
+   They stand in the stage's top right corner: under the header, and beside the
+   协作 panel while that is open (380 and 340 are its two widths, assist.css).
+   Where antd puts them, in the window's corner, one lay over 开启协作 and over
+   the panel's 暂停 for as long as it stayed. (antd writes the place on the
+   element itself.) */
+body:has(.canvas-editor) .ant-notification-topRight {
+  top: 64px !important;
+  transition: right var(--motion-layout) var(--ease-out);
+}
+body:has(.canvas-editor .assist-panel:not(.is-leaving))
+  .ant-notification-topRight {
+  right: 380px !important;
+}
+body:has(.canvas-editor .assist-panel.is-over:not(.is-leaving))
+  .ant-notification-topRight {
+  right: 340px !important;
+}
+
 /* ---- the windows over the canvas ----
    One manner for all of them: a short fade with a slight growth out of what was
    pressed, and quicker going. (antd's own comes from a fifth of the size.) The
