@@ -301,7 +301,8 @@ export function createPointer(
   function wake() {
     still();
     window.clearTimeout(leaveTimer);
-    pointer.classList.remove("is-leaving", "is-paused", "is-dim");
+    // (is-small: a flight home that faded on its way leaves it on.)
+    pointer.classList.remove("is-leaving", "is-paused", "is-dim", "is-small");
     if (pointer.hidden) return;
     // Carried out of sight: it comes in from the edge nearest.
     if (flight.classList.contains("is-clipped") && at && !onStage(at, size()))
@@ -633,10 +634,10 @@ export function createPointer(
         words("");
         wipeRing();
       } else if (phase === "listening") {
-        // The person began to speak, which stops the turn: a glide under way,
-        // and the words about what will not happen, stop too. (A pointer on
+        // The person began to speak, which stops the turn: the words about what
+        // will not happen go, and a glide under way stops too. (A pointer on
         // its way home goes on home.)
-        if (glide && !homing) {
+        if (!homing) {
           words("");
           halt();
         }

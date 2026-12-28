@@ -43,8 +43,9 @@ export type ChatKeeper = {
   subscribe(listener: () => void): () => void;
   /** What the canvas has kept, with what is in the panel now written first. */
   list(): Promise<ChatSummary[]>;
-  /** Shows a kept conversation in the panel, to read or go on with. */
-  open(id: string): Promise<void>;
+  /** Shows a kept conversation in the panel, to read or go on with. Resolves to
+   * whether it did: not when it is there already, or was let go or overtaken. */
+  open(id: string): Promise<boolean>;
   /** Lets go of an open() that is still being read: it shows nothing. */
   cancelOpen(): void;
   /** Forgets one. The one in the panel takes the panel's list with it. */
@@ -193,11 +194,11 @@ export function createChatKeeper({
       return store.list(canvasID);
     },
     async open(id) {
-      if (!id || id === talk.id) return;
+      if (!id || id === talk.id) return false;
       const mine = ++asked;
       await flush();
       const items = keptItems(JSON.parse(await store.load(canvasID, id)));
-      if (disposed || mine !== asked) return;
+      if (disposed || mine !== asked) return false;
       // A record nothing can be read from would empty the panel without a word.
       if (!items.length) throw new Error("");
       // What came while it was read belongs to the conversation that is left:
@@ -212,6 +213,7 @@ export function createChatKeeper({
       seen = session.getState().items;
       talk = { id };
       tell();
+      return true;
     },
     cancelOpen() {
       asked++;

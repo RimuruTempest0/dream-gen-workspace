@@ -559,6 +559,20 @@ test("what only the person may press is shown to them, once, and nothing is pres
   expect(h.state.calls).toEqual([]);
 });
 
+test("what is theirs but switched off is refused, not shown as theirs to press", async () => {
+  const h = harness([gen("imagegen", "g")]);
+  h.state.controls = [theirs("c1", { cardID: "g", off: true })];
+  const out = await h.run("press", { control: "c1" });
+  expect(out).toEqual({
+    ok: false,
+    refused: true,
+    content: "refused: only the person can press this",
+    label: 'assistWorld.label.personOnly {"control":"Send"}',
+  });
+  expect(h.p.moves).toEqual([]);
+  expect(h.p.rings).toEqual([]);
+});
+
 test("their press during the glide to what is theirs is no takeover", async () => {
   const h = harness([gen("imagegen", "g")]);
   h.state.controls = [theirs("c1", { cardID: "g" })];
@@ -976,6 +990,32 @@ test("stopped during a glide: at once, nothing changed", async () => {
     expect(run.state.out!.content, name).toBe("stopped: nothing was changed");
   }
   expect(h.state.calls).toEqual([]);
+});
+
+test("a pointer that was stopped is not moved again", async () => {
+  const h = harness([image("i"), gen("imagegen", "g", 300, 0)]);
+  h.p.state.hold = true;
+  // A line has two ends: stopped on the way to the first, it goes to neither.
+  const linking = h.start("connect", { from: "i1", to: "g1" });
+  await settle();
+  linking.abort.abort();
+  await settle();
+  expect(linking.state.out!.content).toBe("stopped: nothing was changed");
+  expect(h.p.moves).toHaveLength(1);
+  expect(h.p.acts).toEqual([]);
+  expect(h.state.calls).toEqual([]);
+
+  // Nor does a page that opens its window late move it.
+  h.p.moves.length = 0;
+  h.p.state.hold = false;
+  h.state.planning = true;
+  const asking = h.start("request_generation", { card: "g1" });
+  await settle();
+  asking.abort.abort();
+  await asking.promise;
+  h.state.turn!.opening();
+  await settle();
+  expect(h.p.moves).toHaveLength(1);
 });
 
 test("stopped while typing or while waiting: at once, with what happened", async () => {

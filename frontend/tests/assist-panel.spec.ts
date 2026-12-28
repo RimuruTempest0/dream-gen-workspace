@@ -767,6 +767,8 @@ test("while a turn runs: 停止, steering, 暂停 with the take-over note, 继�
   await expect(panel().locator(".assist-stop")).toBeVisible();
   await page.keyboard.press("Enter");
   expect(await lastCall()).toEqual(["send", "改成黄昏", "typed"]);
+  // (Past the moment in which a press was still meant for 发送.)
+  await page.waitForTimeout(500);
   await sendButton().click();
   expect(await lastCall()).toEqual(["stop"]);
   await expect(frame()).not.toHaveClass(/is-on/);
@@ -897,6 +899,125 @@ for (const [how, press] of [
       }
     });
   });
+
+test("a double click on 发送 leaves the turn it started running", async () => {
+  await consent();
+  await onFreshCanvas("发送 双击", async (id) => {
+    await open({ id, drawn: 0, fake: false });
+    const log = panel().getByRole("log");
+    await box().fill("帮我整理一下");
+    unanswered = [];
+    try {
+      await sendButton().dblclick();
+      await expect.poll(() => unanswered!.length).toBe(1);
+      await page.waitForTimeout(600);
+      await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
+      await expect(phase()).toHaveText("正在想");
+      await expect(log).not.toContainText("已停下");
+      expect(unanswered.length).toBe(1);
+      // Meant as 停止, later: it stops.
+      await sendButton().click();
+      await expect(log).toContainText("已停下");
+    } finally {
+      for (const res of unanswered) res.destroy();
+      unanswered = null;
+    }
+  });
+});
+
+test("a double click on 回答 leaves the turn that takes the answer running", async () => {
+  await consent();
+  await open();
+  // As the conversation does with an answer: it goes on with its turn.
+  await page.evaluate(() => {
+    const w = window as unknown as FakeWindow;
+    const session = w.__assistPanelQA!.session as {
+      send(text: string, source: string): void;
+    };
+    const send = session.send;
+    session.send = (text, source) => {
+      send(text, source);
+      w.__fake.set({ phase: "thinking", busy: true });
+    };
+  });
+  await push(
+    { kind: "user", id: "u1", text: "开始吧" },
+    {
+      kind: "question",
+      id: "q1",
+      question: "要几个镜头？",
+      options: [],
+      purpose: "ask",
+      state: "open",
+    },
+  );
+  await set({ phase: "asking", busy: true });
+  await box().fill("四个");
+  await expect(sendButton()).toHaveAccessibleName("回答");
+  await sendButton().dblclick();
+  expect(await calls()).toEqual([["send", "四个", "typed"]]);
+  await expect(sendButton()).toHaveAttribute("data-assist-send", "stop");
+  await page.waitForTimeout(500);
+  await sendButton().click();
+  expect(await lastCall()).toEqual(["stop"]);
+});
+
+test("a sound while the turn is paused leaves both 继续 where they are", async () => {
+  await consent();
+  await onFreshCanvas("暂停 出声", async (id) => {
+    await open({ id, drawn: 0, fake: false });
+    await box().fill("帮我整理一下");
+    await page.keyboard.press("Enter");
+    // (This spec's service answers 404: the turn is paused.)
+    await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+    // What is heard is written down when the test says, and is no words.
+    await page.evaluate(() => {
+      const app = window.go!.main!.App as unknown as Record<string, unknown>;
+      const w = window as unknown as { __noise?: () => void };
+      const real = app.AssistTranscribe;
+      app.AssistTranscribe = () =>
+        new Promise<string>((done) => {
+          w.__noise = () => {
+            app.AssistTranscribe = real;
+            done("");
+          };
+        });
+    });
+    await talk().click();
+    await expect(talk()).toHaveAttribute("aria-pressed", "true");
+    // (Past the moment a press was still meant for what the pause took.)
+    await page.waitForTimeout(700);
+    expect(
+      await page.evaluate(() =>
+        (
+          window as unknown as { __assistQA: { utter(wav: string): boolean } }
+        ).__assistQA.utter("AAAA"),
+      ),
+    ).toBe(true);
+    await expect(phase()).toHaveText("正在听");
+    await expect(headResume()).toBeVisible();
+    await expect(sendButton()).toHaveAttribute("data-assist-send", "resume");
+    await expect(sendButton()).not.toHaveAttribute("aria-disabled", "true");
+    await shot("dark-paused-listening");
+    await page.evaluate(() =>
+      (window as unknown as { __noise: () => void }).__noise(),
+    );
+    await expect(phase()).toHaveText("已暂停");
+    // Neither button left: a press at once goes through.
+    unanswered = [];
+    try {
+      await headResume().click();
+      await expect.poll(() => unanswered!.length).toBe(1);
+      await page.waitForTimeout(500);
+      await talk().click();
+      await sendButton().click();
+      await expect(panel().getByRole("log")).toContainText("已停下");
+    } finally {
+      for (const res of unanswered) res.destroy();
+      unanswered = null;
+    }
+  });
+});
 
 test("a stopped step says 已停下 and is not drawn as a failure, in both themes", async () => {
   await consent();
@@ -1363,6 +1484,15 @@ test("the pointer travels calmly and halts where it is drawn when the person tak
     await page.waitForTimeout(300);
     expect(await pointer().boundingBox()).toEqual(at);
   }
+
+  // Arrived already, speaking takes the words of the act all the same.
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", host.x + 40, host.y + 40, "正在写文字稿 1");
+  await expect.poll(async () => (await travel()).length).toBe(0);
+  await expect(page.locator(".assist-intent")).toHaveText("正在写文字稿 1");
+  await set({ phase: "listening", busy: true });
+  await expect(page.locator(".assist-intent")).toHaveText("");
+  await expect(pointer()).toBeVisible();
 
   // The ring marks a place of the stage: the person's own pan takes it away.
   const to = (await card("pic").boundingBox())!;
@@ -1875,6 +2005,41 @@ test("an answer that comes to a hidden panel is said on the header's switch", as
   await nothing();
   await push({ kind: "assistant", id: "a2", text: "图片做好了。" });
   await said();
+});
+
+test("a turn that stops to wait behind a hidden panel is told; the person's own takeover is not told twice", async () => {
+  await consent();
+  await open({ hidden: true });
+  const status = page.locator("[data-assist-waiting]");
+  const paused = "AI 协作中 · 已暂停";
+  await set({ phase: "thinking", busy: true });
+  await expect(status).toHaveText("");
+  // A step failed.
+  await push({
+    kind: "note",
+    id: "n1",
+    tone: "error",
+    text: "语言模型服务暂时不可用，请稍后再试。",
+  });
+  await set({ phase: "paused", busy: false });
+  await expect(toggle()).toHaveText(paused);
+  await expect(status).toHaveText(paused);
+  await set({ phase: "acting", busy: true });
+  await expect(status).toHaveText("");
+  // Taken over: the pause and its note come together, as the conversation says
+  // them, and the pointer has spoken for it.
+  await page.evaluate(() => {
+    const fake = (window as unknown as FakeWindow).__fake;
+    fake.set({ phase: "paused", busy: false });
+    fake.push({
+      kind: "note",
+      id: "n2",
+      tone: "info",
+      text: "你已接管，AI 已暂停。改好后按“继续”或再发一句话，我接着做。",
+    });
+  });
+  await expect(toggle()).toHaveText(paused);
+  await expect(status).toHaveText("");
 });
 
 test("a note from the assistant stands below a banner at the top of the stage", async () => {
@@ -2479,6 +2644,41 @@ test("a home that goes during the flight is not landed on; with none in sight it
   );
   await expect(pointer()).toBeHidden();
   expect(await fadedAt()).not.toBeNull();
+
+  // Called out again while it fades there, it is whole: not the small one that
+  // was flying home.
+  await open();
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  await set({ phase: "acting", busy: true });
+  await pointerDo("moveTo", to.x, to.y);
+  await expect.poll(tipOf).toEqual(to);
+  await waits({ words: 100, dim: 100, home: 300 });
+  await turnOver();
+  await flying();
+  await waits({ words: 100, dim: 60000, home: 60000 });
+  const again = await page.evaluate(
+    ({ close, to }) =>
+      new Promise<{ fading: boolean; small: boolean }>((done) => {
+        const el = document.querySelector<HTMLElement>(
+          ".assist-host .assist-pointer",
+        )!;
+        new MutationObserver((_, watch) => {
+          if (!el.classList.contains("is-leaving")) return;
+          watch.disconnect();
+          const fading = el.classList.contains("is-small");
+          void (
+            window as unknown as FakeWindow
+          ).__assistPanelQA!.pointer.moveTo(to.x, to.y, "看这里");
+          done({ fading, small: el.classList.contains("is-small") });
+        }).observe(el, { attributes: true });
+        (document.querySelector(close) as HTMLElement).click();
+      }),
+    { close: CLOSE, to },
+  );
+  expect(again).toEqual({ fading: true, small: false });
+  await expect(pointer()).toBeVisible();
+  await expect(page.locator(".assist-pointer-badge")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".assist-intent")).toHaveCSS("opacity", "1");
 
   // Neither the drawing nor the switch's mark: it is simply there, at its
   // resting place, and later leaves from where it stands.
@@ -4172,6 +4372,8 @@ test("deleting takes two presses in the row; the one in the panel empties it", a
       "甲的对话",
     ]);
     // The one in the panel takes the panel's list with it.
+    // (Past the moment a press on a row was still meant for 删除.)
+    await page.waitForTimeout(500);
     await rows()
       .filter({ hasText: "甲的对话" })
       .locator(".assist-chat-open")
@@ -4195,6 +4397,68 @@ test("deleting takes two presses in the row; the one in the panel empties it", a
     await expect(historyBox()).toContainText("还没有历史对话");
     await expect(historyBox()).toBeVisible();
     expect(await chats(id)).toEqual([]);
+  });
+});
+
+test("a double click on 删除 takes one conversation away and opens none; nor does Enter held on it", async () => {
+  await consent();
+  await onFreshCanvas("历史 双击删除 QA", async (id) => {
+    for (const words of ["甲的对话", "乙的对话", "丙的对话"])
+      await keep(id, words);
+    await open({ id, drawn: 0 });
+    await historyButton().click();
+    await expect(rows()).toHaveCount(3);
+    await motionSettled(panel());
+    const unchanged = async (left: number) => {
+      await expect(rows()).toHaveCount(left);
+      await expect(historyBox()).toBeVisible();
+      expect(await calls()).toEqual([]);
+      await expect(panel().locator(".assist-item")).toHaveCount(0);
+    };
+    // The second row: the one under it moves up where 删除 was pressed.
+    const second = rows().nth(1);
+    await second.getByRole("button", { name: "删除“乙的对话”" }).click();
+    const yes = (await second
+      .getByRole("button", { name: "删除", exact: true })
+      .boundingBox())!;
+    const at = { x: yes.x + yes.width / 2, y: yes.y + yes.height / 2 };
+    await page.mouse.click(at.x, at.y);
+    await page.waitForFunction(
+      () => document.querySelectorAll(".assist-chat").length === 2,
+    );
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    expect(
+      await page.evaluate(
+        ({ x, y }) =>
+          document.elementFromPoint(x, y)?.closest("button")?.className,
+        at,
+      ),
+    ).toBe("assist-chat-open");
+    await unchanged(2);
+
+    // Enter held on 删除: the keyboard goes on to the next row with it down.
+    await rows()
+      .first()
+      .getByRole("button", { name: "删除“丙的对话”" })
+      .focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.down("Enter");
+    const next = rows()
+      .filter({ hasText: "甲的对话" })
+      .locator(".assist-chat-open");
+    await expect(next).toBeFocused();
+    await page.waitForTimeout(600);
+    // (A key already down comes again as a repeat.)
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await unchanged(1);
+
+    // A press of its own, later, opens it.
+    await next.click();
+    await expect(historyBox()).toBeHidden();
+    expect(await lastCall()).toEqual(["restore", 2]);
   });
 });
 

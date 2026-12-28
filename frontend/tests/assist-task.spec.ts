@@ -314,6 +314,12 @@ async function say(text: string) {
   await box().fill(text);
   await box().press("Enter");
 }
+/** 停止, pressed as a person can: not in the moment their words went, when a
+ * second press is taken for one of a double click on 发送. */
+async function stopTurn() {
+  await page.waitForTimeout(500);
+  await panel().getByRole("button", { name: "停止", exact: true }).click();
+}
 /** The turn is over: the model has answered and nothing runs. */
 const finished = () =>
   expect(phase()).toHaveText(/等待指令|Ready/, { timeout: 20_000 });
@@ -390,6 +396,8 @@ async function open(
   list: unknown[] = [],
   links: [string, string][] = [],
   view = { x: 40, y: 70, k: 1 },
+  /** How many of the cards are in sight: the others are not drawn. */
+  drawn = list.length,
 ) {
   await page.goto("http://wails.localhost/#/canvas");
   await callsSettled(page);
@@ -421,7 +429,7 @@ async function open(
     window.location.hash = `#/canvas/${id}`;
   }, canvasID);
   await expect(page.locator(".canvas-stage")).toBeVisible();
-  await expect(cards()).toHaveCount(list.length);
+  await expect(cards()).toHaveCount(drawn);
   await page.locator("[data-assist-toggle]").click();
   await expect(box()).toBeVisible();
   // The panel slides in: what is measured next is where it comes to rest.
@@ -1062,7 +1070,7 @@ test("停止 while the cost is worked out: no confirmation opens afterwards, ask
     script = [step];
     await say("生成吧");
     await expect.poll(() => qa<number>("planning")).toBe(plans);
-    await panel().getByRole("button", { name: "停止", exact: true }).click();
+    await stopTurn();
     await finished();
     await page.waitForTimeout(3500);
     await expect(confirm()).toHaveCount(0);
@@ -1225,6 +1233,61 @@ test("after a press the keyboard is not pulled out of the panel", async () => {
   await show.click();
 });
 
+test("the assistant's press that goes to a card far away leaves the keyboard in the box", async () => {
+  // A 文字稿 whose one shot has its clip: 去拼成片 goes to the 成片 card, far off.
+  const list = [
+    {
+      id: "s",
+      kind: "script",
+      x: 0,
+      y: 0,
+      w: 380,
+      h: 448,
+      text: "清晨的海边。",
+      look: "暖色胶片感",
+    },
+    {
+      id: "h",
+      kind: "shot",
+      x: 420,
+      y: 0,
+      w: 340,
+      h: 520,
+      scriptID: "s",
+      order: 1,
+      narration: "清晨的海边。",
+      visual: "镜头缓缓推进",
+      seconds: 4,
+      candidates: [assets[0].id],
+      chosen: assets[0].id,
+      clips: ["clip-1"],
+    },
+    { id: "f", kind: "film", x: 6000, y: 0, w: 380, h: 640, scriptID: "s" },
+  ];
+  await open(list, [], undefined, 2);
+  requests.length = 0;
+  const first = held(press("去拼成片"));
+  script = [first.step, () => ({ text: "带你看过去了。" })];
+  await say("带我去看成片");
+  await first.arrived;
+  await expect(box()).toBeFocused();
+  first.release();
+  await said("带你看过去了");
+  await finished();
+  // The view has arrived, and the keyboard has not gone with it.
+  await expect(card("f")).toBeInViewport();
+  await page.waitForTimeout(600);
+  await expect(box()).toBeFocused();
+  await page.keyboard.type("he said");
+  await expect(box()).toHaveValue("he said");
+  await shot("light-zh-far-press");
+
+  // Their own press on the same button takes the keyboard there, as before.
+  await open(list, [], undefined, 2);
+  await page.getByRole("button", { name: "去拼成片", exact: true }).click();
+  await expect(card("f")).toBeFocused();
+});
+
 test("a text being written stays one undo step when the person moves a card meanwhile", async () => {
   await open([note("s", 0, 0, ""), image("a", 0, 560, 40)]);
   requests.length = 0;
@@ -1363,7 +1426,7 @@ test("takeover: pressing the card being worked on pauses; 继续 looks again; el
   await card("s").click({ position: { x: 14, y: 10 } });
   await expect(phase()).toHaveText("已暂停");
   await expect(log()).toContainText(
-    "你已接管，AI 已暂停。改好后按“继续”，我接着做。",
+    "你已接管，AI 已暂停。改好后按“继续”或再发一句话，我接着做。",
   );
   await expect(page.locator(".assist-host .assist-toast")).toContainText(
     "你已接管",
@@ -1414,7 +1477,7 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
   // (等一下 alone would be the word for 暂停, obeyed without the model.)
   await say("看看进度");
   await expect(phase()).toHaveText("等待中", { timeout: 20_000 });
-  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  await stopTurn();
   await finished();
   await expect(log()).toContainText("已停下");
   await page.waitForTimeout(500);
@@ -1682,7 +1745,7 @@ test("停止 also holds the confirmation of a press that was already told as don
   // The press is told as done while the cost is still being worked out.
   await next.arrived;
   expect(lastResults()[0]).toBe('{"ok":true}');
-  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  await stopTurn();
   await finished();
   await page.waitForTimeout(5000);
   await expect(confirm()).toHaveCount(0);
@@ -1698,7 +1761,7 @@ test("a stopped request of the assistant does not make the card busy for the per
   script = [generate];
   await say("生成吧");
   await expect.poll(() => qa<number>("planning")).toBe(1);
-  await panel().getByRole("button", { name: "停止", exact: true }).click();
+  await stopTurn();
   await finished();
   await card("g").click({ position: { x: 14, y: 10 } });
   await page.getByRole("button", { name: /^生成 1 张/ }).click();

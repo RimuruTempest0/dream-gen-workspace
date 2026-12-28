@@ -346,7 +346,9 @@ test("新对话 writes what waited and starts another; opening one writes nothin
   expect(k.keeper.current()).toBe("c2");
   const written = k.saves.length;
   k.say(says("a2", "等一下"));
-  await k.keeper.open("c1");
+  expect(await k.keeper.open("c1")).toBe(true);
+  // The one in the panel is not shown anew.
+  expect(await k.keeper.open("c1")).toBe(false);
   // What had not been written yet went to the one that was left.
   expect(k.texts("c2")).toEqual(["第二段", "等一下"]);
   expect(k.keeper.current()).toBe("c1");
@@ -414,14 +416,14 @@ test("a record that cannot be read leaves the panel as it is, and 新对话 over
   expect(k.items().map((i) => i.kind)).toEqual(["user"]);
   const late = k.keeper.open("c1");
   k.session.reset();
-  await late;
+  expect(await late).toBe(false);
   expect(k.items()).toEqual([]);
   expect(k.keeper.current()).toBe("");
   // One that is let go shows nothing either, whatever was done meanwhile.
   const dropped = k.keeper.open("c1");
   k.keeper.cancelOpen();
   k.say(user("u3", "不等了"));
-  await dropped;
+  expect(await dropped).toBe(false);
   expect(k.items().map((i) => i.id)).toEqual(["u3"]);
   expect(k.keeper.current()).toBe("");
 });

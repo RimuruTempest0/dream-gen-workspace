@@ -235,6 +235,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       speak: speakOn(),
       speechError,
       steps,
+      paused: paused && !run,
     };
   }
 
