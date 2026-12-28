@@ -1537,7 +1537,9 @@ test("a long text is read before it is replaced, and again when the reading is n
   expect(resultsOf(requests[2])[0]).toBe(
     `the text of s1 (${long.length} characters):\n${long}`,
   );
-  expect(resultsOf(requests[2])[1]).toContain(unseen);
+  expect(resultsOf(requests[2])[1]).toContain(
+    `you asked for this card's text (${long.length} characters) in this same reply and wrote before you had it`,
+  );
   await expect(actions().filter({ hasText: "读了文字稿 1的全文" })).toHaveClass(
     /is-done/,
   );
