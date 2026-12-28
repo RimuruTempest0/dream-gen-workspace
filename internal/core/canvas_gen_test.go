@@ -6,11 +6,37 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+// The page cuts a prompt at GEN_PROMPT_MAX (frontend/src/canvas/gen.ts) and the
+// program refuses it past these: the two are the same numbers.
+func TestCanvasPromptLimitsAreThePages(t *testing.T) {
+	source, e := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "canvas", "gen.ts"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, block, found := strings.Cut(string(source), "export const GEN_PROMPT_MAX")
+	block, _, ok := strings.Cut(block, "};")
+	if !found || !ok {
+		t.Fatal("GEN_PROMPT_MAX is not where it was")
+	}
+	got := map[string]int{}
+	for _, m := range regexp.MustCompile(`(\w+): (\d+),`).FindAllStringSubmatch(block, -1) {
+		got[m[1]], _ = strconv.Atoi(m[2])
+	}
+	want := map[string]int{cardImageGen: maxGenPromptRunes, cardVideoGen: maxVideoPromptRunes, cardAudioGen: maxAudioPromptRunes}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("the page:", got, "the program:", want)
+	}
+}
 
 func genCard(id, kind string) CanvasCard {
 	return CanvasCard{ID: id, Kind: kind, X: 0, Y: 0, W: 320, H: 300}

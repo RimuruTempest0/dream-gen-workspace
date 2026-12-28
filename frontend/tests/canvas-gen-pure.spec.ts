@@ -1,7 +1,5 @@
 // 画布 0.9.18: the rules of 出图卡片, 视频卡片 and 音频卡片, without a window.
 import { expect, test } from "@playwright/test";
-import fs from "node:fs";
-import path from "node:path";
 import type { CanvasCard, CanvasLink } from "../src/api";
 import { addRefusal, putGenCard } from "../src/canvas/addCard";
 import { arrangeCards } from "../src/canvas/arrange";
@@ -10,7 +8,6 @@ import { canLinkFrom, judgeLink, linkableKinds } from "../src/canvas/connect";
 import {
   COMPOSER_BOTTOM,
   COMPOSER_REST,
-  GEN_PROMPT_MAX,
   GEN_SIZE,
   addInputs,
   composerSpot,
@@ -93,21 +90,6 @@ const state = (
 ): GenRequestState => ({ requestID, state: kind, results });
 const states = (...list: GenRequestState[]) =>
   new Map(list.map((s) => [s.requestID, s]));
-
-test("a prompt's limit is the program's for each kind (internal/core/canvas.go)", () => {
-  const source = fs.readFileSync(
-    path.resolve(import.meta.dirname, "../../internal/core/canvas.go"),
-    "utf8",
-  );
-  const program = (name: string) =>
-    Number(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`).exec(source)?.[1]);
-  expect(GEN_PROMPT_MAX).toEqual({
-    imagegen: program("maxGenPromptRunes"),
-    videogen: program("maxVideoPromptRunes"),
-    audiogen: program("maxAudioPromptRunes"),
-  });
-  expect(GEN_PROMPT_MAX.videogen).toBe(6000);
-});
 
 test("a new card has its kind's size and every option at its default", () => {
   expect(newGenCard("imagegen", "a", { x: 3, y: 4 })).toEqual({
