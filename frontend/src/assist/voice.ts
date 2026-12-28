@@ -51,6 +51,9 @@ const CHUNK = 512;
 const QA_PLAY_MS = 300;
 /** How long a sound that is stopped takes to fade out. */
 const FADE_SECONDS = 0.12;
+/** What the loudspeaker and the room may still add to a sound that has ended,
+ * beside the delay the system reports. */
+const TAIL_SECONDS = 0.2;
 
 export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
   const win = options.window ?? window;
@@ -67,8 +70,9 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
   // Ends the sound that is playing (and lets its play() resolve).
   let stopPlaying: (() => void) | undefined;
   let playing = false;
-  // Until when (on the audio clock) a stopped sound is still fading out: the
-  // loudspeaker sounds that long, and it must not count as the person speaking.
+  // Until when (on the audio clock) a sound that was stopped is still fading
+  // out, or one that ended may still be coming from the loudspeaker: that must
+  // not count as the person speaking.
   let fadeEnds = 0;
   // Every silence() starts a new one, for a sound still being decoded.
   let playRun = 0;
@@ -263,6 +267,7 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
       };
       node.onended = () => {
         playing = false;
+        fadeEnds = ctx.currentTime + (ctx.outputLatency ?? 0) + TAIL_SECONDS;
         release();
         end();
       };

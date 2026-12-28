@@ -125,7 +125,8 @@ export type AssistComposerProps = {
   reading: boolean;
   onSpeak: () => void;
   /** The person starts to write: the first letter into an empty box (also the
-   * first of an input method), and every paste. */
+   * first of an input method), every paste, and any change made while a sound
+   * is playing. */
   onTyping: () => void;
 };
 
@@ -169,15 +170,17 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
     useLayoutEffect(() => {
       if (resumes) becameResume.current = performance.now();
     }, [resumes]);
-    // Said once for each start of writing: an emptied box starts anew.
+    // Said once for each start of writing (an emptied box starts anew), and at
+    // each change while there is something to silence.
     const writing = useRef(false);
     useLayoutEffect(() => {
       if (!value) writing.current = false;
     }, [value]);
     const starts = () => {
-      if (value || writing.current) return;
+      if (value || writing.current) return false;
       writing.current = true;
       props.onTyping();
+      return true;
     };
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
@@ -203,8 +206,9 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
           placeholder={placeholder}
           onChange={(e) => {
             const next = clampMessage(e.target.value);
-            if (next) starts();
-            else writing.current = false;
+            const told = !!next && starts();
+            if (!next) writing.current = false;
+            if (!told && props.reading) props.onTyping();
             props.onChange(next);
           }}
           onCompositionStart={starts}

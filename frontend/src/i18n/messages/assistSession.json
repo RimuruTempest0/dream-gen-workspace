@@ -39,7 +39,11 @@
     "assistSession.say.confirm": "准备好了，请确认是否生成。",
     "assistSession.say.problem": "出了点问题，详情在面板里。",
     "assistSession.say.stopped": "我先停下了，详情在面板里。",
-    "assistSession.filler": "嗯|啊|呃|额|哦|噢|唉|嘶|哎|喂"
+    "assistSession.say.decide": "请看一下弹出的窗口，由你决定。",
+    "assistSession.say.click": "请点窗口里的按钮，说话不算确认。",
+    "assistSession.yes": "确认|确认吧|确定|好|好的|好吧|好呀|可以|可以的|行|行吧|是|是的|对|对的|生成|生成吧|开始|开始吧|同意|没问题|ok",
+    "assistSession.noise": "咳|咳咳|哼|唔|呼|嘶|啧|呵|诶|欸",
+    "assistSession.filler": "嗯|啊|呃|额|哦|噢|唉|哎|喂"
   },
   "en": {
     "assistSession.tool.add_card": "Add a card",
@@ -81,6 +85,10 @@
     "assistSession.say.confirm": "Ready. Please confirm the generation.",
     "assistSession.say.problem": "Something went wrong. The details are in the panel.",
     "assistSession.say.stopped": "I have stopped here. The details are in the panel.",
+    "assistSession.say.decide": "Please look at the window. It is yours to decide.",
+    "assistSession.say.click": "Please click the button in the window. Saying yes does not confirm it.",
+    "assistSession.yes": "yes|yeah|yep|ok|okay|sure|confirm|confirmed|go|go ahead|do it|generate|please|please do|yes please|fine|alright",
+    "assistSession.noise": "ahem|huh|eh|ugh|phew|tsk|cough",
     "assistSession.filler": "uh|um|er|ah|oh|hmm|mm|hm"
   },
   "vi": {
@@ -123,6 +131,10 @@
     "assistSession.say.confirm": "Đã sẵn sàng. Bạn hãy xác nhận để tạo.",
     "assistSession.say.problem": "Đã có lỗi. Chi tiết nằm trong bảng.",
     "assistSession.say.stopped": "Tôi tạm dừng ở đây. Chi tiết nằm trong bảng.",
+    "assistSession.say.decide": "Bạn hãy xem cửa sổ vừa mở. Việc này do bạn quyết định.",
+    "assistSession.say.click": "Bạn hãy bấm nút trong cửa sổ. Trả lời bằng lời không được tính là xác nhận.",
+    "assistSession.yes": "vâng|dạ|được|được rồi|đồng ý|xác nhận|đúng|đúng rồi|tạo|tạo đi|bắt đầu|làm đi|có|ok",
+    "assistSession.noise": "khụ|hèm|ehèm|hừ|hừm|phù|haiz|haizz|hầy|chậc",
     "assistSession.filler": "ừ|ờ|à"
   },
   "ja": {
@@ -165,6 +177,10 @@
     "assistSession.say.confirm": "準備ができました。生成してよいか確認してください。",
     "assistSession.say.problem": "問題が起きました。詳しくはパネルをご覧ください。",
     "assistSession.say.stopped": "ここでいったん止まりました。詳しくはパネルをご覧ください。",
+    "assistSession.say.decide": "開いたウィンドウをご覧ください。決めるのはあなたです。",
+    "assistSession.say.click": "ウィンドウのボタンを押してください。声の返事では確認になりません。",
+    "assistSession.yes": "はい|うん|ええ|いいよ|いいですよ|オッケー|オーケー|確認|確定|了解|お願い|お願いします|生成|生成して|作って|どうぞ",
+    "assistSession.noise": "ゴホ|ゴホン|ごほ|ごほん|コホン|こほん|ふう|ふぅ|フー|はあ|はぁ|ハァ|ちっ|チッ|ふん|フン",
     "assistSession.filler": "えー|あの|うーん"
   },
   "ko": {
@@ -207,6 +223,10 @@
     "assistSession.say.confirm": "준비됐습니다. 생성할지 확인해 주세요.",
     "assistSession.say.problem": "문제가 생겼습니다. 자세한 내용은 패널에 있습니다.",
     "assistSession.say.stopped": "여기서 멈췄습니다. 자세한 내용은 패널에 있습니다.",
+    "assistSession.say.decide": "열린 창을 확인해 주세요. 결정은 직접 하시면 됩니다.",
+    "assistSession.say.click": "창에 있는 버튼을 눌러 주세요. 말로 하는 대답은 확인이 되지 않습니다.",
+    "assistSession.yes": "네|예|응|그래|좋아|좋아요|확인|생성|생성해|생성해줘|생성해 주세요|만들어|만들어줘|만들어 주세요|오케이",
+    "assistSession.noise": "콜록|에헴|크흠|흠|휴|후|하아|허|쯧|킁",
     "assistSession.filler": "음|어"
   }
 }

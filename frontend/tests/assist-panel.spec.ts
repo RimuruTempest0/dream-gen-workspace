@@ -1299,6 +1299,21 @@ test("the conversation is told once for each start of writing, and at every past
   await screen.send("Input.insertText", { text: "你好" });
   await expect(box()).toHaveValue("你好");
   expect(await told()).toBe(before + 1);
+  // While a sound plays, every change silences it, also among words that are
+  // there; once none plays, only a new start of writing is told.
+  await set({ reading: true });
+  await expect(panel().locator(".assist-reading")).toHaveCount(1);
+  const playing = await told();
+  await page.keyboard.type("ab");
+  await page.keyboard.press("Backspace");
+  expect(await told()).toBe(playing + 3);
+  await box().fill("");
+  await page.keyboard.type("c");
+  expect(await told()).toBe(playing + 5);
+  await set({ reading: false });
+  await expect(panel().locator(".assist-reading")).toHaveCount(0);
+  await page.keyboard.type("de");
+  expect(await told()).toBe(playing + 5);
 });
 
 test("a service without speech turns 语音对话 and reading off, and says why", async () => {

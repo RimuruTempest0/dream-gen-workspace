@@ -4,6 +4,8 @@
 import { expect, test } from "@playwright/test";
 import {
   isFiller,
+  isNoise,
+  isYes,
   localCommand,
   plainWords,
   type LocalCommand,
@@ -172,10 +174,32 @@ test("sentences are cut as they end, numbers stay whole", () => {
     pieces: ['He said "go."', "Now"],
     rest: "next",
   });
-  expect(cutSentences("Wait... what?!\n。”", true).pieces).toEqual([
+  expect(cutSentences("Wait... What?!\n。”", true).pieces).toEqual([
     "Wait...",
-    "what?!",
+    "What?!",
   ]);
+});
+
+test("a full stop of a short form, a letter or a number ends no sentence", () => {
+  const pieces = (text: string) => cutSentences(text, true).pieces;
+  for (const one of [
+    "I'll redo image card No. 3 with a wider view.",
+    "Ask Dr. Li, e.g. About the light.",
+    "Plan B. Comes later.",
+    "It is approx. 5 seconds.",
+    "See the next one. it goes on.",
+    "That is 3 shots. 2 of them are short.",
+  ])
+    expect(pieces(one), one).toEqual([one]);
+  expect(pieces("Done. Next I add two cards.")).toEqual([
+    "Done.",
+    "Next I add two cards.",
+  ]);
+  // (A letter at the end of a longer word is not one by itself.)
+  expect(pieces("The card is 3D. Look.")).toEqual(["The card is 3D.", "Look."]);
+  expect(pieces("共 3.5 秒。好了。")).toEqual(["共 3.5 秒。", "好了。"]);
+  // While the text arrives, a stop with nothing after it yet ends it.
+  expect(cutSentences("Done. ", false).pieces).toEqual(["Done."]);
 });
 
 test("no piece is longer than 500 runes", () => {
@@ -231,7 +255,7 @@ test("a start that says nothing by itself is read with the sentence after it", (
     "1. Add a card.",
     "Then go.",
   ]);
-  expect(headline("Dr. Li is in. ok", false)).toEqual(["Dr. Li is in."]);
+  expect(headline("Dr. Li is in. OK", false)).toEqual(["Dr. Li is in."]);
   // All there is, is read as it is.
   expect(headline("好了。", true)).toEqual(["好了。"]);
   // A start that still arrives and is already too long is cut like any other.
@@ -243,8 +267,8 @@ test("two sentences are read when they weigh at most 120, a CJK character 2", ()
   const both = (first: string, second: string) =>
     headline(`${first} ${second}`, true).length === 2;
   // Latin: 60 + 60, and one more.
-  expect(both(`${"a".repeat(59)}.`, `${"b".repeat(59)}.`)).toBe(true);
-  expect(both(`${"a".repeat(59)}.`, `${"b".repeat(60)}.`)).toBe(false);
+  expect(both(`${"a".repeat(59)}.`, `B${"b".repeat(58)}.`)).toBe(true);
+  expect(both(`${"a".repeat(59)}.`, `B${"b".repeat(59)}.`)).toBe(false);
   // Chinese, Japanese and Korean: a character weighs two.
   for (const character of ["字", "ア", "の", "가"]) {
     const sentence = (n: number) => `${character.repeat(n)}。`;
@@ -283,6 +307,8 @@ function queue(
   const stopped: string[] = [];
   const sounds: boolean[] = [];
   const errors: string[] = [];
+  /** How long each wait that was asked for lasts. */
+  const limits: number[] = [];
   const answers = new Map<
     string,
     { resolve(): void; reject(e: Error): void }
@@ -304,7 +330,10 @@ function queue(
     clock: over.clock
       ? {
           now: () => clock.time,
-          wait: () => new Promise<void>((done) => waits.push(done)),
+          wait: (ms) => (
+            limits.push(ms),
+            new Promise<void>((done) => waits.push(done))
+          ),
         }
       : undefined,
     cancel: (id) => void cancelled.push(id),
@@ -339,6 +368,7 @@ function queue(
     stopped,
     sounds,
     errors,
+    limits,
     async sound(text: string) {
       answers.get(text)!.resolve();
       await settle();
@@ -489,17 +519,180 @@ test("a sound that is there only after the barge-in is never played", async () =
   expect(q.sounds).toEqual([]);
 });
 
-test("a failure is told once, then quiet until the next turn", async () => {
+test("one failure is told; two in a row and the queue is quiet until the next turn", async () => {
   const q = queue();
   q.speech.begin();
   q.speech.say(["A.", "B."], 2);
   await q.fail("A.");
   q.speech.say(["C."], 2);
-  expect(q.errors).toEqual(["no A."]);
-  expect(q.asked).toEqual(["A."]);
-  q.speech.begin();
+  expect(q.asked).toEqual(["A.", "C."]);
+  await q.fail("C.");
   q.speech.say(["D."], 2);
-  expect(q.asked).toEqual(["A.", "D."]);
+  expect(q.errors).toEqual(["no A."]);
+  expect(q.asked).toEqual(["A.", "C."]);
+  q.speech.begin();
+  q.speech.say(["E."], 2);
+  expect(q.asked).toEqual(["A.", "C.", "E."]);
+  // A failure after that is told again.
+  await q.fail("E.");
+  expect(q.errors).toEqual(["no A.", "no E."]);
+});
+
+test("a sound that arrives ends the row of failures", async () => {
+  const q = queue();
+  for (const text of ["A.", "B.", "C."]) {
+    q.speech.say([text], 2);
+    await q.fail(text);
+    q.speech.say([`${text} again`], 2);
+    await q.sound(`${text} again`);
+    await q.end();
+  }
+  expect(q.errors).toEqual(["no A."]);
+  expect(q.played).toEqual(["A. again", "B. again", "C. again"]);
+});
+
+test("the question after a failed opening is read, and so is one already appended to it", async () => {
+  const q = queue();
+  const lead = q.speech.say(["Let me ask."], 1)!;
+  await q.fail("Let me ask.");
+  q.speech.after(lead, ["Which one?"]);
+  await q.sound("Which one?");
+  expect(q.played).toEqual(["Which one?"]);
+
+  const early = queue();
+  const waiting = early.speech.say(["Let me ask."], 1)!;
+  early.speech.after(waiting, ["Which one?"]);
+  await early.fail("Let me ask.");
+  await early.sound("Which one?");
+  expect(early.played).toEqual(["Which one?"]);
+
+  // Also a question the failed sentence held.
+  const held = queue();
+  const both = held.speech.say(["好的。你要横的还是竖的？"], 1)!;
+  held.speech.after(both, ["你要横的还是竖的?"]);
+  await held.fail("好的。你要横的还是竖的？");
+  await held.sound("你要横的还是竖的?");
+  expect(held.played).toEqual(["你要横的还是竖的?"]);
+});
+
+test("a failure of the newer sentence does not cut the one being read", async () => {
+  const q = queue();
+  q.speech.say(["A."], 2);
+  await q.sound("A.");
+  q.speech.say(["B."], 2);
+  await q.fail("B.");
+  expect(q.errors).toEqual(["no B."]);
+  expect(q.stopped).toEqual([]);
+  expect(q.sounds).toEqual([true]);
+  expect(q.speech.pending()).toBe(true);
+  await q.end();
+  expect(q.speech.pending()).toBe(false);
+});
+
+test("an opening whose sound is not there in 6 s is not read; a line about a failure has 15", async () => {
+  const q = queue({ clock: true });
+  const opening = q.speech.say(["Opening."], 1)!;
+  expect(q.limits).toEqual([6000]);
+  q.clock.time = 6000;
+  await q.tick();
+  expect(q.cancelled).toEqual(["s1"]);
+  expect(q.speech.pending()).toBe(false);
+  expect(q.speech.told(opening)).toBe(false);
+  await q.sound("Opening.");
+  expect(q.played).toEqual([]);
+  expect(q.errors).toEqual([]);
+
+  q.speech.say(["Failed."], 2, true);
+  expect(q.limits).toEqual([6000, 15_000]);
+  await q.tick();
+  expect(q.speech.pending()).toBe(false);
+
+  // What the person must hear has no limit.
+  q.speech.say(["Result."], 2);
+  expect(q.limits).toEqual([6000, 15_000]);
+  // Nor does an opening that has started, or that carries the result now.
+  await q.sound("Result.");
+  await q.end();
+  q.speech.say(["In time."], 1);
+  await q.sound("In time.");
+  await q.tick();
+  expect(q.stopped).toEqual([]);
+  await q.end();
+  const result = q.speech.say(["The result."], 1)!;
+  q.speech.follow(result, "And more.");
+  await q.tick();
+  await q.sound("The result.");
+  expect(q.played.at(-1)).toBe("The result.");
+});
+
+test("a question behind an opening that is late is read by itself", async () => {
+  const q = queue({ clock: true });
+  const lead = q.speech.say(["Let me ask."], 1)!;
+  q.speech.after(lead, ["Which one?"]);
+  await q.tick();
+  expect(q.asked).toEqual(["Let me ask.", "Which one?"]);
+  await q.sound("Which one?");
+  expect(q.played).toEqual(["Which one?"]);
+});
+
+test("a question its lead holds is read once, punctuation and spaces aside", async () => {
+  for (const [said, asked] of [
+    ["好的。你要横的还是竖的？", "你要横的还是竖的?"],
+    ["Which one ?", "which one?"],
+    ["Say which one, please.", "Which one?"],
+    // A short question, as the end of a sentence or all of one.
+    ["好的。哪一张？", "哪一张？"],
+    ["好的。可以吗？", "可以吗?"],
+    ["Okay. Which?", "Which?"],
+    ["好的，哪一张？", "哪一张？"],
+  ]) {
+    // While it is read, and once it has been.
+    for (const read of [false, true]) {
+      const q = queue();
+      const lead = q.speech.say([said], 1)!;
+      await q.sound(said);
+      if (read) await q.end();
+      q.speech.after(lead, [asked]);
+      if (!read) await q.end();
+      expect(q.asked, `${said} ${read}`).toEqual([said]);
+    }
+  }
+  // A short question that a sentence only holds, or ends with, is still asked.
+  for (const [said, asked] of [
+    ["I will delete two cards.", "Delete?"],
+    ["I will delete.", "Delete?"],
+    ["先看看要删哪一张。", "哪一张？"],
+  ]) {
+    const other = queue();
+    const lead = other.speech.say([said], 1)!;
+    await other.sound(said);
+    other.speech.after(lead, [asked]);
+    expect(other.asked, said).toEqual([said, asked]);
+  }
+  // Stopped before it was through, the question is said.
+  const q = queue();
+  const lead = q.speech.say(["好的。要横的吗？"], 1)!;
+  await q.sound("好的。要横的吗？");
+  q.speech.clear();
+  q.speech.after(lead, ["要横的吗？"]);
+  expect(q.asked).toEqual(["好的。要横的吗？", "要横的吗？"]);
+});
+
+test("a replaced waiting sentence leaves no mark of a sound behind", async () => {
+  const q = queue({ clock: true, seconds: () => 2 });
+  q.speech.say(["One.", "Two."], 2);
+  await q.sound("One.");
+  await q.sound("Two.");
+  q.clock.time = 1000;
+  q.speech.say(["Newer."], 2);
+  await q.sound("Newer.");
+  // Replaced while it waited for the end of the sentence: what is read goes on.
+  q.speech.say(["Newest."], 2);
+  await q.end();
+  expect(q.played).toEqual(["One.", "Two."]);
+  expect(q.sounds).toEqual([true]);
+  await q.end();
+  expect(q.sounds).toEqual([true, false]);
 });
 
 test("a second sentence that fails is told when its turn comes", async () => {
@@ -638,6 +831,24 @@ test("a quiet line that cannot be read is left out: no failure is told, and spee
   expect(q.sounds.at(-1)).toBe(true);
 });
 
+test("a sentence that is kept has no time limit, and its words are said should it fail", async () => {
+  const q = queue({ clock: true });
+  const opening = q.speech.say(["Let me open it."], 1)!;
+  q.speech.keep(opening, ["Please confirm."]);
+  await q.tick();
+  expect(q.speech.pending()).toBe(true);
+  await q.fail("Let me open it.");
+  await q.sound("Please confirm.");
+  expect(q.played).toEqual(["Please confirm."]);
+  await q.end();
+  // Heard, there is nothing more to say for it.
+  const heard = q.speech.say(["Look."], 2)!;
+  await q.sound("Look.");
+  await q.end();
+  q.speech.keep(heard, ["Please confirm."]);
+  expect(q.speech.pending()).toBe(false);
+});
+
 test("nothing is asked for while reading is off", () => {
   let on = false;
   const q = queue({ enabled: () => on });
@@ -649,10 +860,95 @@ test("nothing is asked for while reading is off", () => {
   expect(q.asked).toEqual(["C."]);
 });
 
-test("a spoken interjection, once or again, in five languages", () => {
+test("sounds that are never words, alone or among interjections", () => {
   for (const noise of [
+    "",
+    "。",
+    "…",
     "嘶",
     "嘶……",
+    "咳咳咳。",
+    "嗯，咳",
+    "呼",
+    "啧啧",
+    "Ahem.",
+    "uh, huh?",
+    "Phew!",
+    "khụ khụ",
+    "Haiz…",
+    "ゴホンゴホン",
+    "はあ。",
+    "콜록콜록",
+    "에헴",
+  ])
+    expect(isNoise(noise), noise).toBe(true);
+  for (const words of [
+    "嗯",
+    "uh",
+    "1",
+    "好",
+    "呵呵好",
+    "cough syrup",
+    "咳，加一张卡片",
+    "停止",
+  ])
+    expect(isNoise(words), words).toBe(false);
+  // (A long run that is not one must still be seen as that at once.)
+  expect(isNoise(`${"咳".repeat(60)}药`)).toBe(false);
+});
+
+test("a plain yes: one to three words of assent and interjections", () => {
+  for (const yes of [
+    "确认",
+    "确定。",
+    "好",
+    "好的，生成吧",
+    "好的生成吧",
+    "嗯 好",
+    "是的",
+    "对对对",
+    "OK",
+    "没问题！",
+    "Yes.",
+    "Yeah, go ahead.",
+    "Um, okay.",
+    "Please do",
+    "Vâng.",
+    "Đồng ý, tạo đi",
+    "Được rồi",
+    "はい、お願いします。",
+    "はいどうぞ",
+    "네, 생성해 주세요.",
+    "좋아요",
+    "可以的",
+    "确认吧。",
+    "行吧",
+    "好呀",
+    "Yes, please.",
+    "Please.",
+  ])
+    expect(isYes(yes), yes).toBe(true);
+  for (const words of [
+    "",
+    "嗯",
+    "不要",
+    "不好",
+    "好的，把时长改成八秒",
+    "可以吗",
+    "好好好好",
+    "no",
+    "yes but make it shorter",
+    "going",
+    "okay then what",
+    "いいえ",
+    "네가 해",
+    "không",
+  ])
+    expect(isYes(words), words).toBe(false);
+});
+
+test("a spoken interjection, once or again, in five languages", () => {
+  for (const noise of [
     "嗯嗯。",
     "嗯，啊",
     "喂！",
