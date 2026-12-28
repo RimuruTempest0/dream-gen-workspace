@@ -49,6 +49,13 @@ export const ACTION_MARKS: Partial<Record<SelectionBarActionId, AssistMark>> = {
   rename: skip,
 };
 
+/** A line under a menu entry's name: what it does, or why it is off. It is not
+ * part of the name the assistant reads and says (assist/controls.ts tells it as
+ * the entry's state). */
+export const noteMark = (says: "about" | "off") => ({
+  "data-assist-note": says,
+});
+
 /** The add menu: what it adds is selected, which the assistant leaves alone. */
 export const ADD_MARKS: Partial<Record<AddKind, AssistMark>> = {
   script: skip,

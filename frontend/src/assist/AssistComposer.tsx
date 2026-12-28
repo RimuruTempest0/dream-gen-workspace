@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactElement,
 } from "react";
 import { Input, Select, Tooltip } from "antd";
@@ -52,9 +53,15 @@ function Tip({
   );
 }
 
-/** A press this soon after the button became 继续 was meant for what it was
- * before (停止, most of all): it sends no request. */
-const RESUME_GUARD_MS = 600;
+/** A press this soon after a button became 继续 was meant for what it was
+ * before (停止 or 暂停, most of all): it sends no request. */
+export const RESUME_GUARD_MS = 600;
+
+/** For a button that changes what it does at a press: a key held on it does
+ * that one thing, not the next one too. */
+export function pressedOnce(e: KeyboardEvent) {
+  if (e.repeat && e.key === "Enter") e.preventDefault();
+}
 
 /** How high each of the three level bars goes, of the loudest. */
 const BARS = [0.65, 1, 0.8];
@@ -151,9 +158,11 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               ? "assist.composer.placeholderRunning"
               : "assist.composer.placeholder",
     );
-    const resumable = useRef(0);
+    // With the typed words gone 发送 becomes 继续 too: this button, and only
+    // this one, counts from then.
+    const becameResume = useRef(-Infinity);
     useLayoutEffect(() => {
-      if (resumes) resumable.current = performance.now();
+      if (resumes) becameResume.current = performance.now();
     }, [resumes]);
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
@@ -288,12 +297,13 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               data-assist-send={does}
               aria-label={sendLabel}
               aria-disabled={resumes || stops || typed ? undefined : true}
+              onKeyDown={pressedOnce}
               onClick={() => {
                 if (stops) props.onStop();
                 else if (typed) props.onSend();
                 else if (
                   resumes &&
-                  performance.now() - resumable.current >= RESUME_GUARD_MS
+                  performance.now() - becameResume.current >= RESUME_GUARD_MS
                 )
                   props.onResume();
               }}

@@ -291,6 +291,21 @@
 .canvas-title > input[aria-invalid="true"] {
   border-color: var(--danger);
 }
+/* While the name is typed, the status words give way instead of the title: the
+   field keeps min(12em, 24vw) of the title's 18px, and the status shrinks to
+   its sign and 立即重试, both whole. (A grid, whose words may be nothing wide.) */
+.canvas-bar-left:has(.canvas-title > input) > .canvas-title-box {
+  min-width: min(216px, 24vw);
+}
+.canvas-bar-left:has(.canvas-title > input) > .canvas-status {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-template-columns: 14px minmax(0, max-content);
+  grid-auto-columns: max-content;
+  flex: 0 1000 auto;
+  min-width: min-content;
+  max-width: none;
+}
 /* Why the name was refused: under the field, over the canvas. */
 .canvas-title-error {
   position: absolute;
@@ -1129,6 +1144,28 @@
   color: var(--muted);
   cursor: not-allowed;
 }
+/* 用这张 and 已挑中 in one place, the one not said unseen under the other. */
+.canvas-viewer-choose > .canvas-viewer-face {
+  display: inline-grid;
+  justify-items: center;
+}
+.canvas-viewer-face > span,
+.canvas-viewer-face::after {
+  grid-area: 1 / 1;
+}
+.canvas-viewer-face > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.canvas-viewer-face::after {
+  content: attr(data-other);
+  visibility: hidden;
+}
+/* (The other face is the one with the check: its room, and the gap.) */
+.canvas-viewer-face[data-other-mark]::after {
+  padding-inline-start: calc(1em + 8px);
+}
 .canvas-viewer-why {
   max-width: 360px;
   color: var(--text);
@@ -1555,6 +1592,9 @@
 }
 .canvas-bar.is-narrow .canvas-title-box .canvas-title {
   max-width: calc(22vw + 12px);
+}
+.canvas-bar.is-narrow .canvas-title-box .canvas-title:has(> input) {
+  max-width: calc(24vw + 12px);
 }
 
 /* ---- 文字稿 and 镜头 cards (0.9.1) ----

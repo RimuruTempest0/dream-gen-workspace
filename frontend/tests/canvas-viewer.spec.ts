@@ -767,6 +767,41 @@ test("after 用这张, 下一个：镜头 N walks the shots that wait, and says 
   }
   await expect(undo).toBeDisabled();
 
+  // Where 已挑中 is the shorter word (ko, ja), the button keeps its width: its
+  // left edge does not leave the pointer, which 下一个 would then lie under.
+  const own = dialog().locator(".canvas-viewer-choose");
+  try {
+    for (const code of ["ko", "ja", "zh-CN"]) {
+      await go("SetInterfaceLanguage", code);
+      await keep(["", "", ""]);
+      await openThree();
+      await opener.click();
+      await expect(dialog().locator("img")).toBeVisible();
+      await page.waitForTimeout(400);
+      const was = (await own.boundingBox())!;
+      if (process.env.CANVAS_SHOTS)
+        await page.screenshot({
+          path: path.join(process.env.CANVAS_SHOTS, `viewer-use-${code}.png`),
+        });
+      await own.click();
+      await expect(own).toHaveAttribute("aria-disabled", "true");
+      await expect(dialog().locator(".viewer-actions .ant-btn")).toHaveCount(3);
+      const is = (await own.boundingBox())!;
+      expect(is.x, code).toBeLessThanOrEqual(was.x + 0.5);
+      expect(is.width, code).toBeCloseTo(was.width, 0);
+      if (process.env.CANVAS_SHOTS)
+        await page.screenshot({
+          path: path.join(process.env.CANVAS_SHOTS, `viewer-used-${code}.png`),
+        });
+      await page.keyboard.press("Escape");
+      await closed();
+    }
+  } finally {
+    await go("SetInterfaceLanguage", "zh-CN");
+    await keep(["", "", ""]);
+    await openThree();
+  }
+
   // The footer wraps cleanly in the narrowest window, in the longest words, in
   // both appearances.
   const size = page.viewportSize();

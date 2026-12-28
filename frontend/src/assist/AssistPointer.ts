@@ -50,7 +50,8 @@ export type PointerHome = { x: number; y: number; drawn: boolean };
 export type AssistPointer = {
   /** Glides there (jumps with reduced motion); resolves on arrival, or when
    * another move takes over. `intent` replaces the words; "" removes them;
-   * left out, they stay. */
+   * left out, they stay. Words given are said anew, the same ones again
+   * included: a further move of one act leaves them out. */
   moveTo(clientX: number, clientY: number, intent?: string): Promise<void>;
   act(kind: AssistAct): void;
   /** A ring round a rect of the window; null takes it away. With `ms` it goes
@@ -147,9 +148,14 @@ export function createPointer(
   let toastTimer = 0;
   let glideTimer = 0;
   let spentTimer = 0;
-  /** It thinks, and what it says is about the act before: it goes with that
-   * act's ring. */
+  /** It thinks, waits or asks, and what it says is about the act before: it
+   * goes with that act's ring. */
   let spent = false;
+  /** What is said now is about something done (pressed, typed, dragged, looked
+   * at), not only a pointing at what is asked about. */
+  let acted = false;
+  /** A ring was put since what is said now was: it is these words' own. */
+  let ringed = false;
   let live = false;
   let working = false;
   let phaseNow: AssistPhase = "ready";
@@ -513,6 +519,8 @@ export function createPointer(
       if (intentText !== undefined) {
         window.clearTimeout(spentTimer);
         spent = false;
+        // What was done under the words before is not about these.
+        acted = ringed = false;
         words(intentText);
       }
       appear();
@@ -529,6 +537,7 @@ export function createPointer(
       if (fromHome) void travel(restPoint(size()));
       else if (at && !onStage(at, size())) void travel(clampPoint(at, size()));
       if (phaseNow === "ready") rest();
+      if (kind !== "point") acted = true;
       pointer.dataset.act = kind;
       const duration = ms(motion.layout);
       if (reduced.matches) {
@@ -567,6 +576,7 @@ export function createPointer(
         wipeRing();
         return;
       }
+      ringed = true;
       const { x, y } = local(rect.left - RING_PAD, rect.top - RING_PAD);
       ringEl.style.transform = translate({ x, y });
       ringEl.style.width = `${rect.width + 2 * RING_PAD}px`;
@@ -595,7 +605,12 @@ export function createPointer(
       // (The same phase may be told twice: by the page and by the world.)
       if (phase !== phaseNow) {
         window.clearTimeout(spentTimer);
-        spent = phase === "thinking";
+        // While it asks, words that only point at what is asked about stay
+        // (until their own ring goes, when they have one).
+        spent =
+          phase === "thinking" ||
+          phase === "waiting" ||
+          (phase === "asking" && (acted || ringed));
         if (spent && (ringEl.hidden || ringOut))
           spentTimer = window.setTimeout(() => words(""), SPENT_MS);
       }

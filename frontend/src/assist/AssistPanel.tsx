@@ -32,7 +32,7 @@ import { errorText } from "../api";
 import { useI18n } from "../i18n";
 import { motion } from "../tokens";
 import { useLineNames } from "../ui";
-import { AssistComposer } from "./AssistComposer";
+import { AssistComposer, pressedOnce, RESUME_GUARD_MS } from "./AssistComposer";
 import { AssistHistoryMenu } from "./AssistHistoryMenu";
 import { AssistHome } from "./AssistHome";
 import {
@@ -47,8 +47,12 @@ import { AssistItemView } from "./AssistList";
 import type { AssistPointer } from "./AssistPointer";
 import { AssistSettingsMenu } from "./AssistSettingsMenu";
 import type { ChatKeeper } from "./chats";
-import type { AssistSession, AssistState } from "./contract";
-import { atEnd, canPause, clampMessage } from "./panelLogic";
+import {
+  ASSIST_LIMITS,
+  type AssistSession,
+  type AssistState,
+} from "./contract";
+import { atEnd, canPause, clampMessage, messageLength } from "./panelLogic";
 import type { Assist, AssistPrefs } from "./useAssist";
 
 /** With no conversation mounted yet: nothing said, nothing running. */
@@ -63,6 +67,10 @@ const NOTHING: AssistState = {
   speechError: "",
   steps: 0,
 };
+
+/** A press as 暂停 or 停止 this soon after a press as 继续 was the second of a
+ * double click: the turn it resumed goes on. */
+const STOP_GUARD_MS = 400;
 
 /** The phases that wait for the person. */
 const NEEDS_PERSON: AssistState["phase"][] = ["ready", "asking", "paused"];
@@ -146,9 +154,12 @@ function Panel({
     toldOfHistory() ? "none" : "new",
   );
   const [draft, setDraftState] = useState(assist.draft.current);
+  // A card's words did not fit after the typed ones: said until the box changes.
+  const [tooLong, setTooLong] = useState(false);
   const setDraft = (value: string) => {
     assist.draft.current = value;
     setDraftState(value);
+    setTooLong(false);
   };
   const [starting, setStarting] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -281,14 +292,20 @@ function Panel({
   };
 
   /** A card's words go into the box, after what the person typed there; the
-   * words of a card picked before give way. Nothing is sent. */
+   * words of a card picked before give way. Nothing is sent. Where both do not
+   * fit, the box stays as it is: half of a card's words would say another
+   * thing. */
   const pick = (prompt: string) => {
     const last = suggested.current;
     const typed = (
       last && draft.endsWith(last) ? draft.slice(0, -last.length) : draft
     ).trimEnd();
-    suggested.current = prompt;
-    setDraft(clampMessage(typed ? `${typed}\n${prompt}` : prompt));
+    const next = typed ? `${typed}\n${prompt}` : prompt;
+    if (typed && messageLength(next) > ASSIST_LIMITS.message) setTooLong(true);
+    else {
+      suggested.current = prompt;
+      setDraft(clampMessage(next));
+    }
     focusComposer();
   };
 
@@ -311,6 +328,20 @@ function Panel({
     void persist({ speak: on });
   };
   const paused = state.phase === "paused";
+  // When the turn became paused, and 继续 came where 停止 or 暂停 was: kept here
+  // for both 继续, the head's and the composer's.
+  const pausedSince = useRef(0);
+  useLayoutEffect(() => {
+    if (paused) pausedSince.current = performance.now();
+  }, [paused]);
+  // When 继续 last went through: both buttons it was on stop or pause next.
+  const resumedAt = useRef(-Infinity);
+  const resume = () => {
+    if (performance.now() - pausedSince.current < RESUME_GUARD_MS) return;
+    resumedAt.current = performance.now();
+    session?.resume();
+  };
+  const goesOn = () => performance.now() - resumedAt.current < STOP_GUARD_MS;
   const streaming = state.items.some(
     (i) => i.kind === "assistant" && i.streaming,
   );
@@ -410,9 +441,10 @@ function Panel({
                   type="button"
                   className="assist-pause"
                   aria-label={overlay ? pauseWords : undefined}
+                  onKeyDown={pressedOnce}
                   onClick={() => {
-                    if (paused) session.resume();
-                    else {
+                    if (paused) resume();
+                    else if (!goesOn()) {
                       pointer?.takeover();
                       session.pause();
                     }
@@ -572,15 +604,24 @@ function Panel({
                 {state.speechError}
               </p>
             )}
+            {tooLong && (
+              <p className="assist-line-note" role="alert">
+                {t("assistSession.note.tooLong", {
+                  max: ASSIST_LIMITS.message,
+                })}
+              </p>
+            )}
             <AssistComposer
               ref={composer}
               value={draft}
               onChange={setDraft}
               onSend={send}
-              onStop={() => session?.stop()}
+              onStop={() => {
+                if (!goesOn()) session?.stop();
+              }}
               busy={state.busy}
               paused={paused}
-              onResume={() => session?.resume()}
+              onResume={resume}
               asking={asking?.purpose ?? ""}
               options={!!asking?.options.length}
               lines={lines}

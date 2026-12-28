@@ -71,6 +71,17 @@ export function NoVideoLine(props: {
   );
 }
 
+/** 一键做成视频 was pressed with nothing to join the film with, and there is still
+ * nothing: the bar says so in the place of its stopped line. */
+export const lacksComponent = (
+  auto: AutoView,
+  component: ComponentStatus | undefined,
+) =>
+  auto.state !== "running" &&
+  !!auto.needsComponent &&
+  !!component &&
+  !component.present;
+
 export function AutopilotBar({
   part,
   auto,
@@ -144,10 +155,7 @@ export function AutopilotBar({
       </Link>
     );
   // Pressed with nothing to join the film with: the card says so, and offers it.
-  const lacking =
-    auto.state !== "running" && !!auto.needsComponent && !!component
-      ? !component.present
-      : false;
+  const lacking = lacksComponent(auto, component);
   if (part === "button") {
     if (auto.state !== "offer") return null;
     if (auto.missing) return linkShown ? null : link(auto.missing, quiet);
