@@ -334,6 +334,8 @@ async function fakeDrivers() {
     w.__qa = {
       started: [] as string[],
       answers: {} as Record<string, object>,
+      // The plan says the card is as it was for its last request.
+      repeat: false,
       planDelay: 0,
       startDelay: 0,
       planning: 0,
@@ -358,6 +360,7 @@ async function fakeDrivers() {
           summary: ["生成图片", "线路 QA", "约 ¥0.32"],
           cost: "约 ¥0.32",
           token: "t",
+          repeat: w.__qa.repeat,
         };
       },
       start: async (_c: string, _card: unknown, requestID: string) => {
@@ -1228,6 +1231,141 @@ test("a new message while the confirmation is open withdraws it, and the next to
   await expect(confirm()).toHaveCount(0);
   expect(await started()).toEqual([]);
   heardCount = before;
+});
+
+test("an unchanged card is not asked about again by itself; with again true it is, and the person's own 生成 always", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  requests.length = 0;
+  await qa("repeat", true);
+  script = [
+    generate,
+    (seen) => ({
+      calls: [
+        ["request_generation", { card: refOf(seen, "image_gen"), again: true }],
+      ],
+    }),
+    () => ({ text: "又做了一次。" }),
+  ];
+  await say("再生成一次");
+  // The only window is the one asked for with again: the first call opened none.
+  await expect(confirm()).toBeVisible({ timeout: 20_000 });
+  expect(requests).toHaveLength(2);
+  expect(resultsOf(requests[1])[0]).toMatch(
+    /^unchanged: this card is exactly as it was/,
+  );
+  await yes().click();
+  await said("又做了一次");
+  await finished();
+  expect(lastResults()[0]).toMatch(/^confirmed: /);
+  expect(await started()).toHaveLength(1);
+  // The person's own press asks, unchanged or not. (What was sent is over, so
+  // that the card can be sent again.)
+  const [sent] = await started();
+  await page.evaluate(
+    ({ sent, asset }) => {
+      const w = window as unknown as Record<string, any>;
+      w.__qa.answers[sent] = { state: "done", results: [asset] };
+      w.runtime.EventsEmit("tasks:changed");
+    },
+    { sent, asset: assets[0].id },
+  );
+  await expect
+    .poll(async () => (await stored()).cards[0].requests ?? [])
+    .toEqual([]);
+  await card("g").click({ position: { x: 14, y: 10 } });
+  await page.getByRole("button", { name: /^生成 1 张/ }).click();
+  await expect(confirm()).toBeVisible();
+  await no().click();
+  await expect(confirm()).toHaveCount(0);
+});
+
+test("a confirmation whose action failed is withdrawn when the turn ends", async () => {
+  await open(splitScript());
+  const before = problems.length;
+  // The split is refused, at once or when the test lets it be.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__split = w.go.main.App.StartSplit;
+    w.__splits = [];
+    w.go.main.App.StartSplit = () =>
+      new Promise((_done, refuse) =>
+        w.__splits.push(() => refuse(new Error("QA split refused"))),
+      );
+  });
+  const refuse = () =>
+    page.evaluate(() =>
+      (window as unknown as Record<string, any>).__splits.shift()(),
+    );
+  const asked = () =>
+    page.evaluate(
+      () => (window as unknown as Record<string, any>).__splits.length,
+    );
+  const failed = () => page.getByText("QA split refused");
+  // (The speech test counts from where the file left it.)
+  const heardBefore = heardCount;
+  await openAdjust(card("s"));
+  // The window covers the panel: their next words are spoken.
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  // Refused before the next words come, and only after them.
+  for (const [count, late] of [
+    ["8", false],
+    ["9", true],
+  ] as const) {
+    await countField().click({ trial: true });
+    requests.length = 0;
+    script = [
+      (seen) => ({
+        calls: [
+          [
+            "type_text",
+            { control: named(seen, "镜头数"), text: String(count) },
+          ],
+        ],
+      }),
+    ];
+    await say("改镜头数");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    await yes().click();
+    await expect.poll(asked).toBe(1);
+    if (!late) {
+      await refuse();
+      // The window stays for another try.
+      await expect(failed()).toBeVisible();
+      await page.waitForTimeout(500);
+      await expect(confirm()).toBeVisible();
+    }
+    // The next words end the turn.
+    script = [() => ({ text: "先放着。" })];
+    heard = "先不改了";
+    await page.evaluate(
+      (b64) => (window as unknown as Record<string, any>).__assistQA.utter(b64),
+      wav(16000, 0.5).toString("base64"),
+    );
+    if (late) {
+      // What they confirmed is under way: it is not taken back.
+      await said("先放着");
+      await finished();
+      await expect(confirm()).toBeVisible();
+      await refuse();
+    }
+    await expect(confirm()).toHaveCount(0);
+    await said("先放着");
+    await finished();
+    await page
+      .locator(".ant-notification-notice-close")
+      .click({ timeout: 5000 });
+    await expect(failed()).toHaveCount(0);
+  }
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.go.main.App.StartSplit = w.__split;
+  });
+  // (antd lets the refusal of a confirmation's action go by unhandled.)
+  const after = problems.splice(before);
+  problems.push(...after.filter((p) => !p.includes("QA split refused")));
+  heardCount = heardBefore;
 });
 
 test("a window the person opened stays theirs, and Enter presses nothing kept from the assistant", async () => {

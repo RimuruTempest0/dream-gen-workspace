@@ -19,7 +19,7 @@ import type {
   ShotImageState,
 } from "../api";
 import { t } from "../i18n";
-import { APP_CONFIRM } from "../ui";
+import { APP_CONFIRM, APP_CONFIRM_FAILED } from "../ui";
 import { cardActivity } from "../assist/activity";
 import {
   cardOfElement,
@@ -797,15 +797,18 @@ function makePage(deps: () => AssistBridgeDeps) {
   /**
    * What the person chooses in this confirmation, once it has gone. The signal
    * aborting while it is open takes it back, by a press of its 取消 that is the
-   * program's and so no act of the person: unless they have confirmed it, and
-   * only a question about an action (not one about closing the program).
+   * program's and so no act of the person: unless they have confirmed it and
+   * what they confirmed is under way or done, and only a question about an
+   * action (not one about closing the program).
    */
   const decisionOf = (wrap: HTMLElement, signal?: AbortSignal) =>
     new Promise<Verdict>((resolve) => {
       let closed = 0;
       let withdrawn = false;
       const withdraw = () => {
-        if (verdicts.has(wrap) || !dialogOpen(wrap)) return;
+        const answered =
+          verdicts.has(wrap) && !wrap.querySelector(`.${APP_CONFIRM_FAILED}`);
+        if (answered || !dialogOpen(wrap)) return;
         if (!wrap.querySelector(`.${APP_CONFIRM}`)) return;
         const cancel = wrap.querySelector<HTMLButtonElement>(
           ".ant-modal-confirm-btns button:not([data-assist-person])",
@@ -815,7 +818,11 @@ function makePage(deps: () => AssistBridgeDeps) {
         cancel.click();
       };
       const timer = window.setInterval(() => {
-        if (dialogOpen(wrap)) return;
+        if (dialogOpen(wrap)) {
+          // (What they confirmed may fail after the signal has aborted.)
+          if (signal?.aborted) withdraw();
+          return;
+        }
         closed ||= Date.now();
         if (leaving() && Date.now() - closed < 1000) return;
         window.clearInterval(timer);

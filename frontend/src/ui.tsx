@@ -223,6 +223,9 @@ export function ModelSelect({
 /** The class of the confirmations asked through useActions: the program's own
  * questions about one action, apart from the ones that close it. */
 export const APP_CONFIRM = "app-action-confirm";
+/** Added to one whose action failed: it stays open and asks again, so it can
+ * still be taken back although the person pressed OK. */
+export const APP_CONFIRM_FAILED = "app-action-failed";
 
 export function useActions() {
   const { notification, modal } = AntApp.useApp();
@@ -277,7 +280,8 @@ export function useActions() {
     // asked; nor one that is taken back already.
     if (dialogOpen.current || signal?.aborted) return false;
     dialogOpen.current = true;
-    // The person's answer stands, whatever the signal says after it.
+    // The person's answer stands, whatever the signal says after it; a 确认
+    // whose action failed leaves the question open again.
     let answered = false;
     let withdrawn = false;
     const withdraw = () => {
@@ -310,6 +314,7 @@ export function useActions() {
         // A press that came as the window was being taken back is none.
         if (withdrawn) return;
         answered = true;
+        dialog.update({ className: APP_CONFIRM });
         try {
           await fn();
           markModelListsStale(qc);
@@ -322,6 +327,11 @@ export function useActions() {
             description: errorText(e),
             duration: 0,
           });
+          answered = false;
+          dialog.update({
+            className: `${APP_CONFIRM} ${APP_CONFIRM_FAILED}`,
+          });
+          if (signal?.aborted) withdraw();
           throw e;
         }
       },
