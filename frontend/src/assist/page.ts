@@ -118,6 +118,23 @@ export type PersonInput =
 
 export type ActResult = { ok: true } | { ok: false; reason: string };
 
+/** Frames of a finished video as one JPEG (a data: address): four of them, or
+ * the one asked for. */
+export type ClipFrames =
+  | {
+      ok: true;
+      data: string;
+      /** When in the video each frame is, in seconds. */
+      times: number[];
+      /** How long the video is, in seconds. */
+      duration: number;
+    }
+  | { ok: false; reason: string };
+
+export type KeptPicture =
+  | { ok: true; id: string }
+  | { ok: false; reason: string };
+
 export type AddRequest = {
   kind: "script" | "group" | GenKind;
   /** Put the new card in free space beside this one. */
@@ -202,6 +219,21 @@ export interface AssistPage {
    * the canvas page (not in the panel). The world decides what is a takeover.
    * Returns the unsubscribe. */
   onPersonInput(listener: (input: PersonInput) => void): () => void;
+
+  // ---- looking at a video (nothing on the canvas changes) --------------------
+  /** The language model takes pictures: no frames are made for one that does
+   * not. */
+  sees(): boolean;
+  /** Frames of a finished video, made offscreen: four across it, or with `at`
+   * the one at that second. Gives up when the signal aborts. */
+  captureClip(
+    clipID: string,
+    at: number | undefined,
+    signal: AbortSignal,
+  ): Promise<ClipFrames>;
+  /** Keeps those frames in the program's memory for the model to be shown; the
+   * id goes with a tool result. */
+  keepPicture(data: string): Promise<KeptPicture>;
 
   // ---- acts on the document (at once, one undo step each) ---------------------
   /** Adds a card with its text and links, without selecting or focusing it.

@@ -109,6 +109,7 @@ function harness(
     voice: "tide",
     speak: false,
     consent: true,
+    sees: true,
   };
   let signature = "s0";
   let looks = 0;

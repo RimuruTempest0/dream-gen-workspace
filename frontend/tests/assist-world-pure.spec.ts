@@ -37,6 +37,7 @@ const SETTINGS: AssistSettings = {
   voice: "",
   speak: false,
   consent: true,
+  sees: true,
 };
 const reply = (text: string): AssistReply => ({
   blocks: text ? [{ type: "text", text }] : [],
@@ -840,6 +841,121 @@ test("look_at_image attaches the picture's asset", async () => {
   expect(none.image).toBeUndefined();
 });
 
+const clips = () =>
+  gen("videogen", "v", 0, 0, { clips: ["c1", "c2"], chosenClip: "c1" });
+
+test("look_at_video: four frames of the chosen video, or the one asked for", async () => {
+  const h = harness([clips()]);
+  const sheet = await h.run("look_at_video", { card: "v1" });
+  expect(sheet).toMatchObject({
+    ok: true,
+    content:
+      "4 frames of the 10 s video of v1 are attached as one picture: 1.0 s, 3.7 s, 6.3 s and 9.0 s, left to right, top to bottom. Frames do not show motion or sound.",
+    image: "kept-1",
+    cards: ["v"],
+  });
+  expect(sheet.label).toContain("assistWorld.label.lookVideo");
+  expect(h.p.moves[0].intent).toBe("assistWorld.intent.lookVideo");
+  expect(h.p.acts).toEqual(["look"]);
+  const one = await h.run("look_at_video", { card: "v1", at: 3.5 });
+  expect(one).toMatchObject({
+    ok: true,
+    content: "the frame at 3.5 s of the 10 s video of v1 is attached",
+    image: "kept-1",
+  });
+  expect(h.named("captureClip")).toEqual([
+    ["captureClip", "c1", undefined],
+    ["captureClip", "c1", 3.5],
+  ]);
+  expect(h.named("keepPicture")).toHaveLength(2);
+  // It changes nothing and asks nothing.
+  expect(h.steps()).toBe(0);
+  expect(h.approvals).toHaveLength(0);
+  expect(h.waits).toEqual([]);
+
+  // With nothing chosen, the newest.
+  const newest = harness([gen("videogen", "v", 0, 0, { clips: ["c1", "c2"] })]);
+  await newest.run("look_at_video", { card: "v1" });
+  expect(newest.named("captureClip")[0][1]).toBe("c2");
+});
+
+test("look_at_video: no finished video, or a line that cannot see, captures nothing", async () => {
+  const h = harness([gen("videogen", "v")]);
+  expect(await h.run("look_at_video", { card: "v1" })).toMatchObject({
+    ok: false,
+    content: "this card has no finished video yet",
+  });
+  h.state.activity.set("v", { state: "working" });
+  expect(await h.run("look_at_video", { card: "v1" })).toMatchObject({
+    ok: false,
+    content: "the video of this card is still being made",
+  });
+  expect(h.state.calls).toEqual([]);
+
+  const blind = harness([clips()]);
+  blind.state.sees = false;
+  const out = await blind.run("look_at_video", { card: "v1" });
+  expect(out).toMatchObject({
+    ok: false,
+    content: "this language model cannot see pictures",
+  });
+  expect(out.image).toBeUndefined();
+  expect(blind.state.calls).toEqual([]);
+  expect(blind.p.moves).toEqual([]);
+});
+
+test("look_at_video: a capture that fails or is stopped keeps nothing", async () => {
+  const failing = harness([clips()]);
+  failing.state.frames = { ok: false, reason: "no frames" };
+  const failed = await failing.run("look_at_video", { card: "v1" });
+  expect(failed).toMatchObject({ ok: false, content: "no frames" });
+  expect(failed.image).toBeUndefined();
+  expect(failing.named("keepPicture")).toEqual([]);
+
+  const full = harness([clips()]);
+  full.state.refuse.keep = "too big";
+  const refused = await full.run("look_at_video", { card: "v1" });
+  expect(refused).toMatchObject({ ok: false, content: "too big" });
+  expect(refused.image).toBeUndefined();
+
+  for (const how of ["stop", "escape", "press"] as const) {
+    const h = harness([clips()]);
+    const frames = deferred<{ ok: false; reason: string }>();
+    h.state.frames = frames.promise;
+    const run = h.start("look_at_video", { card: "v1" });
+    await settle();
+    expect(h.named("captureClip"), how).toHaveLength(1);
+    if (how === "stop") run.abort.abort();
+    else if (how === "escape") h.input({ kind: "escape" });
+    else h.input({ kind: "press", cardID: "v" });
+    await run.promise;
+    // The capture is told to give up.
+    expect(h.state.capture!.aborted, how).toBe(true);
+    expect(run.state.out, how).toMatchObject({
+      ok: false,
+      content: `${how === "stop" ? "stopped" : "the person took over"}: the video was not looked at`,
+    });
+    expect(run.state.out!.image, how).toBeUndefined();
+    expect(h.named("keepPicture"), how).toEqual([]);
+  }
+
+  // Stopped while the program takes the picture: the result names none.
+  const late = harness([clips()]);
+  const keeping = deferred<{ ok: true; id: string }>();
+  late.state.keeping = keeping.promise;
+  const run = late.start("look_at_video", { card: "v1" });
+  await settle();
+  expect(late.named("keepPicture")).toHaveLength(1);
+  run.abort.abort();
+  await run.promise;
+  keeping.resolve({ ok: true, id: "kept-1" });
+  expect(run.state.out).toMatchObject({
+    ok: false,
+    content: "stopped: the video was not looked at",
+  });
+  expect(run.state.out!.image).toBeUndefined();
+});
+
 test("a card the person is using is left alone", async () => {
   const h = harness([image("i"), gen("imagegen", "g", 300, 0)]);
   h.state.inUse.add("g");
@@ -1312,6 +1428,7 @@ test("a whole task: the session, this world and a scripted model", async () => {
     voice: "",
     speak: false,
     consent: true,
+    sees: true,
   };
   const session = createAssistSession({
     canvasID: "c",
@@ -1392,6 +1509,7 @@ test("the session is paused by the world's takeover, and the history stays whole
       voice: "",
       speak: false,
       consent: true,
+      sees: true,
     }),
     backend: {
       async step(input) {

@@ -27,6 +27,7 @@ export const ASSIST_TOOLS = [
   "type_text",
   "press_key",
   "look_at_image",
+  "look_at_video",
   "ask_user",
   "wait",
 ] as const;
@@ -46,7 +47,8 @@ export type AssistToolResult = {
   id: string;
   /** What the model reads: short JSON or a sentence. */
   content: string;
-  /** An image of the library to show the model with the result (asset id). */
+  /** A picture to show the model with the result: an asset of the library, or
+   * one the program keeps in memory (AssistKeepPicture). */
   image?: string;
 };
 
@@ -101,6 +103,8 @@ export type AssistSettings = {
   speak: boolean;
   /** The person has read what is sent to the model and agreed. */
   consent: boolean;
+  /** The language model the assistant uses takes pictures. */
+  sees: boolean;
 };
 
 export type AssistSound = {

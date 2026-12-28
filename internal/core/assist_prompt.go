@@ -45,7 +45,7 @@ func assistSystem(p assistPromptContext) string {
 	language := assistLanguageNames[operationLanguage(p.lang)]
 	sight := "You can see a picture only by calling look_at_image."
 	if !p.sees {
-		sight = "This language model cannot see pictures: look_at_image will not show you anything, so never describe a picture; ask the person what it shows when it matters."
+		sight = "This language model cannot see pictures: look_at_image and look_at_video will not show you anything, so never describe a picture; ask the person what it shows when it matters."
 	}
 	parts := []string{assistCore(language, i18n.T(operationLanguage(p.lang), "assist.prompt.words"), sight), assistServices(p), assistSkillPlaybook}
 	if p.videoModel != "" {
@@ -90,7 +90,7 @@ func assistCore(language, words, sight string) string {
 		"- Prepare everything first (words, links, options), say what will be made, then ask once.\n" +
 		"- Never say that something was generated, or is being generated, unless the canvas state or a tool result says so.\n" +
 		"- A state of unknown means the service may or may not have made it and may have charged: do not call it failed and do not try again on your own. A retry is a new paid request; say so.\n" +
-		"- Say plainly what you cannot do and what the person can do instead. You cannot import files, export or delete files, change keys or settings of services, leave the canvas, hear sound or watch video.\n" +
+		"- Say plainly what you cannot do and what the person can do instead. You cannot import files, export or delete files, change keys or settings of services, leave the canvas or hear sound. You can look at frames of a finished video with look_at_video, but you do not see it move.\n" +
 		"- " + sight + "\n" +
 		"\n## How the canvas works\n" +
 		"- The card kinds in the canvas state are, in the words above: script, shot, image (image card), image_gen (image generation card), video_gen (video generation card), audio_gen (audio card), film (final video), group.\n" +

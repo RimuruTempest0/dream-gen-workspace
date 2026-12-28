@@ -139,6 +139,13 @@ var assistTools = func() []map[string]any {
 			"Look at the picture of an image card, of a shot that has a picture, or of an image_gen card with a result. Use it when your answer depends on what the picture shows, for example to write a video prompt from it or to check a result; it costs a little language model money, so not without need. "+
 				"Returns a short text with the picture attached, or says that this language model cannot see pictures; then ask the person what it shows.",
 			assistObject([]string{"card"}, map[string]any{"card": ref})),
+		assistTool("look_at_video",
+			"Look at frames of the finished video of a video_gen card (its chosen result, else the newest). Without at it shows four frames across the video in one picture; with at, the one frame at that moment, larger. Frames show composition, sizes and look, not motion or sound. Use it to check a result and when the person asks how a video came out or says it is wrong; it costs a little language model money, so not without need. "+
+				"Returns a short text with the picture attached, or says that this language model cannot see pictures; then ask the person what they see.",
+			assistObject([]string{"card"}, map[string]any{
+				"card": assistCard("The ref of a video_gen card with a finished video."),
+				"at":   map[string]any{"type": "number", "description": "Seconds into the video of the one frame to show; leave it out to see four frames.", "minimum": 0, "maximum": 600},
+			})),
 		assistTool("ask_user",
 			"Ask the person one question and wait for the answer. Use it only when the answer changes what you will do and there is no sensible choice to make for them. Returns {\"answer\":\"…\"}, or \"skipped\": then go on with a sensible choice and say which.",
 			assistObject([]string{"question"}, map[string]any{

@@ -1181,7 +1181,7 @@ func TestAssistToolsMatchTheContract(t *testing.T) {
 		want = append(want, m[1])
 	}
 	s := testService(t)
-	if got := s.AssistToolNames(); len(got) != 16 || !slices.Equal(got, want) {
+	if got := s.AssistToolNames(); len(got) != 17 || !slices.Equal(got, want) {
 		t.Fatal(got, want)
 	}
 	for _, tool := range assistTools {
