@@ -63,6 +63,7 @@ const GOOD: Record<string, unknown> = {
   type_text: { control: "c7", text: "" },
   press_key: { key: "Escape" },
   look_at_image: { card: "h1" },
+  look_at_video: { card: "v1", at: 3.5 },
 };
 
 test("every tool of the contract that is not the session's has a good call", () => {
@@ -133,6 +134,25 @@ test("cards that are not there, and kinds a tool does not work on", () => {
     "i1 is a card of kind image",
   );
   expect(bad("look_at_image", { card: "v1" })).toContain("video_gen");
+});
+
+test("look_at_video takes a video_gen card, and a second of it or none", () => {
+  expect(good("look_at_video", { card: "v1" })).toEqual({
+    tool: "look_at_video",
+    card: cards.v1,
+  });
+  for (const at of [0, 3.5, 600])
+    expect(good("look_at_video", { card: "v1", at })).toMatchObject({ at });
+  for (const at of [-0.1, 600.5, "3", null, NaN, Infinity])
+    expect(bad("look_at_video", { card: "v1", at })).toBe(
+      "at must be a number of seconds from 0 to 600",
+    );
+  expect(bad("look_at_video", { card: "g1" })).toBe(
+    "look_at_video works on video_gen cards with a finished video; g1 is a card of kind image_gen",
+  );
+  for (const card of ["s1", "i1", "h1", "a1", "b1"])
+    expect(bad("look_at_video", { card })).toContain("is a card of kind");
+  expect(bad("look_at_video", {})).toContain("card must be a string");
 });
 
 test("add_card", () => {

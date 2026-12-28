@@ -22,6 +22,7 @@ import type {
   AddRequest,
   AssistPage,
   CardActivity,
+  ClipFrames,
   GenDecision,
   GenTurn,
   PageControl,
@@ -117,6 +118,12 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     /** What the world passed for the last request. */
     turn: null as null | GenTurn,
     press: { ok: true } as PressResult | Promise<PressResult>,
+    /** The language model takes pictures. */
+    sees: true,
+    /** What a capture answers instead of the frames of a 10 s video. */
+    frames: null as null | ClipFrames | Promise<ClipFrames>,
+    /** The signal of the newest capture. */
+    capture: null as null | AbortSignal,
   };
   const log = (...call: unknown[]) => state.calls.push(call);
 
@@ -139,6 +146,27 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     onPersonInput(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    sees: () => state.sees,
+    captureClip(clipID, at, signal) {
+      log("captureClip", clipID, at);
+      state.capture = signal;
+      return Promise.resolve(
+        state.frames ?? {
+          ok: true,
+          data: "data:image/jpeg;base64,AAAA",
+          times: at === undefined ? [1, 3.7, 6.3, 9] : [at],
+          duration: 10,
+        },
+      );
+    },
+    keepPicture(data) {
+      log("keepPicture", data);
+      return Promise.resolve(
+        state.refuse.keep
+          ? { ok: false, reason: state.refuse.keep }
+          : { ok: true, id: "kept-1" },
+      );
     },
     addCard(request: AddRequest) {
       log("addCard", request);

@@ -59,7 +59,9 @@ export type ToolCommand =
   | { tool: "press"; control: string }
   | { tool: "type_text"; control: string; text: string }
   | { tool: "press_key"; key: "Escape" | "Enter" }
-  | { tool: "look_at_image"; card: CanvasCard };
+  | { tool: "look_at_image"; card: CanvasCard }
+  /** at: the second of the one frame asked for; without it four are shown. */
+  | { tool: "look_at_video"; card: CanvasGenCard; at?: number };
 
 export type Checked =
   | { ok: true; cmd: ToolCommand }
@@ -100,6 +102,7 @@ const FIELDS: Record<ToolCommand["tool"], readonly string[]> = {
   type_text: ["control", "text"],
   press_key: ["key"],
   look_at_image: ["card"],
+  look_at_video: ["card", "at"],
 };
 
 /** Thrown inside this file only, and turned into the refusal at its door. */
@@ -371,6 +374,18 @@ function command(
           `look_at_image works on image, shot and image_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
         );
       return { tool: name, card: target };
+    }
+    case "look_at_video": {
+      const target = card(lookup, input.card, "card");
+      if (target.kind !== "videogen")
+        return wrong(
+          `look_at_video works on video_gen cards with a finished video; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
+        );
+      const at = input.at;
+      if (at === undefined) return { tool: name, card: target };
+      if (typeof at !== "number" || !(at >= 0 && at <= 600))
+        return wrong("at must be a number of seconds from 0 to 600");
+      return { tool: name, card: target, at };
     }
   }
 }

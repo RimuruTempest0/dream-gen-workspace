@@ -31,6 +31,7 @@ const NOT_YET: AssistSettings = {
   voice: "",
   speak: false,
   consent: false,
+  sees: false,
 };
 
 const words: AssistText = (key, params) => t(key as MessageKey, params);

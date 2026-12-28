@@ -909,6 +909,56 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     };
   }
 
+  async function lookAtVideo(
+    op: Op,
+    { card, at }: Extract<ToolCommand, { tool: "look_at_video" }>,
+  ): Promise<AssistOutcome> {
+    const id = card.id;
+    const label = t("assistWorld.label.lookVideo", { name: name(id) });
+    const notLooked = () => stopped(op, "the video was not looked at", label);
+    // The card's chosen video, else its newest finished one.
+    const clip = genChosen(card);
+    if (!clip)
+      return fail(
+        page.activity(id).state === "working"
+          ? "the video of this card is still being made"
+          : "this card has no finished video yet",
+        label,
+        [id],
+      );
+    // Frames no one would be shown are not made.
+    if (!page.sees())
+      return fail("this language model cannot see pictures", label, [id]);
+    op.cards.add(id);
+    await show(op, [id], t("assistWorld.intent.lookVideo"));
+    const early = notLooked();
+    if (early) return early;
+    mark(op, "look", id);
+    const frames = await until(
+      page.captureClip(clip, at, op.signal),
+      op.signal,
+    );
+    if (frames === ABORTED) return notLooked()!;
+    const late = notLooked();
+    if (late) return late;
+    if (!frames.ok) return fail(frames.reason, label, [id]);
+    const kept = await until(page.keepPicture(frames.data), op.signal);
+    if (kept === ABORTED) return notLooked()!;
+    if (!kept.ok) return fail(kept.reason, label, [id]);
+    const times = frames.times.map((time) => `${time.toFixed(1)} s`);
+    const video = `the ${Math.round(frames.duration * 10) / 10} s video of ${ref(id)}`;
+    return {
+      ...done(
+        at === undefined
+          ? `4 frames of ${video} are attached as one picture: ${times.slice(0, -1).join(", ")} and ${times.at(-1)}, left to right, top to bottom. Frames do not show motion or sound.`
+          : `the frame at ${times[0]} of ${video} is attached`,
+        label,
+        [id],
+      ),
+      image: kept.id,
+    };
+  }
+
   function carry(op: Op, cmd: ToolCommand): Promise<AssistOutcome> {
     switch (cmd.tool) {
       case "add_card":
@@ -938,6 +988,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         return pressKey(op, cmd.key);
       case "look_at_image":
         return lookAt(op, cmd);
+      case "look_at_video":
+        return lookAtVideo(op, cmd);
     }
   }
 

@@ -11,12 +11,14 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import type {
-  CanvasCard,
-  CanvasGeneration,
-  ClipState,
-  FilmState,
-  ShotImageState,
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  call,
+  type CanvasCard,
+  type CanvasGeneration,
+  type ClipState,
+  type FilmState,
+  type ShotImageState,
 } from "../api";
 import { t } from "../i18n";
 import { APP_CONFIRM, APP_CONFIRM_FAILED } from "../ui";
@@ -36,12 +38,15 @@ import {
   surfaceOpen,
   topDialog,
 } from "../assist/controls";
+import type { AssistSettings } from "../assist/contract";
 import type {
   ActResult,
   AddRequest,
   AddResult,
   AssistPage,
+  ClipFrames,
   GenTurn,
+  KeptPicture,
   PersonAct,
   PersonInput,
   PressResult,
@@ -50,6 +55,7 @@ import type {
 import { restPoint, showPlan } from "../assist/panelLogic";
 import { personActs } from "../assist/personLog";
 import { typeOn } from "../assist/typing";
+import { ASSIST_SETTINGS_KEY } from "../assist/useAssist";
 import {
   addRefusal,
   emptyGroupAt,
@@ -58,6 +64,7 @@ import {
   type CanvasPoint,
 } from "./addCard";
 import { arrangeCards } from "./arrange";
+import { clipFrameAt, clipSheet } from "./frame";
 import {
   GEN_PROMPT_MAX,
   GEN_SIZE,
@@ -216,7 +223,36 @@ const beside = (box: Rect, size: Size): CanvasPoint => ({
   y: box.y + size.h / 2,
 });
 
-function makePage(deps: () => AssistBridgeDeps) {
+// ---- looking at a video --------------------------------------------------------
+
+async function captureClip(
+  clipID: string,
+  at: number | undefined,
+  signal: AbortSignal,
+): Promise<ClipFrames> {
+  try {
+    if (at === undefined)
+      return { ok: true, ...(await clipSheet(clipID, signal)) };
+    const { data, time, duration } = await clipFrameAt(clipID, at, signal);
+    return { ok: true, data, times: [time], duration };
+  } catch {
+    return no(t("assistWorld.why.frames"));
+  }
+}
+
+async function keepPicture(data: string): Promise<KeptPicture> {
+  try {
+    const id = await call<string>(
+      "AssistKeepPicture",
+      data.slice(data.indexOf(",") + 1),
+    );
+    return { ok: true, id };
+  } catch (e) {
+    return no(e instanceof Error ? e.message : String(e));
+  }
+}
+
+function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
   const controls = createControls(() => deps().root.current);
   const listeners = new Set<(input: PersonInput) => void>();
   // The last touch of the person (not in the assistant's panel), on Date.now's
@@ -1176,6 +1212,9 @@ function makePage(deps: () => AssistBridgeDeps) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    sees,
+    captureClip,
+    keepPicture,
     addCard,
     writeText,
     setOptions(id, patch) {
@@ -1240,7 +1279,13 @@ function makePage(deps: () => AssistBridgeDeps) {
 export function useAssistBridge(next: AssistBridgeDeps): AssistPage {
   const latest = useRef(next);
   latest.current = next;
-  const [made] = useState(() => makePage(() => latest.current));
+  const qc = useQueryClient();
+  const [made] = useState(() =>
+    makePage(
+      () => latest.current,
+      () => !!qc.getQueryData<AssistSettings>(ASSIST_SETTINGS_KEY)?.sees,
+    ),
+  );
   useEffect(() => made.listen(), [made]);
   useEffect(() => {
     const { confirmHold } = latest.current;
