@@ -12,6 +12,7 @@ import { App as AntApp, Button, Popover, Tooltip } from "antd";
 import { History, LoaderCircle, Trash2 } from "lucide-react";
 import { errorText } from "../api";
 import { formatTime, useI18n } from "../i18n";
+import { pressedOnce } from "./AssistComposer";
 import type { ChatKeeper, ChatSummary } from "./chats";
 
 export type AssistHistoryMenuProps = {
@@ -26,6 +27,9 @@ export type AssistHistoryMenuProps = {
 
 /** The room left between the window and the panel's right edge. */
 const EDGE = 8;
+/** A press on a row this soon after one was deleted was the second of a double
+ * click: the next row has moved up under it. */
+const MOVED_UP_MS = 400;
 
 function useCurrentChat(chats: ChatKeeper | null) {
   const subscribe = useCallback(
@@ -66,6 +70,8 @@ export function AssistHistoryMenu({
   const taking = useRef(0);
   // Where the keyboard goes once what it was on has been drawn anew.
   const next = useRef("");
+  // When a row last left the list.
+  const removedAt = useRef(-Infinity);
 
   const read = () => {
     const mine = ++reading.current;
@@ -145,6 +151,7 @@ export function AssistHistoryMenu({
         // The keyboard goes on to the row that takes its place.
         if (box.current?.contains(document.activeElement))
           next.current = near ? `${row(near.id)} .assist-chat-open` : ".none";
+        removedAt.current = performance.now();
         setList((kept) => kept?.filter((chat) => chat.id !== id) ?? null);
       },
       (error) => {
@@ -159,6 +166,7 @@ export function AssistHistoryMenu({
   };
   const take = (id: string) => {
     if (opening || id === current) return;
+    if (performance.now() - removedAt.current < MOVED_UP_MS) return;
     setOpening(id);
     setAsking("");
     const mine = ++taking.current;
@@ -207,6 +215,8 @@ export function AssistHistoryMenu({
           className="assist-chat-open"
           aria-current={here ? "true" : undefined}
           aria-disabled={here || opening ? true : undefined}
+          // An Enter held on 删除 comes here when the row has gone.
+          onKeyDown={pressedOnce}
           onClick={() => take(chat.id)}
         >
           {/* The mark stands by the title: under it there is no room for it

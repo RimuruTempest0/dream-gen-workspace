@@ -66,10 +66,11 @@ const NOTHING: AssistState = {
   speak: true,
   speechError: "",
   steps: 0,
+  paused: false,
 };
 
-/** A press as 暂停 or 停止 this soon after a press as 继续 was the second of a
- * double click: the turn it resumed goes on. */
+/** A press as 暂停 or 停止 this soon after a press as 继续, or as 停止 after one
+ * that sent, was the second of a double click: the turn goes on. */
 const STOP_GUARD_MS = 400;
 
 /** The phases that wait for the person. */
@@ -265,11 +266,14 @@ function Panel({
   /** A kept conversation into the panel, shown from its end. */
   const takeUp = async (id: string) => {
     takingUp.current = true;
+    let taken = false;
     try {
-      await chats!.open(id);
+      taken = await chats!.open(id);
     } finally {
       takingUp.current = false;
     }
+    // Let go meanwhile: the panel is as it was.
+    if (!taken) return;
     suggested.current = "";
     // The list is another one: the faded line's place may close.
     setTold((was) => (was === "read" ? "none" : was));
@@ -281,10 +285,13 @@ function Panel({
     setTold((was) => (was === "read" ? "none" : was));
   }, [empty]);
 
+  // When words were last sent: 停止 comes where 发送 (or 回答) was.
+  const sentAt = useRef(-Infinity);
   const send = () => {
     const text = draft.trim();
     // (No conversation only in the first frame of the page: the words stay.)
     if (!text || !session) return;
+    sentAt.current = performance.now();
     session.send(text, text === suggested.current ? "suggestion" : "typed");
     suggested.current = "";
     setDraft("");
@@ -327,7 +334,8 @@ function Panel({
     session?.setSpeak(on);
     void persist({ speak: on });
   };
-  const paused = state.phase === "paused";
+  // (Not the phase: while paused, a sound makes it "listening", and 继续 stays.)
+  const paused = state.paused;
   // When the turn became paused, and 继续 came where 停止 or 暂停 was: kept here
   // for both 继续, the head's and the composer's.
   const pausedSince = useRef(0);
@@ -617,7 +625,9 @@ function Panel({
               onChange={setDraft}
               onSend={send}
               onStop={() => {
-                if (!goesOn()) session?.stop();
+                const justSent =
+                  performance.now() - sentAt.current < STOP_GUARD_MS;
+                if (!goesOn() && !justSent) session?.stop();
               }}
               busy={state.busy}
               paused={paused}

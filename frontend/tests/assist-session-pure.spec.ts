@@ -1092,6 +1092,34 @@ test("a noise that is no words lets the turn go on; words lost pause it", async 
   expect(h.problems).toEqual([]);
 });
 
+test("a sound while the turn is paused leaves it paused, apart from the phase", async () => {
+  const h = harness();
+  await h.session.setMic(true);
+  await h.send("do it");
+  // While it runs, and while a sound interrupts it, nothing is paused.
+  expect(h.state().paused).toBe(false);
+  await h.step().fail("no connection");
+  expect(h.state()).toMatchObject({ phase: "paused", paused: true });
+  h.heard().onStart();
+  expect(h.state()).toMatchObject({ phase: "listening", paused: true });
+  h.heard().onUtterance("noise");
+  expect(h.state()).toMatchObject({ phase: "listening", paused: true });
+  // 继续 while the sound is being written down goes on at once.
+  h.session.resume();
+  await settle();
+  expect(h.state()).toMatchObject({ paused: false, busy: true });
+  h.transcripts[0].resolve("");
+  await settle();
+  await h.step().fail("still none");
+  h.heard().onStart();
+  h.heard().onUtterance("noise");
+  h.transcripts[1].resolve("");
+  await settle();
+  expect(h.state()).toMatchObject({ phase: "paused", paused: true });
+  h.session.stop();
+  expect(h.state()).toMatchObject({ phase: "ready", paused: false });
+});
+
 test("spoken stop and continue", async () => {
   const h = harness();
   await h.session.setMic(true);

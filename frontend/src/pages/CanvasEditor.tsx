@@ -146,6 +146,7 @@ import { useAssistBridge } from "../canvas/useAssistBridge";
 import { openSurfaces } from "../assist/controls";
 import { freeStage } from "../assist/panelLogic";
 import {
+  takenOver,
   useAssist,
   useAssistHeld,
   useAssistOverlay,
@@ -3697,8 +3698,8 @@ function Editor({
    * A button said "go to that card": the view glides there with the card whole
    * (never zoomed, and not left under the minimap), and the keyboard follows.
    * A card that is not drawn yet gets it where the glide ends: not at all when
-   * the glide is stopped on the way (the customer has taken the view), nor when
-   * they have started to type meanwhile.
+   * the glide is stopped on the way (the customer has taken the view), nor while
+   * the keyboard is in a field.
    */
   const bringCard = useCallback(
     (id: string) => {
@@ -3731,10 +3732,10 @@ function Editor({
         give();
         return;
       }
-      const held = document.activeElement;
       glideTo(next, VIEW_MS, () => {
-        const now = document.activeElement;
-        if (now === held || !typing(now)) give();
+        // Never from a field: typed in since, or the one the person types in
+        // while the assistant presses the button.
+        if (!typing(document.activeElement)) give();
       });
     },
     [glideTo, glideBase],
@@ -4567,9 +4568,15 @@ function Editor({
     : !assistStill
       ? t("assist.mode.on")
       : `${t("assist.mode.on")} · ${assistSays}`;
-  // What is said once, by the status element: a question, or an answer.
+  // What is said once, by the status element: a question, an answer, or a turn
+  // that stopped to wait. (A takeover's pause the pointer's note has said.)
   const assistWaiting =
-    assistStill === "asking" || assistStill === "news" ? assistLabel : "";
+    assistStill === "asking" ||
+    assistStill === "news" ||
+    (assistStill === "paused" &&
+      !takenOver(assistSession, t("assistSession.note.takeover")))
+      ? assistLabel
+      : "";
   const assistToggle = useRef<HTMLButtonElement>(null);
   // 结束协作. The turn is stopped before the microphone goes, so that one note
   // says it; a confirmation already open and a paid request already confirmed

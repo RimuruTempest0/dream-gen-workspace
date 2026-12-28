@@ -305,6 +305,13 @@ export function useAssistHeld(session: AssistSession | null, open: boolean) {
   });
 }
 
+/** The pause at the end of the list is the person's own taking over (`words`:
+ * the note it left), which the pointer's note has said already. */
+export function takenOver(session: AssistSession | null, words: string) {
+  const last = session?.getState().items.at(-1);
+  return last?.kind === "note" && last.text === words;
+}
+
 /** The 看看 chip: the cards of an action brought into view and ringed, without
  * changing the selection. */
 export function useShowCards({

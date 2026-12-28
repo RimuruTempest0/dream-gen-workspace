@@ -213,6 +213,9 @@ export type AssistState = {
   speechError: string;
   /** Steps taken in the turn that is running. */
   steps: number;
+  /** The turn is paused and nothing runs: 继续 goes on with it. Apart from the
+   * phase, which is "listening" while the person makes a sound meanwhile. */
+  paused: boolean;
 };
 
 export type AssistSendSource = "typed" | "spoken" | "suggestion";

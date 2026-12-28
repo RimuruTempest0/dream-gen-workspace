@@ -36,10 +36,14 @@ export function installFakeSession() {
     speak: true,
     speechError: "",
     steps: 0,
+    paused: false,
   };
   let n = 0;
   const set = (patch: Partial<AssistState>) => {
-    state = { ...state, ...patch };
+    // As the conversation says it: a phase carries its pause with it, unless the
+    // patch says otherwise.
+    const paused = patch.phase ? { paused: patch.phase === "paused" } : {};
+    state = { ...state, ...paused, ...patch };
     w.__fake.state = state;
     listeners.forEach((l) => l());
   };

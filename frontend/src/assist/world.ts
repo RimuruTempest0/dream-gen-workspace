@@ -269,6 +269,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   /** `intent`: what the pointer says from here on; left out on a further move
    * of the same act, which keeps what it says. */
   async function glide(op: Op, x: number, y: number, intent?: string) {
+    // A move wakes the pointer: one that was stopped stays where it is.
+    if (op.signal.aborted) return;
     const moving = pointer()?.moveTo(x, y, intent);
     if (moving) await until(moving, op.signal);
   }
@@ -494,6 +496,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     if (early) return early;
     op.cards.add(from.id).add(to.id);
     await show(op, both, t(`assistWorld.intent.${tool}`));
+    const mid = guard();
+    if (mid) return mid;
     mark(op, "drag", from.id);
     const target = byID(to.id);
     if (target) await glideToRect(op, onScreen(target));
@@ -745,9 +749,10 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
   /**
    * What only the person may press is shown to them: the pointer goes to it and
    * rings it, and the refusal stands. The control is not taken over, so their
-   * press on it is no takeover. A secret field is left unmarked, and so is
-   * anything while a window is open, or off the stage (the header's buttons):
-   * no ring can be drawn there, and 这个 would mean nothing.
+   * press on it is no takeover. A secret field is left unmarked, and so is a
+   * control that is switched off (their press would do nothing), and anything
+   * while a window is open, or off the stage (the header's buttons): no ring
+   * can be drawn there, and 这个 would mean nothing.
    */
   async function theirsToPress(
     op: Op,
@@ -755,7 +760,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     refusal: AssistOutcome,
   ): Promise<AssistOutcome> {
     const c = page.controls().find((x) => x.id === control);
-    if (!c?.personOnly || c.secret || page.dialog()) return refusal;
+    if (!c?.personOnly || c.secret || c.off || page.dialog()) return refusal;
     const rect = page.controlRect(control);
     if (!rect || !meets(rect, page.area())) return refusal;
     await glideToRect(op, rect, t("assistWorld.intent.personOnly"));
