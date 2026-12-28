@@ -43,6 +43,8 @@ type CardClipPlan struct {
 	TrialLeft int    `json:"trialLeft"`
 	Blocked   string `json:"blocked"`
 	Token     string `json:"token"`
+	// Repeat: the card's newest request was made of exactly this.
+	Repeat bool `json:"repeat"`
 }
 
 // cardClipJob is everything of the canvas that goes into a card's request.
@@ -148,7 +150,8 @@ func (s *Service) PlanCardClip(canvasID, cardID string) (CardClipPlan, error) {
 		plan.Trial, plan.TrialLeft = true, s.licenseStatusLocked().VideoTrialRemaining
 	}
 	plan.Token = cardClipToken(line, job)
-	return plan, nil
+	plan.Repeat, e = s.repeatLocked(cardClipRecords, c.ID, card.ID, plan.Token)
+	return plan, e
 }
 
 // GenerateCardClip queues the video of a card from the canvas as saved. The
@@ -193,7 +196,7 @@ func (s *Service) GenerateCardClip(canvasID, cardID, requestID, token string) er
 	t := VideoTask{
 		ID: requestID, RequestID: requestID, CanvasID: c.ID, CardID: card.ID,
 		ConnectionID: line.ConnectionID, Model: line.Model, Resolution: line.Resolution, Ratio: job.ratio,
-		Seconds: job.seconds, References: job.refs, Status: "queued",
+		Seconds: job.seconds, References: job.refs, Status: "queued", PlanToken: token,
 		clipPromptRecord: clipPromptRecord{Prompt: job.prompt, NegativePrompt: job.negative},
 		CreatedAt:        Now(), UpdatedAt: Now(), Trial: s.trialLocked(),
 	}
