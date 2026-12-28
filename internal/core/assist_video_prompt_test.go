@@ -60,7 +60,7 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 	inB := func(old, new string) string { return change(b, old, new) }
 	// A sentence of the main field of each example, to put something into.
 	const rain = "Rain taps on the paper and the water gurgles."
-	const gulls = "Gulls lift from the quay as it passes the second crane."
+	const gulls = "Thin exhaust drifts from the funnel toward the right."
 	sound := "\n\noverall_soundscape:"
 
 	mainA := a[:strings.Index(a, sound)]
@@ -71,6 +71,10 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 	const fieldsA = "three fields of form A (integrated_multimodal_description, overall_soundscape, non_diegetic_music)"
 	const fieldsB = "six sections of form B (subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape, non_diegetic_music)"
 	const named = ", each on a line that starts with its name and a colon."
+
+	unseen := func(label string) string {
+		return label + " is defined in `subject_definitions` but never appears in `detailed_description`: name it at the place where it is seen (for a first frame write \"The shot begins from " + label + "\"), or remove its line and unlink the picture."
+	}
 
 	for _, c := range []struct {
 		name     string
@@ -88,9 +92,9 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		// 2: the fields of the form.
 		{"prose", "A paper boat floats down a gutter in the rain.", 0, "The prompt has none of the field names of form A: write the " + fieldsA + named},
 		{"prose with pictures", "A tugboat enters the harbour.", 2, "The prompt has none of the field names of form B: write the " + fieldsB + named},
-		{"form A with pictures", a, 2, "2 pictures are linked into this card, so the prompt needs the six sections of form B; this one is form A, which is for a card without pictures."},
-		{"form A with one picture", a, 1, "1 picture is linked into this card, so the prompt needs the six sections of form B; this one is form A, which is for a card without pictures."},
-		{"form B without pictures", b, 0, "No picture is linked into this card, so the prompt needs the three fields of form A; this one is form B, which is for a card with pictures linked in."},
+		{"form A with pictures", a, 2, "2 pictures are linked into this card, so the prompt needs the six sections of form B; this one is form A, which is for a card without pictures. If the shot does not need them, unlink them and keep this prompt."},
+		{"form A with one picture", a, 1, "1 picture is linked into this card, so the prompt needs the six sections of form B; this one is form A, which is for a card without pictures. If the shot does not need them, unlink them and keep this prompt."},
+		{"form B without pictures", b, 0, "No picture is linked into this card, so the prompt needs the three fields of form A; this one is form B, which is for a card with pictures linked in. If pictures are meant to be linked, link them now and keep this prompt."},
 		{"a field of the other form", inA(sound, "\n\nsummary: a boat."+sound), 0, "`summary` is not a field of form A: remove it and write only the " + fieldsA + ", in that order."},
 		{"missing", inA("overall_soundscape:", "Sounds:"), 0, "The field `overall_soundscape` is missing: start a line with `overall_soundscape:`, with nothing before it on that line."},
 		{"marked", inB("summary:", "**summary:**"), 2, "The field `summary` is missing: start a line with `summary:`, with nothing before it on that line."},
@@ -107,7 +111,7 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		{"time outside", secondShot("[Shot 2] At 00:08.000, the camera cuts to the drain."), 0, "[Shot 2] in `integrated_multimodal_description` starts at 00:08.000, but the clip is 8 seconds long: give it a time inside the clip."},
 		{"times not growing", secondShot("[Shot 2] At 00:05.000, the camera cuts to the drain. [Shot 3] At 00:04.000, the camera cuts to the sky."), 0, "[Shot 3] in `integrated_multimodal_description` starts at 00:04.000, which is not later than the shot before it: the times must grow."},
 		{"words before the shot in A", inA("[Shot 1] ", "A quiet scene. [Shot 1] "), 0, "`integrated_multimodal_description` must start with [Shot 1]: move the text before it (\"A quiet scene.\") into the shot."},
-		{"no style in B", inB("The target video is live-action and naturalistic, with cool dawn light from the left and a palette of slate blue, rust red and pale gold.\n", ""), 2, "`detailed_description` needs one or two sentences on the visual style before [Shot 1]."},
+		{"no style in B", inB("The target video is live-action and naturalistic, with low golden dawn light from the left and a palette of slate blue, rust red, pale gold and wet grey stone.\n", ""), 2, "`detailed_description` needs one or two sentences on the visual style before [Shot 1]."},
 		// 5: no @1.
 		{"mention", inA(rain, rain+" The boat of @1."), 0, "`integrated_multimodal_description` writes @1, which this video model does not know: describe what you mean in words."},
 		{"mention with pictures", inB(gulls, "@2 turns. "+gulls), 2, "`detailed_description` writes @2, which this video model does not know: name the picture by its label, <Picture N> or <Subject N>."},
@@ -129,9 +133,12 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		{"a video label", inB(gulls, "<Video 1> plays. "+gulls), 2, "`detailed_description` uses <Video 1>, but only pictures can be linked into this card: use only <Picture N> and <Subject N>."},
 		{"no task", inB("[keyframe completion + reference generation] ", ""), 2, "`summary` must start with the task in square brackets: [reference generation], [keyframe completion] or [keyframe completion + reference generation]."},
 		{"the same task twice", inB("[keyframe completion + reference generation]", "[reference generation + reference generation]"), 2, "`summary` must start with the task in square brackets: [reference generation], [keyframe completion] or [keyframe completion + reference generation]."},
-		{"a label not judged", inB("\n<Subject 1> (appears in [Shot 1]): fully_preserved", "\nThe tugboat: fully_preserved"), 2, "`retention_analysis` has no line that starts with <Subject 1>: add one with fully_preserved, partially_preserved, attribute_transfer or weak_reference."},
-		{"no marker", inB("(appears in [Shot 1]): fully_preserved", "(appears in [Shot 1]): kept"), 2, "The `retention_analysis` line of <Subject 1> has no marker: write fully_preserved, partially_preserved, attribute_transfer or weak_reference in it."},
+		{"a label not judged", inB("\n<Subject 1> (appears in [Shot 1]): fully_preserved", "\nThe tugboat: fully_preserved"), 2, "`retention_analysis` has no line that starts with <Subject 1>: add one with fully_preserved, partially_preserved or weak_reference."},
+		{"no marker", inB("(appears in [Shot 1]): fully_preserved", "(appears in [Shot 1]): kept"), 2, "The `retention_analysis` line of <Subject 1> has no marker: write fully_preserved, partially_preserved or weak_reference in it."},
 		{"a speaker id", inB("the opening frame.", "the opening frame (S1)."), 2, "`retention_analysis` holds the speaker id (S1): speaker ids belong where the words are spoken, so remove it there."},
+		// A label that is defined has a place in the shot.
+		{"a first frame the shot never names", inB("The shot begins from <Picture 1>: a", "A"), 2, unseen("<Picture 1>")},
+		{"a subject the shot never names", inB("<Subject 1>, the red tugboat", "The red tugboat"), 2, unseen("<Subject 1>")},
 	} {
 		if got := checkCardVideoPrompt(c.prompt, c.pictures, 8); got != c.want {
 			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
@@ -213,7 +220,9 @@ func TestCardVideoPromptAllowsWhatTheFormAllows(t *testing.T) {
 		"later shots":                {strings.Replace(a, rain, rain+" [Shot 2] At 00:03.000, the camera cuts to the drain. [Shot 3] At 00:05.500, the camera cuts to the sky.", 1), 0},
 		"N/A for both sounds":        {a[:strings.Index(a, "overall_soundscape:")] + "overall_soundscape: N/A\n\nnon_diegetic_music: N/A\n", 0},
 		"one task":                   {strings.Replace(b, "[keyframe completion + reference generation]", "[keyframe completion]", 1), 2},
-		"the tasks the other way":    {strings.Replace(b, "[keyframe completion + reference generation]", "[reference generation + keyframe completion]", 1), 2},
+		// The skill no longer explains this marker; a line that uses it passes.
+		"the fourth marker":       {strings.Replace(b, "(appears in [Shot 1]): fully_preserved", "(appears in [Shot 1]): attribute_transfer", 1), 2},
+		"the tasks the other way": {strings.Replace(b, "[keyframe completion + reference generation]", "[reference generation + keyframe completion]", 1), 2},
 		// An aspect ratio is no time.
 		"a wide ratio first":     {strings.Replace(a, "[Shot 1] ", "[Shot 1] 2.35:1 widescreen, ", 1), 0},
 		"16:9 first":             {strings.Replace(a, "[Shot 1] ", "[Shot 1] 16:9 ", 1), 0},
