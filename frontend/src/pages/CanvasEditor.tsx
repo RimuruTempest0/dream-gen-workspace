@@ -4578,6 +4578,7 @@ function Editor({
     cardEls,
     editSession,
     generations: gensRef,
+    unsentGenerations: unsentGens,
     connect: connectRef,
     doc,
     canvasID: initial.id,

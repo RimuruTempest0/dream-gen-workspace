@@ -75,7 +75,7 @@ import {
   isGenKind,
   withOptions,
 } from "./gen";
-import { openSlots } from "./generate";
+import { openSlots, stillGenerating } from "./generate";
 import {
   GAP,
   boundsOf,
@@ -118,6 +118,8 @@ export type AssistBridgeDeps = {
   cardEls: MutableRefObject<Map<string, HTMLElement>>;
   editSession: MutableRefObject<string>;
   generations: MutableRefObject<CanvasGeneration[]>;
+  /** Those of them that surely were never sent. */
+  unsentGenerations: string[];
   connect: MutableRefObject<ConnectApi | null>;
   /** The document as drawn: a change to it is when the person's acts are read. */
   doc: Doc;
@@ -1193,6 +1195,16 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
         busy: d.splitting(id) || d.autoGoing(id),
         step: d.stepOf(id),
       });
+    },
+    // As the places on the canvas say it: one with nothing wrong is waiting
+    // for its picture.
+    generating() {
+      const d = deps();
+      return stillGenerating(
+        d.generations.current,
+        d.images,
+        d.unsentGenerations,
+      );
     },
     checkVideoPrompt: (prompt, pictures, seconds) =>
       call<string>(

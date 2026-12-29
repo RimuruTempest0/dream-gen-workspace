@@ -16,6 +16,7 @@ import {
   retryCount,
   reuseSlots,
   slotSize,
+  stillGenerating,
 } from "../src/canvas/generate";
 
 const card = (id: string, x: number, y: number, w = 300, h = 400): CanvasCard =>
@@ -311,6 +312,41 @@ test("what is wrong with a request that is not going on", () => {
       false,
     ),
   ).toEqual({ kind: "paused", reason: "退出时暂停" });
+});
+
+test("a picture is being made until it arrives or something is wrong with its request", () => {
+  const made = (
+    states: ShotImageState[],
+    unsent: string[] = [],
+    g = gen("g", 2),
+  ) =>
+    stillGenerating([g], new Map(states.map((s) => [s.requestID, s])), unsent);
+  // Just sent, nothing known of it yet; then waiting, with one picture here.
+  expect(made([])).toBe(true);
+  expect(made([state("g", "waiting")])).toBe(true);
+  expect(made([state("g", "waiting", ["a1"])], [], gen("g", 2, ["a1"]))).toBe(
+    true,
+  );
+  expect(made([state("g", "failed")])).toBe(false);
+  expect(made([state("g", "done", ["a1"], { failed: 1 })])).toBe(false);
+  expect(made([state("g", "waiting", [], { paused: "退出时暂停" })])).toBe(
+    false,
+  );
+  // "unsent" is the answer too while the request is on its way: it counts
+  // until it is believed.
+  expect(made([state("g", "unsent")])).toBe(true);
+  expect(made([state("g", "unsent")], ["g"])).toBe(false);
+  // Every place taken, or no request at all.
+  expect(made([], [], gen("g", 1, ["a1"]))).toBe(false);
+  expect(stillGenerating([], new Map(), [])).toBe(false);
+  // One that stands still does not hide one that goes on.
+  expect(
+    stillGenerating(
+      [gen("x", 1), gen("g", 1)],
+      new Map([["x", state("x", "failed")]]),
+      [],
+    ),
+  ).toBe(true);
 });
 
 test("a retry takes the same places when it asks for as many images in the same ratio", () => {

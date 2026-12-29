@@ -1930,6 +1930,31 @@ test("the person's selection, focus and open text stay theirs; a card they edit 
   expect([moved.x, moved.y]).toEqual([280, 80]);
 });
 
+test("a card whose prompt the person is in is not asked for, and the row says nothing was requested", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  requests.length = 0;
+  const first = held(generate);
+  script = [first.step, () => ({ text: "等你写完。" })];
+  await say("生成吧");
+  await first.arrived;
+  // Meanwhile their caret goes into the card's prompt box.
+  await card("g").click({ position: { x: 14, y: 10 } });
+  const prompt = page.locator('[data-composer="g"] textarea');
+  await prompt.click();
+  await expect(prompt).toBeFocused();
+  first.release();
+  await said("等你写完");
+  await finished();
+  expect(lastResults()).toEqual(["the person is using this card (g1)"]);
+  // One whole sentence: no window was opened, so nothing 没做成.
+  await expect(actions().last().locator(".assist-action-label")).toHaveText(
+    "没有请求生成：出图卡片 1",
+  );
+  await shot("light-zh-not-requested");
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
+});
+
 test("takeover: pressing the card being worked on pauses; 继续 looks again; elsewhere does not", async () => {
   await open([note("s", 0, 0, ""), image("a", 0, 560, 40)]);
   requests.length = 0;
@@ -2037,6 +2062,65 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
   await expect(log()).toContainText("已停下");
   await page.waitForTimeout(500);
   expect(requests).toHaveLength(before + 1);
+});
+
+test("wait waits for the pictures asked for from the toolbar, and not for ones that did not come", async () => {
+  const images = await go<{ id: string }>("SaveConnection", {
+    name: "QA 图片模型（等待）",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/img/v1`,
+    model: "qa-image",
+    key: "qa-img-key",
+  });
+  try {
+    await open();
+    // Nothing is sent: the two calls of the program for it are stood in for.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__pictures = "waiting";
+      w.go.main.App.GenerateCanvasImage = async () => {};
+      w.go.main.App.CanvasImageStates = async (ids: string[]) =>
+        ids.map((requestID) => ({
+          requestID,
+          state: w.__pictures,
+          assetIDs: [],
+          failed: 0,
+          startedAt: new Date().toISOString(),
+        }));
+    });
+    // The person's own request: places on the canvas, no card.
+    await addPicture(page, "一次生成多张");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("画面描述").fill("窗台上的一只猫");
+    await dialog.getByRole("button", { name: /^生成 \d+ 张$/ }).click();
+    const places = page.locator(".canvas-slot");
+    await expect(places.first()).toBeVisible();
+    await expect(cards()).toHaveCount(0);
+
+    const wait: Step = () => ({
+      calls: [["wait", { seconds: 1, reason: "等图出来" }]],
+    });
+    requests.length = 0;
+    script = [wait, () => ({ text: "还在做。" })];
+    await say("等图出来");
+    await said("还在做");
+    await finished();
+    expect(lastResults()).toEqual(['{"waited":1}']);
+
+    // They failed: the places stay, and there is nothing left to wait for.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__pictures = "failed";
+      w.runtime.EventsEmit("tasks:changed");
+    });
+    await expect(places.first()).toContainText("图片没有生成");
+    script = [wait, () => ({ text: "那次没做成。" })];
+    await say("再等一下看看");
+    await said("那次没做成");
+    await finished();
+    expect(lastResults()).toEqual([NOT_WAITED]);
+  } finally {
+    await go("DeleteConnection", images.id);
+  }
 });
 
 test("delete_cards asks in the panel: 不允许 keeps them, 允许 deletes them, undo brings them back", async () => {

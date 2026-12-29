@@ -218,6 +218,10 @@ export interface AssistPage {
    * held; 0 when never. */
   lastTouch(): number;
   activity(cardID: string): CardActivity;
+  /** Pictures asked for from the toolbar (生成图片) are still being made: they
+   * are places kept on the canvas, not cards, until they arrive. A request that
+   * failed, is held back or was never sent is not being made. */
+  generating(): boolean;
   /** One sentence on what is wrong with the form of a 视频卡片's prompt for
    * the canvas's video model, with this many pictures linked in and this many
    * seconds; "" when it has the form or the model needs none (an empty prompt
