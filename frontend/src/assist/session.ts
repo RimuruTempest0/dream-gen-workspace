@@ -2,8 +2,8 @@
 // of the person goes to the language model, the reply is shown, its tool calls
 // run one after another, their results go back with a fresh look at the canvas,
 // until a reply calls nothing. Only what the person must hear is read aloud: the
-// start of a turn's first reply and of its result, what they have to answer, and
-// that a step failed. Ported from the reference's
+// start of a turn's first reply and of its result, what they have to answer or
+// click, and that a step failed. Ported from the reference's
 // assistSession.ts, adapted to tool turns. The conversation is in memory here;
 // what the panel shows of it is written down beside it for 历史对话 (chats.ts),
 // and restore() takes such a record up again. Pure: the canvas is the
@@ -126,9 +126,10 @@ type Confirmation = {
   acted: boolean;
 };
 
-/** What a reply leaves for its calls: what of it is read, and the sentence that
- * asks for a click, held back until the window is there. */
-type Lead = { told?: SpeechItem; ask: string[] };
+/** What a reply leaves for its calls: what of it is read, the sentence that
+ * asks for a click, held back until the window is there, and the cards it asks
+ * a generation for. */
+type Lead = { told?: SpeechItem; ask: string[]; cards: string[] };
 
 type Answer =
   | { kind: "answered"; text: string }
@@ -414,7 +415,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     first: boolean,
     text: string,
     calls: { name: string }[],
-  ): Lead {
+  ): Omit<Lead, "cards"> {
     if (!calls.length) {
       // The result. As the opening, only its first sentence has been given.
       const sentences = headline(text, true);
@@ -483,7 +484,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       return made([request]);
     }
     const asks = !generation || own.some(asksForClick);
-    speech.say(asks ? own : [...own, request], 2);
+    // Should her sentence not be read, the request is said by itself.
+    speech.keep(speech.say(asks ? own : [...own, request], 2), [request]);
     return made(asks ? own : [request]);
   }
 
@@ -601,7 +603,12 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       setReply(turn, reply.text ?? "");
       const uses = toolUses(blocks);
       const words = reply.text ?? "";
-      const lead = readReply(heard, opening, words, uses);
+      const cards = uses.flatMap((use) =>
+        use.name === "request_generation" && typeof use.input.card === "string"
+          ? [use.input.card]
+          : [],
+      );
+      const lead: Lead = { ...readReply(heard, opening, words, uses), cards };
       if (!uses.length) {
         if (reply.stopReason === "max_tokens")
           note(t("assistSession.note.maxTokens"));
@@ -611,15 +618,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       }
       // A reply that asks again after a refusal speaks of the repair. At the
       // window, what the first one said of the generation is read instead.
-      const again = uses.find((use) => use.name === "request_generation");
-      if (again) {
-        const card = String(again.input.card);
-        const first = count.asked.get(card);
-        if (first) {
-          if (!lead.told) lead.ask = first;
-        } else if (lead.told || lead.ask.length)
-          count.asked.set(card, lead.told ? [] : lead.ask);
+      const first = count.asked.get(cards[0]);
+      if (lead.told || lead.ask.length) {
+        const mine = lead.told ? [] : lead.ask;
+        for (const card of cards)
+          if (!count.asked.has(card)) count.asked.set(card, mine);
       }
+      if (first && !lead.told) lead.ask = first;
       // (The words of a reply that asks for a generation are about the click:
       // over once it is made.)
       if (words.trim())
@@ -693,8 +698,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       heard.opening += piece;
       const sentence = headline(heard.opening, false);
       if (!sentence.length) return;
-      heard.item = speech.say(sentence, 1);
       heard.opening = null;
+      // One that asks for the click waits for the whole reply: that may ask
+      // for a generation that is refused, and then there is no window.
+      if (!sentence.some(asksForClick)) heard.item = speech.say(sentence, 1);
     };
     try {
       const reply = await unlessAborted(
@@ -825,6 +832,11 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     // A call that opened no window leaves the reading alone.
     if (waited) {
       if (!signal.aborted) speech.clear();
+      // What the reply had for a window has been used at this one: the windows
+      // of its other cards get the fixed line, neither a repair nor the same
+      // sentence a second time.
+      if (lead.ask.length)
+        for (const card of lead.cards) turn.count.asked.set(card, []);
       // What was said before their click is over: it asks for no other window
       // and is not read at the end.
       lead.told = undefined;
@@ -866,6 +878,11 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         options,
         settle(value) {
           pending = null;
+          // What she said before this card is older than the person's answer
+          // (or their passing it by), which may change what she makes next:
+          // none of it is read at a later window or at the end of the turn.
+          turn.count.result = undefined;
+          turn.count.asked.clear();
           const patch: Partial<Question> =
             value.kind === "answered"
               ? { state: "answered", answer: value.text }
@@ -910,8 +927,6 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         .map((o) => clampRunes(o.trim(), 60)),
       told,
     );
-    // What came before the question is older than their answer to it.
-    turn.count.result = undefined;
     if (answer.kind === "answered") {
       // What she says to the answer is an opening again.
       turn.unanswered = true;
