@@ -261,8 +261,9 @@ export interface AssistSession {
    * "" skips it. An approval (purpose "approve"): the card's first option (or
    * "yes") allows it, anything else declines. */
   answer(questionID: string, text: string): void;
-  /** The person started to write: what is being read is stale. The turn goes
-   * on. */
+  /** The person writes in the panel's box (every change, the start of an input
+   * method, a paste): what is being read, and what still waits for its sound,
+   * is stale. The turn goes on. */
   personTyping(): void;
   /** Ends the running turn; what was done stays. */
   stop(): void;
