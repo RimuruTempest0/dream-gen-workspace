@@ -1470,6 +1470,26 @@ test("point: a word declared in the plural finds its singular", async () => {
   await offered(h, probePlan(["glass"]));
 });
 
+test("point: a plural is not cut down to another word", async () => {
+  for (const [word, rest] of [
+    ["bees", "A glint can be seen over the field."],
+    ["planes", "A wide plan view of a glint."],
+    ["canes", "A glint can cross the field."],
+    ["toes", "A glint moves to the left."],
+    // (Nothing of it is left without "es": it must not match anything.)
+    ["es", "A glint over the field."],
+  ]) {
+    const h = await wrote(SHOT + rest);
+    await offered(h, probePlan([word]));
+  }
+  const h = await wrote(`${SHOT}A glint beside a plane.`);
+  await refused(
+    h,
+    stillNamed('"…[Shot 1] A glint beside a plane."', '"planes"'),
+    probePlan(["planes"]),
+  );
+});
+
 // ---- the frames of the plan and of the prompt ----------------------------------
 
 const SIX = (line: string) =>
@@ -1538,6 +1558,21 @@ test("frames: a third picture called a frame is told that a clip has only two", 
       "blocked: the prompt makes <Picture 2> a frame of the shot, but the size plan does not: pass i2 in frames.",
       plan(frames),
     );
+  // The prompt calls two pictures frames, rightly, and the plan lists a wrong
+  // one of the three: it is the plan that is to change.
+  await h.run("write_text", {
+    card: "v1",
+    text: prompt.replace(
+      "<Picture 3> is the first frame of [Shot 2], showing the ship.",
+      "<Picture 3> is the ship.",
+    ),
+  });
+  await refused(
+    h,
+    "blocked: the prompt makes <Picture 1> a frame of the shot, but the size plan does not: pass i1 in frames in place of i3, which the prompt does not call a frame.",
+    plan(["i2", "i3"]),
+  );
+  await offered(h, plan(["i1", "i2"]));
 });
 
 // ---- not without a word --------------------------------------------------------

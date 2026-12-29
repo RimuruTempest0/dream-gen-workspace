@@ -138,6 +138,10 @@ const SPOKEN = /<d>[\s\S]*?<\/d>/g;
  * internal/core/assist_video_prompt.go): a quote directly after a digit is an
  * inch mark and opens nothing, and one left open on its line is no quote. */
 const ON_SCREEN = /(?<!\p{Nd})"[^"\n]*"/gu;
+/** A plural that English makes with "es" (boxes, ashes, echoes), at least
+ * three letters before it: cut anywhere else, "bees" would find "be",
+ * "planes" "plan" and "toes" "to". */
+const ES_PLURAL = /.{3}(?<=s|x|z|ch|sh|o)es$/;
 /** Letters or marks on both sides of a cut: the cut goes through a word.
  * (Chinese and the like may be cut anywhere.) */
 const IN_WORD = /^[\x21-\x7e\u00c0-\u024f’]{2}$/;
@@ -178,7 +182,7 @@ function pointRefusal(prompt: string, subjects: readonly PlanSubject[]) {
       const forms = [word];
       if (word.endsWith("s") && !word.endsWith("ss")) {
         forms.push(word.slice(0, -1));
-        if (word.endsWith("es")) forms.push(word.slice(0, -2));
+        if (ES_PLURAL.test(word)) forms.push(word.slice(0, -2));
       }
       const match = new RegExp(
         `\\b(?:${forms.join("|")})(?:es|s)?\\b`,
@@ -559,19 +563,24 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
    * another form). The pictures are numbered as the card links them. */
   function frameRefusal(prompt: string, linked: string[], frames: string[]) {
     if (!/^\s*subject_definitions:/m.test(prompt)) return "";
+    const called = linked.map((_, i) =>
+      new RegExp(`<Picture ${i + 1}> is the (first|last) frame`).test(prompt),
+    );
     for (const [i, picture] of linked.entries()) {
       const n = i + 1;
       const planned = frames.includes(picture);
-      const called = new RegExp(
-        `<Picture ${n}> is the (first|last) frame`,
-      ).test(prompt);
-      if (planned && !called)
+      if (planned && !called[i])
         return `blocked: the size plan calls ${ref(picture)} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or "<Picture ${n}> is the last frame of [Shot 1], showing ..." and end the shot on it; or name it as the picture of a subject instead.`;
-      // (With two in the plan there is no room to pass a third.)
-      if (!planned && called)
-        return new Set(frames).size < TOOL_LIMITS.frames
-          ? `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref(picture)} in frames.`
-          : `blocked: the prompt makes <Picture ${n}> a frame of the shot, but a clip has at most two frame pictures, its first and its last: make <Picture ${n}> the picture of a subject in subject_definitions, or disconnect it.`;
+      if (planned || !called[i]) continue;
+      const made = `blocked: the prompt makes <Picture ${n}> a frame of the shot, but`;
+      const unlisted = `${made} the size plan does not: pass ${ref(picture)} in frames`;
+      if (new Set(frames).size < TOOL_LIMITS.frames) return `${unlisted}.`;
+      // The plan is full. Either the prompt calls more pictures frames than a
+      // clip has, or the plan lists one that the prompt does not.
+      if (called.filter(Boolean).length > TOOL_LIMITS.frames)
+        return `${made} a clip has at most two frame pictures, its first and its last: make <Picture ${n}> the picture of a subject in subject_definitions, or disconnect it.`;
+      const wrong = frames.find((frame) => !called[linked.indexOf(frame)])!;
+      return `${unlisted} in place of ${ref(wrong)}, which the prompt does not call a frame.`;
     }
     return "";
   }
