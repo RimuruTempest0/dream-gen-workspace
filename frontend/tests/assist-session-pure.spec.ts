@@ -1400,6 +1400,59 @@ test("at her window the click is asked for in so many words: after a sentence th
     expect(each.h.problems).toEqual([]);
 });
 
+test("asked again after a refusal, the window is announced by what the first asking said, not by the repair", async () => {
+  let open = false;
+  const { h, click } = confirming(() => open);
+  const ask = (words: string, card = "v1") =>
+    uses(words, ["request_generation", { card }]);
+  await h.send("make a video");
+  await h.step().reply(uses("", ["add_card"]));
+  await h
+    .step()
+    .reply(ask("这段十秒的视频写好了，是一笔付费请求。画面只显示。"));
+  // Refused: nobody is asked for a click.
+  expect(h.said()).toEqual([]);
+  await h.step().reply(ask("词表里的一个词撞上了，我去掉再试。"));
+  expect(h.said()).toEqual([]);
+  open = true;
+  await h.step().reply(ask("这次把镜头那一句也改了。"));
+  expect(h.said()).toEqual([
+    "这段十秒的视频写好了，是一笔付费请求。",
+    "assistSession.say.confirmToo",
+  ]);
+  await click();
+  // The window was there: the next asking for this card is a new one, and
+  // another card has its own.
+  await h.step().reply(ask("另一张卡片也写好了。", "v2"));
+  expect(h.said().slice(2)).toEqual([
+    "另一张卡片也写好了。",
+    "assistSession.say.confirmToo",
+  ]);
+  await click();
+  await h.step().reply(ask("再来一次。"));
+  expect(h.said().slice(4)).toEqual([
+    "再来一次。",
+    "assistSession.say.confirmToo",
+  ]);
+  await click();
+
+  // A first asking without a word leaves nothing: the next one's words count.
+  open = false;
+  const quiet = confirming(() => open);
+  await quiet.h.send("make a video");
+  await quiet.h.step().reply(uses("", ["add_card"]));
+  await quiet.h.step().reply(ask(""));
+  open = true;
+  await quiet.h.step().reply(ask("这段视频写好了。"));
+  expect(quiet.h.said()).toEqual([
+    "这段视频写好了。",
+    "assistSession.say.confirmToo",
+  ]);
+  await quiet.click();
+  expect(h.problems).toEqual([]);
+  expect(quiet.h.problems).toEqual([]);
+});
+
 test("the confirmation is still asked for aloud when the sentence about it was cut", async () => {
   const { h, sound } = confirming();
   await h.send("generate");

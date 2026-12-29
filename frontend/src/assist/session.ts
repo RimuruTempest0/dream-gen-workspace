@@ -107,6 +107,10 @@ type Count = {
   steps: number;
   seen: Map<string, number>;
   result?: { text: string; item?: SpeechItem };
+  /** By the card asked for: what the first reply that asked for its generation
+   * with words left to be read at its window (nothing, when those words were
+   * the opening and have been heard). */
+  asked: Map<string, string[]>;
 };
 
 /** A confirmation that is open. */
@@ -247,7 +251,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let held = false;
   let pending: Pending | null = null;
   let steps = 0;
-  let count: Count = { steps: 0, seen: new Map() };
+  let count: Count = { steps: 0, seen: new Map(), asked: new Map() };
 
   let mic = false;
   let micRun = 0;
@@ -528,7 +532,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   /** text: the person's new message; null goes on with the history as it is.
    * byItself: nobody asked for it, so the limits go on counting. */
   function start(text: string | null, byItself = false) {
-    if (!byItself) count = { steps: 0, seen: new Map() };
+    if (!byItself) count = { steps: 0, seen: new Map(), asked: new Map() };
     const turn: Run = {
       count,
       abort: new AbortController(),
@@ -604,6 +608,17 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         // A model often says how it went with its last call, and then nothing.
         if (!words.trim()) sayResult(count);
         break;
+      }
+      // A reply that asks again after a refusal speaks of the repair. At the
+      // window, what the first one said of the generation is read instead.
+      const again = uses.find((use) => use.name === "request_generation");
+      if (again) {
+        const card = String(again.input.card);
+        const first = count.asked.get(card);
+        if (first) {
+          if (!lead.told) lead.ask = first;
+        } else if (lead.told || lead.ask.length)
+          count.asked.set(card, lead.told ? [] : lead.ask);
       }
       // (The words of a reply that asks for a generation are about the click:
       // over once it is made.)
@@ -815,6 +830,9 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       lead.told = undefined;
       lead.ask = [];
       turn.count.result = undefined;
+      // (Another asking for this card is a new one.)
+      if (call.name === "request_generation")
+        turn.count.asked.delete(String(call.input.card));
     }
     if (outcome === ABORTED) {
       update(itemID, { state: "stopped" });
