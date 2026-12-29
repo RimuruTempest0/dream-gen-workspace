@@ -142,6 +142,9 @@ const ON_SCREEN = /(?<!\p{Nd})"[^"\n]*"/gu;
  * three letters before it: cut anywhere else, "bees" would find "be",
  * "planes" "plan" and "toes" "to". */
 const ES_PLURAL = /.{3}(?<=s|x|z|ch|sh|o)es$/;
+/** A plural in "ies" of a word in "y" (fireflies), at least two letters before
+ * it: "ties" and "pies" have no such singular. */
+const IES_PLURAL = /.{2}ies$/;
 /** Letters or marks on both sides of a cut: the cut goes through a word.
  * (Chinese and the like may be cut anywhere.) */
 const IN_WORD = /^[\x21-\x7e\u00c0-\u024f’]{2}$/;
@@ -179,13 +182,17 @@ function pointRefusal(prompt: string, subjects: readonly PlanSubject[]) {
     if (shownAs !== "point") continue;
     const found = objectWords.flatMap((word) => {
       // A word declared in the plural names the thing in the singular too.
-      const forms = [word];
-      if (word.endsWith("s") && !word.endsWith("ss")) {
-        forms.push(word.slice(0, -1));
-        if (ES_PLURAL.test(word)) forms.push(word.slice(0, -2));
+      // Only the word as declared takes a plural ending: a singular cut from
+      // it with its ending back is that word again, or another one ("bases",
+      // "bas", "bass").
+      const singulars: string[] = [];
+      if (word.length > 2 && word.endsWith("s") && !word.endsWith("ss")) {
+        singulars.push(word.slice(0, -1));
+        if (ES_PLURAL.test(word)) singulars.push(word.slice(0, -2));
+        if (IES_PLURAL.test(word)) singulars.push(`${word.slice(0, -3)}y`);
       }
       const match = new RegExp(
-        `\\b(?:${forms.join("|")})(?:es|s)?\\b`,
+        `\\b(?:${[`${word}(?:es|s)?`, ...singulars].join("|")})\\b`,
         "i",
       ).exec(searched);
       return match ? [{ word, at: match.index, length: match[0].length }] : [];
@@ -566,21 +573,29 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     const called = linked.map((_, i) =>
       new RegExp(`<Picture ${i + 1}> is the (first|last) frame`).test(prompt),
     );
+    const planned = linked.map((picture) => frames.includes(picture));
+    const full = new Set(frames).size >= TOOL_LIMITS.frames;
+    // The plan is full and the prompt calls no more pictures frames than a clip
+    // has, but not the same ones: the plan lists one that the prompt does not
+    // call a frame, and that one makes way, whichever of the two is linked
+    // first.
+    if (full && called.filter(Boolean).length <= TOOL_LIMITS.frames) {
+      const missing = linked.findIndex((_, i) => called[i] && !planned[i]);
+      const wrong = linked.findIndex((_, i) => planned[i] && !called[i]);
+      if (missing >= 0 && wrong >= 0)
+        return `blocked: the prompt makes <Picture ${missing + 1}> a frame of the shot, but the size plan does not: pass ${ref(linked[missing])} in frames in place of ${ref(linked[wrong])}, which the prompt does not call a frame.`;
+    }
     for (const [i, picture] of linked.entries()) {
       const n = i + 1;
-      const planned = frames.includes(picture);
-      if (planned && !called[i])
+      if (planned[i] && !called[i])
         return `blocked: the size plan calls ${ref(picture)} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or "<Picture ${n}> is the last frame of [Shot 1], showing ..." and end the shot on it; or name it as the picture of a subject instead.`;
-      if (planned || !called[i]) continue;
+      if (planned[i] || !called[i]) continue;
       const made = `blocked: the prompt makes <Picture ${n}> a frame of the shot, but`;
-      const unlisted = `${made} the size plan does not: pass ${ref(picture)} in frames`;
-      if (new Set(frames).size < TOOL_LIMITS.frames) return `${unlisted}.`;
-      // The plan is full. Either the prompt calls more pictures frames than a
-      // clip has, or the plan lists one that the prompt does not.
-      if (called.filter(Boolean).length > TOOL_LIMITS.frames)
-        return `${made} a clip has at most two frame pictures, its first and its last: make <Picture ${n}> the picture of a subject in subject_definitions, or disconnect it.`;
-      const wrong = frames.find((frame) => !called[linked.indexOf(frame)])!;
-      return `${unlisted} in place of ${ref(wrong)}, which the prompt does not call a frame.`;
+      // (With the plan full, the prompt calls more pictures frames than a clip
+      // has: the other case was answered above.)
+      return full
+        ? `${made} a clip has at most two frame pictures, its first and its last: make <Picture ${n}> the picture of a subject in subject_definitions, or disconnect it.`
+        : `${made} the size plan does not: pass ${ref(picture)} in frames.`;
     }
     return "";
   }

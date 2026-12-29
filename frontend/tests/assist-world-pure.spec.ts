@@ -1460,6 +1460,8 @@ test("point: a word declared in the plural finds its singular", async () => {
     ["drones", "A glint: a drone.", '"…[Shot 1] A glint: a drone."'],
     ["drones", "A glint of drones.", '"…[Shot 1] A glint of drones."'],
     ["boxes", "A glint, a box.", '"…[Shot 1] A glint, a box."'],
+    ["fireflies", "A glint, a firefly.", '"…[Shot 1] A glint, a firefly."'],
+    ["bases", "A glint, a base.", '"…[Shot 1] A glint, a base."'],
   ]) {
     const h = await wrote(SHOT + prompt);
     // The words are listed as they were declared.
@@ -1476,6 +1478,11 @@ test("point: a plural is not cut down to another word", async () => {
     ["planes", "A wide plan view of a glint."],
     ["canes", "A glint can cross the field."],
     ["toes", "A glint moves to the left."],
+    // (A singular cut from the word takes no ending again: "bas", "bass".)
+    ["bases", "A glint over a low bass rumble."],
+    ["ties", "A glint over a ty."],
+    // (Two letters: nothing is cut from them.)
+    ["as", "A glint over a field."],
     // (Nothing of it is left without "es": it must not match anything.)
     ["es", "A glint over the field."],
   ]) {
@@ -1559,7 +1566,23 @@ test("frames: a third picture called a frame is told that a clip has only two", 
       plan(frames),
     );
   // The prompt calls two pictures frames, rightly, and the plan lists a wrong
-  // one of the three: it is the plan that is to change.
+  // one of the three: it is the plan that is to change, whichever of the two
+  // is linked first. Here it is the plan's wrong one.
+  await h.run("write_text", {
+    card: "v1",
+    text: SIX(
+      [
+        "<Picture 2> is the first frame of [Shot 1], showing the sea.",
+        "<Picture 3> is the last frame of [Shot 1], showing the quay.",
+      ].join("\n"),
+    ),
+  });
+  await refused(
+    h,
+    "blocked: the prompt makes <Picture 3> a frame of the shot, but the size plan does not: pass i3 in frames in place of i1, which the prompt does not call a frame.",
+    plan(["i1", "i2"]),
+  );
+  // And here the one the prompt calls a frame.
   await h.run("write_text", {
     card: "v1",
     text: prompt.replace(

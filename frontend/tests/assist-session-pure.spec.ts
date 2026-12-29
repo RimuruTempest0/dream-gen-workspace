@@ -1677,6 +1677,51 @@ test("what she said with the request is over when they answer a card of the same
   }
 });
 
+test("after a yes to a deletion, the repair of a refused request is not read as its first words", async () => {
+  // The deletion is asked in the reply that asks for the generation, or in a
+  // later one: either way the window gets the plain request.
+  for (const same of [true, false]) {
+    const open = [false, true];
+    const { h, click } = confirming(() => open.shift()!);
+    await h.send("make a video");
+    await h.step().reply(uses("", ["add_card"]));
+    if (same)
+      await h
+        .step()
+        .reply(
+          uses(
+            "旧卡片删掉，新的一段写好了。",
+            ["delete_cards"],
+            ["request_generation", { card: "v1" }],
+          ),
+        );
+    else {
+      await h
+        .step()
+        .reply(
+          uses("港口夜景这段写好了。", ["request_generation", { card: "v1" }]),
+        );
+      await h.step().reply(uses("", ["delete_cards"]));
+    }
+    h.session.answer(h.of("question")[0].id, "assistSession.allow");
+    await settle();
+    await h
+      .step()
+      .reply(
+        uses("词表里的一个词撞上了，我去掉再试。", [
+          "request_generation",
+          { card: "v1" },
+        ]),
+      );
+    expect(h.said(), String(same)).toEqual([
+      "删除这两张卡片？",
+      "assistSession.say.confirm",
+    ]);
+    await click();
+    expect(h.problems).toEqual([]);
+  }
+});
+
 test("after a noise a sentence that cannot be read does not leave the window silent", async () => {
   const words = "写好了，请确认一下。";
   const request = "assistSession.say.confirmToo";

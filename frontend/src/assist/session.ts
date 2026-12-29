@@ -899,11 +899,19 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         settle(value) {
           pending = null;
           // What she said before this card, or with it, is older than the
-          // person's answer (or their passing it by), which may change what
-          // she makes next: none of it is read at a later window or at the end
-          // of the turn.
+          // person's answer (or their passing it by): none of it is read at a
+          // later window or at the end of the turn. An answer to her question
+          // may change what she makes, so what she says of a card after it is
+          // said anew. A yes or no to a deletion changes no clip: what she
+          // says next of a card she had asked for is about its repair, and
+          // its window gets the plain request. So do the cards this reply
+          // itself asks for.
           turn.count.result = undefined;
-          turn.count.asked.clear();
+          if (purpose === "approve")
+            for (const card of turn.count.asked.keys())
+              turn.count.asked.set(card, []);
+          else turn.count.asked.clear();
+          for (const card of lead.cards) turn.count.asked.set(card, []);
           lead.told = undefined;
           lead.ask = [];
           const patch: Partial<Question> =
