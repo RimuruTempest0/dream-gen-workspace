@@ -4,7 +4,7 @@
 
 ## 0.9.22 · AI 协作少说话、会拍视频；左上角换成太阳和月亮
 
-这一版改的是 AI 协作：朗读只念要紧的一两句，你一有新动作旧的话就停；助手知道怎么把一个想法拆成视频模型拍得出来的镜头，写的视频提示词是视频模型要的格式，请你确认之前程序先检查格式和画面里东西的大小关系；左上角切换明暗的圆点换成太阳和月亮，切换时有一段过渡。没有新的付费操作，数据不用迁移。
+这一版改的是 AI 协作：朗读只念要紧的一两句，你一有新动作旧的话就停；助手知道怎么把一个想法拆成视频模型拍得出来的镜头，写的视频提示词是视频模型要的格式，请你确认之前程序先检查格式和画面里东西的大小关系；左上角切换明暗的圆点换成太阳和月亮，切换时有一段过渡。没有新的付费操作，数据不用迁移。助手每一步发给语言模型的说明从约 5,500 字增加到最多约 29,000 字，语言模型的用量会相应增加。
 
 - 朗读只念三样：你说完后她的第一句、做完后的结果（一两句）、要你回答或确认的话。中间的步骤只显示、不念；她的话一句最多念约 45 个字，问你的问题念完整。
 - 新的一句到了，旧的就停；你开口、打字、点了确认，或者在画布上动手，正在念的马上淡出。
@@ -55,7 +55,7 @@
 - **看过的图只在这一轮带着**：她看过的图片和视频画面，只在你最新这条消息的这一轮里发给语言模型；你发了新消息以后不再带，要看就重新看。以前最近看过的 4 张会跟着之后的每一步发出去。
 - **她看得到失败的原因**：生成失败的卡片，失败的那句话会在她看到的画布状态里；视频和音频卡片有几个结果也写明。
 - **文字太长时告诉她超了多少**：以前只说“太长”，她会把差不多长的文字一遍遍再发；现在写明要删掉多少字。
-- **她的做法写成了几份“技能”**：怎么选路线、怎么搭卡片、怎么写镜头、视频提示词的格式，分别是程序里的几份说明，按这块画布用的视频模型挑着给她。
+- **她的做法写成了几份“技能”**：怎么选路线、怎么搭卡片、怎么写镜头、视频提示词的格式，分别是程序里的几份说明，按这块画布用的视频模型挑着给她。这些说明每一步都随请求发给语言模型：系统提示词在 0.9.21 约 5,500 个字符，这一版在没有视频线路的画布上约 14,700 个，普通视频线路约 21,100 个，H3 视频线路约 28,900 个，语言模型的输入用量相应增加。
 
 ### AI 协作 · 确认和付费
 - **确认框写明哪张卡片、发的是哪些字**：确认框最上面是卡片的名字（比如“视频卡片 1”），下面是“发出的文字”，先显示三行，可以点“展开全文”；和这张卡片上一次发出的内容完全一样时，多一句“和这张卡片上一次发出的内容完全一样。”。你自己点发送时也一样。
@@ -83,7 +83,7 @@
 管理工具“发布大众版”页的英文说明照下面这一段填：
 
 ```text
-This version is about AI assist: it reads less aloud, stops when you act, and knows how to plan a video. No new paid actions; your data stays as it is.
+This version is about AI assist: it reads less aloud, stops when you act, and knows how to plan a video. No new paid actions; your data stays as it is. Each step now sends longer instructions to the language model (about 5,500 characters before, up to about 29,000 now), so it uses more of it.
 
 - It reads aloud only what matters: its first sentence after you speak, the result, and what you must answer or confirm.
 - A newer sentence replaces an older one; speaking, typing, confirming or working on the canvas stops the reading at once.
