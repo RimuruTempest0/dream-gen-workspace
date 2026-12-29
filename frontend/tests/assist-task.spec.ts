@@ -1514,7 +1514,7 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
       /^blocked: a video you wrote needs a size plan\. Pass view_m /,
     );
     expect(resultsOf(requests[3])[0]).toBe(
-      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`,
+      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`,
     );
     await no().click();
     await said("一道细光");

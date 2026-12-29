@@ -890,9 +890,9 @@ const DOT_PROMPT =
 const tooSmall = (name: string, size: string, view: string, n: number) =>
   `blocked: ${name} is ${size} m in a view ${view} m wide, 1/${n} of the frame: too small to be a shape.`;
 const UNLINK = (ref: string) =>
-  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`;
+  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`;
 const AS_POINT =
-  'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".';
+  'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point" and its object_words.';
 const thing = (
   name: string,
   size_m: number,
@@ -1134,7 +1134,7 @@ const probePlan = (object_words = ["probe", "teardrop"]) => ({
   ],
 });
 const stillNamed = (quote: string, words: string) =>
-  `blocked: ${PROBE} is planned as a point, but the prompt still names it as an object (${quote}). In this shot it is only a dot, a glint or a thin streak, and what it does to the large things: take ${words} out of the prompt, with every word about its shape, its surface or how near it is, then ask again.`;
+  `blocked: ${PROBE} is planned as a point, but the prompt still names it as an object (${quote}). In this shot it is only a dot, a glint or a thin streak, and what it does to the large things: take ${words} out of the prompt, with every word about its shape, its surface or how near it is, then ask again. If a word names one of the large things, leave it out of object_words instead.`;
 const NO_DOT = `blocked: ${PROBE} is planned as a point, but the prompt shows no dot, glint or streak for it. Write what is seen of it (a pinpoint glint of light, the hair-thin straight streak it draws) and what it does to the large things, then ask again.`;
 const SHOT = "integrated_multimodal_description: [Shot 1] ";
 
@@ -1215,6 +1215,7 @@ test("point: the prompt has to show a dot, a glint or a streak", async () => {
     "sparks",
     "a pinpoint",
     "a point of light",
+    "two points of light",
     "streaks",
     "a thin line",
     "trails",
@@ -1251,6 +1252,29 @@ test("point: after the sizes, each point in the order of the plan, never the per
   await offered(own, probePlan());
 });
 
+test("point: the marks and set phrases of the form name nothing", async () => {
+  // Each word stands only in the form: a label, a field name, a camera term.
+  const h = await wrote(
+    [
+      "subject_definitions:",
+      "<Subject 1> is the sea in <Picture 1>.",
+      "summary:",
+      "The shot begins from <Picture 1>.",
+      "detailed_description:",
+      "[Shot 1] A glint. The camera holds a static shot.",
+      "[Shot 2] At 00:02.000, a tracking shot, then an arc shot.",
+    ].join("\n"),
+  );
+  await offered(h, probePlan(["shot", "picture", "subject", "summary"]));
+  // The same word outside them is found, and quoted from the prompt as written.
+  const named = await wrote(`${SHOT}A glint.\n\nThe shot climbs.`);
+  await refused(
+    named,
+    stillNamed('"…[Shot 1] A glint. The shot climbs."', '"shot"'),
+    probePlan(["shot"]),
+  );
+});
+
 // ---- the frames of the plan and of the prompt ----------------------------------
 
 const SIX = (line: string) =>
@@ -1263,7 +1287,7 @@ const ships = (frames: string[]) => ({
 
 test("frames: a frame of the plan is a frame of the prompt, and the other way round", async () => {
   const notInPrompt = (ref: string, n: number) =>
-    `blocked: the size plan calls ${ref} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or name it as the picture of a subject instead.`;
+    `blocked: the size plan calls ${ref} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or "<Picture ${n}> is the last frame of [Shot 1], showing ..." and end the shot on it; or name it as the picture of a subject instead.`;
   const notInPlan = (ref: string, n: number) =>
     `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref} in frames.`;
   for (const which of ["first", "last"]) {

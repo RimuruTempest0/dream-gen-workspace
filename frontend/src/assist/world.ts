@@ -125,7 +125,11 @@ const NOT_SAID =
   "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
 /** What a prompt shows a thing as, when it shows it only as a point. */
 const POINT_SHOWN =
-  /\b(glint|dot|speck|spark|pinpoint|point of light|streak|thin line|trail)s?\b/i;
+  /\b(glint|dot|speck|spark|pinpoint|points? of light|streak|thin line|trail)s?\b/i;
+/** The marks and set phrases of the prompt's form: they name nothing that is in
+ * the shot, though a word of object_words may stand in them ([Shot 1]). */
+const FORM_MARKS =
+  /^[ \t]*(?:integrated_multimodal_description|subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music):|\[Shot \d+\]|<(?:Picture|Subject) \d+>|\b(?:static|tracking|arc) shot\b|\bthe shot begins\b/gim;
 /** Letters or marks on both sides of a cut: the cut goes through a word.
  * (Chinese and the like may be cut anywhere.) */
 const IN_WORD = /^[\x21-\x7e\u00c0-\u024f’]{2}$/;
@@ -147,19 +151,25 @@ function quoted(text: string, at: number, length: number) {
 /** Why its words keep a thing planned as a point from being one: a video model
  * draws what is named. ("" when they do not.) */
 function pointRefusal(prompt: string, subjects: readonly PlanSubject[]) {
-  const text = prompt.replace(/\s+/g, " ").trim();
+  const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+  const text = oneLine(prompt);
+  // Searched without the form's own marks, each character for character, so
+  // that a place found here is the same place in the text that is quoted.
+  const searched = oneLine(
+    prompt.replace(FORM_MARKS, (mark) => mark.replace(/\S/g, "#")),
+  );
   for (const { name, shownAs, objectWords = [] } of subjects) {
     if (shownAs !== "point") continue;
     const found = objectWords.flatMap((word) => {
-      const match = new RegExp(`\\b${word}(?:es|s)?\\b`, "i").exec(text);
+      const match = new RegExp(`\\b${word}(?:es|s)?\\b`, "i").exec(searched);
       return match ? [{ word, at: match.index, length: match[0].length }] : [];
     });
     if (found.length) {
       const first = found.reduce((a, b) => (b.at < a.at ? b : a));
       const words = found.map((f) => `"${f.word}"`).join(", ");
-      return `blocked: ${name} is planned as a point, but the prompt still names it as an object (${quoted(text, first.at, first.length)}). In this shot it is only a dot, a glint or a thin streak, and what it does to the large things: take ${words} out of the prompt, with every word about its shape, its surface or how near it is, then ask again.`;
+      return `blocked: ${name} is planned as a point, but the prompt still names it as an object (${quoted(text, first.at, first.length)}). In this shot it is only a dot, a glint or a thin streak, and what it does to the large things: take ${words} out of the prompt, with every word about its shape, its surface or how near it is, then ask again. If a word names one of the large things, leave it out of object_words instead.`;
     }
-    if (!POINT_SHOWN.test(text))
+    if (!POINT_SHOWN.test(searched))
       return `blocked: ${name} is planned as a point, but the prompt shows no dot, glint or streak for it. Write what is seen of it (a pinpoint glint of light, the hair-thin straight streak it draws) and what it does to the large things, then ask again.`;
   }
   return "";
@@ -534,7 +544,7 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         `<Picture ${n}> is the (first|last) frame`,
       ).test(prompt);
       if (planned && !called)
-        return `blocked: the size plan calls ${ref(picture)} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or name it as the picture of a subject instead.`;
+        return `blocked: the size plan calls ${ref(picture)} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or "<Picture ${n}> is the last frame of [Shot 1], showing ..." and end the shot on it; or name it as the picture of a subject instead.`;
       if (!planned && called)
         return `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref(picture)} in frames.`;
     }
@@ -579,8 +589,8 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       const share = n === "50" ? "under 1/50" : `1/${n}`;
       const small = `blocked: ${name} is ${figure(sizeM)} m in a view ${figure(viewM)} m wide, ${share} of the frame: too small to be a shape.`;
       return unlink !== undefined
-        ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`
-        : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".`;
+        ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`
+        : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point" and its object_words.`;
     }
     return (
       pointRefusal(prompt, subjects) ||
