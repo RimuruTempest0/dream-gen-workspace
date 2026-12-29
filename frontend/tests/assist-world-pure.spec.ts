@@ -889,10 +889,16 @@ const DOT_PROMPT =
   "integrated_multimodal_description: [Shot 1] A pinpoint glint of light crosses a street.";
 const tooSmall = (name: string, size: string, view: string, n: number) =>
   `blocked: ${name} is ${size} m in a view ${view} m wide, 1/${n} of the frame: too small to be a shape.`;
-const UNLINK = (ref: string) =>
-  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`;
-const AS_POINT =
-  'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point" and its object_words.';
+const STAYS =
+  'it stays in subjects, with shown_as "point" and its object_words.';
+/** Said for a thing planned as a shape, and for one planned as a point. */
+const UNLINK = (ref: string, shown = "shape") =>
+  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large)${
+    shown === "point"
+      ? " and ask again without that picture:"
+      : ", write it as a dot, a glint or a thin streak, never as a named thing in the prompt, and ask again:"
+  } ${STAYS}`;
+const AS_POINT = `Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again: ${STAYS}`;
 const thing = (
   name: string,
   size_m: number,
@@ -973,7 +979,7 @@ test("size plan: the program divides, and a thing under a fiftieth is no shape",
   for (const shown of ["shape", "point"])
     await refused(
       h,
-      `${tooSmall("probe", "3.5", "5000", 1429)} ${UNLINK("i1")}`,
+      `${tooSmall("probe", "3.5", "5000", 1429)} ${UNLINK("i1", shown)}`,
       {
         view_m: 5000,
         subjects: [thing("probe", 3.5, shown, "i1")],
@@ -1047,7 +1053,7 @@ test("size plan: a picture with another job is not to be disconnected for a smal
     frames: ["i2"],
   });
   // A picture that only small things name has no other job.
-  await refused(no, `${small} ${UNLINK("i1")}`, {
+  await refused(no, `${small} ${UNLINK("i1", "point")}`, {
     ...view,
     subjects: [
       thing("probe", 3.5, "point", "i1"),
@@ -1312,7 +1318,7 @@ test("frames: a frame of the plan is a frame of the prompt, and the other way ro
 // ---- not without a word --------------------------------------------------------
 
 const NOT_SAID =
-  "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
+  "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show and what is heard, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
 
 /** request_generation on v1, without words, that opens the person's window. */
 async function offeredQuietly(h: ReturnType<typeof harness>) {

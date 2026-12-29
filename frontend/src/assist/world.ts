@@ -122,7 +122,7 @@ const SHAPE_SHARE = (1 / 50) * (1 - 1e-9);
 const NO_PLAN =
   'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it, and object_words for a point); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
 const NOT_SAID =
-  "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
+  "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show and what is heard, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
 /** What a prompt shows a thing as, when it shows it only as a point. */
 const POINT_SHOWN =
   /\b(glint|dot|speck|spark|pinpoint|points? of light|streak|thin line|trail)s?\b/i;
@@ -588,9 +588,17 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       // Just under the limit the number rounds to 50, which would not be under.
       const share = n === "50" ? "under 1/50" : `1/${n}`;
       const small = `blocked: ${name} is ${figure(sizeM)} m in a view ${figure(viewM)} m wide, ${share} of the frame: too small to be a shape.`;
-      return unlink !== undefined
-        ? `${small} Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`
-        : `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point" and its object_words.`;
+      // (Told only to disconnect, or "never a labelled subject", it has left
+      // the thing out of the plan altogether, and nothing was held against
+      // the prompt any more.)
+      const stays =
+        'it stays in subjects, with shown_as "point" and its object_words.';
+      if (unlink === undefined)
+        return `${small} Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again: ${stays}`;
+      const apart = `Disconnect ${ref(unlink)} from this card (a picture that shows it large makes the video model draw it large)`;
+      return shownAs === "point"
+        ? `${small} ${apart} and ask again without that picture: ${stays}`
+        : `${small} ${apart}, write it as a dot, a glint or a thin streak, never as a named thing in the prompt, and ask again: ${stays}`;
     }
     return (
       pointRefusal(prompt, subjects) ||

@@ -141,6 +141,11 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 		"A point needs object_words, the English nouns that would name it (probe, drone, bird): the prompt must hold none of them and must show a dot, a glint or a streak. The program checks both.",
 		"The program compares these lines with frames in the size plan.",
 		"A close-up of a thing that is a point in this shot stays unlinked",
+		// What she tells before a paid video is what the page asks for when
+		// nothing was said (NOT_SAID in world.ts); a silent scene is no mute
+		// clip (the first acceptance clip was one, and nobody had been told).
+		"what the clip will show and what is heard, the real sizes you assumed, and any picture you left unlinked and why.",
+		"A silent picture still gets a quiet score, unless the person wants no sound at all.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the system prompt lacks %q", want)

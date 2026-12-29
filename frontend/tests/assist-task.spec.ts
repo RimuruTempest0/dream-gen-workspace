@@ -1506,7 +1506,7 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
     await say("做一段探测器穿过舰队的视频");
     await expect(confirm()).toBeVisible({ timeout: 20_000 });
     expect(resultsOf(requests[6])[0]).toBe(
-      "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.",
+      "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show and what is heard, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.",
     );
     expect(requests).toHaveLength(7);
     expect(resultsOf(requests[1])).toEqual(['{"ok":true}']);
@@ -1514,7 +1514,7 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
       /^blocked: a video you wrote needs a size plan\. Pass view_m /,
     );
     expect(resultsOf(requests[3])[0]).toBe(
-      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`,
+      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a named thing in the prompt, and ask again: it stays in subjects, with shown_as "point" and its object_words.`,
     );
     await no().click();
     await said("一道细光");
