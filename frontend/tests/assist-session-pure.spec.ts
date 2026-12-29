@@ -84,6 +84,8 @@ function harness(
       call: AssistCall,
       context: AssistRunContext,
     ) => Promise<AssistOutcome>;
+    /** Whether something is being made (left out: the world cannot tell). */
+    working?: () => boolean;
   } = {},
 ) {
   const steps: Step[] = [];
@@ -185,6 +187,7 @@ function harness(
     world: {
       observe: () => `{"look":${++looks}}`,
       signature: () => signature,
+      ...(over.working ? { working: over.working } : {}),
       run: async (call, context) => {
         ran.push(call);
         return over.run
@@ -852,6 +855,59 @@ test("a wait the person cuts short reads stopped, not done", async () => {
     ]);
     expect(h.problems).toEqual([]);
   }
+});
+
+const NOT_WAITED =
+  "not waited: nothing on the canvas is being made, and wait is only for that. If the next step is the person's, say which one and end your turn.";
+
+test("wait waits only while something is being made", async () => {
+  let working = false;
+  const h = harness({ working: () => working });
+  await h.send("watch");
+  await h.step().reply(uses("", ["wait", { seconds: 7, reason: "ratio" }]));
+  expect(results(h.step().input.turns)[0].content).toBe(NOT_WAITED);
+  expect(h.sleeps).toEqual([]);
+  expect(h.of("action")).toEqual([]);
+  expect(h.phases).not.toContain("waiting");
+  // The seconds are checked first.
+  await h.step().reply(uses("", ["wait", { seconds: 21 }]));
+  expect(results(h.step().input.turns)[1].content).toContain(
+    "seconds must be a number from 1 to 20",
+  );
+  working = true;
+  await h.step().reply(uses("", ["wait", { seconds: 7, reason: "video" }]));
+  expect(h.state().phase).toBe("waiting");
+  h.sleeps[0].done();
+  await settle();
+  expect(results(h.step().input.turns)[2].content).toBe('{"waited":7}');
+  expect(h.problems).toEqual([]);
+});
+
+test("a wait that was refused three times ends the turn", async () => {
+  const h = harness({ working: () => false });
+  await h.send("watch");
+  for (let i = 0; i < 3; i++)
+    await h.step().reply(uses("", ["wait", { seconds: 20, reason: "video" }]));
+  expect(h.steps).toHaveLength(3);
+  expect(h.notes()).toEqual(["assistSession.note.repeat"]);
+  expect(h.state().busy).toBe(false);
+});
+
+test("a call is told whether its reply has words for the person", async () => {
+  const said: (boolean | undefined)[] = [];
+  const h = harness({
+    run: async (call, context) => {
+      said.push(context.said);
+      return { ok: true, content: `${call.name} ${said.length}`, label: "x" };
+    },
+  });
+  await h.send("go");
+  await h.step().reply(uses("", ["request_generation"]));
+  await h.step().reply(uses("  \n", ["request_generation"]));
+  await h
+    .step()
+    .reply(uses("The clip is ten seconds.", ["arrange"], ["arrange"]));
+  expect(said).toEqual([false, false, true, true]);
 });
 
 test("stop, pause and resume words in five languages ask the model nothing", async () => {

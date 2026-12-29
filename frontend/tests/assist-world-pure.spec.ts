@@ -68,7 +68,12 @@ function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
   const approvals: { question: string; answer(yes: boolean): void }[] = [];
   // What the calls told of their waiting for the person, in order.
   const waits: boolean[] = [];
-  const start = (name: string, input: Record<string, unknown> = {}) => {
+  // said: whether the reply that carries the call has words for the person.
+  const start = (
+    name: string,
+    input: Record<string, unknown> = {},
+    said?: boolean,
+  ) => {
     const abort = new AbortController();
     const state: { out?: AssistOutcome } = {};
     const promise = world
@@ -83,6 +88,7 @@ function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
             return answer.promise;
           },
           waiting: (on) => void waits.push(on),
+          ...(said === undefined ? {} : { said }),
         },
       )
       .then((out) => (state.out = out));
@@ -97,8 +103,8 @@ function harness(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     approvals,
     waits,
     takeovers: () => takeovers,
-    run: (name: string, input: Record<string, unknown> = {}) =>
-      start(name, input).promise,
+    run: (name: string, input: Record<string, unknown> = {}, said?: boolean) =>
+      start(name, input, said).promise,
   };
 }
 
@@ -877,26 +883,35 @@ test("request_generation: stopped while the form is checked: no window", async (
 // ---- the size plan of a video --------------------------------------------------
 
 const NO_PLAN =
-  'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
+  'blocked: a video you wrote needs a size plan. Pass view_m (how many metres the frame spans from left to right where the main subject is) and subjects (each thing the shot is about: name, size_m, shown_as "shape" or "point", and picture when a linked picture shows it, and object_words for a point); pass frames for linked pictures that are the frame the shot begins from or ends on. Take real sizes from what you know or ask the person; do not guess.';
+/** A prompt of the form that shows a point as one. */
+const DOT_PROMPT =
+  "integrated_multimodal_description: [Shot 1] A pinpoint glint of light crosses a street.";
 const tooSmall = (name: string, size: string, view: string, n: number) =>
   `blocked: ${name} is ${size} m in a view ${view} m wide, 1/${n} of the frame: too small to be a shape.`;
 const UNLINK = (ref: string) =>
-  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`;
+  `Disconnect ${ref} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`;
 const AS_POINT =
-  'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point".';
+  'Write it as a dot, a glint or a thin streak, give it no size in the frame, and ask again with shown_as "point" and its object_words.';
 const thing = (
   name: string,
   size_m: number,
   shown_as = "shape",
   picture?: string,
-) => ({ name, size_m, shown_as, ...(picture ? { picture } : {}) });
+) => ({
+  name,
+  size_m,
+  shown_as,
+  ...(shown_as === "point" ? { object_words: ["probe"] } : {}),
+  ...(picture ? { picture } : {}),
+});
 
 /** A video card with a prompt of the form and two pictures linked (i1, i2),
  * and a third picture that is not (i3). */
-const fleet = () =>
+const fleet = (prompt = DOT_PROMPT) =>
   harness(
     [
-      gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT }),
+      gen("videogen", "v", 0, 0, { prompt }),
       image("i", 400, 0),
       image("j", 700, 0),
       image("k", 1000, 0),
@@ -966,7 +981,7 @@ test("size plan: the program divides, and a thing under a fiftieth is no shape",
       },
     );
   // Without one, as a shape. The first that fails is the one named.
-  const own = harness([gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT })]);
+  const own = harness([gen("videogen", "v", 0, 0, { prompt: DOT_PROMPT })]);
   for (const [size, view, n, sizeSaid, viewSaid] of [
     [0.004, 2, 500, "0.004", "2"],
     [12000000, 1e9, 83, "12000000", "1000000000"],
@@ -1106,6 +1121,307 @@ test("size plan: after a linked text and a wrong form, before the unchanged card
   expect(
     Object.keys(JSON.parse(yes.content.slice("confirmed: ".length))),
   ).toEqual(["card", "kind", "prompt", "options", "inputs"]);
+});
+
+// ---- a thing planned as a point ------------------------------------------------
+
+const PROBE = "水滴探测器（远景中只见一点闪光）";
+const probePlan = (object_words = ["probe", "teardrop"]) => ({
+  view_m: 20000,
+  subjects: [
+    thing("舰队", 1200),
+    { name: PROBE, size_m: 3.5, shown_as: "point", object_words },
+  ],
+});
+const stillNamed = (quote: string, words: string) =>
+  `blocked: ${PROBE} is planned as a point, but the prompt still names it as an object (${quote}). In this shot it is only a dot, a glint or a thin streak, and what it does to the large things: take ${words} out of the prompt, with every word about its shape, its surface or how near it is, then ask again. If a word names one of the large things, leave it out of object_words instead.`;
+const NO_DOT = `blocked: ${PROBE} is planned as a point, but the prompt shows no dot, glint or streak for it. Write what is seen of it (a pinpoint glint of light, the hair-thin straight streak it draws) and what it does to the large things, then ask again.`;
+const SHOT = "integrated_multimodal_description: [Shot 1] ";
+
+/** A video card whose prompt the assistant has just written. */
+async function wrote(prompt: string) {
+  const h = harness([gen("videogen", "v")]);
+  await h.run("write_text", { card: "v1", text: prompt });
+  return h;
+}
+
+test("point: the thing itself is not named, as in the rehearsal", async () => {
+  const h = await wrote(
+    `${SHOT}A mirror-polished teardrop probe, no longer than one of the warships, enters from the left edge and its surface flashes.`,
+  );
+  // The first place found is quoted, cut between words; the words that were
+  // found are listed.
+  await refused(
+    h,
+    stillNamed(
+      '"…[Shot 1] A mirror-polished teardrop probe, no longer than one of…"',
+      '"probe", "teardrop"',
+    ),
+    probePlan(),
+  );
+  // Told, it put a glint in front and kept the name.
+  await h.run("write_text", {
+    card: "v1",
+    text: `${SHOT}A single sharp glint of reflected light, the mirror-polished teardrop probe, far too small to show a shape, enters.`,
+  });
+  await refused(
+    h,
+    stillNamed(
+      '"…light, the mirror-polished teardrop probe, far too small to show…"',
+      '"teardrop"',
+    ),
+    probePlan(["teardrop"]),
+  );
+  await h.run("write_text", {
+    card: "v1",
+    text: `${SHOT}A pinpoint glint of light enters at the left edge and draws one hair-thin straight streak across the formation.`,
+  });
+  await offered(h, probePlan());
+});
+
+test("point: a whole word, in any case and in the plural; not a part of another", async () => {
+  for (const [prompt, quote] of [
+    [
+      "Two PROBES\ncross as  a glint.",
+      '"…[Shot 1] Two PROBES cross as a glint."',
+    ],
+    ["A glint of a Probe.", '"…[Shot 1] A glint of a Probe."'],
+    ["远处一个probe的glint。", '"…[Shot 1] 远处一个probe的glint。"'],
+  ]) {
+    const h = await wrote(SHOT + prompt);
+    await refused(h, stillNamed(quote, '"probe"'), probePlan(["probe"]));
+  }
+  // "es" too.
+  const fish = await wrote(`${SHOT}Fishes, a glint each.`);
+  await refused(
+    fish,
+    stillNamed('"…[Shot 1] Fishes, a glint each."', '"fish"'),
+    probePlan(["fish"]),
+  );
+  const h = await wrote(
+    `${SHOT}The hull is probed by a glint of an antiprobe.`,
+  );
+  await offered(h, probePlan(["probe"]));
+});
+
+test("point: the prompt has to show a dot, a glint or a streak", async () => {
+  const h = await wrote(
+    `${SHOT}The warships burst one after another, pointedly.`,
+  );
+  await refused(h, NO_DOT, probePlan());
+  for (const seen of [
+    "a dot",
+    "two Specks",
+    "sparks",
+    "a pinpoint",
+    "a point of light",
+    "two points of light",
+    "streaks",
+    "a thin line",
+    "trails",
+    "a glint",
+  ]) {
+    await h.run("write_text", { card: "v1", text: `${SHOT}Far off, ${seen}.` });
+    await offered(h, probePlan());
+  }
+});
+
+test("point: after the sizes, each point in the order of the plan, never the person's words", async () => {
+  const h = await wrote(`${SHOT}A probe and a drone glint.`);
+  // A size that does not hold is told first.
+  await refused(h, `${tooSmall("舰队", "1", "5000", 5000)} ${AS_POINT}`, {
+    view_m: 5000,
+    subjects: [thing("舰队", 1), thing("probe", 3.5, "point")],
+  });
+  const point = (name: string, word: string) => ({
+    name,
+    size_m: 1,
+    shown_as: "point",
+    object_words: [word],
+  });
+  const named = await h.run("request_generation", {
+    card: "v1",
+    view_m: 5000,
+    subjects: [point("B", "drone"), point("A", "probe")],
+  });
+  expect(named.content).toContain("blocked: B is planned as a point");
+  expect(named.content).toContain('take "drone" out of the prompt');
+  const own = harness([
+    gen("videogen", "v", 0, 0, { prompt: "a probe in the dark" }),
+  ]);
+  await offered(own, probePlan());
+});
+
+test("point: the marks and set phrases of the form name nothing", async () => {
+  // Each word stands only in the form: a label, a field name, a camera term.
+  const h = await wrote(
+    [
+      "subject_definitions:",
+      "<Subject 1> is the sea in <Picture 1>.",
+      "summary:",
+      "The shot begins from <Picture 1>.",
+      "detailed_description:",
+      "[Shot 1] A glint. The camera holds a static shot.",
+      "[Shot 2] At 00:02.000, a tracking shot, then an arc shot.",
+    ].join("\n"),
+  );
+  await offered(h, probePlan(["shot", "picture", "subject", "summary"]));
+  // The same word outside them is found, and quoted from the prompt as written.
+  const named = await wrote(`${SHOT}A glint.\n\nThe shot climbs.`);
+  await refused(
+    named,
+    stillNamed('"…[Shot 1] A glint. The shot climbs."', '"shot"'),
+    probePlan(["shot"]),
+  );
+});
+
+// ---- the frames of the plan and of the prompt ----------------------------------
+
+const SIX = (line: string) =>
+  `subject_definitions:\n<Subject 1> is the ship in <Picture 1>.\n${line}\nsummary:\nA wide shot.`;
+const ships = (frames: string[]) => ({
+  view_m: 100,
+  subjects: [thing("ship", 50, "shape", "i1"), thing("sea", 90, "shape", "i2")],
+  frames,
+});
+
+test("frames: a frame of the plan is a frame of the prompt, and the other way round", async () => {
+  const notInPrompt = (ref: string, n: number) =>
+    `blocked: the size plan calls ${ref} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or "<Picture ${n}> is the last frame of [Shot 1], showing ..." and end the shot on it; or name it as the picture of a subject instead.`;
+  const notInPlan = (ref: string, n: number) =>
+    `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref} in frames.`;
+  for (const which of ["first", "last"]) {
+    const h = fleet(
+      SIX(`<Picture 2> is the ${which} frame of [Shot 1], showing the sea.`),
+    );
+    await refused(h, notInPlan("i2", 2), ships([]));
+    await refused(h, notInPrompt("i1", 1), ships(["i1", "i2"]));
+    await offered(h, ships(["i2"]));
+  }
+  const none = fleet(SIX("<Picture 2> is the sea."));
+  await refused(none, notInPrompt("i2", 2), ships(["i2"]));
+  await offered(none, ships([]));
+  // A prompt of the other form says nothing of frames.
+  for (const prompt of [DOT_PROMPT, `${SHOT}<Picture 1> is the first frame.`]) {
+    const plain = fleet(prompt);
+    await offered(plain, ships(["i2"]));
+    await offered(plain, ships([]));
+  }
+});
+
+// ---- not without a word --------------------------------------------------------
+
+const NOT_SAID =
+  "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.";
+
+/** request_generation on v1, without words, that opens the person's window. */
+async function offeredQuietly(h: ReturnType<typeof harness>) {
+  const run = h.start("request_generation", { card: "v1", ...PLAN }, false);
+  await settle();
+  expect(run.state.out, "the window is open").toBeUndefined();
+  expect(h.state.window).toBe(true);
+  h.state.generation!.resolve("declined");
+  expect((await run.promise).content).toBe("declined");
+}
+
+async function refusedQuietly(h: ReturnType<typeof harness>) {
+  const out = await h.run("request_generation", { card: "v1", ...PLAN }, false);
+  expect(out).toMatchObject({
+    ok: false,
+    content: NOT_SAID,
+    cards: ["v"],
+    plain: true,
+  });
+  expect(out.label).toContain("assistWorld.label.checked");
+  expect(h.state.window).toBe(false);
+}
+
+test("a video it wrote is not offered without words, once for a prompt", async () => {
+  const h = await wrote(FORM_PROMPT);
+  await refusedQuietly(h);
+  expect(h.waits).toEqual([]);
+  // A model that cannot put words and a call in one reply is not locked out.
+  await offeredQuietly(h);
+  await offeredQuietly(h);
+  // Another prompt is another video.
+  await h.run("write_text", { card: "v1", text: `${FORM_PROMPT} At dusk.` });
+  await refusedQuietly(h);
+  // With words it is offered at once.
+  await h.run("write_text", { card: "v1", text: `${FORM_PROMPT} At dawn.` });
+  const run = h.start("request_generation", { card: "v1", ...PLAN }, true);
+  await settle();
+  expect(h.state.window).toBe(true);
+  h.state.generation!.resolve("declined");
+  await run.promise;
+  // Another conversation has been told nothing.
+  await refusedQuietly(h);
+  await offeredQuietly(h);
+  h.world.forget!();
+  await refusedQuietly(h);
+});
+
+test("words are asked for only where the window would open", async () => {
+  const h = await wrote(FORM_PROMPT);
+  // What is wrong with it is told first.
+  h.state.formAnswer = PROBLEM;
+  const wrong = await h.run("request_generation", { card: "v1" }, false);
+  expect(wrong.content).toBe(REFUSED_FORM);
+  h.state.formAnswer = "";
+  const plan = await h.run("request_generation", { card: "v1" }, false);
+  expect(plan.content).toBe(NO_PLAN);
+  // An unchanged card is said to be unchanged.
+  h.state.repeat = true;
+  const same = await h.run(
+    "request_generation",
+    { card: "v1", ...PLAN },
+    false,
+  );
+  expect(same.content.startsWith("unchanged: ")).toBe(true);
+  // Another try of it, asked for, is offered: with words, like any other.
+  const again = await h.run(
+    "request_generation",
+    { card: "v1", again: true, ...PLAN },
+    false,
+  );
+  expect(again.content).toBe(NOT_SAID);
+});
+
+test("words are never asked for the person's prompt, an image card or an audio card", async () => {
+  const h = harness([
+    gen("videogen", "v", 0, 0, { prompt: "一条街道" }),
+    gen("imagegen", "g", 400, 0),
+    gen("audiogen", "a", 800, 0),
+  ]);
+  await offeredQuietly(h);
+  await h.run("write_text", { card: "g1", text: "a cat" });
+  await h.run("write_text", { card: "a1", text: "a line" });
+  for (const card of ["g1", "a1"]) {
+    const run = h.start("request_generation", { card }, false);
+    await settle();
+    expect(h.state.window, card).toBe(true);
+    h.state.generation!.resolve("declined");
+    expect((await run.promise).content).toBe("declined");
+  }
+});
+
+// ---- what there is to wait for -------------------------------------------------
+
+test("working: a generation, the pictures or clips of a card are being made", () => {
+  const h = harness([gen("imagegen", "g"), script("s", 400, 0, "words")]);
+  expect(h.world.working!()).toBe(false);
+  for (const activity of [
+    { state: "done" },
+    { state: "paused" },
+    { state: "unknown" },
+    { state: "failed", clip: "failed" },
+  ] as const) {
+    h.state.activity.set("g", { ...activity });
+    expect(h.world.working!()).toBe(false);
+  }
+  h.state.activity.set("s", { state: "working" });
+  expect(h.world.working!()).toBe(true);
+  h.state.activity.set("s", { state: "done", clip: "working" });
+  expect(h.world.working!()).toBe(true);
 });
 
 test("a confirmation that press opened is told as a wait, and as withdrawn when it is closed", async () => {

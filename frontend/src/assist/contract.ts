@@ -139,6 +139,8 @@ export type AssistRunContext = {
    * of the app is open): true when the wait begins, false when it is over.
    * While it waits, a sound of the person does not end the turn. */
   waiting?(on: boolean): void;
+  /** The reply that carries this call has words for the person. */
+  said?: boolean;
 };
 
 export type AssistOutcome = {
@@ -171,6 +173,9 @@ export interface AssistWorld {
   /** A short fingerprint of what observe() would return, for noticing that
    * nothing changes. */
   signature(): string;
+  /** Something on the canvas is being made: a generation, a split, the pictures
+   * or clips of shots, a final video. wait is only for that. */
+  working?(): boolean;
   /** Carries out one tool call, showing it with the assistant's pointer.
    * Never throws for something the model got wrong: that is an outcome with
    * ok false and the reason in content. */

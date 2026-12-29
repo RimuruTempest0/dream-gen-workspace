@@ -106,6 +106,9 @@ const resultsOf = (r: Request) =>
       typeof b.content === "string" ? b.content : JSON.stringify(b.content),
     );
 const lastResults = () => resultsOf(requests[requests.length - 1]);
+/** A wait with nothing being made. */
+const NOT_WAITED =
+  "not waited: nothing on the canvas is being made, and wait is only for that. If the next step is the person's, say which one and end your turn.";
 
 function sse(res: http.ServerResponse, reply: Reply) {
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -607,7 +610,7 @@ test("a whole task: a 文字稿, its words, an 出图卡片 linked from it, its 
       calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
     }),
     () => ({
-      calls: [["wait", { seconds: 2, reason: "等图片" }]],
+      calls: [["wait", { seconds: 5, reason: "等图片" }]],
     }),
     () => ({ text: "图片做好了，就在出图卡片上。" }),
   ];
@@ -623,6 +626,8 @@ test("a whole task: a 文字稿, its words, an 出图卡片 linked from it, its 
   await yes().click();
   await expect(confirm()).toHaveCount(0);
   const [requestID] = await started();
+  // It waits while the picture is being made: then it is there.
+  await expect(phase()).toHaveText("等待中", { timeout: 20_000 });
   await page.evaluate(
     ({ requestID, asset }) => {
       const w = window as unknown as Record<string, any>;
@@ -891,6 +896,8 @@ test("the pointer names an entry of the 图片 menu by its name; why an entry is
   look.release();
   await said("看到了");
   await finished();
+  // (Nothing is being made, so it is not let wait.)
+  expect(lastResults()).toEqual([NOT_WAITED]);
   const off = controls.find((c) => c.where === "menu" && c.off)!;
   expect(off.name).toBe("看大图");
   expect(off.state).toContain("还没有");
@@ -1345,9 +1352,11 @@ const videoService = () =>
     model: "h3-enhanced-fast",
     key: "qa-video-key",
   });
+/** text: what the reply that asks says to the person. */
 const askVideo =
-  (plan: (seen: Seen) => object = () => ({})): Step =>
+  (plan: (seen: Seen) => object = () => ({}), text = ""): Step =>
   (seen) => ({
+    text,
     calls: [
       ["request_generation", { card: refOf(seen, "video_gen"), ...plan(seen) }],
     ],
@@ -1420,7 +1429,7 @@ test("a video prompt in the wrong form: the model is told at once, and no paymen
     });
     script = [
       writeVideo(right),
-      askVideo(plan),
+      askVideo(plan, "画面是纸船顺着水沟漂下去，纸船按二十厘米算。"),
       () => ({ text: "这次可以了。" }),
     ];
     await say("改好再生成");
@@ -1465,6 +1474,13 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
     ].join("\n\n");
     const fleet = { name: "战舰", size_m: 1200, shown_as: "shape" };
     const probe = { name: "探测器", size_m: 3.5 };
+    const point = () => ({
+      view_m: 5000,
+      subjects: [
+        fleet,
+        { ...probe, shown_as: "point", object_words: ["probe"] },
+      ],
+    });
     let picture = "";
     script = [
       writeVideo(linked),
@@ -1482,20 +1498,23 @@ test("a video the assistant wrote needs a size plan, and the program divides", a
         ],
       }),
       writeVideo(plain),
-      askVideo(() => ({
-        view_m: 5000,
-        subjects: [fleet, { ...probe, shown_as: "point" }],
-      })),
+      // The plan holds now, and it asks without a word: not offered yet.
+      askVideo(point),
+      askVideo(point, "画面里舰队逐一爆开，探测器按三米半算，只见一道细光。"),
       () => ({ text: "探测器只画成一道细光。" }),
     ];
     await say("做一段探测器穿过舰队的视频");
     await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    expect(resultsOf(requests[6])[0]).toBe(
+      "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.",
+    );
+    expect(requests).toHaveLength(7);
     expect(resultsOf(requests[1])).toEqual(['{"ok":true}']);
     expect(resultsOf(requests[2])[0]).toMatch(
       /^blocked: a video you wrote needs a size plan\. Pass view_m /,
     );
     expect(resultsOf(requests[3])[0]).toBe(
-      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point".`,
+      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a labelled subject, and ask again with shown_as "point" and its object_words.`,
     );
     await no().click();
     await said("一道细光");
@@ -1995,9 +2014,22 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
     .join("\n");
   expect(merged).toContain("算了，先别加");
 
-  const before = requests.length;
-  script = [() => ({ calls: [["wait", { seconds: 20, reason: "等一等" }]] })];
+  // On an idle canvas there is nothing to wait for, and no row says it waited.
+  const wait: Step = () => ({
+    calls: [["wait", { seconds: 20, reason: "等一等" }]],
+  });
+  script = [wait, () => ({ text: "没有在做的东西。" })];
   // (等一下 alone would be the word for 暂停, obeyed without the model.)
+  await say("看看进度");
+  await said("没有在做的东西");
+  await finished();
+  expect(lastResults()).toEqual([NOT_WAITED]);
+  await expect(actions().filter({ hasText: "等一等" })).toHaveCount(0);
+
+  // With a picture being made it waits, until it is stopped.
+  await open([gen("g", 200, 80, { prompt: "一盏灯", requests: ["r-slow"] })]);
+  const before = requests.length;
+  script = [wait];
   await say("看看进度");
   await expect(phase()).toHaveText("等待中", { timeout: 20_000 });
   await stopTurn();

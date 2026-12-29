@@ -29,6 +29,7 @@ export const TOOL_LIMITS = {
   coordinate: 1_000_000,
   subjects: 8,
   subjectName: 60,
+  objectWords: 6,
   frames: 2,
   metres: 1e13,
 } as const;
@@ -39,6 +40,9 @@ export type PlanSubject = {
   sizeM: number;
   /** A thing with a form, or only a dot, a glint or a thin streak. */
   shownAs: "shape" | "point";
+  /** For a point: the English words that would name it as an object, which the
+   * prompt must not contain. */
+  objectWords?: string[];
   /** The linked picture that shows it. */
   picture?: CanvasCard;
 };
@@ -254,6 +258,46 @@ const metres = (value: unknown, field: string) =>
         `${field} must be a number of metres, more than 0 and at most 1e13`,
       );
 
+const OBJECT_WORD = /^[a-z][a-z-]{1,23}$/;
+/** Words that only say how a point looks, not what it is. */
+const POINT_LOOKS = [
+  "glint",
+  "dot",
+  "speck",
+  "spark",
+  "light",
+  "streak",
+  "line",
+  "trail",
+  "point",
+  "pinpoint",
+  "flash",
+  "glare",
+  "star",
+];
+
+/** The object_words of a subject shown as a point. */
+function objectWords(value: unknown, at: string): string[] {
+  const words =
+    Array.isArray(value) && value.length <= TOOL_LIMITS.objectWords
+      ? value.map((w) => (typeof w === "string" ? w.trim().toLowerCase() : ""))
+      : [];
+  if (!words.length || !words.every((w) => OBJECT_WORD.test(w)))
+    return wrong(
+      `${at}.object_words: for a thing shown as a point, list 1 to ${TOOL_LIMITS.objectWords} English nouns that would name it as an object (for example "probe", "drone", "bird"); the prompt must not contain them`,
+    );
+  // (In the plural too: "lights" says no more what it is.)
+  const looks = (w: string) =>
+    [w, w.replace(/s$/, ""), w.replace(/es$/, "")].some((one) =>
+      POINT_LOOKS.includes(one),
+    );
+  if (words.some(looks))
+    return wrong(
+      `${at}.object_words must name the thing itself (probe, drone, bird), not the light it shows as`,
+    );
+  return [...new Set(words)];
+}
+
 function sizePlan(
   lookup: ToolLookup,
   input: Record<string, unknown>,
@@ -287,7 +331,16 @@ function sizePlan(
         entry.picture === undefined || entry.picture === ""
           ? undefined
           : card(lookup, entry.picture, `${at}.picture`);
-      return { name, sizeM, shownAs, ...(picture ? { picture } : {}) };
+      return {
+        name,
+        sizeM,
+        shownAs,
+        // (For a shape it says nothing, whatever it holds.)
+        ...(shownAs === "point"
+          ? { objectWords: objectWords(entry.object_words, at) }
+          : {}),
+        ...(picture ? { picture } : {}),
+      };
     });
   }
   if (frames !== undefined) {
