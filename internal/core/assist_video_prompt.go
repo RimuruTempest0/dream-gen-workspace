@@ -38,6 +38,11 @@ var (
 	cardHeadingPattern  = regexp.MustCompile(`^\s*#{1,6}(\s|$)`)
 	cardShotPattern     = regexp.MustCompile(`\[Shot (\d+)\]`)
 	cardShotTimePattern = regexp.MustCompile(`^ At (\d{2}):([0-5]\d)\.(\d{3}),`)
+	// cardCameraPattern finds a sentence of a shot that is about the camera:
+	// "The camera " at the start of the shot's text, after the end of a
+	// sentence or on a new line. cardSentenceEnd is where such a sentence ends.
+	cardCameraPattern = regexp.MustCompile(`(?:^|[.!?] |\n)\s*(The camera )`)
+	cardSentenceEnd   = regexp.MustCompile(`[.!?](?:\s|$)|\n`)
 	// cardFirstShotTimed finds a time at the start of a shot: MM:SS or
 	// MM:SS.mmm, perhaps after "At", perhaps in a bracket. An aspect ratio
 	// (16:9, 2.35:1) is none.
@@ -78,7 +83,7 @@ func checkCardVideoPrompt(prompt string, pictures, seconds int) string {
 	if problem := p.split(text); problem != "" {
 		return problem
 	}
-	checks := []func() string{p.empty, p.shots, p.mentions, p.speech, p.language, func() string { return p.length(text) }}
+	checks := []func() string{p.empty, p.shots, p.camera, p.mentions, p.speech, p.language, func() string { return p.length(text) }}
 	if p.form == "A" {
 		checks = append(checks, p.noLabels)
 	} else {
@@ -258,6 +263,42 @@ func (p *cardPrompt) shots() string {
 	return ""
 }
 
+// camera: a shot has one camera sentence at most, one move or a static shot.
+// It comes after shots, which has seen to the markers. Spoken words and words
+// on screen are not looked at.
+func (p *cardPrompt) camera() string {
+	body := p.body[p.main]
+	marks := cardShotPattern.FindAllStringIndex(body, -1)
+	for i, m := range marks {
+		end := len(body)
+		if i+1 < len(marks) {
+			end = marks[i+1][0]
+		}
+		// What is left out leaves a mark that ends no sentence, so what follows
+		// it is judged as it was.
+		const leftOut = "…"
+		lines := strings.Split(voicePattern.ReplaceAllString(body[m[1]:end], leftOut), "\n")
+		for k := range lines {
+			lines[k], _ = cardOutsideQuotes(lines[k], leftOut)
+		}
+		shot := strings.Join(lines, "\n")
+		found := cardCameraPattern.FindAllStringSubmatchIndex(shot, -1)
+		if len(found) < 2 {
+			continue
+		}
+		var first [2]string
+		for k := range first {
+			sentence := shot[found[k][2]:]
+			if stop := cardSentenceEnd.FindStringIndex(sentence); stop != nil {
+				sentence = sentence[:stop[0]+1]
+			}
+			first[k] = cardSnippet(sentence)
+		}
+		return fmt.Sprintf("[Shot %d] in `%s` gives the camera %d instructions (%s; %s): write one camera sentence per shot, one move or a static shot.", i+1, p.main, len(found), first[0], first[1])
+	}
+	return ""
+}
+
 // mentions is rule 5: @1 belongs to the prompts of pictures.
 func (p *cardPrompt) mentions() string {
 	use := "describe what you mean in words"
@@ -304,7 +345,7 @@ func (p *cardPrompt) speech() string {
 func (p *cardPrompt) language() string {
 	for _, name := range p.names {
 		for _, line := range strings.Split(voicePattern.ReplaceAllString(p.body[name], " "), "\n") {
-			outside, lone := cardOutsideQuotes(line)
+			outside, lone := cardOutsideQuotes(line, " ")
 			switch found := foreignScript(outside); {
 			case found == "":
 			case lone:
@@ -317,10 +358,11 @@ func (p *cardPrompt) language() string {
 	return ""
 }
 
-// cardOutsideQuotes is a line without what stands in straight double quotes. A
-// quote directly after a digit opens none: it is an inch mark (6"). lone says
-// that a quote which opens has no partner.
-func cardOutsideQuotes(line string) (outside string, lone bool) {
+// cardOutsideQuotes is a line without what stands in straight double quotes,
+// each quoted piece and its quotes replaced by mark. A quote directly after a
+// digit opens none: it is an inch mark (6"). lone says that a quote which opens
+// has no partner.
+func cardOutsideQuotes(line, mark string) (outside string, lone bool) {
 	var out strings.Builder
 	// kept bytes of line are dealt with; open is where a quote is open, or -1.
 	kept, open := 0, -1
@@ -330,7 +372,7 @@ func cardOutsideQuotes(line string) (outside string, lone bool) {
 			switch {
 			case open >= 0:
 				out.WriteString(line[kept:open])
-				out.WriteByte(' ')
+				out.WriteString(mark)
 				kept, open = i+1, -1
 			case !unicode.IsDigit(before):
 				open = i

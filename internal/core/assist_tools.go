@@ -120,7 +120,7 @@ var assistTools = func() []map[string]any {
 				"cards": cards("The cards to delete.", 20),
 			})),
 		assistTool("request_generation",
-			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options. Say in the same reply what is made and that it is one paid request. For a video_gen card whose prompt you wrote, pass the size plan too: view_m, subjects, and frames for pictures that are a frame of the shot. The call waits for the person's answer. "+
+			"Open the cost confirmation of one image_gen, video_gen or audio_gen card, so that the person can decide to pay for it. This is the only way you can lead to anything being generated, and you cannot confirm it yourself. Before you call it the card has its prompt, links and options. In the same reply, before the call, tell the person in their language what is made and that it is one paid request: a video you wrote is not offered without these words. For a video_gen card whose prompt you wrote, pass the size plan too: view_m, subjects, and frames for pictures that are a frame of the shot. The call waits for the person's answer. "+
 				"Returns \"confirmed\" with what was sent (generating then takes a while, the result appears on the card later), \"declined\" (they said no and the window is closed: say so in a few words, change nothing, and do not ask again unless they want to; they can also send the card themselves with its own send button), \"blocked: <reason>\" (tell them the reason and what they can do), \"unchanged: …\" (nothing was asked: the card is as it was for its last request) or \"withdrawn: …\" (the turn ended while the person was deciding, so the confirmation was closed and nothing was sent). Never call it for a card that is already working.",
 			assistObject([]string{"card"}, map[string]any{
 				"card":   assistCard("The ref of an image_gen, video_gen or audio_gen card."),
@@ -129,10 +129,12 @@ var assistTools = func() []map[string]any {
 				"subjects": assistList("For a video you wrote: each thing the shot is about, with its real size.", 8, assistObject([]string{"name", "size_m", "shown_as"}, map[string]any{
 					"name":     assistString("What it is.", 60),
 					"size_m":   map[string]any{"type": "number", "description": "Its real longest side in metres.", "exclusiveMinimum": 0, "maximum": assistMaxMetres},
-					"shown_as": assistEnum("\"shape\" when the prompt shows it as a thing with a form, \"point\" when only as a dot, a glint or a thin streak.", "shape", "point"),
+					"shown_as": assistEnum("\"shape\" when the prompt shows it as a thing with a form, \"point\" when only as a dot, a glint or a thin streak: a point is never named in the prompt.", "shape", "point"),
 					"picture":  assistCard("The ref of the linked picture that shows it, if one does."),
+					// The page requires it of a point and reads it of nothing else.
+					"object_words": assistList("For a thing shown_as \"point\": 1 to 6 English nouns that would name it as an object (probe, drone, bird). The prompt must not contain them: in that shot it is only a light and its trace.", 6, assistString("One noun.", 24)),
 				})),
-				"frames": map[string]any{"type": "array", "description": "For a video you wrote: the linked pictures that are the frame the shot begins from or ends on.", "maxItems": 2, "items": ref},
+				"frames": map[string]any{"type": "array", "description": "For a video you wrote: the linked pictures that are the frame the shot begins from or ends on. A picture that shows the shot's whole view belongs here, and the prompt says so (first frame).", "maxItems": 2, "items": ref},
 			})),
 		assistTool("press",
 			"Press a control listed in canvas_state's controls: a toolbar button, a button on a card, a menu item, a plain button of a dialog. Where a more specific tool does the job (add_card, connect, arrange and so on) use that one. Controls marked personOnly cannot be pressed (whatever confirms, deletes, exports or changes keys, and a generation card's own send and retry buttons: request_generation is your way to those): the call shows the person where the control is instead. A button of a script's steps (splitting into shots, drawing the shots, making the clips, the one-click run) may be pressed: it opens a confirmation of the app, the call waits for the person and reports what they chose. "+
@@ -167,7 +169,7 @@ var assistTools = func() []map[string]any {
 				"options":  map[string]any{"type": "array", "description": "Up to 6 short answers to choose from; the person may also answer in their own words.", "maxItems": 6, "items": assistString("One answer.", 60)},
 			})),
 		assistTool("wait",
-			"Wait a few seconds and then look at the canvas again, while something is running (a generation, splitting into shots). Do not wait many times in a row: a video takes minutes, so say that it is running and finish your turn. Returns {\"waited\":<seconds>}; the newer canvas_state comes with it.",
+			"Wait a few seconds and then look at the canvas again, while something is running (a generation, splitting into shots). Do not wait many times in a row: a video takes minutes, so say that it is running and finish your turn. Returns {\"waited\":<seconds>}; the newer canvas_state comes with it. When nothing on the canvas is being made it answers \"not waited: ...\" at once: never wait for the person.",
 			assistObject([]string{"seconds", "reason"}, map[string]any{
 				"seconds": assistInteger("How long to wait.", 1, 20),
 				"reason":  assistString("What you are waiting for, a few words in the person's language; they see it.", 100),

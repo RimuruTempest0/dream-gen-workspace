@@ -1212,13 +1212,33 @@ func TestAssistRequestGenerationDeclaresTheSizePlan(t *testing.T) {
 	if got := names(properties); !slices.Equal(got, []string{"again", "card", "frames", "subjects", "view_m"}) {
 		t.Error(got)
 	}
-	if got := names(subject["properties"].(map[string]any)); !slices.Equal(got, []string{"name", "picture", "shown_as", "size_m"}) {
+	if got := names(subject["properties"].(map[string]any)); !slices.Equal(got, []string{"name", "object_words", "picture", "shown_as", "size_m"}) {
 		t.Error(got)
 	}
+	// object_words is not required by the schema: the page requires it of a point.
 	if !slices.Equal(schema["required"].([]string), []string{"card"}) || !slices.Equal(subject["required"].([]string), []string{"name", "size_m", "shown_as"}) {
 		t.Error("what is required changed")
 	}
-	if subjects["minItems"] != 1 || subjects["maxItems"] != 8 || frames["maxItems"] != 2 {
+	words := subject["properties"].(map[string]any)["object_words"].(map[string]any)
+	if words["type"] != "array" || words["items"].(map[string]any)["type"] != "string" || words["items"].(map[string]any)["maxLength"] != 24 {
+		t.Error("object_words is not a list of short words")
+	}
+	if subjects["minItems"] != 1 || subjects["maxItems"] != 8 || words["maxItems"] != 6 || frames["maxItems"] != 2 {
 		t.Error("the lengths of the lists changed")
 	}
+
+	// The page refuses by these rules, so the model has to have been told them.
+	said := func(where string, declared any, sentence string) {
+		t.Helper()
+		if !strings.Contains(declared.(map[string]any)["description"].(string), sentence) {
+			t.Errorf("%s does not say %q", where, sentence)
+		}
+	}
+	field := func(name string) any { return subject["properties"].(map[string]any)[name] }
+	said("request_generation", assistTools[at], "In the same reply, before the call, tell the person in their language what is made and that it is one paid request: a video you wrote is not offered without these words.")
+	said("shown_as", field("shown_as"), "a point is never named in the prompt.")
+	said("object_words", words, "The prompt must not contain them")
+	said("frames", frames, "A picture that shows the shot's whole view belongs here, and the prompt says so (first frame).")
+	wait := slices.IndexFunc(assistTools, func(tool map[string]any) bool { return tool["name"] == "wait" })
+	said("wait", assistTools[wait], `When nothing on the canvas is being made it answers "not waited: ..." at once: never wait for the person.`)
 }

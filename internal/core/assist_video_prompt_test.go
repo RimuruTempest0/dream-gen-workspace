@@ -145,6 +145,44 @@ func TestCardVideoPromptSaysWhatIsWrong(t *testing.T) {
 		}
 	}
 
+	// One camera sentence per shot: the pair the model wrote into one shot.
+	const still, pulls = "The camera is static, and the ships hold their formation.", "The camera pulls out at slow speed."
+	const heldA = "The camera holds a static shot for the whole clip."
+	// Spoken words and words on screen are the person's: none of them is a
+	// sentence about the camera.
+	const spoken = `A man (S1) says: <d>[English] Stand still. The camera is running.</d> He nods.`
+	const sign = `A sign on the wall reads "Smile. The camera is on."`
+	two := func(shot int, field, first, second string) string {
+		return fmt.Sprintf("[Shot %d] in `%s` gives the camera 2 instructions (%s; %s): write one camera sentence per shot, one move or a static shot.", shot, field, first, second)
+	}
+	const stillSaid = `"The camera is static, and the ships hold"...`
+	pullsSaid, heldSaid := `"The camera pulls out at slow speed."`, `"The camera holds a static shot for the w"...`
+	for name, c := range map[string]struct {
+		prompt   string
+		pictures int
+		want     string
+	}{
+		"two sentences":           {inA(heldA, still+" The rain thins. "+pulls), 0, two(1, cardMainFieldA, stillSaid, pullsSaid)},
+		"two sentences in B":      {inB(heldA, still+" "+pulls), 2, two(1, cardMainFieldB, stillSaid, pullsSaid)},
+		"at the shot's start":     {inA("[Shot 1] ", "[Shot 1] "+pulls+" "), 0, two(1, cardMainFieldA, pullsSaid, heldSaid)},
+		"after ! and ?":           {inA(heldA, "Rain! "+pulls+" Why? "+heldA), 0, two(1, cardMainFieldA, pullsSaid, heldSaid)},
+		"on a line of its own":    {inA(heldA, heldA+"\n"+pulls), 0, two(1, cardMainFieldA, heldSaid, pullsSaid)},
+		"in the second shot":      {secondShot("[Shot 2] At 00:05.000, the camera cuts to the drain. " + pulls + " " + heldA), 0, two(2, cardMainFieldA, pullsSaid, heldSaid)},
+		"one sentence":            {inA(heldA, pulls), 0, ""},
+		"spoken words":            {inA(heldA, spoken+" "+heldA), 0, ""},
+		"words on screen":         {inA(heldA, sign+" He nods. "+heldA), 0, ""},
+		"two beside what is said": {inA(heldA, heldA+" "+spoken+" "+sign+" He waits. "+pulls), 0, two(1, cardMainFieldA, heldSaid, pullsSaid)},
+		"none":                    {inA(heldA, ""), 0, ""},
+		"one in each shot":        {secondShot("[Shot 2] At 00:05.000, the camera cuts to the drain. " + pulls), 0, ""},
+		"mid-sentence":            {inA(heldA, heldA+" A girl waves at the camera and the camera keeps her. Then The camera stays."), 0, ""},
+		"another case":            {inA(heldA, heldA+" the camera stays. THE CAMERA STAYS."), 0, ""},
+		"the style before a shot": {inB("\n[Shot 1] ", " "+pulls+" "+pulls+"\n[Shot 1] "), 2, ""},
+	} {
+		if got := checkCardVideoPrompt(c.prompt, c.pictures, 8); got != c.want {
+			t.Errorf("camera, %s:\n got %s\nwant %s", name, got, c.want)
+		}
+	}
+
 	// A time on the first shot, however it is written.
 	const timed = "[Shot 1] in `integrated_multimodal_description` has a time: the first shot has none, so remove it."
 	for _, time := range []string{"(00:00.000) ", "[00:00] ", "(At 00:00.000) ", "At (00:00) ", "00:00, ", "00:00 - ", "00:00- ", "- 00:00 "} {
