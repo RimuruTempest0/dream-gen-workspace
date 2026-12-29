@@ -582,6 +582,15 @@ test("the question after a failed opening is read, and so is one already appende
   expect(held.played).toEqual(["你要横的还是竖的?"]);
 });
 
+test("a question with nothing to lead it whose first sentence fails: the rest is said", async () => {
+  const q = queue();
+  q.speech.after(undefined, ["Two ratios.", "Which one?"]);
+  await q.fail("Two ratios.");
+  expect(q.asked).toEqual(["Two ratios.", "Which one?"]);
+  await q.sound("Which one?");
+  expect(q.played).toEqual(["Which one?"]);
+});
+
 test("a failure of the newer sentence does not cut the one being read", async () => {
   const q = queue();
   q.speech.say(["A."], 2);

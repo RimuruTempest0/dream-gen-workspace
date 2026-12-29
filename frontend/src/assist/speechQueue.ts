@@ -483,7 +483,12 @@ export function createSpeechQueue(deps: SpeechQueueDeps) {
         item?.parts.filter((part) => part.heard || (here && !part.failed)) ??
         [];
       const more = texts.filter((text) => !known.some((p) => says(p, text)));
-      if (!here) return void say(more, 2);
+      if (!here) {
+        // Should its first sentence not be read, the rest of a question is.
+        const alone = say(more, 2);
+        if (alone) alone.must = more.slice(1);
+        return;
+      }
       item.must.push(...texts);
       if (!more.length) return;
       const parts = more.map((text): Part => ({ text }));

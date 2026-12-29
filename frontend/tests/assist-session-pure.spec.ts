@@ -128,6 +128,8 @@ function harness(
     silenced: 0,
     disposed: false,
     listenError: "",
+    /** The one text whose sound cannot be had. */
+    noSound: "",
     async listen(next: Parameters<AssistVoice["listen"]>[0]) {
       if (voice.listenError) throw new Error(voice.listenError);
       handlers = next;
@@ -167,6 +169,8 @@ function harness(
       cancel: (id) => void cancelled.push(id),
       speak(id, text) {
         spoken.push({ id, text });
+        if (text === voice.noSound)
+          return Promise.reject(new Error("no sound"));
         const sound = deferred<AssistSound>();
         const ready = () => sound.resolve({ wav: text, seconds: 1 });
         if (voice.holdSpeech) synthesis.push({ id, text, ready });
@@ -1178,6 +1182,13 @@ function confirming(opens: () => boolean = () => true) {
   const windows: { click(): void }[] = [];
   const h = reading({
     run: (call, context) => {
+      // (A deletion asks on a card in the panel, not in a window.)
+      if (call.name === "delete_cards")
+        return context.approve("删除这两张卡片？").then((yes) => ({
+          ok: yes,
+          content: yes ? "ok" : "declined",
+          label: "x",
+        }));
       if (call.name !== "request_generation" && call.name !== "press")
         return Promise.resolve({ ok: true, content: "ok", label: "x" });
       if (!opens())
@@ -1302,6 +1313,8 @@ test("a first reply that asks for a generation is read once", async () => {
   await h.send("generate");
   h.step().delta("Please confirm. ");
   await settle();
+  // One that asks for the click is not read from the stream.
+  expect(h.said()).toEqual([]);
   await h.step().reply(uses("Please confirm. ", ["request_generation"]));
   expect(h.said()).toEqual(["Please confirm."]);
   await click();
@@ -1456,24 +1469,251 @@ test("asked again after a refusal, the window is announced by what the first ask
 test("the confirmation is still asked for aloud when the sentence about it was cut", async () => {
   const { h, sound } = confirming();
   await h.send("generate");
-  h.step().delta("Please confirm. ");
+  h.step().delta("Here is your picture. ");
   await settle();
   // They act while the sentence sounds, before the reply is whole.
   h.act();
-  await h.step().reply(uses("Please confirm. ", ["request_generation"]));
-  expect(sound.stopped).toEqual(["Please confirm."]);
-  expect(h.played).toEqual(["Please confirm.", "assistSession.say.confirm"]);
+  await h.step().reply(uses("Here is your picture. ", ["request_generation"]));
+  expect(sound.stopped).toEqual(["Here is your picture."]);
+  expect(h.played).toEqual([
+    "Here is your picture.",
+    "assistSession.say.confirm",
+  ]);
   expect(h.state().reading).toBe(true);
 
-  // A sentence that was read to its end has told them: nothing more is said.
-  const heard = confirming();
-  await heard.h.send("generate");
-  heard.h.step().delta("Please confirm. ");
+  // A sentence that asks for the click waits for its window: what they do
+  // before that is there takes nothing from it.
+  const waits = confirming();
+  await waits.h.send("generate");
+  waits.h.step().delta("Please confirm. ");
   await settle();
-  await heard.sound.end();
-  heard.h.act();
-  await heard.h.step().reply(uses("Please confirm. ", ["request_generation"]));
-  expect(heard.h.played).toEqual(["Please confirm."]);
+  waits.h.act();
+  expect(waits.h.played).toEqual([]);
+  await waits.h.step().reply(uses("Please confirm. ", ["request_generation"]));
+  expect(waits.h.played).toEqual(["Please confirm."]);
+});
+
+test("an opening that asks for the click is not read before there is a window", async () => {
+  // Refused: there is no window, and nobody is told of one.
+  const { h } = confirming(() => false);
+  await h.send("make a video");
+  h.step().delta("请在弹出的窗口里点确认。");
+  await settle();
+  await h
+    .step()
+    .reply(
+      uses("请在弹出的窗口里点确认。", ["request_generation", { card: "v1" }]),
+    );
+  await h.step().reply(silentEnd);
+  expect(h.said()).toEqual([]);
+
+  // Before a question of hers it is read once the reply is whole.
+  const asked = reading();
+  await asked.send("make a video");
+  asked.step().delta("请确认一下：横屏还是竖屏？");
+  await settle();
+  expect(asked.said()).toEqual([]);
+  await asked
+    .step()
+    .reply(
+      uses("请确认一下：横屏还是竖屏？", [
+        "ask_user",
+        { question: "横屏还是竖屏？" },
+      ]),
+    );
+  expect(asked.said()).toEqual(["请确认一下：横屏还是竖屏？"]);
+
+  // So it is when the reply is all there is.
+  const result = reading();
+  await result.send("how do I go on?");
+  result.step().delta("点击卡片上的“生成”。");
+  await settle();
+  expect(result.said()).toEqual([]);
+  await result.step().reply(says("点击卡片上的“生成”。"));
+  expect(result.said()).toEqual(["点击卡片上的“生成”。"]);
+});
+
+test("the request to confirm is said even when her own sentence cannot be read", async () => {
+  // A sentence that does not ask for the click, and one that does by itself.
+  for (const words of ["这段视频写好了。", "写好了，请确认一下。"]) {
+    const { h, sound, click } = confirming();
+    h.voice.noSound = words;
+    await h.send("make a video");
+    await h.step().reply(uses("好的。", ["add_card"]));
+    await sound.end();
+    await h.step().reply(uses(words, ["request_generation", { card: "v1" }]));
+    expect(h.said().slice(0, 2), words).toEqual(["好的。", words]);
+    expect(h.played, words).toEqual(["好的。", "assistSession.say.confirmToo"]);
+    expect(h.state().speechError, words).toBe("no sound");
+    await click();
+  }
+});
+
+test("two generations asked in one reply: neither has a repair read at its window, or the sentence twice", async () => {
+  for (const [first, second, refused] of [
+    [true, false, "g2"],
+    [false, true, "g1"],
+  ] as const) {
+    const open = [first, second, true];
+    const { h, click } = confirming(() => open.shift()!);
+    await h.send("make two");
+    await h.step().reply(uses("", ["add_card"]));
+    await h
+      .step()
+      .reply(
+        uses(
+          "两段都写好了。",
+          ["request_generation", { card: "g1" }],
+          ["request_generation", { card: "g2" }],
+        ),
+      );
+    await click();
+    // The one that was refused is mended and asked for again.
+    await h
+      .step()
+      .reply(
+        uses("改了格式再请求。", ["request_generation", { card: refused }]),
+      );
+    expect(h.said(), refused).toEqual([
+      "两段都写好了。",
+      "assistSession.say.confirmToo",
+      "assistSession.say.confirm",
+    ]);
+    await click();
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("both refused in one reply and mended one at a time: the sentence is read at one window only", async () => {
+  const open = [false, false, true, true];
+  const { h, click } = confirming(() => open.shift()!);
+  await h.send("make two");
+  await h.step().reply(uses("", ["add_card"]));
+  await h
+    .step()
+    .reply(
+      uses(
+        "两段都写好了。",
+        ["request_generation", { card: "g1" }],
+        ["request_generation", { card: "g2" }],
+      ),
+    );
+  for (const card of ["g1", "g2"]) {
+    await h
+      .step()
+      .reply(uses("改了格式再请求。", ["request_generation", { card }]));
+    await click();
+  }
+  expect(h.said()).toEqual([
+    "两段都写好了。",
+    "assistSession.say.confirmToo",
+    "assistSession.say.confirm",
+  ]);
+  expect(h.problems).toEqual([]);
+});
+
+test("a window reads what was said of its own card, not of the reply's first one", async () => {
+  // g1 was refused with its sentence; a later reply asks for both, and the
+  // first of the two is refused.
+  for (const [pair, heard] of [
+    // g2 is new: its window reads what this reply says.
+    [["g1", "g2"], "再加一段清晨的。"],
+    // g2 is new and refused: g1's window reads g1's own first sentence.
+    [["g2", "g1"], "港口夜景这段写好了。"],
+  ] as const) {
+    const open = [false, false, true];
+    const { h, click } = confirming(() => open.shift()!);
+    await h.send("make a video");
+    await h.step().reply(uses("", ["add_card"]));
+    await h
+      .step()
+      .reply(
+        uses("港口夜景这段写好了。", ["request_generation", { card: "g1" }]),
+      );
+    await h
+      .step()
+      .reply(
+        uses(
+          "再加一段清晨的。",
+          ["request_generation", { card: pair[0] }],
+          ["request_generation", { card: pair[1] }],
+        ),
+      );
+    expect(h.said(), pair[0]).toEqual([heard, "assistSession.say.confirmToo"]);
+    await click();
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("what she said with the request is over when they answer a card of the same reply", async () => {
+  for (const [words, tool, question, answer] of [
+    [
+      "请确认删除这两张旧卡片。",
+      "delete_cards",
+      "删除这两张卡片？",
+      "assistSession.allow",
+    ],
+    ["请确认一下：横屏还是竖屏？", "ask_user", "横屏还是竖屏？", "横屏"],
+  ] as const) {
+    const { h, click } = confirming();
+    await h.send("make a video");
+    h.step().delta(words);
+    await settle();
+    await h
+      .step()
+      .reply(
+        uses(
+          words,
+          [tool, { question }],
+          ["request_generation", { card: "v1" }],
+        ),
+      );
+    h.session.answer(h.of("question")[0].id, answer);
+    await settle();
+    // The window is asked for in so many words, not by what they have answered.
+    expect(h.said(), tool).toEqual([question, "assistSession.say.confirm"]);
+    await click();
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("after a noise a sentence that cannot be read does not leave the window silent", async () => {
+  const words = "写好了，请确认一下。";
+  const request = "assistSession.say.confirmToo";
+  // Her sentence asks for the click. Its sound fails from the start, or only
+  // when it is asked for again; "early": the cough is there before the sound
+  // of the request that stands for it.
+  for (const [from, heard] of [
+    ["start", [request, request]],
+    ["repeat", [words, request]],
+    ["early", [request]],
+  ] as const) {
+    const { h, click } = confirming();
+    if (from !== "repeat") h.voice.noSound = words;
+    h.voice.holdSpeech = from === "early";
+    await h.session.setMic(true);
+    await h.send("make a video");
+    await h.step().reply(uses(words, ["request_generation", { card: "v1" }]));
+    h.voice.noSound = words;
+    await speak(h, "嘶");
+    if (from === "early") {
+      h.synthesis.at(-1)!.ready();
+      await settle();
+    }
+    expect(h.played, from).toEqual(heard);
+    await click();
+  }
+});
+
+test("a request_generation that names no card leaves no words for a later one", async () => {
+  const open = [false, true];
+  const { h, click } = confirming(() => open.shift()!);
+  await h.send("make a video");
+  await h.step().reply(uses("", ["add_card"]));
+  await h.step().reply(uses("卡片还没指明。", ["request_generation"]));
+  await h.step().reply(uses("这次写好了。", ["request_generation"]));
+  expect(h.said()).toEqual(["这次写好了。", "assistSession.say.confirmToo"]);
+  await click();
 });
 
 // ---- a spoken yes, noises, the end of a turn --------------------------------------
@@ -1738,6 +1978,57 @@ test("the words before a click or an answer are not read at the end", async () =
   await settle();
   await asked.step().reply(silentEnd);
   expect(asked.said()).toHaveLength(before);
+});
+
+test("what she said before they answered her question is not read at a later window", async () => {
+  let open = false;
+  const { h, click } = confirming(() => open);
+  await h.send("make a video");
+  await h.step().reply(uses("", ["add_card"]));
+  // Refused: the words are kept for the window.
+  await h
+    .step()
+    .reply(
+      uses("港口夜景这段写好了，十秒。", [
+        "request_generation",
+        { card: "v1" },
+      ]),
+    );
+  await h.step().reply(uses("", ["ask_user", { question: "白天还是晚上？" }]));
+  h.session.answer(h.of("question")[0].id, "白天，八秒");
+  await settle();
+  await h.step().reply(uses("", ["write_text", { card: "v1", text: "day" }]));
+  open = true;
+  await h
+    .step()
+    .reply(uses("改成白天了，八秒。", ["request_generation", { card: "v1" }]));
+  expect(h.said()).toEqual([
+    "白天还是晚上？",
+    "改成白天了，八秒。",
+    "assistSession.say.confirmToo",
+  ]);
+  await click();
+  expect(h.problems).toEqual([]);
+});
+
+test("after they refuse her, what she said with the request is not read at the end", async () => {
+  const h = reading({
+    run: async (call, context) => {
+      if (call.name !== "delete_cards")
+        return { ok: true, content: "ok", label: "x" };
+      const yes = await context.approve("删除这两张卡片？");
+      return { ok: yes, content: yes ? "ok" : "declined", label: "x" };
+    },
+  });
+  await h.send("delete them");
+  await h.step().reply(uses("好的，我先看看。", ["arrange"]));
+  await h.step().reply(uses("我把这两张卡片删掉。", ["delete_cards"]));
+  h.session.answer(h.of("question")[0].id, "assistSession.deny");
+  await settle();
+  await h.step().reply(silentEnd);
+  expect(h.said()).toEqual(["好的，我先看看。", "删除这两张卡片？"]);
+  expect(h.state().phase).toBe("ready");
+  expect(h.problems).toEqual([]);
 });
 
 test("a question before a deletion follows the sentence that leads to it", async () => {
