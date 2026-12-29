@@ -2066,7 +2066,7 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
 
 test("wait waits for the pictures asked for from the toolbar, and not for ones that did not come", async () => {
   const images = await go<{ id: string }>("SaveConnection", {
-    name: "QA 图片模型",
+    name: "QA 图片模型（等待）",
     baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/img/v1`,
     model: "qa-image",
     key: "qa-img-key",
