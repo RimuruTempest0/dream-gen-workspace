@@ -1258,23 +1258,28 @@ test("语音对话 and reading aloud; the settings window", async () => {
   await expect.poll(async () => (await settings()).lineID).toBe(lineA);
 });
 
-test("the conversation is told once for each start of writing, and at every paste", async () => {
+test("the conversation is told of every change in the box, and of every paste", async () => {
   await consent();
   await open();
   const told = async () =>
     (await everyCall()).filter(([name]) => name === "personTyping").length;
   await box().click();
-  await page.keyboard.type("你好吗");
-  expect(await told()).toBe(1);
-  // Emptied, the next letter starts anew; so it does after sending.
-  await box().fill("");
   await page.keyboard.type("he");
   expect(await told()).toBe(2);
+  // Also into a draft that is there while nothing sounds: a sentence may be
+  // waiting for its sound, and a letter drops it.
+  await expect(panel().locator(".assist-reading")).toHaveCount(0);
+  await page.keyboard.type("y");
+  expect(await told()).toBe(3);
+  await page.keyboard.press("Backspace");
+  expect(await told()).toBe(4);
+  // The box emptied by sending is not the person writing.
   await page.keyboard.press("Enter");
   await expect(box()).toHaveValue("");
-  await page.keyboard.type("x");
-  expect(await told()).toBe(3);
+  expect(await told()).toBe(4);
   // A paste, also among words that are there.
+  await page.keyboard.type("x");
+  const typed = await told();
   await box().evaluate((el) => {
     const data = new DataTransfer();
     data.setData("text/plain", "粘贴");
@@ -1286,34 +1291,18 @@ test("the conversation is told once for each start of writing, and at every past
       }),
     );
   });
-  expect(await told()).toBe(4);
-  // An input method: from its first stroke, and once.
+  expect(await told()).toBe(typed + 1);
+  // An input method: from its first stroke.
   await box().fill("");
   const before = await told();
-  for (const text of ["n", "ni", "nih"])
-    await screen.send("Input.imeSetComposition", {
-      text,
-      selectionStart: text.length,
-      selectionEnd: text.length,
-    });
+  await screen.send("Input.imeSetComposition", {
+    text: "n",
+    selectionStart: 1,
+    selectionEnd: 1,
+  });
+  await expect.poll(told).toBeGreaterThan(before);
   await screen.send("Input.insertText", { text: "你好" });
   await expect(box()).toHaveValue("你好");
-  expect(await told()).toBe(before + 1);
-  // While a sound plays, every change silences it, also among words that are
-  // there; once none plays, only a new start of writing is told.
-  await set({ reading: true });
-  await expect(panel().locator(".assist-reading")).toHaveCount(1);
-  const playing = await told();
-  await page.keyboard.type("ab");
-  await page.keyboard.press("Backspace");
-  expect(await told()).toBe(playing + 3);
-  await box().fill("");
-  await page.keyboard.type("c");
-  expect(await told()).toBe(playing + 5);
-  await set({ reading: false });
-  await expect(panel().locator(".assist-reading")).toHaveCount(0);
-  await page.keyboard.type("de");
-  expect(await told()).toBe(playing + 5);
 });
 
 test("a service without speech turns 语音对话 and reading off, and says why", async () => {

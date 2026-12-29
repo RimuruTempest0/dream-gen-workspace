@@ -124,9 +124,9 @@ export type AssistComposerProps = {
   /** A sound is playing: the button's loudspeaker gives way to moving bars. */
   reading: boolean;
   onSpeak: () => void;
-  /** The person starts to write: the first letter into an empty box (also the
-   * first of an input method), every paste, and any change made while a sound
-   * is playing. */
+  /** The person writes: every change they make in the box, the start of an
+   * input method and every paste. What is being read, and what still waits
+   * for its sound, is then stale. */
   onTyping: () => void;
 };
 
@@ -170,18 +170,6 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
     useLayoutEffect(() => {
       if (resumes) becameResume.current = performance.now();
     }, [resumes]);
-    // Said once for each start of writing (an emptied box starts anew), and at
-    // each change while there is something to silence.
-    const writing = useRef(false);
-    useLayoutEffect(() => {
-      if (!value) writing.current = false;
-    }, [value]);
-    const starts = () => {
-      if (value || writing.current) return false;
-      writing.current = true;
-      props.onTyping();
-      return true;
-    };
     // The reason only keeps it from being switched on: an open microphone can
     // always be closed.
     const micBlocked = mic ? "" : micOff;
@@ -205,21 +193,13 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
           aria-label={t("assist.composer.label")}
           placeholder={placeholder}
           onChange={(e) => {
-            const next = clampMessage(e.target.value);
-            const told = !!next && starts();
-            if (!next) writing.current = false;
-            if (!told && props.reading) props.onTyping();
-            props.onChange(next);
-          }}
-          onCompositionStart={starts}
-          // (An input method given up with nothing written.)
-          onCompositionEnd={(e) => {
-            if (!e.currentTarget.value) writing.current = false;
-          }}
-          onPaste={(e) => {
-            if (!e.clipboardData.getData("text")) return;
-            writing.current = true;
+            // (Telling it again with nothing to drop does nothing.)
             props.onTyping();
+            props.onChange(clampMessage(e.target.value));
+          }}
+          onCompositionStart={() => props.onTyping()}
+          onPaste={(e) => {
+            if (e.clipboardData.getData("text")) props.onTyping();
           }}
           onKeyDown={(e) => {
             if (
