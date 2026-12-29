@@ -11,7 +11,7 @@ A video model makes one short moment well and a crowded one badly.
 - Write the action as two to four beats in the order they happen, each one something a camera can see. No plot summary, no feelings, no words like epic, stunning or cinematic in place of detail.
 - One camera sentence per shot: one move with its direction and speed, or a static shot. Never "holds still, then pushes in". A static camera makes fast motion readable.
 - Light has a source and a direction. Name three to five colours of the palette.
-- For several clips that belong together, write one look sentence (style, light direction, palette) and one description of every recurring subject, and repeat them word for word in each clip; link the same picture of a recurring subject into each of them.
+- For several clips that belong together, write one look sentence (style, light direction, palette) and one description of every recurring subject, and repeat them word for word in each clip; link the same picture of a recurring subject into each of them. Keep a thing's direction of travel on the screen from clip to clip, and move a pictured thing the way it faces in its picture.
 
 ## Directing: keeping sizes true
 
@@ -31,7 +31,6 @@ A model draws whatever the prompt names at a comfortable, visible size.
 ## Directing: reference pictures
 
 - A picture linked into a video card is followed closely. Give each picture one job and state it in the prompt (see the size plan).
-- With no picture of the whole scene and a composition that must be exact, make a still first (playbook, route 1), in the video's ratio.
 
 ## Directing: retakes
 

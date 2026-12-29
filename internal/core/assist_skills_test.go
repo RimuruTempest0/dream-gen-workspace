@@ -146,6 +146,10 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 		// clip (the first acceptance clip was one, and nobody had been told).
 		"what the clip will show and what is heard, the real sizes you assumed, and any picture you left unlinked and why.",
 		"A silent picture still gets a quiet score, unless the person wants no sound at all.",
+		// (The second one: a doubt was voiced in the reply that asked for the
+		// payment, and the thing flew against the first clip.)
+		"A doubt about what is drawn (which way it faces, which end leads) is asked with ask_user before that, never voiced while they pay.",
+		"Keep a thing's direction of travel on the screen from clip to clip, and move a pictured thing the way it faces in its picture.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("the system prompt lacks %q", want)
@@ -156,7 +160,7 @@ func TestAssistSystemSaysWhatTheProgramDoes(t *testing.T) {
 // The budget: what every step pays for and reads. A skill that grows past it is
 // looked at, not let in unnoticed.
 func TestAssistSystemStaysInItsBudget(t *testing.T) {
-	const budget = 29_000
+	const budget = 29_200
 	longest := 0
 	for _, lang := range []string{i18n.ZhCN, i18n.En, i18n.Vi, i18n.Ja, i18n.Ko} {
 		prompt := assistSystem(assistPromptContext{lang: lang, videoModel: "h3-multimode-fast", videoResolution: "768p", pictureModel: "gpt-image-2"})
