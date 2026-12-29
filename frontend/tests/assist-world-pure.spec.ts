@@ -1430,6 +1430,55 @@ test("working: a generation, the pictures or clips of a card are being made", ()
   expect(h.world.working!()).toBe(true);
 });
 
+test("wait: pictures asked for from the toolbar are waited for, though no card is working", async () => {
+  for (const generating of [true, false]) {
+    const f = fakePage([gen("imagegen", "g")]);
+    f.state.generating = generating;
+    const s = fakeSleep();
+    const world = createWorld({
+      page: f.page,
+      pointer: fakePointer().pointer,
+      t: words,
+      sleep: s.sleep,
+    });
+    expect(world.working!()).toBe(generating);
+    const inputs: AssistStepInput[] = [];
+    const slept = fakeSleep();
+    const session = createAssistSession({
+      canvasID: "c",
+      world,
+      voice: null,
+      t: words,
+      settings: () => SETTINGS,
+      sleep: slept.sleep,
+      backend: {
+        async step(input) {
+          inputs.push(input);
+          if (inputs.length > 1) return reply("done");
+          const call = { id: "w", name: "wait", input: { seconds: 5 } };
+          return {
+            ...reply(""),
+            blocks: [{ type: "tool_use", ...call }],
+            calls: [call],
+            stopReason: "tool_use",
+          };
+        },
+        cancel: () => {},
+        speak: async () => ({ wav: "", seconds: 0 }),
+        transcribe: async () => "",
+      },
+    });
+    session.send("when the pictures are there, look at them");
+    await settle();
+    const results = inputs[1].turns.flatMap((turn) =>
+      turn.role === "tool" ? turn.results : [],
+    );
+    expect(slept.asked, `${generating}`).toEqual(generating ? [5000] : []);
+    expect(results[0].content.startsWith("not waited: ")).toBe(!generating);
+    session.dispose();
+  }
+});
+
 test("a confirmation that press opened is told as a wait, and as withdrawn when it is closed", async () => {
   const h = harness([gen("imagegen", "g")]);
   h.state.controls = [

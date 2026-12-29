@@ -1570,10 +1570,14 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       }
     },
     working() {
-      return page.doc().cards.some((c) => {
-        const { state, clip } = page.activity(c.id);
-        return state === "working" || clip === "working";
-      });
+      // (Pictures asked for from the toolbar are no cards until they are there.)
+      return (
+        page.generating() ||
+        page.doc().cards.some((c) => {
+          const { state, clip } = page.activity(c.id);
+          return state === "working" || clip === "working";
+        })
+      );
     },
     run,
     forget() {

@@ -100,6 +100,8 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     inUse: new Set<string>(),
     touched: 0,
     activity: new Map<string, CardActivity>(),
+    /** Pictures asked for from the toolbar are still being made. */
+    generating: false,
     controls: [] as PageControl[],
     dialog: null as PageDialog | null,
     acts: [] as PersonAct[],
@@ -144,6 +146,7 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     inUse: () => state.inUse,
     lastTouch: () => state.touched,
     activity: (id) => state.activity.get(id) ?? { state: "idle" },
+    generating: () => state.generating,
     checkVideoPrompt(prompt, pictures, seconds) {
       log("checkVideoPrompt", prompt, pictures, seconds);
       if (state.formAnswer instanceof Error)

@@ -2039,6 +2039,65 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
   expect(requests).toHaveLength(before + 1);
 });
 
+test("wait waits for the pictures asked for from the toolbar, and not for ones that did not come", async () => {
+  const images = await go<{ id: string }>("SaveConnection", {
+    name: "QA 图片模型",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/img/v1`,
+    model: "qa-image",
+    key: "qa-img-key",
+  });
+  try {
+    await open();
+    // Nothing is sent: the two calls of the program for it are stood in for.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__pictures = "waiting";
+      w.go.main.App.GenerateCanvasImage = async () => {};
+      w.go.main.App.CanvasImageStates = async (ids: string[]) =>
+        ids.map((requestID) => ({
+          requestID,
+          state: w.__pictures,
+          assetIDs: [],
+          failed: 0,
+          startedAt: new Date().toISOString(),
+        }));
+    });
+    // The person's own request: places on the canvas, no card.
+    await addPicture(page, "一次生成多张");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("画面描述").fill("窗台上的一只猫");
+    await dialog.getByRole("button", { name: /^生成 \d+ 张$/ }).click();
+    const places = page.locator(".canvas-slot");
+    await expect(places.first()).toBeVisible();
+    await expect(cards()).toHaveCount(0);
+
+    const wait: Step = () => ({
+      calls: [["wait", { seconds: 1, reason: "等图出来" }]],
+    });
+    requests.length = 0;
+    script = [wait, () => ({ text: "还在做。" })];
+    await say("等图出来");
+    await said("还在做");
+    await finished();
+    expect(lastResults()).toEqual(['{"waited":1}']);
+
+    // They failed: the places stay, and there is nothing left to wait for.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__pictures = "failed";
+      w.runtime.EventsEmit("tasks:changed");
+    });
+    await expect(places.first()).toContainText("图片没有生成");
+    script = [wait, () => ({ text: "那次没做成。" })];
+    await say("再等一下看看");
+    await said("那次没做成");
+    await finished();
+    expect(lastResults()).toEqual([NOT_WAITED]);
+  } finally {
+    await go("DeleteConnection", images.id);
+  }
+});
+
 test("delete_cards asks in the panel: 不允许 keeps them, 允许 deletes them, undo brings them back", async () => {
   await open([image("a", 0, 0, 40), image("b", 1, 220, 40)]);
   requests.length = 0;
