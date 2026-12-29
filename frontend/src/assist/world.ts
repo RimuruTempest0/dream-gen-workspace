@@ -49,6 +49,7 @@ import {
   appendBase,
   checkTool,
   textOf,
+  TOOL_LIMITS,
   type PlanSubject,
   type SizePlan,
   type ToolCommand,
@@ -130,6 +131,13 @@ const POINT_SHOWN =
  * the shot, though a word of object_words may stand in them ([Shot 1]). */
 const FORM_MARKS =
   /^[ \t]*(?:integrated_multimodal_description|subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music):|\[Shot \d+\]|<(?:Picture|Subject) \d+>|\b(?:static|tracking|arc) shot\b|\bthe shot begins\b/gim;
+/** Spoken words: they are heard, and nothing of them is drawn. */
+const SPOKEN = /<d>[\s\S]*?<\/d>/g;
+/** Words drawn on screen, in straight double quotes on one line, as the
+ * program's form check reads them (cardOutsideQuotes in
+ * internal/core/assist_video_prompt.go): a quote directly after a digit is an
+ * inch mark and opens nothing, and one left open on its line is no quote. */
+const ON_SCREEN = /(?<!\p{Nd})"[^"\n]*"/gu;
 /** Letters or marks on both sides of a cut: the cut goes through a word.
  * (Chinese and the like may be cut anywhere.) */
 const IN_WORD = /^[\x21-\x7e\u00c0-\u024f’]{2}$/;
@@ -153,15 +161,29 @@ function quoted(text: string, at: number, length: number) {
 function pointRefusal(prompt: string, subjects: readonly PlanSubject[]) {
   const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
   const text = oneLine(prompt);
-  // Searched without the form's own marks, each character for character, so
-  // that a place found here is the same place in the text that is quoted.
+  // Searched without what names nothing that is drawn: spoken words, words on
+  // screen and the form's own marks. Each is blanked character for character,
+  // so that a place found here is the same place in the text that is quoted.
+  const blank = (part: string) => part.replace(/\S/g, "#");
   const searched = oneLine(
-    prompt.replace(FORM_MARKS, (mark) => mark.replace(/\S/g, "#")),
+    prompt
+      .replace(SPOKEN, blank)
+      .replace(ON_SCREEN, blank)
+      .replace(FORM_MARKS, blank),
   );
   for (const { name, shownAs, objectWords = [] } of subjects) {
     if (shownAs !== "point") continue;
     const found = objectWords.flatMap((word) => {
-      const match = new RegExp(`\\b${word}(?:es|s)?\\b`, "i").exec(searched);
+      // A word declared in the plural names the thing in the singular too.
+      const forms = [word];
+      if (word.endsWith("s") && !word.endsWith("ss")) {
+        forms.push(word.slice(0, -1));
+        if (word.endsWith("es")) forms.push(word.slice(0, -2));
+      }
+      const match = new RegExp(
+        `\\b(?:${forms.join("|")})(?:es|s)?\\b`,
+        "i",
+      ).exec(searched);
       return match ? [{ word, at: match.index, length: match[0].length }] : [];
     });
     if (found.length) {
@@ -545,8 +567,11 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       ).test(prompt);
       if (planned && !called)
         return `blocked: the size plan calls ${ref(picture)} a frame of the shot, but the prompt does not: write "<Picture ${n}> is the first frame of [Shot 1], showing ..." in subject_definitions and begin the shot from it, or "<Picture ${n}> is the last frame of [Shot 1], showing ..." and end the shot on it; or name it as the picture of a subject instead.`;
+      // (With two in the plan there is no room to pass a third.)
       if (!planned && called)
-        return `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref(picture)} in frames.`;
+        return new Set(frames).size < TOOL_LIMITS.frames
+          ? `blocked: the prompt makes <Picture ${n}> a frame of the shot, but the size plan does not: pass ${ref(picture)} in frames.`
+          : `blocked: the prompt makes <Picture ${n}> a frame of the shot, but a clip has at most two frame pictures, its first and its last: make <Picture ${n}> the picture of a subject in subject_definitions, or disconnect it.`;
     }
     return "";
   }
@@ -1044,23 +1069,34 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
       content: string,
       row: "checked" | "blocked" | "unchanged" | "withdrawn",
     ): AssistOutcome => ({
-      ...fail(content, t(`assistWorld.label.${row}`, { name: its }), [id]),
+      ...fail(
+        content,
+        t(`assistWorld.label.${row}`, { name: its }),
+        // (A card that has gone cannot be shown.)
+        byID(id) ? [id] : undefined,
+      ),
       plain: true,
     });
-    const early = block(op, [id], label);
+    /** What keeps the card from being offered now (see block): no window was
+     * opened, so nothing failed either. A turn that was stopped stays that. */
+    const barred = (what?: string) => {
+      const halted = stopped(op, what, label);
+      if (halted) return halted;
+      const no = block(op, [id], label);
+      return no && notAsked(no.content, "blocked");
+    };
+    const early = barred();
     if (early) return early;
     op.cards.add(id);
     await show(op, [id], t("assistWorld.intent.generate"));
-    const late = block(op, [id], label);
+    const late = barred();
     if (late) return late;
     mark(op, "point", id);
     // A video prompt in the wrong form is not offered for payment, nor is one
     // whose size plan does not hold.
     const wrongForm = await formRefusal(op, id);
     // The check took a moment.
-    const moved =
-      stopped(op, "no confirmation was opened and nothing was sent", label) ??
-      block(op, [id], label);
+    const moved = barred("no confirmation was opened and nothing was sent");
     if (moved) return moved;
     const refusal = wrongForm || planRefusal(id, plan);
     if (refusal) return notAsked(refusal, "checked");
@@ -1458,6 +1494,23 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
     }
   }
 
+  /** A request_generation that the check of its arguments refuses (a size plan
+   * that is none, an unknown card): the person was not asked, and the row says
+   * that, with the card's name when the call names one. */
+  function unchecked(content: string, ref: unknown): AssistOutcome {
+    const card = typeof ref === "string" ? lookup(ref) : undefined;
+    return {
+      ...(card && card !== "gone"
+        ? fail(
+            content,
+            t("assistWorld.label.checked", { name: name(card.id) }),
+            [card.id],
+          )
+        : fail(content, t("assistWorld.label.checkedCall"))),
+      plain: true,
+    };
+  }
+
   async function run(
     call: AssistCall,
     context: AssistRunContext,
@@ -1497,7 +1550,10 @@ export function createWorld(deps: AssistWorldDeps): AssistWorld {
         for (const listener of [...takeovers]) listener();
       });
       const checked = checkTool(call.name, call.input, lookup);
-      if (!checked.ok) return fail(checked.content);
+      if (!checked.ok)
+        return call.name === "request_generation"
+          ? unchecked(checked.content, call.input?.card)
+          : fail(checked.content);
       return await carry(op, checked.cmd);
     } catch (error) {
       return fail(

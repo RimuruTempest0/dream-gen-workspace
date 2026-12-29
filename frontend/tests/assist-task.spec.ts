@@ -1930,6 +1930,31 @@ test("the person's selection, focus and open text stay theirs; a card they edit 
   expect([moved.x, moved.y]).toEqual([280, 80]);
 });
 
+test("a card whose prompt the person is in is not asked for, and the row says nothing was requested", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  requests.length = 0;
+  const first = held(generate);
+  script = [first.step, () => ({ text: "等你写完。" })];
+  await say("生成吧");
+  await first.arrived;
+  // Meanwhile their caret goes into the card's prompt box.
+  await card("g").click({ position: { x: 14, y: 10 } });
+  const prompt = page.locator('[data-composer="g"] textarea');
+  await prompt.click();
+  await expect(prompt).toBeFocused();
+  first.release();
+  await said("等你写完");
+  await finished();
+  expect(lastResults()).toEqual(["the person is using this card (g1)"]);
+  // One whole sentence: no window was opened, so nothing 没做成.
+  await expect(actions().last().locator(".assist-action-label")).toHaveText(
+    "没有请求生成：出图卡片 1",
+  );
+  await shot("light-zh-not-requested");
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
+});
+
 test("takeover: pressing the card being worked on pauses; 继续 looks again; elsewhere does not", async () => {
   await open([note("s", 0, 0, ""), image("a", 0, 560, 40)]);
   requests.length = 0;

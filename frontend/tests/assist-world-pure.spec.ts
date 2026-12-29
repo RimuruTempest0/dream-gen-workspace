@@ -865,6 +865,119 @@ test("request_generation: what the page will not ask is a row of its own, not a 
   expect(out.label).toContain("assistWorld.label.blocked");
 });
 
+test("request_generation: what keeps it from asking at all is a row that says nothing was requested", async () => {
+  type Harness = ReturnType<typeof harness>;
+  const remove = (h: Harness) =>
+    h.change({ ...h.doc(), cards: h.doc().cards.filter((c) => c.id !== "v") });
+  const barred: [string, (h: Harness) => void, string, string[] | undefined][] =
+    [
+      [
+        "in use",
+        (h) => h.state.inUse.add("v"),
+        "the person is using this card (v1)",
+        ["v"],
+      ],
+      [
+        "a dialog of theirs",
+        (h) =>
+          (h.state.dialog = { title: "Leave the page?", personOnly: true }),
+        "the person has a dialog open: Leave the page?",
+        ["v"],
+      ],
+      // (No card is left to show.)
+      ["gone", remove, "the card is no longer on the canvas", undefined],
+    ];
+  // It happens before the call starts, on the pointer's way to the card, or
+  // while the form of the prompt is checked.
+  const when: [string, (h: Harness, happen: () => void) => void][] = [
+    ["before", (_, happen) => happen()],
+    [
+      "on the way",
+      (h, happen) =>
+        (h.p.pointer.moveTo = () => {
+          happen();
+          return Promise.resolve();
+        }),
+    ],
+    [
+      "during the check",
+      (h, happen) =>
+        (h.page.checkVideoPrompt = async () => {
+          happen();
+          return "";
+        }),
+    ],
+  ];
+  for (const [what, make, content, cards] of barred)
+    for (const [at, arrange] of when) {
+      // (A card that has gone before the call is an unknown card to it.)
+      if (what === "gone" && at === "before") continue;
+      const h = harness([gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT })]);
+      arrange(h, () => make(h));
+      const out = await h.run("request_generation", { card: "v1" });
+      expect(out, `${what} ${at}`).toEqual({
+        ok: false,
+        content,
+        label:
+          'assistWorld.label.blocked {"name":"assistWorld.name.videogen {\\"n\\":1}"}',
+        plain: true,
+        ...(cards ? { cards } : {}),
+      });
+      expect(h.named("requestGeneration")).toHaveLength(0);
+      expect(h.waits).toEqual([]);
+    }
+});
+
+test("request_generation: a call the check refuses says so in its row, with the card's name when there is one", async () => {
+  const h = harness([gen("videogen", "v", 0, 0, { prompt: "a street" })]);
+  const point = { name: "probe", size_m: 1, shown_as: "point" };
+  for (const [plan, content] of [
+    [
+      { view_m: 0 },
+      "view_m must be a number of metres, more than 0 and at most 1e13",
+    ],
+    [
+      { view_m: "10" },
+      "view_m must be a number of metres, more than 0 and at most 1e13",
+    ],
+    [{ subjects: [point] }, "subjects[0].object_words: for a thing shown"],
+    [{ frames: ["v1", "v1", "v1"] }, "frames must be a list of at most 2 refs"],
+  ] as const) {
+    const out = await h.run("request_generation", { card: "v1", ...plan });
+    expect(out).toMatchObject({
+      ok: false,
+      plain: true,
+      label:
+        'assistWorld.label.checked {"name":"assistWorld.name.videogen {\\"n\\":1}"}',
+      cards: ["v"],
+    });
+    expect(out.content.startsWith(content), out.content).toBe(true);
+  }
+  // No card to name.
+  for (const [input, content] of [
+    [
+      { card: "v9" },
+      'card: there is no card with ref "v9"; use the refs in the newest canvas_state',
+    ],
+    [{ card: 3 }, "card must be a string"],
+    [{}, "card must be a string"],
+  ] as const)
+    expect(await h.run("request_generation", { ...input })).toEqual({
+      ok: false,
+      content,
+      label: "assistWorld.label.checkedCall",
+      plain: true,
+    });
+  expect(h.named("requestGeneration")).toHaveLength(0);
+  // Another tool's refusal is as it was.
+  expect(await h.run("set_options", { card: "v9" })).toEqual({
+    ok: false,
+    content:
+      'card: there is no card with ref "v9"; use the refs in the newest canvas_state',
+    label: "",
+  });
+});
+
 test("request_generation: stopped while the form is checked: no window", async () => {
   const h = harness([gen("videogen", "v", 0, 0, { prompt: FORM_PROMPT })]);
   h.page.checkVideoPrompt = () => new Promise<string>(() => {});
@@ -1281,6 +1394,82 @@ test("point: the marks and set phrases of the form name nothing", async () => {
   );
 });
 
+test("point: spoken words and words drawn on screen are not searched", async () => {
+  const said = (words: string) =>
+    `(S1) says in an off-screen voiceover: <d>[English] ${words}</d>`;
+  const glint = `${SHOT}A pinpoint glint of light draws a thin streak.`;
+  const h = await wrote(`${glint} ${said("The probe has arrived.")}`);
+  await offered(h, probePlan(["probe"]));
+  // Also over two lines, and words on screen: after an inch mark is closed too.
+  for (const rest of [
+    said("The probe\nhas arrived."),
+    'A sign reading "PROBE" stands.',
+    'A sign reading "probe 7" stands.',
+    'Two signs: "the probe" and "probe".',
+  ]) {
+    await h.run("write_text", { card: "v1", text: `${glint} ${rest}` });
+    await offered(h, probePlan(["probe"]));
+  }
+  // Outside the speech the word is still found, and quoted at its own place.
+  const outside = await wrote(
+    `${SHOT}A glint. <d>[English] The probe has arrived.</d> Then the probe turns.`,
+  );
+  await refused(
+    outside,
+    stillNamed('"…has arrived.</d> Then the probe turns."', '"probe"'),
+    probePlan(["probe"]),
+  );
+});
+
+test("point: what is only spoken or written on screen shows no point", async () => {
+  const h = await wrote(
+    `${SHOT}The warships burst. (S1) says: <d>[English] Look, a streak!</d>`,
+  );
+  await refused(h, NO_DOT, probePlan());
+  await h.run("write_text", {
+    card: "v1",
+    text: `${SHOT}The warships burst under a sign reading "SPARK".`,
+  });
+  await refused(h, NO_DOT, probePlan());
+});
+
+test("point: an inch mark opens no quote, and a quote left open hides nothing", async () => {
+  const h = await wrote(
+    `${SHOT}A glint on a 12" plate beside the probe, 6" across.`,
+  );
+  await refused(
+    h,
+    stillNamed('"…on a 12" plate beside the probe, 6" across."', '"probe"'),
+    probePlan(["probe"]),
+  );
+  for (const rest of [
+    'He holds a "sign, and the probe turns.',
+    'A "gate.\nThe probe turns. A "door.',
+  ]) {
+    await h.run("write_text", { card: "v1", text: `${SHOT}A glint. ${rest}` });
+    const out = await h.run("request_generation", {
+      card: "v1",
+      ...probePlan(["probe"]),
+    });
+    expect(out.content, rest).toContain('take "probe" out of the prompt');
+  }
+});
+
+test("point: a word declared in the plural finds its singular", async () => {
+  for (const [word, prompt, quote] of [
+    ["drones", "A glint: a drone.", '"…[Shot 1] A glint: a drone."'],
+    ["drones", "A glint of drones.", '"…[Shot 1] A glint of drones."'],
+    ["boxes", "A glint, a box.", '"…[Shot 1] A glint, a box."'],
+  ]) {
+    const h = await wrote(SHOT + prompt);
+    // The words are listed as they were declared.
+    await refused(h, stillNamed(quote, `"${word}"`), probePlan([word]));
+  }
+  // A word that ends in "ss" is no plural.
+  const h = await wrote(`${SHOT}A glint on a glas pane.`);
+  await offered(h, probePlan(["glass"]));
+});
+
 // ---- the frames of the plan and of the prompt ----------------------------------
 
 const SIX = (line: string) =>
@@ -1313,6 +1502,42 @@ test("frames: a frame of the plan is a frame of the prompt, and the other way ro
     await offered(plain, ships(["i2"]));
     await offered(plain, ships([]));
   }
+});
+
+test("frames: a third picture called a frame is told that a clip has only two", async () => {
+  const prompt = SIX(
+    [
+      "<Picture 1> is the first frame of [Shot 1], showing the quay.",
+      "<Picture 2> is the last frame of [Shot 1], showing the sea.",
+      "<Picture 3> is the first frame of [Shot 2], showing the ship.",
+    ].join("\n"),
+  );
+  const h = harness(
+    [
+      gen("videogen", "v", 0, 0, { prompt }),
+      image("i", 400, 0),
+      image("j", 700, 0),
+      image("k", 1000, 0),
+    ],
+    [link("i", "v"), link("j", "v"), link("k", "v")],
+  );
+  const plan = (frames: string[]) => ({
+    view_m: 100,
+    subjects: ["i1", "i2", "i3"].map((ref) => thing(ref, 50, "shape", ref)),
+    frames,
+  });
+  await refused(
+    h,
+    "blocked: the prompt makes <Picture 3> a frame of the shot, but a clip has at most two frame pictures, its first and its last: make <Picture 3> the picture of a subject in subject_definitions, or disconnect it.",
+    plan(["i1", "i2"]),
+  );
+  // With room in the plan it is told to put it there.
+  for (const frames of [["i1"], ["i1", "i1"]])
+    await refused(
+      h,
+      "blocked: the prompt makes <Picture 2> a frame of the shot, but the size plan does not: pass i2 in frames.",
+      plan(frames),
+    );
 });
 
 // ---- not without a word --------------------------------------------------------
