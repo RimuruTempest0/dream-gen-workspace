@@ -46,6 +46,7 @@ var servedAsItIs = map[string]string{
 	"SkillCategories":      "names of skill folders",
 	"AssistTranscribe":     "what the person said; refused in the hosted edition",
 	"AssistToolNames":      "names in the program",
+	"AssistKeepPicture":    "the id of a picture kept in memory; refused in the hosted edition",
 	"MCPToken":             "the token of the 外部工具连接, which no customer edition has",
 }
 

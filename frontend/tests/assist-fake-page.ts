@@ -22,8 +22,10 @@ import type {
   AddRequest,
   AssistPage,
   CardActivity,
+  ClipFrames,
   GenDecision,
   GenTurn,
+  KeptPicture,
   PageControl,
   PageDialog,
   PersonAct,
@@ -98,6 +100,8 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     inUse: new Set<string>(),
     touched: 0,
     activity: new Map<string, CardActivity>(),
+    /** Pictures asked for from the toolbar are still being made. */
+    generating: false,
     controls: [] as PageControl[],
     dialog: null as PageDialog | null,
     acts: [] as PersonAct[],
@@ -108,9 +112,28 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     generation: null as null | ReturnType<typeof deferred<GenDecision>>,
     /** The plan of a generation is still being made: no window yet. */
     planning: false,
+    /** The plan says the card is as it was for its newest request. */
+    repeat: false,
+    /** A confirmation of a generation is open. */
+    window: false,
+    /** The person has pressed 确认: the request is under way. */
+    confirmed: false,
     /** What the world passed for the last request. */
     turn: null as null | GenTurn,
     press: { ok: true } as PressResult | Promise<PressResult>,
+    /** The language model takes pictures. */
+    sees: true,
+    /** What a capture answers instead of the frames of a 10 s video. */
+    frames: null as null | ClipFrames | Promise<ClipFrames>,
+    /** The signal of the newest capture. */
+    capture: null as null | AbortSignal,
+    /** What keeping a picture answers instead of an id. */
+    keeping: null as null | Promise<KeptPicture>,
+    /** The canvas's video model needs a prompt form: an empty prompt is wrong. */
+    videoForm: true,
+    /** What the check says of a prompt that is not empty ("": it has the form);
+     * an Error makes the check fail. */
+    formAnswer: "" as string | Error,
   };
   const log = (...call: unknown[]) => state.calls.push(call);
 
@@ -123,6 +146,16 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     inUse: () => state.inUse,
     lastTouch: () => state.touched,
     activity: (id) => state.activity.get(id) ?? { state: "idle" },
+    generating: () => state.generating,
+    checkVideoPrompt(prompt, pictures, seconds) {
+      log("checkVideoPrompt", prompt, pictures, seconds);
+      if (state.formAnswer instanceof Error)
+        return Promise.reject(state.formAnswer);
+      if (!state.videoForm) return Promise.resolve("");
+      return Promise.resolve(
+        prompt.trim() ? state.formAnswer : "The prompt is empty.",
+      );
+    },
     controls: () => state.controls,
     controlRect: (id) =>
       state.controls.some((c) => c.id === id)
@@ -133,6 +166,28 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
     onPersonInput(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    sees: () => state.sees,
+    captureClip(clipID, at, signal) {
+      log("captureClip", clipID, at);
+      state.capture = signal;
+      return Promise.resolve(
+        state.frames ?? {
+          ok: true,
+          data: "data:image/jpeg;base64,AAAA",
+          times: at === undefined ? [1, 3.7, 6.3, 9] : [at],
+          duration: 10,
+        },
+      );
+    },
+    keepPicture(data) {
+      log("keepPicture", data);
+      if (state.keeping) return state.keeping;
+      return Promise.resolve(
+        state.refuse.keep
+          ? { ok: false, reason: state.refuse.keep }
+          : { ok: true, id: "kept-1" },
+      );
     },
     addCard(request: AddRequest) {
       log("addCard", request);
@@ -155,10 +210,12 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
           h: 360,
           ...(request.text ? { title: request.text } : {}),
         };
-      else
+      else {
         card = gen(request.kind, id, spot.x, spot.y, {
           ...(request.text ? { prompt: request.text } : {}),
         });
+        card = (request.options && withOptions(card, request.options)) || card;
+      }
       let next: Doc = { ...doc(), cards: [...doc().cards, card] };
       const refused: { from: string; reason: string }[] = [];
       for (const from of request.links ?? []) {
@@ -250,12 +307,27 @@ export function fakePage(cards: CanvasCard[] = [], links: CanvasLink[] = []) {
       change(removeCards(doc(), new Set(list)));
       return ok;
     },
+    // As useGenCards.send and ui.tsx's confirm do it: the plan is asked about
+    // before the window opens, and a signal takes back a window that the person
+    // has not confirmed.
     requestGeneration(id, turn) {
       log("requestGeneration", id);
       state.turn = turn;
-      if (!state.planning) turn.opening();
-      state.generation = deferred<GenDecision>();
-      return state.generation.promise;
+      const asked = deferred<GenDecision>();
+      state.generation = asked;
+      if (state.planning) return asked.promise;
+      if (!turn.planned({ repeat: state.repeat })) {
+        asked.resolve("unchanged");
+        return asked.promise;
+      }
+      turn.opening();
+      state.window = true;
+      turn.signal.addEventListener("abort", () => {
+        if (!state.window || state.confirmed) return;
+        state.window = false;
+        asked.resolve("withdrawn");
+      });
+      return asked.promise.finally(() => (state.window = false));
     },
     reveal(list) {
       log("reveal", list);

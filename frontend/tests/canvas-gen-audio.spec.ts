@@ -394,6 +394,11 @@ test("保存到电脑 writes the recording as a WAV file", async () => {
 let missingRequest = "";
 
 test("a service without reading aloud: the card says so and what to do", async () => {
+  // Another line, which has never read anything: a line that has answered in
+  // this run is not taken for one without speech when a page comes in its
+  // place later (speech.go, since 0.9.22).
+  await go("DeleteConnection", lineID);
+  await addLine("朗读测试 无");
   mode = "missing";
   const before = requests.length;
   await reset([audio("n", 300, 40, { prompt: "你好" })]);

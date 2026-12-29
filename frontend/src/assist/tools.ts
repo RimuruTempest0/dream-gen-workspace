@@ -27,7 +27,35 @@ export const TOOL_LIMITS = {
   links: 12,
   typed: 2000,
   coordinate: 1_000_000,
+  subjects: 8,
+  subjectName: 60,
+  objectWords: 6,
+  frames: 2,
+  metres: 1e13,
 } as const;
+
+/** One thing a shot is about, with its real longest side. */
+export type PlanSubject = {
+  name: string;
+  sizeM: number;
+  /** A thing with a form, or only a dot, a glint or a thin streak. */
+  shownAs: "shape" | "point";
+  /** For a point: the English words that would name it as an object, which the
+   * prompt must not contain. */
+  objectWords?: string[];
+  /** The linked picture that shows it. */
+  picture?: CanvasCard;
+};
+
+/** What the assistant states before a video it wrote is asked for: the world
+ * divides size by view (spec 0.9.22). Never stored. */
+export type SizePlan = {
+  /** The metres the frame spans from left to right at the main subject. */
+  viewM?: number;
+  subjects?: PlanSubject[];
+  /** The linked pictures that are the first or the last frame of the shot. */
+  frames: CanvasCard[];
+};
 
 export type ToolCommand =
   | {
@@ -36,6 +64,8 @@ export type ToolCommand =
       text: string;
       near?: CanvasCard;
       links: CanvasCard[];
+      /** The options of the new card ({} when none are given). */
+      patch: GenPatch;
     }
   | {
       tool: "write_text";
@@ -43,6 +73,7 @@ export type ToolCommand =
       text: string;
       mode: "replace" | "append";
     }
+  | { tool: "read_text"; card: CanvasCard }
   | { tool: "set_options"; card: CanvasGenCard; patch: GenPatch }
   | { tool: "connect" | "disconnect"; from: CanvasCard; to: CanvasCard }
   | {
@@ -52,11 +83,20 @@ export type ToolCommand =
   | { tool: "arrange" }
   | { tool: "point_at"; cards: CanvasCard[]; note: string }
   | { tool: "delete_cards"; cards: CanvasCard[] }
-  | { tool: "request_generation"; card: CanvasGenCard }
+  /** again: the person asked for another try of exactly the same card. plan:
+   * read for a video card only, empty for the others. */
+  | {
+      tool: "request_generation";
+      card: CanvasGenCard;
+      again: boolean;
+      plan: SizePlan;
+    }
   | { tool: "press"; control: string }
   | { tool: "type_text"; control: string; text: string }
   | { tool: "press_key"; key: "Escape" | "Enter" }
-  | { tool: "look_at_image"; card: CanvasCard };
+  | { tool: "look_at_image"; card: CanvasCard }
+  /** at: the second of the one frame asked for; without it four are shown. */
+  | { tool: "look_at_video"; card: CanvasGenCard; at?: number };
 
 export type Checked =
   | { ok: true; cmd: ToolCommand }
@@ -73,21 +113,32 @@ const ADD_KINDS: Record<string, AddRequest["kind"]> = {
   group: "group",
 };
 
+/** The options of the cards that generate, as add_card and set_options take
+ * them; a kind that is not here takes none. */
+const OPTIONS = ["ratio", "count", "seconds", "voice"] as const;
+const TAKES: Partial<Record<CanvasCard["kind"], readonly string[]>> = {
+  imagegen: ["ratio", "count"],
+  videogen: ["ratio", "seconds"],
+  audiogen: ["voice"],
+};
+
 const FIELDS: Record<ToolCommand["tool"], readonly string[]> = {
-  add_card: ["kind", "text", "near", "link_from"],
+  add_card: ["kind", "text", "near", "link_from", ...OPTIONS],
   write_text: ["card", "text", "mode"],
-  set_options: ["card", "ratio", "count", "seconds", "voice"],
+  read_text: ["card"],
+  set_options: ["card", ...OPTIONS],
   connect: ["from", "to"],
   disconnect: ["from", "to"],
   move_cards: ["moves"],
   arrange: [],
   point_at: ["cards", "note"],
   delete_cards: ["cards"],
-  request_generation: ["card"],
+  request_generation: ["card", "again", "view_m", "subjects", "frames"],
   press: ["control"],
   type_text: ["control", "text"],
   press_key: ["key"],
   look_at_image: ["card"],
+  look_at_video: ["card", "at"],
 };
 
 /** Thrown inside this file only, and turned into the refusal at its door. */
@@ -107,12 +158,14 @@ const filled = (value: unknown, field: string): string => {
   return text ? text : wrong(`${field} must not be empty`);
 };
 
+/** How much of a text is over, so that it is cut enough at the first try. */
+const over = (length: number, max: number) =>
+  `${length} characters, at most ${max}: shorten it by at least ${length - max}`;
+
 const atMost = (text: string, field: string, max: number) =>
   runeCount(text) <= max
     ? text
-    : wrong(
-        `${field} is too long: ${runeCount(text)} characters, at most ${max}`,
-      );
+    : wrong(`${field} is too long: ${over(runeCount(text), max)}`);
 
 const whole = (value: unknown, field: string, lo: number, hi: number) =>
   typeof value === "number" &&
@@ -158,6 +211,148 @@ export const appendBase = (before: string) =>
 const textMax = (c: CanvasCard) =>
   c.kind === "script" ? SCRIPT_MAX : isGenCard(c) ? GEN_PROMPT_MAX[c.kind] : 0;
 
+const takesWords = (kind: CanvasCard["kind"]) =>
+  `a ${MODEL_KIND[kind]} card takes ${TAKES[kind]?.join(" and ") ?? "no options"}`;
+
+/** The options in the input, checked for a card of this kind. */
+function options(
+  kind: CanvasCard["kind"],
+  input: Record<string, unknown>,
+): GenPatch {
+  const other = OPTIONS.find(
+    (key) => input[key] !== undefined && !TAKES[kind]?.includes(key),
+  );
+  if (other)
+    wrong(`${other} is not an option of this card: ${takesWords(kind)}`);
+  const patch: GenPatch = {};
+  if (input.ratio !== undefined) {
+    const ratio = string(input.ratio, "ratio");
+    if (ratio && !(GEN_RATIOS as readonly string[]).includes(ratio))
+      wrong(
+        `ratio must be one of ${GEN_RATIOS.join(", ")}, or "" for the canvas's own`,
+      );
+    patch.ratio = ratio;
+  }
+  if (input.count !== undefined)
+    patch.count = whole(input.count, "count", 1, GEN_MAX_COUNT);
+  if (input.seconds !== undefined)
+    patch.seconds = whole(
+      input.seconds,
+      "seconds",
+      GEN_MIN_SECONDS,
+      GEN_MAX_SECONDS,
+    );
+  if (input.voice !== undefined) {
+    const voice = string(input.voice, "voice");
+    if (!(GEN_VOICES as readonly string[]).includes(voice))
+      wrong('voice must be "", stella or tide');
+    patch.voice = voice as GenPatch["voice"];
+  }
+  return patch;
+}
+
+const metres = (value: unknown, field: string) =>
+  typeof value === "number" && value > 0 && value <= TOOL_LIMITS.metres
+    ? value
+    : wrong(
+        `${field} must be a number of metres, more than 0 and at most 1e13`,
+      );
+
+const OBJECT_WORD = /^[a-z][a-z-]{1,23}$/;
+/** Words that only say how a point looks, not what it is. */
+const POINT_LOOKS = [
+  "glint",
+  "dot",
+  "speck",
+  "spark",
+  "light",
+  "streak",
+  "line",
+  "trail",
+  "point",
+  "pinpoint",
+  "flash",
+  "glare",
+  "star",
+];
+
+/** The object_words of a subject shown as a point. */
+function objectWords(value: unknown, at: string): string[] {
+  const words =
+    Array.isArray(value) && value.length <= TOOL_LIMITS.objectWords
+      ? value.map((w) => (typeof w === "string" ? w.trim().toLowerCase() : ""))
+      : [];
+  if (!words.length || !words.every((w) => OBJECT_WORD.test(w)))
+    return wrong(
+      `${at}.object_words: for a thing shown as a point, list 1 to ${TOOL_LIMITS.objectWords} English nouns that would name it as an object (for example "probe", "drone", "bird"); the prompt must not contain them`,
+    );
+  // (In the plural too: "lights" says no more what it is.)
+  const looks = (w: string) =>
+    [w, w.replace(/s$/, ""), w.replace(/es$/, "")].some((one) =>
+      POINT_LOOKS.includes(one),
+    );
+  if (words.some(looks))
+    return wrong(
+      `${at}.object_words must name the thing itself (probe, drone, bird), not the light it shows as`,
+    );
+  return [...new Set(words)];
+}
+
+function sizePlan(
+  lookup: ToolLookup,
+  input: Record<string, unknown>,
+): SizePlan {
+  const plan: SizePlan = { frames: [] };
+  if (input.view_m !== undefined) plan.viewM = metres(input.view_m, "view_m");
+  const { subjects, frames } = input;
+  if (subjects !== undefined) {
+    const shape = "{name, size_m, shown_as, picture}";
+    if (
+      !Array.isArray(subjects) ||
+      subjects.length < 1 ||
+      subjects.length > TOOL_LIMITS.subjects
+    )
+      return wrong(
+        `subjects must be a list of 1 to ${TOOL_LIMITS.subjects} of ${shape}`,
+      );
+    plan.subjects = subjects.map((entry: unknown, i) => {
+      const at = `subjects[${i}]`;
+      if (!object(entry)) return wrong(`${at} must be ${shape}`);
+      const name = atMost(
+        filled(entry.name, `${at}.name`),
+        `${at}.name`,
+        TOOL_LIMITS.subjectName,
+      );
+      const sizeM = metres(entry.size_m, `${at}.size_m`);
+      const shownAs = entry.shown_as;
+      if (shownAs !== "shape" && shownAs !== "point")
+        return wrong(`${at}.shown_as must be shape or point`);
+      const picture =
+        entry.picture === undefined || entry.picture === ""
+          ? undefined
+          : card(lookup, entry.picture, `${at}.picture`);
+      return {
+        name,
+        sizeM,
+        shownAs,
+        // (For a shape it says nothing, whatever it holds.)
+        ...(shownAs === "point"
+          ? { objectWords: objectWords(entry.object_words, at) }
+          : {}),
+        ...(picture ? { picture } : {}),
+      };
+    });
+  }
+  if (frames !== undefined) {
+    if (!Array.isArray(frames) || frames.length > TOOL_LIMITS.frames)
+      return wrong(
+        `frames must be a list of at most ${TOOL_LIMITS.frames} refs`,
+      );
+    plan.frames = frames.map((ref, i) => card(lookup, ref, `frames[${i}]`));
+  }
+  return plan;
+}
+
 function command(
   name: ToolCommand["tool"],
   input: Record<string, unknown>,
@@ -191,7 +386,8 @@ function command(
         wrong(
           "link_from is only for image_gen, video_gen and audio_gen; to give an image card to a script use connect",
         );
-      return { tool: name, kind, text, near, links };
+      const patch = options(kind, input);
+      return { tool: name, kind, text, near, links, patch };
     }
     case "write_text": {
       const target = card(lookup, input.card, "card");
@@ -209,10 +405,19 @@ function command(
         const total = appendBase(textOf(target)) + text;
         if (runeCount(total) > max)
           wrong(
-            `text is too long to append: the card would hold ${runeCount(total)} characters, at most ${max}`,
+            `text is too long to append: the card would hold ${over(runeCount(total), max)}`,
           );
       } else atMost(text, "text", max);
       return { tool: name, card: target, text, mode };
+    }
+    case "read_text": {
+      const target = card(lookup, input.card, "card");
+      // The kinds whose words the canvas state can cut short.
+      if (!textMax(target) && target.kind !== "shot")
+        wrong(
+          `read_text works on script, shot, image_gen, video_gen and audio_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
+        );
+      return { tool: name, card: target };
     }
     case "set_options": {
       const target = card(lookup, input.card, "card");
@@ -220,43 +425,9 @@ function command(
         return wrong(
           `set_options works on image_gen, video_gen and audio_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
         );
-      const takes = {
-        imagegen: ["ratio", "count"],
-        videogen: ["ratio", "seconds"],
-        audiogen: ["voice"],
-      }[target.kind];
-      const given = ["ratio", "count", "seconds", "voice"].filter(
-        (key) => input[key] !== undefined,
-      );
-      const names = `a ${MODEL_KIND[target.kind]} card takes ${takes.join(" and ")}`;
-      if (!given.length) wrong(`nothing to set: ${names}`);
-      const other = given.find((key) => !takes.includes(key));
-      if (other) wrong(`${other} is not an option of this card: ${names}`);
-      const patch: GenPatch = {};
-      if (input.ratio !== undefined) {
-        const ratio = string(input.ratio, "ratio");
-        if (ratio && !(GEN_RATIOS as readonly string[]).includes(ratio))
-          wrong(
-            `ratio must be one of ${GEN_RATIOS.join(", ")}, or "" for the canvas's own`,
-          );
-        patch.ratio = ratio;
-      }
-      if (input.count !== undefined)
-        patch.count = whole(input.count, "count", 1, GEN_MAX_COUNT);
-      if (input.seconds !== undefined)
-        patch.seconds = whole(
-          input.seconds,
-          "seconds",
-          GEN_MIN_SECONDS,
-          GEN_MAX_SECONDS,
-        );
-      if (input.voice !== undefined) {
-        const voice = string(input.voice, "voice");
-        if (!(GEN_VOICES as readonly string[]).includes(voice))
-          wrong('voice must be "", stella or tide');
-        patch.voice = voice as GenPatch["voice"];
-      }
-      return { tool: name, card: target, patch };
+      if (!OPTIONS.some((key) => input[key] !== undefined))
+        wrong(`nothing to set: ${takesWords(target.kind)}`);
+      return { tool: name, card: target, patch: options(target.kind, input) };
     }
     case "connect":
     case "disconnect": {
@@ -322,16 +493,25 @@ function command(
         return wrong(
           `request_generation works on image_gen, video_gen and audio_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
         );
-      return { tool: name, card: target };
+      const again = input.again === undefined ? false : input.again;
+      if (typeof again !== "boolean")
+        return wrong("again must be true or false");
+      const plan =
+        target.kind === "videogen" ? sizePlan(lookup, input) : { frames: [] };
+      return { tool: name, card: target, again, plan };
     }
     case "press":
       return { tool: name, control: filled(input.control, "control") };
-    case "type_text":
-      return {
-        tool: name,
-        control: filled(input.control, "control"),
-        text: atMost(string(input.text, "text"), "text", TOOL_LIMITS.typed),
-      };
+    case "type_text": {
+      const control = filled(input.control, "control");
+      const text = string(input.text, "text");
+      const length = runeCount(text);
+      if (length > TOOL_LIMITS.typed)
+        wrong(
+          `text is too long: ${over(length, TOOL_LIMITS.typed)}; the words of a card are written with write_text`,
+        );
+      return { tool: name, control, text };
+    }
     case "press_key": {
       const key = input.key;
       if (key !== "Escape" && key !== "Enter")
@@ -349,6 +529,18 @@ function command(
           `look_at_image works on image, shot and image_gen cards; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
         );
       return { tool: name, card: target };
+    }
+    case "look_at_video": {
+      const target = card(lookup, input.card, "card");
+      if (target.kind !== "videogen")
+        return wrong(
+          `look_at_video works on video_gen cards with a finished video; ${String(input.card)} is a card of kind ${MODEL_KIND[target.kind]}`,
+        );
+      const at = input.at;
+      if (at === undefined) return { tool: name, card: target };
+      if (typeof at !== "number" || !(at >= 0 && at <= 600))
+        return wrong("at must be a number of seconds from 0 to 600");
+      return { tool: name, card: target, at };
     }
   }
 }

@@ -46,6 +46,15 @@ export type CardActivity = {
   clip?: CardState;
   /** A 文字稿: the step it is at (nextStep.ts STEP_KEYS), or "done". */
   step?: string;
+  /** A card that generates whose state is "failed": why, in the words the card
+   * itself shows. */
+  error?: string;
+  /** A card that generates: the results the last request it holds has brought.
+   * (A finished request is forgotten: a failed one that is kept, or one of
+   * unknown result, may be older than the newest.) */
+  brought?: string[];
+  /** What that request made can still be had for nothing. */
+  recoverable?: boolean;
 };
 
 /** A control the person can see and the assistant may be able to use. */
@@ -108,12 +117,34 @@ export type PersonAct = {
   title?: string;
 };
 
-/** A real (isTrusted) press or Escape of the person, as it happens. */
+/** A real (isTrusted) press or Escape of the person, as it happens; and "act":
+ * they did something to the canvas page, outside the assistant's interface (a
+ * press on a card or a control, typing, a command key, a paste or a drop).
+ * Looking around (the wheel, the pointer, the empty canvas, keys that only move
+ * or are held) is none. */
 export type PersonInput =
   | { kind: "press"; cardID?: string; controlID?: string }
-  | { kind: "escape" };
+  | { kind: "escape" }
+  | { kind: "act" };
 
 export type ActResult = { ok: true } | { ok: false; reason: string };
+
+/** Frames of a finished video as one JPEG (a data: address): four of them, or
+ * the one asked for. */
+export type ClipFrames =
+  | {
+      ok: true;
+      data: string;
+      /** When in the video each frame is, in seconds. */
+      times: number[];
+      /** How long the video is, in seconds. */
+      duration: number;
+    }
+  | { ok: false; reason: string };
+
+export type KeptPicture =
+  | { ok: true; id: string }
+  | { ok: false; reason: string };
 
 export type AddRequest = {
   kind: "script" | "group" | GenKind;
@@ -123,6 +154,8 @@ export type AddRequest = {
   text?: string;
   /** Cards to link into a new card that generates, in this order. */
   links?: string[];
+  /** The options of a new card that generates, checked already. */
+  options?: GenPatch;
 };
 
 export type AddResult =
@@ -134,11 +167,15 @@ export type AddResult =
     }
   | { ok: false; reason: string };
 
+/** What became of a confirmation: the person's choice, or "withdrawn" when the
+ * turn ended while it was open and it was closed for that. */
+export type Verdict = "confirmed" | "declined" | "withdrawn";
+
 export type PressResult =
   | {
       ok: true;
       /** The press opened an app confirmation: what the person chooses in it. */
-      decision?: Promise<"confirmed" | "declined">;
+      decision?: Promise<Verdict>;
     }
   | { ok: false; reason: string };
 
@@ -148,14 +185,19 @@ export type RemovalPlan =
 
 /** What a request for a generation is told of the turn it is part of. */
 export type GenTurn = {
-  /** Aborted: the confirmation is not opened any more. */
+  /** Aborted: the confirmation is not opened any more, and one that is open and
+   * not yet answered is closed. */
   signal: AbortSignal;
-  /** The confirmation is about to open: from here on it is the person's. */
+  /** The plan is there. repeat: the card is exactly as it was for its newest
+   * request. False keeps the confirmation closed ("unchanged"). */
+  planned(plan: { repeat: boolean }): boolean;
+  /** The confirmation has opened: from here on it is the person's. (Not
+   * called for a request that is turned down before its window.) */
   opening(): void;
 };
 
 /** What useGenCards.send resolves to. */
-export type GenDecision = "confirmed" | "declined" | { blocked: string };
+export type GenDecision = Verdict | "unchanged" | { blocked: string };
 
 export interface AssistPage {
   // ---- reads ----------------------------------------------------------------
@@ -176,6 +218,19 @@ export interface AssistPage {
    * held; 0 when never. */
   lastTouch(): number;
   activity(cardID: string): CardActivity;
+  /** Pictures asked for from the toolbar (生成图片) are still being made: they
+   * are places kept on the canvas, not cards, until they arrive. A request that
+   * failed, is held back or was never sent is not being made. */
+  generating(): boolean;
+  /** One sentence on what is wrong with the form of a 视频卡片's prompt for
+   * the canvas's video model, with this many pictures linked in and this many
+   * seconds; "" when it has the form or the model needs none (an empty prompt
+   * is "" only for those). Rejects when it cannot be asked. */
+  checkVideoPrompt(
+    prompt: string,
+    pictures: number,
+    seconds: number,
+  ): Promise<string>;
   /** The controls in sight: the toolbar, the buttons of cards in view, an open
    * menu, an open app dialog. While a modal dialog is open, only its own. */
   controls(): PageControl[];
@@ -186,9 +241,24 @@ export interface AssistPage {
   /** What the person did since the last call, oldest first; forgets it. */
   takePersonActs(): PersonAct[];
   /** Every press on a card or listed control and every Escape of the person on
-   * the canvas page (not in the panel). The world decides what is a takeover.
-   * Returns the unsubscribe. */
+   * the canvas page (not in the panel), and every "act" of theirs there. The
+   * world decides what is a takeover. Returns the unsubscribe. */
   onPersonInput(listener: (input: PersonInput) => void): () => void;
+
+  // ---- looking at a video (nothing on the canvas changes) --------------------
+  /** The language model takes pictures: no frames are made for one that does
+   * not. */
+  sees(): boolean;
+  /** Frames of a finished video, made offscreen: four across it, or with `at`
+   * the one at that second. Gives up when the signal aborts. */
+  captureClip(
+    clipID: string,
+    at: number | undefined,
+    signal: AbortSignal,
+  ): Promise<ClipFrames>;
+  /** Keeps those frames in the program's memory for the model to be shown; the
+   * id goes with a tool result. */
+  keepPicture(data: string): Promise<KeptPicture>;
 
   // ---- acts on the document (at once, one undo step each) ---------------------
   /** Adds a card with its text and links, without selecting or focusing it.
@@ -223,7 +293,9 @@ export interface AssistPage {
   reveal(ids: string[]): void;
   /** Presses a listed control without moving the focus. Not in a window, list
    * or menu that the person has opened or used; waits while they type, and is
-   * not done once the signal is aborted. */
+   * not done once the signal is aborted. A confirmation that the press opened
+   * and the person has not confirmed is closed when the signal aborts (so too
+   * for typeInto and pressKey). */
   pressControl(id: string, signal?: AbortSignal): Awaitable<PressResult>;
   /** Replaces the text of a listed text field, the same way as a press: a
    * field may take the text at once and ask the person about it. */

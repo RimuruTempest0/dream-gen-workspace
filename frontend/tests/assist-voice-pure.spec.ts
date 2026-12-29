@@ -153,6 +153,190 @@ test("desktop QA speaks through the hook and hears what would be played", async 
   expect(win.__assistQA).toBeUndefined();
 });
 
+/** Web Audio as far as playing goes: what each sound was told to do. */
+function fakeAudio() {
+  const sounds: {
+    ramps: [string, number, number][];
+    stoppedAt?: number;
+    started: boolean;
+    released: boolean;
+    end(): void;
+  }[] = [];
+  class Context {
+    state = "running";
+    currentTime = 5;
+    destination = {};
+    resume = async () => {};
+    close = async () => {};
+    decodeAudioData = async () => ({});
+    createBufferSource() {
+      const sound = {
+        ramps: [] as [string, number, number][],
+        stoppedAt: undefined as number | undefined,
+        started: false,
+        released: false,
+        end: () => node.onended?.(),
+      };
+      sounds.push(sound);
+      const node = {
+        buffer: null as unknown,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect: () => (sound.released = true),
+        start: () => (sound.started = true),
+        stop: (when: number) => (sound.stoppedAt = when),
+      };
+      return node;
+    }
+    createGain() {
+      const sound = () => sounds.at(-1)!;
+      const own = sound();
+      return {
+        gain: {
+          setValueAtTime: (value: number, at: number) =>
+            own.ramps.push(["set", value, at]),
+          linearRampToValueAtTime: (value: number, at: number) =>
+            own.ramps.push(["ramp", value, at]),
+        },
+        connect() {},
+        disconnect() {},
+      };
+    }
+  }
+  const win = {
+    AudioContext: Context,
+    go: { main: { App: {} } },
+    navigator: {},
+  } as unknown as Window;
+  return { win, sounds };
+}
+
+test("a stopped sound fades out in 120 ms; the next one starts at full at once", async () => {
+  const { win, sounds } = fakeAudio();
+  const voice = createVoice({ window: win });
+  const sound = { wav: toBase64(new Uint8Array(100)), seconds: 1 };
+  const ready = () => new Promise((r) => setTimeout(r, 0));
+  const abort = new AbortController();
+  const first = voice.play(sound, abort.signal);
+  await ready();
+  expect(sounds[0]).toMatchObject({ started: true, ramps: [] });
+  abort.abort();
+  // Whoever waited goes on at once; the node goes when it has faded.
+  await first;
+  expect(sounds[0].ramps).toEqual([
+    ["set", 1, 5],
+    ["ramp", 0, 5.12],
+  ]);
+  expect(sounds[0].stoppedAt).toBeCloseTo(5.12);
+  expect(sounds[0].released).toBe(false);
+  const second = voice.play(sound, new AbortController().signal);
+  await ready();
+  expect(sounds[1]).toMatchObject({ started: true, ramps: [] });
+  sounds[0].end();
+  expect(sounds[0].released).toBe(true);
+  // silence() fades the same way, and only once.
+  voice.silence();
+  voice.silence();
+  await second;
+  expect(sounds[1].ramps).toHaveLength(2);
+  // One that plays to its end is not faded.
+  const third = voice.play(sound, new AbortController().signal);
+  await ready();
+  sounds[2].end();
+  await third;
+  expect(sounds[2]).toMatchObject({ released: true, ramps: [] });
+  voice.dispose();
+});
+
+test("the tail of a sentence that ended is not taken for the person's voice", async () => {
+  let feed!: (chunk: Float32Array) => void;
+  let end!: () => void;
+  const clock = { now: 5 };
+  class Context {
+    state = "running";
+    sampleRate = 16000;
+    // What the system says a slow loudspeaker is behind by.
+    outputLatency = 0.15;
+    destination = {};
+    audioWorklet = { addModule: async () => {} };
+    get currentTime() {
+      return clock.now;
+    }
+    resume = async () => {};
+    close = async () => {};
+    decodeAudioData = async () => ({});
+    createMediaStreamSource = () => ({ connect() {}, disconnect() {} });
+    createBufferSource() {
+      const node = {
+        buffer: null as unknown,
+        onended: null as (() => void) | null,
+        connect() {},
+        disconnect() {},
+        start: () => (end = () => node.onended?.()),
+        stop() {},
+      };
+      return node;
+    }
+    createGain = () => ({ gain: {}, connect() {}, disconnect() {} });
+  }
+  class Recorder {
+    port = {
+      set onmessage(listener: ((e: { data: Float32Array }) => void) | null) {
+        if (listener) feed = (data) => listener({ data });
+      },
+      close() {},
+    };
+    disconnect() {}
+  }
+  const global = globalThis as Record<string, unknown>;
+  const before = global.AudioWorkletNode;
+  global.AudioWorkletNode = Recorder;
+  try {
+    const track = { stop() {} };
+    const voice = createVoice({
+      window: {
+        AudioContext: Context,
+        go: { main: { App: {} } },
+        navigator: {
+          mediaDevices: {
+            getUserMedia: async () => ({
+              getTracks: () => [track],
+              getAudioTracks: () => [track],
+            }),
+          },
+        },
+      } as unknown as Window,
+    });
+    let starts = 0;
+    await voice.listen({
+      onStart: () => starts++,
+      onUtterance: () => {},
+      onLevel: () => {},
+      onError: () => {},
+    });
+    const playing = voice.play(
+      { wav: toBase64(new Uint8Array(100)), seconds: 1 },
+      new AbortController().signal,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    end();
+    await playing;
+    // Loud enough to be a voice in silence, not while something is played.
+    const hear = () => {
+      for (let i = 0; i < 3; i++) feed(new Float32Array(512).fill(0.035));
+    };
+    clock.now = 5.34;
+    hear();
+    expect(starts).toBe(0);
+    clock.now = 5.36;
+    hear();
+    expect(starts).toBe(1);
+    voice.dispose();
+  } finally {
+    global.AudioWorkletNode = before;
+  }
+});
+
 test("a shipped program has no hook", () => {
   const win = { go: { main: { App: {} } } } as unknown as Window;
   createVoice({ window: win }).dispose();

@@ -23,6 +23,7 @@ type CardAudioPlan = {
   voice: "" | "stella" | "tide";
   blocked: string;
   token: string;
+  repeat: boolean;
 };
 
 type CardAudioState = {
@@ -233,6 +234,7 @@ const driver: GenDriver = {
       ok: !p.blocked,
       blocked: p.blocked,
       token: p.token,
+      repeat: p.repeat,
       cost: t("genAudio.cost", { billed }),
       summary: p.blocked
         ? []

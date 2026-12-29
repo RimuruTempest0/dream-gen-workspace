@@ -11,14 +11,17 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import type {
-  CanvasCard,
-  CanvasGeneration,
-  ClipState,
-  FilmState,
-  ShotImageState,
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  call,
+  type CanvasCard,
+  type CanvasGeneration,
+  type ClipState,
+  type FilmState,
+  type ShotImageState,
 } from "../api";
 import { t } from "../i18n";
+import { APP_CONFIRM, APP_CONFIRM_FAILED } from "../ui";
 import { cardActivity } from "../assist/activity";
 import {
   cardOfElement,
@@ -35,19 +38,24 @@ import {
   surfaceOpen,
   topDialog,
 } from "../assist/controls";
+import type { AssistSettings } from "../assist/contract";
 import type {
   ActResult,
   AddRequest,
   AddResult,
   AssistPage,
+  ClipFrames,
   GenTurn,
+  KeptPicture,
   PersonAct,
   PersonInput,
   PressResult,
+  Verdict,
 } from "../assist/page";
 import { restPoint, showPlan } from "../assist/panelLogic";
-import { personActs } from "../assist/personLog";
+import { commandKey, personActs } from "../assist/personLog";
 import { typeOn } from "../assist/typing";
+import { ASSIST_SETTINGS_KEY } from "../assist/useAssist";
 import {
   addRefusal,
   emptyGroupAt,
@@ -56,6 +64,7 @@ import {
   type CanvasPoint,
 } from "./addCard";
 import { arrangeCards } from "./arrange";
+import { clipFrameAt, clipSheet } from "./frame";
 import {
   GEN_PROMPT_MAX,
   GEN_SIZE,
@@ -64,8 +73,9 @@ import {
   cutPrompt,
   isGenCard,
   isGenKind,
+  withOptions,
 } from "./gen";
-import { openSlots } from "./generate";
+import { openSlots, stillGenerating } from "./generate";
 import {
   GAP,
   boundsOf,
@@ -108,9 +118,12 @@ export type AssistBridgeDeps = {
   cardEls: MutableRefObject<Map<string, HTMLElement>>;
   editSession: MutableRefObject<string>;
   generations: MutableRefObject<CanvasGeneration[]>;
+  /** Those of them that surely were never sent. */
+  unsentGenerations: string[];
   connect: MutableRefObject<ConnectApi | null>;
   /** The document as drawn: a change to it is when the person's acts are read. */
   doc: Doc;
+  canvasID: string;
   name: string;
   ratio: string;
   /** The card edited in place ("" none). */
@@ -160,7 +173,7 @@ const ARM_MS = 1500;
 const CHOICES =
   "button, [role='button'], [role='menuitem'], [role='option'], .ant-select, .ant-select-item-option";
 /** What the program answers that says nothing about a press. */
-const UNRELATED = /Assist(Step|Speak|Transcribe)|States-/;
+const UNRELATED = /Assist(Step|Speak|Transcribe|CheckVideoPrompt)|States-/;
 /** The words the program may still be answering are quiet this long. */
 const QUIET_TICKS = 5;
 const GLIDE_CLASS = "is-assist-gliding";
@@ -213,7 +226,36 @@ const beside = (box: Rect, size: Size): CanvasPoint => ({
   y: box.y + size.h / 2,
 });
 
-function makePage(deps: () => AssistBridgeDeps) {
+// ---- looking at a video --------------------------------------------------------
+
+async function captureClip(
+  clipID: string,
+  at: number | undefined,
+  signal: AbortSignal,
+): Promise<ClipFrames> {
+  try {
+    if (at === undefined)
+      return { ok: true, ...(await clipSheet(clipID, signal)) };
+    const { data, time, duration } = await clipFrameAt(clipID, at, signal);
+    return { ok: true, data, times: [time], duration };
+  } catch {
+    return no(t("assistWorld.why.frames"));
+  }
+}
+
+async function keepPicture(data: string): Promise<KeptPicture> {
+  try {
+    const id = await call<string>(
+      "AssistKeepPicture",
+      data.slice(data.indexOf(",") + 1),
+    );
+    return { ok: true, id };
+  } catch (e) {
+    return no(e instanceof Error ? e.message : String(e));
+  }
+}
+
+function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
   const controls = createControls(() => deps().root.current);
   const listeners = new Set<(input: PersonInput) => void>();
   // The last touch of the person (not in the assistant's panel), on Date.now's
@@ -340,6 +382,7 @@ function makePage(deps: () => AssistBridgeDeps) {
     const tell = (input: PersonInput) => {
       for (const listener of [...listeners]) listener(input);
     };
+    const acted = () => tell({ kind: "act" });
     const press = (target: Element) => {
       // A button or a choice of their own: what it asks is theirs. (A click on
       // the canvas or in a field is not: the assistant's press stays held.)
@@ -351,6 +394,11 @@ function makePage(deps: () => AssistBridgeDeps) {
         ...(cardID ? { cardID } : {}),
         ...(controlID ? { controlID } : {}),
       });
+      // (On the empty canvas it pans or starts a marquee: looking around. A
+      // button the assistant has not listed yet is a control all the same, and
+      // so is the × of a line between two cards, which is no button at all.)
+      if (cardID || controlID || target.closest(`${CHOICES}, [data-link]`))
+        acted();
     };
     const touch = () => {
       touched = Date.now();
@@ -382,6 +430,12 @@ function makePage(deps: () => AssistBridgeDeps) {
     const other = (e: Event) => {
       if (e.isTrusted && !inUI(e.target)) touch();
     };
+    // A paste or a drop: it puts something on the page.
+    const put = (e: Event) => {
+      if (!e.isTrusted || inUI(e.target)) return;
+      touch();
+      acted();
+    };
     // (What an input method composes arrives as input events.)
     const input = (e: Event) => {
       // (A click on a checkbox or radio, also the assistant's own, makes the
@@ -390,7 +444,9 @@ function makePage(deps: () => AssistBridgeDeps) {
       if (!e.isTrusted || box === "checkbox" || box === "radio") return;
       used(e.target);
       inField(e.target);
-      if (!inUI(e.target)) touch();
+      if (inUI(e.target)) return;
+      touch();
+      acted();
     };
     const composition = (e: Event) => {
       if (!e.isTrusted) return;
@@ -411,6 +467,7 @@ function makePage(deps: () => AssistBridgeDeps) {
       }
       if (inUI(e.target)) return;
       touch();
+      if (commandKey(e, typing(e.target))) acted();
       // Enter does things (in a text of several lines it is only a character);
       // Space presses a choice of a list or menu, elsewhere it pans.
       if (
@@ -455,8 +512,8 @@ function makePage(deps: () => AssistBridgeDeps) {
       ["focusout", left],
       ["click", click],
       ["wheel", other],
-      ["paste", other],
-      ["drop", other],
+      ["paste", put],
+      ["drop", put],
     ];
     for (const [name, on] of events)
       document.addEventListener(name, on as EventListener, true);
@@ -624,10 +681,13 @@ function makePage(deps: () => AssistBridgeDeps) {
         from ? beside(from, GEN_SIZE[kind]) : undefined,
       );
       if (!made) return no(t("canvas.cardsMax", { max: MAX_CARDS }));
-      card = {
+      const written: CanvasCard = {
         ...made.card,
         ...(text ? { prompt: cutPrompt(text, GEN_PROMPT_MAX[kind]) } : {}),
       };
+      // Its options with it, so that adding the card is one undo step.
+      card =
+        (request.options && withOptions(written, request.options)) || written;
     }
     let next: Doc = { ...doc, cards: [...doc.cards, card] };
     const refused: { from: string; reason: string }[] = [];
@@ -788,17 +848,43 @@ function makePage(deps: () => AssistBridgeDeps) {
     }
   }
 
-  /** What the person chooses in this confirmation, once it has gone. */
-  const decisionOf = (wrap: HTMLElement) =>
-    new Promise<"confirmed" | "declined">((resolve) => {
+  /**
+   * What the person chooses in this confirmation, once it has gone. The signal
+   * aborting while it is open takes it back, by a press of its 取消 that is the
+   * program's and so no act of the person: unless they have confirmed it and
+   * what they confirmed is under way or done, and only a question about an
+   * action (not one about closing the program).
+   */
+  const decisionOf = (wrap: HTMLElement, signal?: AbortSignal) =>
+    new Promise<Verdict>((resolve) => {
       let closed = 0;
+      let withdrawn = false;
+      const withdraw = () => {
+        const answered =
+          verdicts.has(wrap) && !wrap.querySelector(`.${APP_CONFIRM_FAILED}`);
+        if (answered || !dialogOpen(wrap)) return;
+        if (!wrap.querySelector(`.${APP_CONFIRM}`)) return;
+        const cancel = wrap.querySelector<HTMLButtonElement>(
+          ".ant-modal-confirm-btns button:not([data-assist-person])",
+        );
+        if (!cancel) return;
+        withdrawn = true;
+        cancel.click();
+      };
       const timer = window.setInterval(() => {
-        if (dialogOpen(wrap)) return;
+        if (dialogOpen(wrap)) {
+          // (What they confirmed may fail after the signal has aborted.)
+          if (signal?.aborted) withdraw();
+          return;
+        }
         closed ||= Date.now();
         if (leaving() && Date.now() - closed < 1000) return;
         window.clearInterval(timer);
-        resolve(verdicts.get(wrap) ?? "declined");
+        signal?.removeEventListener("abort", withdraw);
+        resolve(verdicts.get(wrap) ?? (withdrawn ? "withdrawn" : "declined"));
       }, 100);
+      if (signal?.aborted) withdraw();
+      else signal?.addEventListener("abort", withdraw, { once: true });
     });
 
   /** What a press took from the person, given back. */
@@ -884,7 +970,7 @@ function makePage(deps: () => AssistBridgeDeps) {
     if (flight === mine && answering())
       void settled(() => flight !== mine, FLOW_MS).then(drop);
     else drop();
-    if (wrap) return { ok: true, decision: decisionOf(wrap) };
+    if (wrap) return { ok: true, decision: decisionOf(wrap, signal) };
     return mine.typed ? no(t("assistWorld.why.typing")) : { ok: true };
   }
 
@@ -1110,6 +1196,24 @@ function makePage(deps: () => AssistBridgeDeps) {
         step: d.stepOf(id),
       });
     },
+    // As the places on the canvas say it: one with nothing wrong is waiting
+    // for its picture.
+    generating() {
+      const d = deps();
+      return stillGenerating(
+        d.generations.current,
+        d.images,
+        d.unsentGenerations,
+      );
+    },
+    checkVideoPrompt: (prompt, pictures, seconds) =>
+      call<string>(
+        "AssistCheckVideoPrompt",
+        deps().canvasID,
+        prompt,
+        pictures,
+        seconds,
+      ),
     controls() {
       // Nearest the assistant's work first: its pointer while that is on the
       // canvas, else where it would rest (never its home, outside the stage).
@@ -1144,6 +1248,9 @@ function makePage(deps: () => AssistBridgeDeps) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
+    sees,
+    captureClip,
+    keepPicture,
     addCard,
     writeText,
     setOptions(id, patch) {
@@ -1176,12 +1283,18 @@ function makePage(deps: () => AssistBridgeDeps) {
       flight = null;
       // Asked when the plan is there, just before the confirmation: it takes
       // the keyboard, so not from someone typing, and not after a stop.
-      const out = await deps().genCards.send(id, "", async () => {
-        const why = await pause(turn.signal);
-        if (why) return why;
-        guardButtons();
-        turn.opening();
-        return "";
+      const out = await deps().genCards.send(id, "", {
+        signal: turn.signal,
+        planned: (plan) => turn.planned({ repeat: !!plan.repeat }),
+        async gate() {
+          const why = await pause(turn.signal);
+          if (why) return why;
+          guardButtons();
+          return "";
+        },
+        // Only a window that is there is the person's to answer (and spoken
+        // of): the request may still be turned down after the gate.
+        opened: () => turn.opening(),
       });
       return typeof out === "string" ? out : { blocked: out.blocked };
     },
@@ -1204,7 +1317,13 @@ function makePage(deps: () => AssistBridgeDeps) {
 export function useAssistBridge(next: AssistBridgeDeps): AssistPage {
   const latest = useRef(next);
   latest.current = next;
-  const [made] = useState(() => makePage(() => latest.current));
+  const qc = useQueryClient();
+  const [made] = useState(() =>
+    makePage(
+      () => latest.current,
+      () => !!qc.getQueryData<AssistSettings>(ASSIST_SETTINGS_KEY)?.sees,
+    ),
+  );
   useEffect(() => made.listen(), [made]);
   useEffect(() => {
     const { confirmHold } = latest.current;

@@ -489,6 +489,20 @@ func (s *Service) speechDone(kind string, c Connection, started time.Time, e err
 	if e == nil || speechMissing(e) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// An endpoint that has answered in this run is there. A page in its place
+		// later (a gateway fault, the sign-in page of a network) fails that one
+		// request and leaves the line its speech: since a failed step is said
+		// aloud, a reading can be asked for while the network is down.
+		worked := kind + "|" + speechKey(c)
+		if e != nil && s.assist.answered[worked] {
+			return
+		}
+		if e == nil {
+			if s.assist.answered == nil {
+				s.assist.answered = map[string]bool{}
+			}
+			s.assist.answered[worked] = true
+		}
 		if s.assist.speech == nil {
 			s.assist.speech = map[string]string{}
 		}

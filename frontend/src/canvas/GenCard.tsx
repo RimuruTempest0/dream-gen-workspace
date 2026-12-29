@@ -147,6 +147,9 @@ export function GenDoc({
           data-nodrag
           tabIndex={tab}
           aria-describedby={`${card.id}-retry`}
+          // 重试 is a paid request without request_generation's checks: the
+          // person's. What was paid for already is fetched for nothing.
+          data-assist-person={way === "retry" || undefined}
           loading={busyWith(way)}
           aria-disabled={(!!acting && acting !== way) || undefined}
           onClick={(e) =>

@@ -20,6 +20,7 @@ import { RatioSelect } from "./GenOptions";
 type CardImagePlan = Omit<CanvasImagePlan, "references"> & {
   references: { cardID: string; assetID: string }[];
   texts: string[];
+  repeat: boolean;
 };
 
 /** A CanvasImageStates answer, with what an 出图卡片 tells apart. */
@@ -51,6 +52,7 @@ function planOf(p: CardImagePlan): GenPlan {
       summary: [],
       cost: "",
       token: "",
+      repeat: false,
     };
   const e = p.estimate;
   const known = !!e.cost && !!e.costPerImage;
@@ -83,6 +85,7 @@ function planOf(p: CardImagePlan): GenPlan {
         : []),
     ],
     token: "",
+    repeat: p.repeat,
   };
 }
 

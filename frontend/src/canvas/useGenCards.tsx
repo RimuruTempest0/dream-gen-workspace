@@ -33,6 +33,7 @@ import {
   ratioOf,
   recordGenRequest,
   sendKey,
+  sentPrompt,
   withGenResults,
   withOptions,
   withoutMissed,
@@ -41,6 +42,7 @@ import {
   type CanvasGenCard,
 } from "./gen";
 import { markArriving, markLanding } from "./CanvasImage";
+import { ConfirmWords } from "./ConfirmWords";
 import type { GenPatch, GenPlan, GenRequestState } from "./genDriver";
 import { genModule } from "./genRegistry";
 import {
@@ -56,8 +58,26 @@ import { MAX_CARDS, UnsentTracker, updateStates } from "./script";
 export type GenSendResult =
   | "confirmed"
   | "declined"
+  // Only for a sender other than the person: the card is as it was for its last
+  // request, so nothing was asked; or its turn ended while the confirmation was
+  // open, which closed it with nothing sent.
+  | "unchanged"
+  | "withdrawn"
   // `told`: the person has been shown the reason already.
   | { blocked: string; told?: boolean };
+
+/** A sender of requests other than the person's own press: the 协作助手. */
+export type GenSender = {
+  /** Its turn has ended: a confirmation it opened and that is not answered yet
+   * is closed. */
+  signal: AbortSignal;
+  /** Asked with the plan: false, and nothing is asked. */
+  planned(plan: GenPlan): boolean;
+  /** Asked just before the confirmation opens; a reason keeps it closed. */
+  gate(): Promise<string>;
+  /** The confirmation is open now. */
+  opened(): void;
+};
 
 /** How often the requests are looked up (events come sooner). */
 const POLL_MS = 4000;
@@ -381,23 +401,23 @@ export function useGenCards({
    * Plan, ask the customer, send. "confirmed" only when the customer pressed the
    * confirmation and the request went out; `blocked` says why nothing was asked
    * or sent. Nothing is ever sent without that press, and nothing but what the
-   * confirmation showed. `gate`: asked just before the confirmation opens, for
-   * a sender other than the customer's own press; a reason keeps it closed.
+   * confirmation showed. `by`: a sender other than the customer's own press,
+   * which may keep the confirmation closed and takes it back when its turn ends.
    */
   const send = async (
     id: string,
     replaces = "",
-    gate?: () => Promise<string>,
+    by?: GenSender,
   ): Promise<GenSendResult> => {
     const first = sendable(id);
     if ("why" in first) return { blocked: first.why };
     // The customer's own press takes the place of the assistant's request that
     // has not asked yet (it may be waiting for them, or be stopped already).
     const other = planning.current.get(id);
-    if (other && (gate || !other.gated))
+    if (other && (by || !other.gated))
       return { blocked: t("canvas.make.why.busy") };
     if (dialogOpen()) return { blocked: t("canvas.make.why.dialog") };
-    const mine = { gated: !!gate };
+    const mine = { gated: !!by };
     planning.current.set(id, mine);
     /** The customer pressed meanwhile: theirs asks, this one says no more. */
     const overtaken = () => planning.current.get(id) !== mine;
@@ -421,7 +441,8 @@ export function useGenCards({
       }
       if (!plan.ok) return { blocked: plan.blocked };
       if (overtaken()) return theirs;
-      const held = await gate?.();
+      if (by && !by.planned(plan)) return "unchanged";
+      const held = await by?.gate();
       if (held) return { blocked: held };
       if (overtaken()) return theirs;
       if (dialogOpen()) return { blocked: t("canvas.make.why.dialog") };
@@ -430,7 +451,19 @@ export function useGenCards({
       if ("why" in now) return { blocked: now.why };
       if (keyOf(now) !== asked)
         return { blocked: t("canvas.make.why.changed") };
-      const { pictures } = genInputs(hist.current.present, id);
+      const doc = hist.current.present;
+      const { pictures } = genInputs(doc, id);
+      // The card as the canvas names it, and the words as the request will
+      // carry them (both of what `asked` holds).
+      const its = t(`canvas.make.label.${card.kind}`, {
+        n:
+          doc.cards
+            .filter((c) => c.kind === card.kind)
+            .findIndex((c) => c.id === id) + 1,
+      });
+      const words = sentPrompt(now, doc, (n) =>
+        t("canvas.make.sentRef", { n }),
+      );
       return await new Promise<GenSendResult>((resolve) => {
         // Under way once OK is pressed: closing the window meanwhile does not
         // make it declined.
@@ -438,6 +471,18 @@ export function useGenCards({
         const opened = actions.confirm(
           t(`canvas.make.confirm.${card.kind}`, { count: countOf(card) }),
           <div className="canvas-gen-confirm" data-gen-confirm={card.kind}>
+            <div className="gen-confirm-name">{its}</div>
+            <ConfirmWords
+              words={words}
+              title={t("canvas.make.confirmWords")}
+              more={t("canvas.make.confirmMore")}
+              less={t("canvas.make.confirmLess")}
+            />
+            {plan.repeat && (
+              <p>
+                <strong>{t("canvas.make.confirmSame")}</strong>
+              </p>
+            )}
             {plan.summary.map((line, i) => (
               <p key={i}>{line}</p>
             ))}
@@ -466,14 +511,21 @@ export function useGenCards({
           t("canvas.make.confirmOk"),
           undefined,
           false,
-          () => resolve(going ?? "declined"),
+          (withdrawn) =>
+            resolve(going ?? (withdrawn ? "withdrawn" : "declined")),
+          by?.signal,
         );
+        if (opened) by?.opened();
         // (Kept closed with no window in the way: nothing to tell.)
-        if (!opened)
-          resolve({
-            blocked: t("canvas.make.why.dialog"),
-            told: !dialogOpen(),
-          });
+        else
+          resolve(
+            by?.signal.aborted
+              ? "withdrawn"
+              : {
+                  blocked: t("canvas.make.why.dialog"),
+                  told: !dialogOpen(),
+                },
+          );
       });
     } finally {
       if (!overtaken()) planning.current.delete(id);

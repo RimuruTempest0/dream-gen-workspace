@@ -44,6 +44,8 @@ import type { GenKind, GenRequestState } from "../src/canvas/genDriver";
 import type { Doc } from "../src/canvas/history";
 import { linkBetween, linkByDrop, linkTarget } from "../src/canvas/script";
 import { deriveSelectionBarActions } from "../src/canvas/selectionBar";
+import pageText from "../src/i18n/messages/canvas.json" with { type: "json" };
+import programText from "../../internal/i18n/messages/canvas.json" with { type: "json" };
 
 const at = { x: 0, y: 0, w: 100, h: 100 };
 const image = (id: string, assetID = `asset-${id}`): CanvasCard => ({
@@ -260,6 +262,20 @@ test("the text sent is the prompt and then the linked texts", () => {
   expect(sentPrompt(cards[4], d, label)).toBe("first");
   expect(nothingToSend(d, cards[4])).toBe(false);
   expect(nothingToSend(doc(cards), cards[4])).toBe(true);
+});
+
+test("the line above a linked text in the confirmation is the one that is sent", () => {
+  // The page shows the words (canvas.make.sentRef); the program writes them
+  // (canvas.gen.sentRef).
+  const languages = ["zh-CN", "en", "vi", "ja", "ko"] as const;
+  for (const language of languages) {
+    expect(pageText[language]["canvas.make.sentRef"], language).toBe(
+      programText[language]["canvas.gen.sentRef"],
+    );
+    expect(pageText[language]["canvas.make.sentRef"], language).toContain(
+      "{n}",
+    );
+  }
 });
 
 test("a dragged card gives to a card that generates; old cards keep their rules", () => {

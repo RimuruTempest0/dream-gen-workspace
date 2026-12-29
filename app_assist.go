@@ -38,6 +38,20 @@ func (a *App) AssistTranscribe(requestID, wavBase64 string) (string, error) {
 	return a.service.AssistTranscribe(requestID, wavBase64)
 }
 
+// AssistKeepPicture takes a picture the page made (frames of a video) for the
+// language model; a tool result names it by the id returned (assist.go).
+func (a *App) AssistKeepPicture(dataBase64 string) (string, error) {
+	return a.service.AssistKeepPicture(dataBase64)
+}
+
+// AssistCheckVideoPrompt says what is wrong with the form of a 视频卡片's prompt
+// for the video model the canvas uses, "" when nothing is or there is nothing to
+// check (internal/core/assist_video_prompt.go).
+func (a *App) AssistCheckVideoPrompt(canvasID, prompt string, pictures, seconds int) (string, error) {
+	answer, e := a.service.AssistCheckVideoPrompt(canvasID, prompt, pictures, seconds)
+	return shown(a, answer), e
+}
+
 // 历史对话: what the panel showed of a canvas's conversations, kept in this
 // computer's data (internal/core/assist_chat.go).
 func (a *App) AssistChats(canvasID string) ([]core.AssistChatSummary, error) {

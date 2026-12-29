@@ -9,7 +9,7 @@ import {
   isSecretName,
   type ControlFacts,
 } from "../src/assist/controls";
-import { personActs } from "../src/assist/personLog";
+import { commandKey, personActs } from "../src/assist/personLog";
 import { typeOn } from "../src/assist/typing";
 import {
   ACTION_MARKS,
@@ -220,6 +220,46 @@ const shot = (more: object): CanvasCard =>
     ...more,
   }) as CanvasCard;
 
+test("a key that commands, against one that only moves or is held", () => {
+  const key = (key: string, more: object = {}) => ({
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    ...more,
+  });
+  for (const name of ["Delete", "Backspace", "Enter"]) {
+    expect(commandKey(key(name), false), name).toBe(true);
+    // In a field it is part of their typing, which is heard as such.
+    expect(commandKey(key(name), true), name).toBe(false);
+  }
+  for (const [name, more] of [
+    ["z", { ctrlKey: true }],
+    ["v", { metaKey: true }],
+    ["a", { ctrlKey: true }],
+    ["Enter", { ctrlKey: true }],
+    ["ArrowLeft", { ctrlKey: true }],
+  ] as const)
+    for (const inField of [false, true])
+      expect(commandKey(key(name, more), inField), name).toBe(true);
+  for (const name of [
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    " ",
+    "Tab",
+    "Shift",
+    "Alt",
+    "Escape",
+    "v",
+  ])
+    expect(commandKey(key(name), false), name).toBe(false);
+  // Held by itself, or with another that is only held.
+  expect(commandKey(key("Control", { ctrlKey: true }), false)).toBe(false);
+  expect(commandKey(key("Meta", { metaKey: true }), false)).toBe(false);
+  expect(commandKey(key("Shift", { ctrlKey: true }), false)).toBe(false);
+});
+
 test("how a card's work stands", () => {
   expect(cardActivity(gen("imagegen", "g"), input())).toEqual({
     state: "idle",
@@ -271,4 +311,59 @@ test("how a card's work stands", () => {
     ).state;
   expect(waiting(held("a", "quota"))).toBe("paused");
   expect(waiting(held("a", "quota"), held("b"))).toBe("working");
+});
+
+test("a card that failed says why, in the words the card shows; an unknown one does not", () => {
+  const asked = (state: "failed" | "unknown", error?: string) =>
+    cardActivity(
+      gen("videogen", "v", 0, 0, { clipRequests: ["r"] }),
+      input({
+        generating: new Map([
+          ["r", { requestID: "r", state, results: [], error }],
+        ]),
+      }),
+    );
+  expect(asked("failed", "no money left")).toEqual({
+    state: "failed",
+    error: "no money left",
+  });
+  expect(asked("failed")).toEqual({ state: "failed" });
+  expect(asked("unknown", "the connection was cut")).toEqual({
+    state: "unknown",
+  });
+});
+
+test("what the newest request brought is told beside its state", () => {
+  const asked = (
+    requests: {
+      requestID: string;
+      state: "waiting" | "failed" | "unknown";
+      results: string[];
+      recover?: { label: string; note: string };
+    }[],
+  ) =>
+    cardActivity(
+      gen("videogen", "v", 0, 0, {
+        clipRequests: requests.map((r) => r.requestID),
+      }),
+      input({
+        generating: new Map(requests.map((r) => [r.requestID, r])),
+      }),
+    );
+  const request = (requestID: string, results: string[]) => ({
+    requestID,
+    state: "failed" as const,
+    results,
+  });
+  expect(asked([request("r", ["c"])])).toEqual({
+    state: "failed",
+    brought: ["c"],
+  });
+  // Of the newest request only, not of one before it.
+  expect(asked([request("r", ["c"]), request("s", [])])).toEqual({
+    state: "failed",
+  });
+  expect(
+    asked([{ ...request("r", []), recover: { label: "a", note: "b" } }]),
+  ).toEqual({ state: "failed", recoverable: true });
 });

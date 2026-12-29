@@ -1,6 +1,7 @@
 // 画布 desktop QA (0.9.18): the 「AI 协作」 panel and the drawn pointer. The panel
 // is driven by a scripted stand-in for the conversation (assist-fake-session.ts);
-// the only service is a local one that knows no speech (404), so nothing is paid.
+// the only service is a local one that knows no language model (404) and reads
+// nothing but silence, so nothing is paid.
 import {
   test,
   expect,
@@ -33,6 +34,25 @@ let assets: { id: string }[] = [];
 let lineA = "";
 let lineB = "";
 const problems: string[] = [];
+/** What the program asked to have read. */
+const spoken: string[] = [];
+/** A tenth of a second of silence: 16-bit mono at 16 kHz. */
+const silentWav = (() => {
+  const file = Buffer.alloc(44 + 3200);
+  file.write("RIFF", 0);
+  file.writeUInt32LE(file.length - 8, 4);
+  file.write("WAVEfmt ", 8);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(1, 20);
+  file.writeUInt16LE(1, 22);
+  file.writeUInt32LE(16000, 24);
+  file.writeUInt32LE(32000, 28);
+  file.writeUInt16LE(2, 32);
+  file.writeUInt16LE(16, 34);
+  file.write("data", 36);
+  file.writeUInt32LE(3200, 40);
+  return file;
+})();
 
 async function go<T>(name: string, ...args: unknown[]): Promise<T> {
   return page.evaluate(
@@ -58,8 +78,15 @@ const resize = (width: number, height: number) =>
 
 const panel = () => page.locator(".assist-panel");
 const toggle = () => page.locator("[data-assist-toggle]");
-/** The key that keeps the once-only line about kept chats away. */
+/** The keys that keep the once-only lines away: that chats are kept, and that
+ * frames of a video are sent. */
 const TOLD = "assist-history-told";
+const FRAMES_TOLD = "assist-frames-told";
+const toldKeys = () =>
+  page.evaluate(
+    (keys) => keys.map((key) => localStorage.getItem(key)),
+    [TOLD, FRAMES_TOLD],
+  );
 const box = () => panel().locator("textarea.assist-input");
 const sendButton = () => panel().locator(".assist-send");
 const head = () => panel().locator(".assist-head");
@@ -85,8 +112,12 @@ const endButton = () => page.locator(".canvas-assist-end");
 const kept = () =>
   page.evaluate(() => sessionStorage.getItem("canvas-assist-open"));
 
-const calls = () =>
+const everyCall = () =>
   page.evaluate(() => (window as unknown as FakeWindow).__fake.calls);
+/** What the panel asked the conversation to do. (That the person writes is told
+ * beside it, and has a check of its own.) */
+const calls = async () =>
+  (await everyCall()).filter(([name]) => name !== "personTyping");
 const lastCall = async () => (await calls()).at(-1);
 const push = (...items: object[]) =>
   page.evaluate(
@@ -128,9 +159,10 @@ async function open(
     id?: string;
     drawn?: number | "any";
     view?: { x: number; y: number; k: number };
-    /** The once-only line about kept chats: true, as to someone who has not
-     * read it; "keep", as it was left; else read. */
-    notice?: true | "keep";
+    /** The once-only lines: true, as to someone who has read neither;
+     * "frames", as to someone told only that chats are kept; "keep", as they
+     * were left; else read. */
+    notice?: true | "frames" | "keep";
   } = {},
 ) {
   const id = opts.id ?? canvasID;
@@ -140,13 +172,16 @@ async function open(
   await page.reload();
   await page.waitForFunction(() => !!window.go?.main?.App);
   await page.evaluate(
-    ({ hidden, notice, TOLD }) => {
+    ({ hidden, notice, TOLD, FRAMES_TOLD }) => {
       if (hidden) sessionStorage.setItem("canvas-assist-open", "hidden");
       else sessionStorage.removeItem("canvas-assist-open");
+      if (notice === "keep") return;
       if (notice === true) localStorage.removeItem(TOLD);
-      else if (!notice) localStorage.setItem(TOLD, "1");
+      else localStorage.setItem(TOLD, "1");
+      if (notice) localStorage.removeItem(FRAMES_TOLD);
+      else localStorage.setItem(FRAMES_TOLD, "1");
     },
-    { hidden: !!opts.hidden, notice: opts.notice, TOLD },
+    { hidden: !!opts.hidden, notice: opts.notice, TOLD, FRAMES_TOLD },
   );
   // The view is kept with the canvas: put it back where every check starts.
   const saved = await go<Record<string, unknown>>("GetCanvas", id);
@@ -269,8 +304,23 @@ test.beforeAll(async () => {
   server = http.createServer((req, res) => {
     if (unanswered && req.url === "/llm/v1/messages")
       return void unanswered.push(res);
-    res.statusCode = 404;
-    res.end("not found");
+    const missing = () => {
+      res.statusCode = 404;
+      res.end("not found");
+    };
+    if (req.url !== "/v1/tools/tts") return missing();
+    // A check of a service without speech probes with 你好 and is told there is
+    // none. Anything else is read: a failed step has a line of its own read, and
+    // that must not leave the line of the other checks marked as silent.
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const { text } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (text === "你好") return missing();
+      spoken.push(text);
+      res.writeHead(200, { "content-type": "audio/wav" });
+      res.end(silentWav);
+    });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   port = (server.address() as { port: number }).port;
@@ -417,6 +467,7 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   ])
     await expect(panel().getByText(term, { exact: true })).toBeVisible();
   await expect(panel()).toContainText("语音对话开着时");
+  await expect(panel()).toContainText("从视频里截的几帧画面");
   await expect(box()).toHaveCount(0);
   const start = button("开始使用");
   await expect(start).toHaveAttribute("data-assist-person", "true");
@@ -427,11 +478,9 @@ test("first open: what is sent and to whom, until 开始使用 saves the consent
   await expect(box()).toBeFocused();
   expect((await settings()).consent).toBe(true);
   await expect(phase()).toHaveText("等待指令");
-  // Who agreed to these words has just read them: the line never comes.
+  // Who agreed to these words has just read them: no line comes.
   await expect(panel().locator(".assist-told")).toHaveCount(0);
-  expect(await page.evaluate((key) => localStorage.getItem(key), TOLD)).toBe(
-    "1",
-  );
+  expect(await toldKeys()).toEqual(["1", "1"]);
 });
 
 test("the welcome's three ideas fill the box and send nothing; on a canvas with a 文字稿 the first goes on with it", async () => {
@@ -551,14 +600,18 @@ test("without a 文字稿 the welcome offers to begin, not to carry on", async (
 });
 
 test("with no stand-in the real conversation is mounted: what is sent is shown, and a service that fails is said", async () => {
+  await consent();
   await open({ fake: false });
   await expect(talk()).not.toHaveAttribute("aria-disabled", "true");
+  spoken.length = 0;
   await box().fill("帮我整理一下");
   await page.keyboard.press("Enter");
-  // (This spec's service answers 404 to everything.)
+  // (This spec's language model answers 404.)
   const list = panel().getByRole("log");
   await expect(list.locator(".assist-user")).toContainText("帮我整理一下");
   await expect(list.locator(".assist-note.is-error")).toHaveCount(1);
+  // The failure is said too, in its one line.
+  await expect.poll(() => spoken).toEqual(["出了点问题，详情在面板里。"]);
   await expect(box()).toHaveValue("");
   // The turn is paused, not over: 继续 is in the head and where 发送 was.
   await expect(phase()).toHaveText("已暂停");
@@ -1120,8 +1173,33 @@ test("语音对话 and reading aloud; the settings window", async () => {
 
   const speak = button("朗读");
   await expect(speak).toHaveAttribute("aria-pressed", "true");
+  // While a sound plays, three moving bars stand in the loudspeaker's box.
+  // (The panel has just been opened again: measured where it comes to rest.)
+  await motionSettled(panel());
+  const whole = await speak.boundingBox();
+  const glyph = await speak.locator("svg").boundingBox();
+  await set({ reading: true });
+  const bars = speak.locator(".assist-reading i");
+  await expect(bars).toHaveCount(3);
+  await expect(speak.locator("svg")).toHaveCount(0);
+  expect(await speak.boundingBox()).toEqual(whole);
+  expect(await speak.locator(".assist-reading").boundingBox()).toEqual(glyph);
+  await expect(speak).toHaveAccessibleName("朗读");
+  await expect(bars.first()).toHaveCSS("animation-name", "assist-reading");
+  await shot("dark-reading");
+  // With reduced motion they stand still, at different heights.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(bars.first()).toHaveCSS("animation-name", "none");
+  const heights = await bars.evaluateAll((all) =>
+    all.map((bar) => Math.round(bar.getBoundingClientRect().height)),
+  );
+  expect(new Set(heights).size).toBe(3);
+  await page.emulateMedia({ reducedMotion: null });
+  // The press does what it did: reading off at once.
   await speak.click();
   expect(await lastCall()).toEqual(["setSpeak", false]);
+  await expect(speak.locator(".assist-reading")).toHaveCount(0);
+  await set({ reading: false });
   await expect(speak).toHaveAttribute("aria-pressed", "false");
   await expect.poll(async () => (await settings()).speak).toBe(false);
 
@@ -1178,6 +1256,53 @@ test("语音对话 and reading aloud; the settings window", async () => {
     .filter({ hasText: "QA 语言模型" })
     .click();
   await expect.poll(async () => (await settings()).lineID).toBe(lineA);
+});
+
+test("the conversation is told of every change in the box, and of every paste", async () => {
+  await consent();
+  await open();
+  const told = async () =>
+    (await everyCall()).filter(([name]) => name === "personTyping").length;
+  await box().click();
+  await page.keyboard.type("he");
+  expect(await told()).toBe(2);
+  // Also into a draft that is there while nothing sounds: a sentence may be
+  // waiting for its sound, and a letter drops it.
+  await expect(panel().locator(".assist-reading")).toHaveCount(0);
+  await page.keyboard.type("y");
+  expect(await told()).toBe(3);
+  await page.keyboard.press("Backspace");
+  expect(await told()).toBe(4);
+  // The box emptied by sending is not the person writing.
+  await page.keyboard.press("Enter");
+  await expect(box()).toHaveValue("");
+  expect(await told()).toBe(4);
+  // A paste, also among words that are there.
+  await page.keyboard.type("x");
+  const typed = await told();
+  await box().evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "粘贴");
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(await told()).toBe(typed + 1);
+  // An input method: from its first stroke.
+  await box().fill("");
+  const before = await told();
+  await screen.send("Input.imeSetComposition", {
+    text: "n",
+    selectionStart: 1,
+    selectionEnd: 1,
+  });
+  await expect.poll(told).toBeGreaterThan(before);
+  await screen.send("Input.insertText", { text: "你好" });
+  await expect(box()).toHaveValue("你好");
 });
 
 test("a service without speech turns 语音对话 and reading off, and says why", async () => {
@@ -2958,6 +3083,14 @@ test("a thinking row where the answer will land; what comes fades in, what was s
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   try {
+    // The page hears of it with its next frame, and Ant Design's motion going
+    // off then mounts the app anew: what is pushed before that is not new.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
     await push({ kind: "assistant", id: "a9", text: "好了。" });
     expect(await animation(fresh)).toBe("fade-in");
   } finally {
@@ -3164,6 +3297,17 @@ test("nothing moves under the hand while a turn runs, in five languages", async 
         await picture("on");
         await panel().locator(".assist-talk").click();
         await box().fill("");
+        // The bars of a sound take the loudspeaker's place: the same button,
+        // as large and by the same name.
+        const speaker = panel().locator(".assist-speak");
+        const spoken = (await speaker.getAttribute("aria-label"))!;
+        const still = await at(".assist-speak");
+        await set({ reading: true });
+        await expect(speaker.locator(".assist-reading i")).toHaveCount(3);
+        expect(await at(".assist-speak"), what).toEqual(still);
+        await expect(speaker, what).toHaveAccessibleName(spoken);
+        await set({ reading: false });
+        await expect(speaker.locator(".assist-reading")).toHaveCount(0);
       }
     }
   } finally {
@@ -4597,14 +4741,22 @@ test("历史对话 says what failed, shows what loads, and never loses the keybo
   });
 });
 
-test("the line about kept chats is shown until 知道了, and nothing moves when it goes", async () => {
+test("the lines about what changed are shown until 知道了, and nothing moves when they go", async () => {
   await consent();
   await onFreshCanvas("历史 提示 QA", async (id) => {
     const line = panel().locator(".assist-told");
+    const chats = "新：对话现在会保存在这台电脑上，可在“历史对话”里删除。";
+    const frames =
+      "新：助手现在能看视频卡片里做好的视频。它看的时候，会把从视频里截的几帧画面发给语言模型服务。";
+    // Told only that chats are kept: the new line alone.
+    await open({ id, drawn: 0, notice: "frames" });
+    await expect(line.locator("p")).toHaveText([frames]);
+    await shot("dark-frames-line");
+    // Told of neither: both, the older first, in one box with one button.
     await open({ id, drawn: 0, notice: true });
-    await expect(line).toContainText(
-      "新：对话现在会保存在这台电脑上，可在“历史对话”里删除。",
-    );
+    await expect(line).toHaveCount(1);
+    await expect(line.locator("p")).toHaveText([chats, frames]);
+    await expect(line.getByRole("button")).toHaveCount(1);
     await shot("dark-history-line");
     // Not read yet, it is there again the next time.
     await open({ id, drawn: 0, notice: "keep" });
@@ -4615,6 +4767,7 @@ test("the line about kept chats is shown until 知道了, and nothing moves when
     await expect(line).toBeHidden();
     await expect(box()).toBeFocused();
     expect(await title.boundingBox()).toEqual(at);
+    expect(await toldKeys()).toEqual(["1", "1"]);
     await button(HIDE).click();
     await expect(panel()).toHaveCount(0);
     await toggle().click();

@@ -250,6 +250,7 @@ async function fakeDrivers(
             summary: ["生成 1 张图片", "线路 QA · model-x", "约 ¥0.32"],
             cost: "约 ¥0.32",
             token: "qa-token",
+            repeat: !!w.__qa.repeat,
           };
         },
         release: async (canvas: string, _card: unknown, requestID: string) => {
@@ -475,6 +476,49 @@ test("the prompt is saved, one undo step a session; the options and what the sen
   await page.keyboard.press("Delete");
   await expect(prompt()).toHaveValue("");
   await expect(cards()).toHaveCount(1);
+});
+
+test("a video card's box takes a long prompt: it scrolls in the height it has, up to 6000 characters", async () => {
+  const lines = "A paper boat floats down a gutter in the rain.\n";
+  const long = lines.repeat(200).slice(0, 5000);
+  await reset({
+    cards: [gen("v", "videogen", 200, 0, { prompt: "line\n".repeat(8) })],
+  });
+  await fakeDrivers();
+  await pick("v");
+  const size = () =>
+    prompt().evaluate((el: HTMLTextAreaElement) => ({
+      shown: el.clientHeight,
+      all: el.scrollHeight,
+    }));
+  // Its tallest, with a few lines.
+  const short = await size();
+  await prompt().fill(long);
+  await expect(prompt()).toHaveValue(long);
+  const full = await size();
+  expect(full.shown).toBe(short.shown);
+  expect(full.all).toBeGreaterThan(full.shown * 4);
+  // It scrolls, to the last line and back.
+  await prompt().hover();
+  await prompt().evaluate((el) => (el.scrollTop = 0));
+  await page.mouse.wheel(0, 400);
+  await expect
+    .poll(() => prompt().evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await saved();
+  const kept = (await stored()).cards[0];
+  expect(kept.prompt).toBe(long);
+  expect(kept).toMatchObject({ w: 320, h: 300 });
+  await shot("light-composer-long-prompt");
+
+  // 6000 characters are taken, by the box and by the program; no more.
+  await prompt().fill("y".repeat(6001));
+  await expect(prompt()).toHaveValue("y".repeat(6000));
+  await expect(composer().locator(".canvas-composer-count-left")).toContainText(
+    "6000/6000",
+  );
+  await saved();
+  expect((await stored()).cards[0].prompt).toHaveLength(6000);
 });
 
 test("linked by the handle, by letting go on blank, by Alt-drop, by the bar; refusals in words", async () => {
@@ -1310,6 +1354,95 @@ test("send: asked first, the request id saved before the call, results on the ca
   await expect(page.locator(".canvas-card")).toHaveCount(3);
   expect((await kinds())[2]).toBe("image");
   await expect(card("a")).toHaveClass(/is-selected/);
+});
+
+test("the confirmation names the card, shows the words that are sent, and says when they are the last ones", async () => {
+  const long = "一只白猫趴在窗台上看雨。".repeat(30);
+  const unbroken = "w".repeat(6000);
+  await reset({
+    cards: [
+      script("s", 0, 340, "清晨的海。"),
+      gen("a", "imagegen", 0, 0, { prompt: long }),
+      gen("v", "videogen", 360, 0, { prompt: unbroken }),
+      gen("u", "audiogen", 720, 0, { prompt: "你好" }),
+    ],
+    links: [{ from: "s", to: "a", role: "input" }],
+  });
+  await fakeDrivers();
+  const name = () => confirm().locator(".gen-confirm-name");
+  const words = () => confirm().locator(".gen-confirm-words-text");
+  const more = () => confirm().getByRole("button", { name: "展开全文" });
+  const less = () => confirm().getByRole("button", { name: "收起" });
+  const same = "和这张卡片上一次发出的内容完全一样。";
+  const cancel = async () => {
+    await confirm().getByRole("button", { name: "取消" }).click();
+    await expect(confirm()).toHaveCount(0);
+  };
+  /** The block's height in lines, and whether nothing sticks out sideways. */
+  const measured = () =>
+    words().evaluate((el) => ({
+      lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight),
+      height: el.clientHeight,
+      window: window.innerHeight,
+      wide: el.scrollWidth > el.clientWidth + 1,
+      scrolls: el.scrollHeight > el.clientHeight + 1,
+    }));
+  for (const [id, title, sent] of [
+    ["a", "出图卡片 1", `${long}\n\n参考 1：\n清晨的海。`],
+    ["v", "视频卡片 1", unbroken],
+  ] as const) {
+    await pick(id);
+    await send().click();
+    await expect(name()).toHaveText(title);
+    await expect(confirm()).toContainText("发出的文字");
+    expect(await words().textContent()).toBe(sent);
+    await expect(more()).toHaveAttribute("aria-expanded", "false");
+    // The new button takes no keyboard as the window opens.
+    await page.waitForTimeout(600);
+    await expect(more()).not.toBeFocused();
+    let at = await measured();
+    expect(at.lines).toBeLessThanOrEqual(3.05);
+    expect(at.wide).toBe(false);
+    await shot(`light-confirm-${id}`);
+    await more().click();
+    await expect(less()).toHaveAttribute("aria-expanded", "true");
+    at = await measured();
+    expect(at.lines).toBeGreaterThan(4);
+    expect(at.height).toBeLessThanOrEqual(at.window * 0.4 + 1);
+    expect(at.wide).toBe(false);
+    // What does not fit scrolls inside the window.
+    if (id === "v") expect(at.scrolls).toBe(true);
+    await shot(`light-confirm-${id}-open`);
+    await less().click();
+    expect((await measured()).lines).toBeLessThanOrEqual(3.05);
+    await expect(confirm()).not.toContainText(same);
+    await cancel();
+  }
+
+  // Short words are all there: nothing to unfold.
+  await pick("u");
+  await send().click();
+  await expect(name()).toHaveText("音频卡片 1");
+  expect(await words().textContent()).toBe("你好");
+  await page.waitForTimeout(600);
+  await expect(more()).toHaveCount(0);
+  await expect(confirm()).not.toContainText(same);
+  await cancel();
+
+  // The request is the card's last one over again: said. Not for another.
+  for (const repeat of [true, false]) {
+    await page.evaluate((repeat) => {
+      (window as unknown as Record<string, any>).__qa.repeat = repeat;
+    }, repeat);
+    for (const id of ["a", "v", "u"]) {
+      await pick(id);
+      await send().click();
+      await expect(name()).toBeVisible();
+      await expect(confirm().getByText(same)).toHaveCount(repeat ? 1 : 0);
+      await cancel();
+    }
+  }
+  expect(await started()).toHaveLength(0);
 });
 
 test("send: failed, unknown and a call that is refused", async () => {

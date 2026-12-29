@@ -108,6 +108,23 @@ export function generationProblem(
   return null;
 }
 
+/**
+ * Whether a picture asked for is still being made: a request has a place no
+ * picture has taken and nothing wrong with it (`unsent` lists the requests
+ * believed never sent). One just sent, of which nothing is known yet, counts.
+ */
+export function stillGenerating(
+  gens: CanvasGeneration[],
+  states: Map<string, ShotImageState>,
+  unsent: string[],
+) {
+  return gens.some(
+    (g) =>
+      openSlots(g).length > 0 &&
+      !generationProblem(states.get(g.id), unsent.includes(g.id)),
+  );
+}
+
 /** How many pictures a retry asks for: the places no picture has taken. */
 export function retryCount(g: CanvasGeneration) {
   return openSlots(g).length;

@@ -15,6 +15,7 @@
 export const ASSIST_TOOLS = [
   "add_card",
   "write_text",
+  "read_text",
   "set_options",
   "connect",
   "disconnect",
@@ -27,6 +28,7 @@ export const ASSIST_TOOLS = [
   "type_text",
   "press_key",
   "look_at_image",
+  "look_at_video",
   "ask_user",
   "wait",
 ] as const;
@@ -46,7 +48,8 @@ export type AssistToolResult = {
   id: string;
   /** What the model reads: short JSON or a sentence. */
   content: string;
-  /** An image of the library to show the model with the result (asset id). */
+  /** A picture to show the model with the result: an asset of the library, or
+   * one the program keeps in memory (AssistKeepPicture). */
   image?: string;
 };
 
@@ -101,6 +104,8 @@ export type AssistSettings = {
   speak: boolean;
   /** The person has read what is sent to the model and agreed. */
   consent: boolean;
+  /** The language model the assistant uses takes pictures. */
+  sees: boolean;
 };
 
 export type AssistSound = {
@@ -130,6 +135,12 @@ export type AssistRunContext = {
   /** Asks the person in the panel (for example before cards are deleted).
    * Resolves false when they say no or the turn ends. */
   approve(question: string): Promise<boolean>;
+  /** The call now waits for something only the person can do (a confirmation
+   * of the app is open): true when the wait begins, false when it is over.
+   * While it waits, a sound of the person does not end the turn. */
+  waiting?(on: boolean): void;
+  /** The reply that carries this call has words for the person. */
+  said?: boolean;
 };
 
 export type AssistOutcome = {
@@ -143,6 +154,9 @@ export type AssistOutcome = {
   image?: string;
   /** The act was not carried out because only the person may do it. */
   refused?: boolean;
+  /** The label is a whole sentence about how it went (a request that was not
+   * made): the row adds no word about its state. */
+  plain?: boolean;
 };
 
 /** The canvas page as the session sees it. */
@@ -153,17 +167,30 @@ export interface AssistWorld {
    * person did need not be told again. Until then observe() repeats it (a step
    * that was stopped or failed never reached the model). */
   heard?(): void;
+  /** These turns are what the model is sent with the step that follows: what
+   * only older ones held (a text written or read) it no longer has. */
+  sending?(turns: readonly AssistTurn[]): void;
   /** A short fingerprint of what observe() would return, for noticing that
    * nothing changes. */
   signature(): string;
+  /** Something on the canvas is being made: a generation, a split, the pictures
+   * or clips of shots, a final video. wait is only for that. */
+  working?(): boolean;
   /** Carries out one tool call, showing it with the assistant's pointer.
    * Never throws for something the model got wrong: that is an outcome with
    * ok false and the reason in content. */
   run(call: AssistCall, context: AssistRunContext): Promise<AssistOutcome>;
+  /** The conversation is another one (新对话, one of 历史对话): it has read no
+   * card, so what was read in the last one counts no more. */
+  forget?(): void;
   /** The session tells the world what it is doing, for the pointer and frame. */
   setPhase(phase: AssistPhase): void;
   /** Called when the person takes over what the assistant is working on. */
   onTakeover(listener: () => void): () => void;
+  /** Called whenever the person does something on the canvas (not in the
+   * assistant's interface, and not by only looking around), during a turn or
+   * not. */
+  onAct(listener: () => void): () => void;
 }
 
 export type AssistPhase =
@@ -185,6 +212,8 @@ export type AssistItem =
       label: string;
       /** stopped: the person ended the turn while it ran. */
       state: "running" | "done" | "failed" | "refused" | "stopped";
+      /** The label says how it went: no word about the state follows it. */
+      plain?: boolean;
       cards?: string[];
     }
   | {
@@ -211,6 +240,8 @@ export type AssistState = {
   speak: boolean;
   /** The last thing that went wrong with speech, in the interface language. */
   speechError: string;
+  /** A sound of the assistant's words is playing. */
+  reading: boolean;
   /** Steps taken in the turn that is running. */
   steps: number;
   /** The turn is paused and nothing runs: 继续 goes on with it. Apart from the
@@ -230,6 +261,10 @@ export interface AssistSession {
    * "" skips it. An approval (purpose "approve"): the card's first option (or
    * "yes") allows it, anything else declines. */
   answer(questionID: string, text: string): void;
+  /** The person writes in the panel's box (every change, the start of an input
+   * method, a paste): what is being read, and what still waits for its sound,
+   * is stale. The turn goes on. */
+  personTyping(): void;
   /** Ends the running turn; what was done stays. */
   stop(): void;
   pause(): void;

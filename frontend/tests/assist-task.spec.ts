@@ -79,6 +79,8 @@ const spoken: string[] = [];
 let heard = "";
 let heardCount = 0;
 let noSpeech = false;
+/** How long the sound of a sentence is. */
+let speechSeconds = 0.2;
 let callNo = 0;
 /** Requests that would have made a picture. */
 let pictures = 0;
@@ -104,6 +106,9 @@ const resultsOf = (r: Request) =>
       typeof b.content === "string" ? b.content : JSON.stringify(b.content),
     );
 const lastResults = () => resultsOf(requests[requests.length - 1]);
+/** A wait with nothing being made. */
+const NOT_WAITED =
+  "not waited: nothing on the canvas is being made, and wait is only for that. If the next step is the person's, say which one and end your turn.";
 
 function sse(res: http.ServerResponse, reply: Reply) {
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -198,7 +203,7 @@ function serve(req: http.IncomingMessage, res: http.ServerResponse) {
       if (req.url === "/v1/tools/tts") {
         spoken.push(JSON.parse(body.toString("utf8")).text);
         res.writeHead(200, { "content-type": "audio/wav" });
-        return res.end(wav(24000, 0.2));
+        return res.end(wav(24000, speechSeconds));
       }
       heardCount++;
       res.writeHead(200, { "content-type": "application/json" });
@@ -334,6 +339,8 @@ async function fakeDrivers() {
     w.__qa = {
       started: [] as string[],
       answers: {} as Record<string, object>,
+      // The plan says the card is as it was for its last request.
+      repeat: false,
       planDelay: 0,
       startDelay: 0,
       planning: 0,
@@ -358,6 +365,7 @@ async function fakeDrivers() {
           summary: ["生成图片", "线路 QA", "约 ¥0.32"],
           cost: "约 ¥0.32",
           token: "t",
+          repeat: w.__qa.repeat,
         };
       },
       start: async (_c: string, _card: unknown, requestID: string) => {
@@ -408,8 +416,9 @@ async function open(
     // (Kept by the web view from run to run: a test that stopped half way must
     // not leave the minimap folded for the next one.)
     localStorage.removeItem("canvas-minimap-collapsed");
-    // (The once-only line about kept chats is the panel spec's.)
+    // (The once-only lines about what changed are the panel spec's.)
     localStorage.setItem("assist-history-told", "1");
+    localStorage.setItem("assist-frames-told", "1");
   });
   const base = await go<Record<string, unknown>>("GetCanvas", canvasID);
   await go("SaveCanvas", {
@@ -601,14 +610,15 @@ test("a whole task: a 文字稿, its words, an 出图卡片 linked from it, its 
       calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
     }),
     () => ({
-      calls: [["wait", { seconds: 2, reason: "等图片" }]],
+      calls: [["wait", { seconds: 5, reason: "等图片" }]],
     }),
     () => ({ text: "图片做好了，就在出图卡片上。" }),
   ];
   await say("帮我做一张清晨海边的图");
   // The app's own confirmation: the assistant waits and has sent nothing.
   await expect(confirm()).toBeVisible({ timeout: 20_000 });
-  await expect(phase()).toHaveText("正在操作");
+  // (For the person the turn is asking: the next move is their click.)
+  await expect(phase()).toHaveText("等你回答");
   await page.waitForTimeout(700);
   expect(await started()).toEqual([]);
   expect(requests).toHaveLength(5);
@@ -616,6 +626,8 @@ test("a whole task: a 文字稿, its words, an 出图卡片 linked from it, its 
   await yes().click();
   await expect(confirm()).toHaveCount(0);
   const [requestID] = await started();
+  // It waits while the picture is being made: then it is there.
+  await expect(phase()).toHaveText("等待中", { timeout: 20_000 });
   await page.evaluate(
     ({ requestID, asset }) => {
       const w = window as unknown as Record<string, any>;
@@ -884,6 +896,8 @@ test("the pointer names an entry of the 图片 menu by its name; why an entry is
   look.release();
   await said("看到了");
   await finished();
+  // (Nothing is being made, so it is not let wait.)
+  expect(lastResults()).toEqual([NOT_WAITED]);
   const off = controls.find((c) => c.where === "menu" && c.off)!;
   expect(off.name).toBe("看大图");
   expect(off.state).toContain("还没有");
@@ -927,18 +941,15 @@ test("a control that opens a confirmation waits for the person, and a plain one 
   // The card the person has selected: its composer's send is a control.
   await card("g").click({ position: { x: 14, y: 10 } });
   await expect(card("g")).toHaveClass(/is-selected/);
+  let send: SeenControl | undefined;
   script = [
-    (seen) => ({
-      calls: [
-        [
-          "press",
-          {
-            control: seen.controls.find((c) => c.name.startsWith("生成 1 张"))!
-              .id,
-          },
-        ],
-      ],
-    }),
+    // The card's own send is the person's.
+    (seen) => {
+      send = seen.controls.find((c) => c.name.startsWith("生成 1 张"))!;
+      return { calls: [["press", { control: send.id }]] };
+    },
+    // A button of a script's steps may be pressed: it asks before it does.
+    press("拆成镜头"),
     (seen) => ({
       calls: [
         [
@@ -952,16 +963,52 @@ test("a control that opens a confirmation waits for the person, and a plain one 
     () => ({ text: "看过了。" }),
   ];
   await say("按一下发送");
-  await expect(confirm()).toBeVisible({ timeout: 20_000 });
+  await expect(confirm()).toContainText("拆成镜头？", { timeout: 20_000 });
   await no().click();
   await said("看过了");
   await finished();
-  expect(resultsOf(requests[1])[0]).toBe('{"ok":true,"person":"declined"}');
-  expect(resultsOf(requests[2])[0]).toBe('{"ok":true}');
+  expect(send).toMatchObject({ personOnly: true });
+  expect(resultsOf(requests[1])).toEqual([
+    "refused: only the person can press this",
+  ]);
+  expect(resultsOf(requests[2])[0]).toBe('{"ok":true,"person":"declined"}');
+  expect(resultsOf(requests[3])[0]).toBe('{"ok":true}');
   await page.getByRole("button", { name: "显示小地图" }).click();
   expect(await started()).toEqual([]);
   // The person's selection is still theirs.
   await expect(card("g")).toHaveClass(/is-selected/);
+});
+
+test("重试 on a card that failed is the person's: refused and ringed, no confirmation", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯", requests: ["r-failed"] })]);
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__qa.answers["r-failed"] = { state: "failed", error: "内容没有通过审核" };
+    w.runtime.EventsEmit("tasks:changed");
+  });
+  await expect(card("g")).toContainText("没做成");
+  requests.length = 0;
+  let retry: SeenControl | undefined;
+  const after = held(() => ({ text: "重试由你来点。" }));
+  script = [
+    (seen) => {
+      retry = seen.controls.find((c) => c.name === "重试")!;
+      return { calls: [["press", { control: retry.id }]] };
+    },
+    after.step,
+  ];
+  await say("再试一次");
+  await after.arrived;
+  await expect(ring()).toBeVisible();
+  after.release();
+  await said("由你来点");
+  await finished();
+  expect(retry).toMatchObject({ personOnly: true });
+  expect(resultsOf(requests[1])).toEqual([
+    "refused: only the person can press this",
+  ]);
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
 });
 
 test("a window of the canvas: filled in, its paid button refused, closed with Escape", async () => {
@@ -1048,56 +1095,69 @@ test("words being typed in the panel stay there: the confirmation waits for a pa
   await expect(box()).toHaveValue(words);
 });
 
-test("停止 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
+/** The plan of the shots' images, answered after a while: a call of the program
+ * still waiting, as a real slow one is. window.__shotPlans counts the asks. */
+const slowShotPlan = (ms: number) =>
+  page.evaluate((ms) => {
+    const w = window as unknown as Record<string, any>;
+    w.__shotPlans = 0;
+    w.go.main.App.PlanShotImages = async () => {
+      w.__shotPlans++;
+      w.wails.callbacks["qa.shot-plan"] = {};
+      await new Promise((r) => setTimeout(r, ms));
+      delete w.wails.callbacks["qa.shot-plan"];
+      return {
+        shots: 3,
+        images: 3,
+        cut: 0,
+        line: { ready: true, connectionName: "QA" },
+      };
+    };
+  }, ms);
+const shotPlans = () =>
+  page.evaluate(
+    () => (window as unknown as Record<string, any>).__shotPlans as number,
+  );
+/** A button of a script's steps whose confirmation comes after its plan. */
+const drawAll = "为全部镜头出图";
+
+/** A turn that asks for a confirmation, or presses a button that opens one, is
+ * ended while the cost is still worked out: no window afterwards. */
+async function endedWhilePlanning(end: () => Promise<unknown>) {
+  // The one the assistant asks for.
   await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
-  const press: Step = (seen) => ({
-    calls: [
-      [
-        "press",
-        {
-          control: seen.controls.find((c) => c.name.startsWith("生成 1 张"))!
-            .id,
-        },
-      ],
-    ],
-  });
-  await card("g").click({ position: { x: 14, y: 10 } });
-  for (const [step, plans] of [
-    [generate, 1],
-    [press, 2],
-  ] as const) {
-    await qa("planDelay", 2500);
-    script = [step];
-    await say("生成吧");
-    await expect.poll(() => qa<number>("planning")).toBe(plans);
+  await qa("planDelay", 2500);
+  script = [generate];
+  await say("生成吧");
+  await expect.poll(() => qa<number>("planning")).toBe(1);
+  await end();
+  await qa("planDelay", 0);
+  // And the one a press opens.
+  await open(splitScript());
+  await slowShotPlan(2500);
+  script = [press(drawAll)];
+  await say("出图吧");
+  await expect.poll(shotPlans).toBe(1);
+  await end();
+}
+
+test("停止 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
+  await endedWhilePlanning(async () => {
     await stopTurn();
     await finished();
     await page.waitForTimeout(3500);
     await expect(confirm()).toHaveCount(0);
-  }
+  });
   expect(await started()).toEqual([]);
   // The person's own press still asks.
-  await qa("planDelay", 0);
-  await card("g").click({ position: { x: 14, y: 10 } });
-  await page.getByRole("button", { name: /^生成 1 张/ }).click();
+  await slowShotPlan(0);
+  await page.getByRole("button", { name: drawAll, exact: true }).click();
   await expect(confirm()).toBeVisible();
   await no().click();
 });
 
 test("结束协作 while the cost is worked out: no confirmation opens afterwards, asked for or pressed", async () => {
-  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
-  const press: Step = (seen) => ({
-    calls: [["press", { control: named(seen, /^生成 1 张/) }]],
-  });
-  await card("g").click({ position: { x: 14, y: 10 } });
-  for (const [step, plans] of [
-    [generate, 1],
-    [press, 2],
-  ] as const) {
-    await qa("planDelay", 2500);
-    script = [step];
-    await say("生成吧");
-    await expect.poll(() => qa<number>("planning")).toBe(plans);
+  await endedWhilePlanning(async () => {
     // From the header: not the person's own work on the canvas, or their
     // "press" would let the confirmation through.
     await endCollaboration();
@@ -1105,9 +1165,8 @@ test("结束协作 while the cost is worked out: no confirmation opens afterward
     await expect(confirm()).toHaveCount(0);
     await toggle().click();
     await finished();
-  }
+  });
   expect(await started()).toEqual([]);
-  await qa("planDelay", 0);
 });
 
 test("结束协作 with a held turn and an open microphone leaves one note", async () => {
@@ -1157,6 +1216,469 @@ test("once confirmed it stays confirmed, also when Escape closes the window whil
     expect.stringMatching(/^declined/),
   );
   expect(await started()).toHaveLength(1);
+});
+
+test("a new message while the confirmation is open withdraws it, and the next tool call works", async () => {
+  // (The speech test counts from where the file left it.)
+  const before = heardCount;
+  await open([
+    gen("g", 200, 80, { prompt: "一盏灯" }),
+    note("s", 560, 40, "一段已经写好的旁白。"),
+  ]);
+  // The window covers the panel: their next words are spoken.
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await card("g").click({ position: { x: 14, y: 10 } });
+  // The window the assistant asks for, and the one that its press opens.
+  for (const [step, row, after] of [
+    [
+      generate,
+      "已关闭生成确认，没有发出",
+      ". If the person still wants it, call request_generation again.",
+    ],
+    [press("拆成镜头"), "拆成镜头", ""],
+  ] as const) {
+    requests.length = 0;
+    script = [
+      step,
+      (seen) => ({
+        calls: [
+          [
+            "add_card",
+            {
+              kind: "image_gen",
+              text: "一把椅子",
+              near: refOf(seen, "image_gen"),
+              ratio: "1:1",
+              count: 3,
+            },
+          ],
+        ],
+      }),
+      () => ({ text: "换了一张卡片。" }),
+    ];
+    await say("生成吧");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    heard = "先别生成，换一张卡片";
+    await page.evaluate(
+      (b64) => (window as unknown as Record<string, any>).__assistQA.utter(b64),
+      wav(16000, 0.5).toString("base64"),
+    );
+    await expect(confirm()).toHaveCount(0);
+    await said("换了一张卡片");
+    await finished();
+    expect(resultsOf(requests[1])[0]).toContain(
+      `withdrawn: the turn ended while the confirmation was open, so it was closed; nothing was sent${after}`,
+    );
+    expect(resultsOf(requests[2])[0]).toContain('"card":');
+    // Nothing was sent, and taking the window back is no act of the person.
+    expect(await started()).toEqual([]);
+    for (const request of requests)
+      expect(observationOf(request).person).not.toContainEqual(
+        expect.stringMatching(/^(declined|confirmed)/),
+      );
+    await expect(actions().filter({ hasText: row }).first()).toBeVisible();
+    // The card came with its options, in one undo step.
+    const made = (await stored()).cards.filter((c) => c.prompt === "一把椅子");
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ ratio: "1:1", count: 3 });
+    await undo();
+    expect((await stored()).cards.map((c) => c.id)).toEqual(["g", "s"]);
+    await card("g").click({ position: { x: 14, y: 10 } });
+  }
+  // The person's own press asks, and their 取消 closes it as ever.
+  await page.getByRole("button", { name: /^生成 1 张/ }).click();
+  await expect(confirm()).toBeVisible();
+  await no().click();
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
+  heardCount = before;
+});
+
+test("an unchanged card is not asked about again by itself; with again true it is, and the person's own 生成 always", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  requests.length = 0;
+  await qa("repeat", true);
+  script = [
+    generate,
+    (seen) => ({
+      calls: [
+        ["request_generation", { card: refOf(seen, "image_gen"), again: true }],
+      ],
+    }),
+    () => ({ text: "又做了一次。" }),
+  ];
+  await say("再生成一次");
+  // The only window is the one asked for with again: the first call opened none.
+  await expect(confirm()).toBeVisible({ timeout: 20_000 });
+  expect(requests).toHaveLength(2);
+  expect(resultsOf(requests[1])[0]).toMatch(
+    /^unchanged: this card is exactly as it was/,
+  );
+  await yes().click();
+  await said("又做了一次");
+  await finished();
+  expect(lastResults()[0]).toMatch(/^confirmed: /);
+  expect(await started()).toHaveLength(1);
+  // The person's own press asks, unchanged or not. (What was sent is over, so
+  // that the card can be sent again.)
+  const [sent] = await started();
+  await page.evaluate(
+    ({ sent, asset }) => {
+      const w = window as unknown as Record<string, any>;
+      w.__qa.answers[sent] = { state: "done", results: [asset] };
+      w.runtime.EventsEmit("tasks:changed");
+    },
+    { sent, asset: assets[0].id },
+  );
+  await expect
+    .poll(async () => (await stored()).cards[0].requests ?? [])
+    .toEqual([]);
+  await card("g").click({ position: { x: 14, y: 10 } });
+  await page.getByRole("button", { name: /^生成 1 张/ }).click();
+  await expect(confirm()).toBeVisible();
+  await no().click();
+  await expect(confirm()).toHaveCount(0);
+});
+
+/** A video service of the family that needs the prompt form. (Nothing is sent
+ * to it: the cards that generate have stand-ins.) */
+const videoService = () =>
+  go<{ id: string }>("SaveConnection", {
+    kind: "video",
+    name: "QA 视频",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/vid/v1`,
+    model: "h3-enhanced-fast",
+    key: "qa-video-key",
+  });
+/** text: what the reply that asks says to the person. */
+const askVideo =
+  (plan: (seen: Seen) => object = () => ({}), text = ""): Step =>
+  (seen) => ({
+    text,
+    calls: [
+      ["request_generation", { card: refOf(seen, "video_gen"), ...plan(seen) }],
+    ],
+  });
+const writeVideo =
+  (text: string): Step =>
+  (seen) => ({
+    calls: [["write_text", { card: refOf(seen, "video_gen"), text }]],
+  });
+
+test("a video prompt in the wrong form: the model is told at once, and no payment is asked for", async () => {
+  const video = await videoService();
+  try {
+    await open([{ id: "v", kind: "videogen", x: 200, y: 80, w: 320, h: 300 }]);
+    requests.length = 0;
+    // (A wrong form is told before a size plan is asked for.)
+    script = [
+      writeVideo("雨水里的一只纸船，顺着水沟漂下去。"),
+      askVideo(),
+      () => ({ text: "写法不对，还不能生成。" }),
+    ];
+    await say("做一段纸船的视频");
+    await said("写法不对");
+    await finished();
+    const told = JSON.parse(resultsOf(requests[1])[0]);
+    expect(told).toEqual({
+      ok: true,
+      form: expect.stringMatching(
+        /^The prompt has none of the field names of form A/,
+      ),
+      note: "the text is on the card, but request_generation will refuse it until the form is right",
+    });
+    expect(resultsOf(requests[2])[0]).toBe(
+      `blocked: the prompt does not have the form this video model needs: ${told.form} Fix it with write_text, then ask again. If the person wants exactly their own words sent, leave them as they are: only they can send them, with the card's own send button.`,
+    );
+    await expect(confirm()).toHaveCount(0);
+    expect((await stored()).cards[0].prompt).toBe(
+      "雨水里的一只纸船，顺着水沟漂下去。",
+    );
+
+    // Nor can it be had by pressing the card's own button: on a video card
+    // that one is the person's.
+    await card("v").click({ position: { x: 14, y: 10 } });
+    let send: Seen["controls"][number] | undefined;
+    script = [
+      (seen) => {
+        send = seen.controls.find(
+          (c) => c.where === "composer" && c.name === "生成视频",
+        )!;
+        return { calls: [["press", { control: send.id }]] };
+      },
+      () => ({ text: "那个按钮由你来点。" }),
+    ];
+    await say("按一下生成");
+    await said("由你来点");
+    await finished();
+    expect(send).toMatchObject({ personOnly: true });
+    expect(lastResults()).toEqual(["refused: only the person can press this"]);
+    await expect(confirm()).toHaveCount(0);
+
+    // Put right, it is offered as ever.
+    const right = [
+      "integrated_multimodal_description: [Shot 1] Live-action, cinematic, a low-angle close-up of a folded paper boat in a rain-filled stone gutter. Rainwater gathers behind it, lifts it and carries it toward the camera, which holds a static shot. Rain taps on the paper and the water gurgles. No text or watermarks appear anywhere in the frame.",
+      "overall_soundscape: Steady rain on asphalt and water running in a stone gutter.",
+      "non_diegetic_music: N/A",
+    ].join("\n\n");
+    const plan = () => ({
+      view_m: 1,
+      subjects: [{ name: "纸船", size_m: 0.2, shown_as: "shape" }],
+    });
+    script = [
+      writeVideo(right),
+      askVideo(plan, "画面是纸船顺着水沟漂下去，纸船按二十厘米算。"),
+      () => ({ text: "这次可以了。" }),
+    ];
+    await say("改好再生成");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    await no().click();
+    await said("这次可以了");
+    await finished();
+    expect(resultsOf(requests[requests.length - 2])).toEqual(['{"ok":true}']);
+    expect(lastResults()[0]).toBe("declined");
+    expect(await started()).toEqual([]);
+  } finally {
+    await go("DeleteConnection", video.id);
+  }
+});
+
+test("a video the assistant wrote needs a size plan, and the program divides", async () => {
+  const video = await videoService();
+  try {
+    await open(
+      [
+        image("i", 0, 20, 80),
+        { id: "v", kind: "videogen", x: 220, y: 80, w: 320, h: 300 },
+      ],
+      [["i", "v"]],
+    );
+    requests.length = 0;
+    const sounds = [
+      "overall_soundscape:\nA low hum heard inside a ship and muffled thuds through the hull.",
+      "non_diegetic_music:\nN/A",
+    ];
+    // With the close-up of the probe linked in (form B), then without (form A).
+    const linked = [
+      "subject_definitions:\n<Subject 1> is the probe in <Picture 1>, a dark needle with two short fins.",
+      "summary:\n[reference generation] One continuous wide shot in which <Subject 1> crosses a line of warships.",
+      "retention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - the dark needle body and the two fins are kept.",
+      "detailed_description:\nThe target video is cinematic 3D CG with hard white light from the left and a palette of black, steel grey and pale blue.\n[Shot 1] An extreme wide shot at eye level frames a line of long grey warships hanging in open space, their hulls filling the lower half of the frame from left to right, with stars behind them. <Subject 1> enters at the left edge, drawn small, and crosses the frame in a straight line toward the right. As it passes each ship in turn, a brief white burst opens along the hull, one after another, and glowing fragments fly off in straight lines. The engines of the ships glow pale blue without any smoke. The camera holds a static shot for the whole clip. A low hum is heard inside a hull. No text, subtitles, titles or watermarks appear anywhere in the frame.",
+      ...sounds,
+    ].join("\n\n");
+    const plain = [
+      "integrated_multimodal_description: [Shot 1] Cinematic 3D CG, an extreme wide shot at eye level of a line of long grey warships in open space, filling the lower half of the frame from left to right under hard white light. A hair-thin straight streak of light enters at the left edge and crosses toward the right, and along each hull a brief white burst opens, one after another. The camera holds a static shot. A low hum is heard inside a hull. No text or watermarks appear anywhere in the frame.",
+      ...sounds,
+    ].join("\n\n");
+    const fleet = { name: "战舰", size_m: 1200, shown_as: "shape" };
+    const probe = { name: "探测器", size_m: 3.5 };
+    const point = () => ({
+      view_m: 5000,
+      subjects: [
+        fleet,
+        { ...probe, shown_as: "point", object_words: ["probe"] },
+      ],
+    });
+    let picture = "";
+    script = [
+      writeVideo(linked),
+      askVideo(),
+      askVideo((seen) => {
+        picture = refOf(seen, "image");
+        return {
+          view_m: 5000,
+          subjects: [fleet, { ...probe, shown_as: "shape", picture }],
+        };
+      }),
+      (seen) => ({
+        calls: [
+          ["disconnect", { from: picture, to: refOf(seen, "video_gen") }],
+        ],
+      }),
+      writeVideo(plain),
+      // The plan holds now, and it asks without a word: not offered yet.
+      askVideo(point),
+      askVideo(point, "画面里舰队逐一爆开，探测器按三米半算，只见一道细光。"),
+      () => ({ text: "探测器只画成一道细光。" }),
+    ];
+    await say("做一段探测器穿过舰队的视频");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    expect(resultsOf(requests[6])[0]).toBe(
+      "blocked: nothing was said with this request. In the reply that calls request_generation, first tell the person in their language what the clip will show and what is heard, the real sizes you assumed and any picture you left unlinked and why; then call it again in that reply.",
+    );
+    expect(requests).toHaveLength(7);
+    expect(resultsOf(requests[1])).toEqual(['{"ok":true}']);
+    expect(resultsOf(requests[2])[0]).toMatch(
+      /^blocked: a video you wrote needs a size plan\. Pass view_m /,
+    );
+    expect(resultsOf(requests[3])[0]).toBe(
+      `blocked: 探测器 is 3.5 m in a view 5000 m wide, 1/1429 of the frame: too small to be a shape. Disconnect ${picture} from this card (a picture that shows it large makes the video model draw it large), write it as a dot, a glint or a thin streak, never as a named thing in the prompt, and ask again: it stays in subjects, with shown_as "point" and its object_words.`,
+    );
+    await no().click();
+    await said("一道细光");
+    await finished();
+    expect(lastResults()).toEqual(["declined"]);
+    expect((await stored()).links).toEqual([]);
+    expect(await started()).toEqual([]);
+  } finally {
+    await go("DeleteConnection", video.id);
+  }
+});
+
+test("a long text is read before it is replaced, and again when the reading is no longer sent", async () => {
+  const long = "海风很轻，灯还亮着。".repeat(60);
+  await open([note("s", 0, 0, long)]);
+  requests.length = 0;
+  const writing = (seen: Seen): [string, object] => [
+    "write_text",
+    { card: refOf(seen, "script"), text: "改过了。" },
+  ];
+  const reading = (seen: Seen): [string, object] => [
+    "read_text",
+    { card: refOf(seen, "script") },
+  ];
+  const write: Step = (seen) => ({ calls: [writing(seen)] });
+  const read: Step = (seen) => ({ calls: [reading(seen)] });
+  const unseen = `you have seen only the beginning of this card's text (${long.length} characters)`;
+  script = [
+    write,
+    // Told to read first, it does both at once: the words of this writing were
+    // made up before the reading had brought anything.
+    (seen) => ({ calls: [reading(seen), writing(seen)] }),
+    () => ({ text: "读完了。" }),
+  ];
+  await say("改一下文字稿");
+  await said("读完了");
+  await finished();
+  expect(resultsOf(requests[1])[0]).toContain(unseen);
+  expect(resultsOf(requests[2])[0]).toBe(
+    `the text of s1 (${long.length} characters):\n${long}`,
+  );
+  expect(resultsOf(requests[2])[1]).toContain(
+    `you asked for this card's text (${long.length} characters) in this same reply and wrote before you had it`,
+  );
+  await expect(actions().filter({ hasText: "读了文字稿 1的全文" })).toHaveClass(
+    /is-done/,
+  );
+  /** A message that needs no tool. */
+  const talk = async (n: number) => {
+    const before = requests.length;
+    await say(`闲聊第 ${n} 句`);
+    await expect.poll(() => requests.length).toBe(before + 1);
+    await finished();
+  };
+  // So many messages later that only 40 turns are sent, the reading is not
+  // among them.
+  for (let n = 1; n <= 17; n++) await talk(n);
+  requests.length = 0;
+  script = [write, read, () => ({ text: "又读了一遍。" })];
+  await say("改一下文字稿");
+  await said("又读了一遍");
+  await finished();
+  expect(JSON.stringify(requests[0].messages)).not.toContain("read_text");
+  expect(resultsOf(requests[1])[0]).toContain(unseen);
+  // 新对话: the new one has not read it.
+  await panel().getByRole("button", { name: "新对话" }).click();
+  requests.length = 0;
+  script = [write, read, write, () => ({ text: "这次改好了。" })];
+  await say("改一下文字稿");
+  await said("这次改好了");
+  await finished();
+  expect(resultsOf(requests[1])[0]).toContain(unseen);
+  // Read, and a reply later, it is replaced.
+  expect(resultsOf(requests[3])).toEqual(['{"ok":true}']);
+  expect((await stored()).cards[0].text).toBe("改过了。");
+});
+
+test("a confirmation whose action failed is withdrawn when the turn ends", async () => {
+  await open(splitScript());
+  const before = problems.length;
+  // The split is refused, at once or when the test lets it be.
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.__split = w.go.main.App.StartSplit;
+    w.__splits = [];
+    w.go.main.App.StartSplit = () =>
+      new Promise((_done, refuse) =>
+        w.__splits.push(() => refuse(new Error("QA split refused"))),
+      );
+  });
+  const refuse = () =>
+    page.evaluate(() =>
+      (window as unknown as Record<string, any>).__splits.shift()(),
+    );
+  const asked = () =>
+    page.evaluate(
+      () => (window as unknown as Record<string, any>).__splits.length,
+    );
+  const failed = () => page.getByText("QA split refused");
+  // (The speech test counts from where the file left it.)
+  const heardBefore = heardCount;
+  await openAdjust(card("s"));
+  // The window covers the panel: their next words are spoken.
+  const mic = panel().getByRole("button", { name: "语音对话", exact: true });
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  // Refused before the next words come, and only after them.
+  for (const [count, late] of [
+    ["8", false],
+    ["9", true],
+  ] as const) {
+    await countField().click({ trial: true });
+    requests.length = 0;
+    script = [
+      (seen) => ({
+        calls: [
+          [
+            "type_text",
+            { control: named(seen, "镜头数"), text: String(count) },
+          ],
+        ],
+      }),
+    ];
+    await say("改镜头数");
+    await expect(confirm()).toBeVisible({ timeout: 20_000 });
+    await yes().click();
+    await expect.poll(asked).toBe(1);
+    if (!late) {
+      await refuse();
+      // The window stays for another try.
+      await expect(failed()).toBeVisible();
+      await page.waitForTimeout(500);
+      await expect(confirm()).toBeVisible();
+    }
+    // The next words end the turn.
+    script = [() => ({ text: "先放着。" })];
+    heard = "先不改了";
+    await page.evaluate(
+      (b64) => (window as unknown as Record<string, any>).__assistQA.utter(b64),
+      wav(16000, 0.5).toString("base64"),
+    );
+    if (late) {
+      // What they confirmed is under way: it is not taken back.
+      await said("先放着");
+      await finished();
+      await expect(confirm()).toBeVisible();
+      await refuse();
+    }
+    await expect(confirm()).toHaveCount(0);
+    await said("先放着");
+    await finished();
+    await page
+      .locator(".ant-notification-notice-close")
+      .click({ timeout: 5000 });
+    await expect(failed()).toHaveCount(0);
+  }
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, any>;
+    w.go.main.App.StartSplit = w.__split;
+  });
+  // (antd lets the refusal of a confirmation's action go by unhandled.)
+  const after = problems.splice(before);
+  problems.push(...after.filter((p) => !p.includes("QA split refused")));
+  heardCount = heardBefore;
 });
 
 test("a window the person opened stays theirs, and Enter presses nothing kept from the assistant", async () => {
@@ -1408,6 +1930,31 @@ test("the person's selection, focus and open text stay theirs; a card they edit 
   expect([moved.x, moved.y]).toEqual([280, 80]);
 });
 
+test("a card whose prompt the person is in is not asked for, and the row says nothing was requested", async () => {
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  requests.length = 0;
+  const first = held(generate);
+  script = [first.step, () => ({ text: "等你写完。" })];
+  await say("生成吧");
+  await first.arrived;
+  // Meanwhile their caret goes into the card's prompt box.
+  await card("g").click({ position: { x: 14, y: 10 } });
+  const prompt = page.locator('[data-composer="g"] textarea');
+  await prompt.click();
+  await expect(prompt).toBeFocused();
+  first.release();
+  await said("等你写完");
+  await finished();
+  expect(lastResults()).toEqual(["the person is using this card (g1)"]);
+  // One whole sentence: no window was opened, so nothing 没做成.
+  await expect(actions().last().locator(".assist-action-label")).toHaveText(
+    "没有请求生成：出图卡片 1",
+  );
+  await shot("light-zh-not-requested");
+  await expect(confirm()).toHaveCount(0);
+  expect(await started()).toEqual([]);
+});
+
 test("takeover: pressing the card being worked on pauses; 继续 looks again; elsewhere does not", async () => {
   await open([note("s", 0, 0, ""), image("a", 0, 560, 40)]);
   requests.length = 0;
@@ -1492,9 +2039,22 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
     .join("\n");
   expect(merged).toContain("算了，先别加");
 
-  const before = requests.length;
-  script = [() => ({ calls: [["wait", { seconds: 20, reason: "等一等" }]] })];
+  // On an idle canvas there is nothing to wait for, and no row says it waited.
+  const wait: Step = () => ({
+    calls: [["wait", { seconds: 20, reason: "等一等" }]],
+  });
+  script = [wait, () => ({ text: "没有在做的东西。" })];
   // (等一下 alone would be the word for 暂停, obeyed without the model.)
+  await say("看看进度");
+  await said("没有在做的东西");
+  await finished();
+  expect(lastResults()).toEqual([NOT_WAITED]);
+  await expect(actions().filter({ hasText: "等一等" })).toHaveCount(0);
+
+  // With a picture being made it waits, until it is stopped.
+  await open([gen("g", 200, 80, { prompt: "一盏灯", requests: ["r-slow"] })]);
+  const before = requests.length;
+  script = [wait];
   await say("看看进度");
   await expect(phase()).toHaveText("等待中", { timeout: 20_000 });
   await stopTurn();
@@ -1502,6 +2062,65 @@ test("a new message mid-turn steers; 停止 ends it", async () => {
   await expect(log()).toContainText("已停下");
   await page.waitForTimeout(500);
   expect(requests).toHaveLength(before + 1);
+});
+
+test("wait waits for the pictures asked for from the toolbar, and not for ones that did not come", async () => {
+  const images = await go<{ id: string }>("SaveConnection", {
+    name: "QA 图片模型（等待）",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/img/v1`,
+    model: "qa-image",
+    key: "qa-img-key",
+  });
+  try {
+    await open();
+    // Nothing is sent: the two calls of the program for it are stood in for.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__pictures = "waiting";
+      w.go.main.App.GenerateCanvasImage = async () => {};
+      w.go.main.App.CanvasImageStates = async (ids: string[]) =>
+        ids.map((requestID) => ({
+          requestID,
+          state: w.__pictures,
+          assetIDs: [],
+          failed: 0,
+          startedAt: new Date().toISOString(),
+        }));
+    });
+    // The person's own request: places on the canvas, no card.
+    await addPicture(page, "一次生成多张");
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("画面描述").fill("窗台上的一只猫");
+    await dialog.getByRole("button", { name: /^生成 \d+ 张$/ }).click();
+    const places = page.locator(".canvas-slot");
+    await expect(places.first()).toBeVisible();
+    await expect(cards()).toHaveCount(0);
+
+    const wait: Step = () => ({
+      calls: [["wait", { seconds: 1, reason: "等图出来" }]],
+    });
+    requests.length = 0;
+    script = [wait, () => ({ text: "还在做。" })];
+    await say("等图出来");
+    await said("还在做");
+    await finished();
+    expect(lastResults()).toEqual(['{"waited":1}']);
+
+    // They failed: the places stay, and there is nothing left to wait for.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, any>;
+      w.__pictures = "failed";
+      w.runtime.EventsEmit("tasks:changed");
+    });
+    await expect(places.first()).toContainText("图片没有生成");
+    script = [wait, () => ({ text: "那次没做成。" })];
+    await say("再等一下看看");
+    await said("那次没做成");
+    await finished();
+    expect(lastResults()).toEqual([NOT_WAITED]);
+  } finally {
+    await go("DeleteConnection", images.id);
+  }
 });
 
 test("delete_cards asks in the panel: 不允许 keeps them, 允许 deletes them, undo brings them back", async () => {
@@ -1750,18 +2369,17 @@ test("the person's own 生成 is not held back by a press the assistant makes wh
 });
 
 test("停止 also holds the confirmation of a press that was already told as done", async () => {
-  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  await open(splitScript());
   requests.length = 0;
-  await card("g").click({ position: { x: 14, y: 10 } });
   // A button of their own, and then a slow call that is none of its doing (a
   // cost line, say): that does not make the next question theirs.
   await page.getByRole("button", { name: "收起小地图" }).click();
   await page.waitForTimeout(150);
   await pending(true);
-  await qa("planDelay", 11_000);
+  await slowShotPlan(11_000);
   const next = held(() => ({ text: "按了。" }));
-  script = [press(/^生成 1 张/), next.step];
-  await say("按一下发送");
+  script = [press(drawAll), next.step];
+  await say("按一下出图");
   // The press is told as done while the cost is still being worked out.
   await next.arrived;
   expect(lastResults()[0]).toBe('{"ok":true}');
@@ -1770,9 +2388,8 @@ test("停止 also holds the confirmation of a press that was already told as don
   await page.waitForTimeout(5000);
   await expect(confirm()).toHaveCount(0);
   next.release();
-  await qa("planDelay", 0);
   await pending(false);
-  expect(await started()).toEqual([]);
+  expect(await shotPlans()).toBe(1);
 });
 
 test("a stopped request of the assistant does not make the card busy for the person", async () => {
@@ -1884,24 +2501,350 @@ test("an answer that arrives while the panel is closed is said on its button", a
   await expect(log()).toContainText("这张图可以直接用");
 });
 
+const reading = (speak: boolean) =>
+  go("SetAssistSettings", { lineID, voice: "", speak, consent: true });
+/** What the program was given to play (the stand-in loudspeaker of QA). */
+const sounds = () =>
+  page.evaluate(
+    () =>
+      (window as unknown as Record<string, any>).__assistQA.sounds as {
+        stopped: boolean;
+      }[],
+  );
+
+test("of a turn of several steps only the start and the result are synthesized", async () => {
+  await reading(true);
+  await open();
+  spoken.length = 0;
+  // Held until the opening has been read, so that it is not replaced first.
+  const second = held(() => ({
+    text: "第一张加好了。",
+    calls: [["add_card", { kind: "script" }]],
+  }));
+  script = [
+    () => ({
+      text: "我先看看画布。然后加两张卡片。",
+      calls: [["add_card", { kind: "script" }]],
+    }),
+    second.step,
+    () => ({ text: "第二张也好了。", calls: [["arrange", {}]] }),
+    () => ({ text: "都加好了。两张卡片。还要改哪里就告诉我。" }),
+  ];
+  await say("加两张文字稿");
+  await second.arrived;
+  await expect.poll(async () => (await sounds()).length).toBe(1);
+  second.release();
+  await said("都加好了");
+  await finished();
+  await expect.poll(async () => (await sounds()).length).toBe(3);
+  // Up to 0.9.21 all seven sentences of the four replies were.
+  expect(spoken).toEqual(["我先看看画布。", "都加好了。", "两张卡片。"]);
+  await reading(false);
+});
+
 test("closing the panel stops the reading aloud", async () => {
-  const settings = (speak: boolean) =>
-    go("SetAssistSettings", { lineID, voice: "", speak, consent: true });
-  await settings(true);
+  await reading(true);
   await open();
   spoken.length = 0;
   const long = Array.from({ length: 24 }, (_, i) => `这是第${i + 1}句。`);
-  script = [() => ({ text: long.join("") })];
+  const result = held(() => ({ text: long.join("") }));
+  script = [
+    () => ({
+      text: "我先加一张。",
+      calls: [["add_card", { kind: "script" }]],
+    }),
+    result.step,
+  ];
   await say("念一段长的");
-  await expect.poll(() => spoken.length).toBeGreaterThanOrEqual(3);
-  await panel().getByRole("button", { name: "收起面板" }).click();
-  // (What was on its way when it closed may still arrive.)
+  await result.arrived;
+  await expect.poll(async () => (await sounds()).length).toBe(1);
+  // The opening is over (a stand-in sound lasts 0.2 s) before the result comes:
+  // a sound that follows another keeps the mark on, and nothing would change.
   await page.waitForTimeout(500);
-  const sent = spoken.length;
-  await page.waitForTimeout(2000);
-  expect(spoken.length).toBe(sent);
-  expect(sent).toBeLessThan(long.length);
-  await settings(false);
+  await expect(panel().locator(".assist-reading")).toHaveCount(0);
+  // Closed in the page, as the mark of the reading comes for the result (a
+  // stand-in sound is too short to be caught from here). Looked for when the
+  // panel changes and on a timer, whichever comes first.
+  const closed = page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const qa = (window as unknown as Record<string, any>).__assistQA;
+        const panel = document.querySelector<HTMLElement>(".assist-panel")!;
+        const look = () => {
+          if (qa.sounds.length < 2 || !panel.querySelector(".assist-reading"))
+            return;
+          watch.disconnect();
+          clearInterval(timer);
+          panel.querySelector<HTMLElement>('[aria-label="收起面板"]')!.click();
+          done();
+        };
+        const watch = new MutationObserver(look);
+        watch.observe(panel, { subtree: true, childList: true });
+        const timer = setInterval(look, 10);
+      }),
+  );
+  result.release();
+  await closed;
+  await expect(panel()).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  const played = await sounds();
+  expect(played).toHaveLength(2);
+  expect(played[1].stopped).toBe(true);
+  // The opening, and of the result at most its two first sentences (the second
+  // is fetched while the first is read).
+  expect(spoken.slice(0, 2)).toEqual(["我先加一张。", "这是第1句。"]);
+  expect(spoken.slice(2).every((text) => text === "这是第2句。")).toBe(true);
+  expect(spoken.length).toBeLessThanOrEqual(3);
+  await reading(false);
+});
+
+test("what the person does on the canvas stops the reading; looking around and the assistant's own press do not", async () => {
+  await reading(true);
+  await open(
+    [
+      note("s", 0, 0, "一段旁白。"),
+      gen("g", 320, 0, { prompt: "一盏灯" }),
+      image("a", 0, 700, 40),
+    ],
+    [["a", "g"]],
+  );
+  // A sound that is still there when something is done about it.
+  speechSeconds = 60;
+  await page.evaluate(() => {
+    (window as unknown as Record<string, any>).__assistQA.playMs = 60_000;
+  });
+  try {
+    const mark = panel().locator(".assist-reading");
+    /** The newest sound is still being read. */
+    const stillRead = async () => {
+      await expect(mark).toHaveCount(1);
+      expect((await sounds()).at(-1)!.stopped).toBe(false);
+    };
+    const stoppedNow = async () => {
+      await expect(mark).toHaveCount(0);
+      expect((await sounds()).at(-1)!.stopped).toBe(true);
+    };
+
+    // The assistant's own press of a button, while its opening is read.
+    requests.length = 0;
+    const after = held(() => ({ text: "小地图按过了。" }));
+    script = [
+      (seen) => ({
+        text: "我先按一下。",
+        calls: [
+          [
+            "press",
+            {
+              control: seen.controls.find((c) => c.name.includes("小地图"))!.id,
+            },
+          ],
+        ],
+      }),
+      after.step,
+    ];
+    await say("按一下小地图");
+    await after.arrived;
+    expect(lastResults()[0]).toBe('{"ok":true}');
+    await stillRead();
+
+    // Looking around: the wheel, a press on the empty canvas and a drag
+    // there, and keys that only move or are held.
+    const stage = (await page.locator(".canvas-stage").boundingBox())!;
+    const empty = { x: stage.x + 100, y: stage.y + stage.height - 150 };
+    expect(
+      await page.evaluate(({ x, y }) => {
+        const at = document.elementFromPoint(x, y)!;
+        return (
+          !!at.closest(".canvas-stage") && !at.closest("[data-card], button")
+        );
+      }, empty),
+    ).toBe(true);
+    await page.mouse.move(empty.x, empty.y);
+    await page.mouse.wheel(0, 40);
+    await page.mouse.down();
+    await page.mouse.move(empty.x + 60, empty.y - 30, { steps: 4 });
+    await page.mouse.up();
+    await page.mouse.click(empty.x, empty.y);
+    for (const key of ["ArrowLeft", "Shift", "Control", "Alt", " ", "Tab"])
+      await page.keyboard.press(key);
+    await page.waitForTimeout(300);
+    await stillRead();
+
+    // A real press on a card stops it; the turn goes on, and what is said
+    // after that is read.
+    await card("a").click({ position: { x: 20, y: 20 } });
+    await stoppedNow();
+    const played = (await sounds()).length;
+    after.release();
+    await said("小地图按过了");
+    await finished();
+    await expect.poll(async () => (await sounds()).length).toBe(played + 1);
+    await stillRead();
+
+    // The other things that are acts, each while an answer is read.
+    let turns = 0;
+    const readAgain = async () => {
+      const text = `这是第${++turns}个回答。`;
+      script = [() => ({ text })];
+      const before = (await sounds()).length;
+      await say("再说一句");
+      await expect.poll(async () => (await sounds()).length).toBe(before + 1);
+      await finished();
+      await stillRead();
+    };
+    // The × of a line between two cards is no button, but it deletes.
+    // (Before the box under a card is open: it would lie over the line.)
+    await readAgain();
+    await page.locator(".canvas-link-x").click();
+    await expect(page.locator(".canvas-link-x")).toHaveCount(0);
+    await stoppedNow();
+    await card("g").click({ position: { x: 14, y: 10 } });
+    const prompt = page.locator('[data-composer="g"] textarea');
+    await expect(prompt).toBeVisible();
+    const dropped = test.info().outputPath("dropped.txt");
+    fs.writeFileSync(dropped, "not a picture");
+    const acts: [string, () => Promise<unknown>][] = [
+      [
+        "a button",
+        () => page.getByRole("button", { name: "显示小地图" }).click(),
+      ],
+      [
+        "a button from the keyboard",
+        async () => {
+          await page.getByRole("button", { name: "收起小地图" }).focus();
+          await page.keyboard.press(" ");
+        },
+      ],
+      [
+        "typing into a card",
+        async () => {
+          await prompt.focus();
+          await page.keyboard.type("暖");
+        },
+      ],
+      [
+        // (Not copy: that would take the computer's clipboard.)
+        "undo",
+        async () => {
+          await page.locator(".canvas-stage").focus();
+          await page.keyboard.press("Control+z");
+        },
+      ],
+      [
+        "Delete",
+        async () => {
+          await page.locator(".canvas-stage").focus();
+          await page.keyboard.press("Delete");
+        },
+      ],
+      [
+        "a drop",
+        async () => {
+          const data = { items: [], files: [dropped], dragOperationsMask: 1 };
+          for (const type of ["dragEnter", "dragOver", "drop"] as const)
+            await screen.send("Input.dispatchDragEvent", {
+              type,
+              ...empty,
+              data,
+            });
+        },
+      ],
+    ];
+    for (const [what, act] of acts) {
+      await readAgain();
+      await act();
+      await expect(mark, what).toHaveCount(0);
+      expect((await sounds()).at(-1)!.stopped, what).toBe(true);
+    }
+  } finally {
+    speechSeconds = 0.2;
+    await reading(false);
+  }
+});
+
+test("the request to confirm is said when the window is there; a spoken yes leaves it, and 取消 or 生成 stops the reading at once", async () => {
+  await reading(true);
+  await open([gen("g", 200, 80, { prompt: "一盏灯" })]);
+  // (The speech test counts from where the file left it.)
+  const before = heardCount;
+  // Sounds that are still there when something is done about them.
+  speechSeconds = 60;
+  await page.evaluate(() => {
+    (window as unknown as Record<string, any>).__assistQA.playMs = 60_000;
+  });
+  try {
+    const mark = panel().locator(".assist-reading");
+    const stoppedNow = async () => {
+      await expect(mark).toHaveCount(0, { timeout: 1000 });
+      expect((await sounds()).at(-1)!.stopped).toBe(true);
+    };
+    const mic = panel().getByRole("button", { name: "语音对话", exact: true });
+    await mic.click();
+    await expect(mic).toHaveAttribute("aria-pressed", "true");
+    const utter = () =>
+      page.evaluate(
+        (b64) =>
+          (window as unknown as Record<string, any>).__assistQA.utter(b64),
+        wav(16000, 0.5).toString("base64"),
+      );
+    const rounds = [
+      [no, 0, "那就先不做。"],
+      // What they confirmed takes a while to be sent: the click itself stops
+      // the reading, not the end of the call.
+      [yes, 3000, "发出去了。"],
+    ] as const;
+    for (const [button, delay, after] of rounds) {
+      await finished();
+      spoken.length = 0;
+      requests.length = 0;
+      await qa("planDelay", 2000);
+      await qa("startDelay", delay);
+      const planned = await qa<number>("planning");
+      script = [
+        () => ({ text: "先整理一下。", calls: [["arrange", {}]] }),
+        (seen) => ({
+          text: "请你确认一下。",
+          calls: [["request_generation", { card: refOf(seen, "image_gen") }]],
+        }),
+        () => ({ text: after }),
+      ];
+      await say("生成吧");
+      // While the cost is worked out there is no window, and no asking.
+      await expect.poll(() => qa<number>("planning")).toBeGreaterThan(planned);
+      expect(spoken).toEqual(["先整理一下。"]);
+      await expect(confirm()).toHaveCount(0);
+      await expect(confirm()).toBeVisible({ timeout: 20_000 });
+      await expect
+        .poll(() => spoken)
+        .toEqual(["先整理一下。", "请你确认一下。"]);
+      await expect(mark).toHaveCount(1);
+
+      // A spoken yes is no click: the window stays, and they are told so.
+      heard = "好的，生成吧";
+      expect(await utter()).toBe(true);
+      const click = "请点窗口里的按钮，说话不算确认。";
+      await expect.poll(() => spoken.at(-1)).toBe(click);
+      await expect(log().locator(".assist-note").last()).toHaveText(click);
+      await expect(log().locator(".assist-user").last()).toContainText(heard);
+      await expect(confirm()).toBeVisible();
+      await expect(mark).toHaveCount(1);
+      expect(requests).toHaveLength(2);
+
+      await button().click();
+      // (A confirmed window stays until what was confirmed is sent.)
+      await stoppedNow();
+      await expect(confirm()).toHaveCount(0);
+      await said(after);
+      await finished();
+    }
+    expect(await started()).toHaveLength(1);
+  } finally {
+    speechSeconds = 0.2;
+    heardCount = before;
+    await qa("planDelay", 0);
+    await qa("startDelay", 0);
+    await reading(false);
+  }
 });
 
 test("speech: what is said is sent and marked, the reply is read; a service without speech says so", async () => {
@@ -1932,7 +2875,7 @@ test("speech: what is said is sent and marked, the reply is read; a service with
   expect(heardCount).toBe(1);
   await expect(log().locator(".assist-user")).toContainText(heard);
   await expect(log().locator(".assist-user")).toContainText("说的");
-  await expect.poll(() => spoken).toContain("画布还是空的。");
+  await expect.poll(() => spoken).toEqual(["画布还是空的。"]);
   await expect
     .poll(() =>
       page.evaluate(
@@ -1942,6 +2885,19 @@ test("speech: what is said is sent and marked, the reply is read; a service with
     )
     .toBeGreaterThan(0);
 
+  // An endpoint that has answered once in a run stays one (a page in its place
+  // later is a gateway fault). The line without speech is one that never
+  // answered: here the same line with a new key.
+  await go("SaveConnection", {
+    id: lineID,
+    kind: "llm",
+    name: "QA 语言模型",
+    baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/llm/v1`,
+    model: "qa-llm",
+    key: "qa-secret-key-2",
+    mode: "claude",
+    authMode: "api-key",
+  });
   noSpeech = true;
   script = [() => ({ text: "这句话读不出来了。" })];
   await say("再说一句");

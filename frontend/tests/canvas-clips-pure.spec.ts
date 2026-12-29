@@ -28,7 +28,7 @@ import {
   type MergeGuard,
 } from "../src/canvas/script";
 import { commit, mapAll, startHistory, undo } from "../src/canvas/history";
-import { firstFrameTime, lastFrameTime } from "../src/canvas/frame";
+import { firstFrameTime, lastFrameTime, sheetTimes } from "../src/canvas/frame";
 
 const shot = (i: number, extra: Partial<CanvasShotCard> = {}) =>
   ({
@@ -286,6 +286,24 @@ test("first frame time lands at the start while seeking past zero when long enou
   expect(firstFrameTime(5)).toBeLessThan(1 / 60);
   expect(firstFrameTime(0.01)).toBe(0);
   expect(firstFrameTime(0)).toBe(0);
+});
+
+test("a sheet's four frames are inside the clip, in order", () => {
+  expect(sheetTimes(10).map((t) => t.toFixed(1))).toEqual([
+    "1.0",
+    "3.7",
+    "6.3",
+    "9.0",
+  ]);
+  for (const length of [3, 15]) {
+    const times = sheetTimes(length);
+    expect(times).toHaveLength(4);
+    // Neither the very start nor the very end, and well apart from each other.
+    expect(times[0]).toBeGreaterThan(0.2);
+    expect(times[3]).toBeLessThan(length - 0.2);
+    for (let i = 1; i < 4; i++)
+      expect(times[i] - times[i - 1]).toBeGreaterThan(length / 5);
+  }
 });
 
 test("only last frame with a next shot auto-links as reference", () => {

@@ -130,6 +130,24 @@ test("how an act went is read back as it was; what is not known reads as failed"
   ]);
 });
 
+test("a row whose label says how it went is read back so, and only then", () => {
+  const read = keptItems([
+    {
+      kind: "action",
+      label: "没有请求生成：视频卡片 1",
+      state: "failed",
+      plain: true,
+    },
+    { kind: "action", label: "整理画布", state: "failed" },
+    { kind: "action", label: "整理画布", state: "failed", plain: "yes" },
+  ]);
+  expect(read.map((i) => i.kind === "action" && i.plain)).toEqual([
+    true,
+    undefined,
+    undefined,
+  ]);
+});
+
 test("going on starts from the words alone, in a history the Go side takes", () => {
   const items: AssistItem[] = [
     says("a0", "还没人说话时的话"),

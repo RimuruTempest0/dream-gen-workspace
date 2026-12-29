@@ -103,3 +103,172 @@ export function captureLastFrame(
 ): Promise<string> {
   return captureClipFrame(clipID, "last", timeoutMs);
 }
+
+// ---- frames for the assistant (look_at_video) ---------------------------------
+
+const SHEET_PARTS = [0.1, 0.37, 0.63, 0.9];
+/** A cell of the sheet is at most this wide. */
+const CELL_WIDTH = 640;
+const SHEET_GAP = 2;
+/** The long side of one frame looked at by itself. */
+const FRAME_SIDE = 1280;
+const LOOK_TIMEOUT_MS = 15_000;
+
+/** The times of the four frames of a sheet, inside a clip this long. */
+export function sheetTimes(duration: number) {
+  return SHEET_PARTS.map((part) => part * duration);
+}
+
+/**
+ * Opens a clip offscreen, hands `work` its video and a way to seek in it, and
+ * lets everything go afterwards. Fails on an abort or after 15 s.
+ */
+async function withClip<T>(
+  clipID: string,
+  signal: AbortSignal,
+  work: (
+    video: HTMLVideoElement,
+    seek: (seconds: number) => Promise<void>,
+  ) => Promise<T>,
+): Promise<T> {
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  let stop!: (error: Error) => void;
+  const stopped = new Promise<never>((_resolve, reject) => (stop = reject));
+  stopped.catch(() => {});
+  const abort = () => stop(new Error("aborted"));
+  const timer = window.setTimeout(
+    () => stop(new Error("timeout")),
+    LOOK_TIMEOUT_MS,
+  );
+  video.onerror = () => stop(new Error("video"));
+  signal.addEventListener("abort", abort, { once: true });
+  const next = (event: string) =>
+    new Promise<void>((done) =>
+      video.addEventListener(event, () => done(), { once: true }),
+    );
+  // "seeked" alone comes before the new frame can be drawn (a sheet then holds
+  // blanks and the frame before): the video's own frame callback says when it
+  // can.
+  const painted = () =>
+    new Promise<void>((done) => video.requestVideoFrameCallback(() => done()));
+  const seek = async (seconds: number) => {
+    if (video.currentTime !== seconds) {
+      const sought = next("seeked");
+      const shown = painted();
+      video.currentTime = seconds;
+      await Promise.race([sought, stopped]);
+      await Promise.race([shown, stopped]);
+    }
+    // The frame may not be decoded yet when the seek is over: wait for it.
+    if (video.readyState < 2) await Promise.race([next("canplay"), stopped]);
+  };
+  try {
+    if (signal.aborted) throw new Error("aborted");
+    const ready = next("loadedmetadata");
+    // The frame shown as the clip loads is waited for before any seek, so that
+    // it is never taken for the frame of one.
+    const loaded = painted();
+    video.src = `/media/clip/${encodeURIComponent(clipID)}`;
+    await Promise.race([ready, stopped]);
+    const d = video.duration;
+    if (!Number.isFinite(d) || d <= 0) throw new Error("duration");
+    if (!video.videoWidth || !video.videoHeight) throw new Error("size");
+    await Promise.race([loaded, stopped]);
+    const out = await work(video, seek);
+    if (signal.aborted) throw new Error("aborted");
+    return out;
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+    video.onerror = null;
+    video.removeAttribute("src");
+    video.load();
+  }
+}
+
+function drawing(width: number, height: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("canvas");
+  return { canvas, ctx };
+}
+
+/** The time in the top left corner of a cell, large enough to read at half
+ * size. */
+function stamp(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  cell: number,
+) {
+  const size = Math.max(22, Math.round(cell / 18));
+  const pad = Math.round(size / 4);
+  ctx.font = `600 ${size}px sans-serif`;
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+  ctx.fillRect(x, y, ctx.measureText(text).width + pad * 2, size + pad * 2);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, x + pad, y + pad + size / 2);
+}
+
+/**
+ * Four frames of a clip, at 10%, 37%, 63% and 90% of its length, in one 2 x 2
+ * JPEG (a data: address), each with its time.
+ */
+export function clipSheet(clipID: string, signal: AbortSignal) {
+  return withClip(clipID, signal, async (video, seek) => {
+    const w = Math.min(CELL_WIDTH, video.videoWidth);
+    const h = Math.max(
+      1,
+      Math.round((w * video.videoHeight) / video.videoWidth),
+    );
+    const { canvas, ctx } = drawing(w * 2 + SHEET_GAP, h * 2 + SHEET_GAP);
+    ctx.fillStyle = "#3a3a3a";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const times = sheetTimes(video.duration);
+    for (const [i, time] of times.entries()) {
+      await seek(time);
+      const x = (i % 2) * (w + SHEET_GAP);
+      const y = Math.floor(i / 2) * (h + SHEET_GAP);
+      ctx.drawImage(video, x, y, w, h);
+      stamp(ctx, `${time.toFixed(1)} s`, x, y, w);
+    }
+    return {
+      data: canvas.toDataURL("image/jpeg", 0.85),
+      times,
+      duration: video.duration,
+    };
+  });
+}
+
+/** One frame of a clip at this time (kept inside the clip), as a JPEG. */
+export function clipFrameAt(
+  clipID: string,
+  seconds: number,
+  signal: AbortSignal,
+) {
+  return withClip(clipID, signal, async (video, seek) => {
+    const time = Math.min(
+      Math.max(seconds, firstFrameTime(video.duration)),
+      lastFrameTime(video.duration),
+    );
+    await seek(time);
+    const long = Math.max(video.videoWidth, video.videoHeight);
+    const scale = Math.min(1, FRAME_SIDE / long);
+    const w = Math.max(1, Math.round(video.videoWidth * scale));
+    const h = Math.max(1, Math.round(video.videoHeight * scale));
+    const { canvas, ctx } = drawing(w, h);
+    ctx.drawImage(video, 0, 0, w, h);
+    return {
+      data: canvas.toDataURL("image/jpeg", 0.9),
+      time,
+      duration: video.duration,
+    };
+  });
+}

@@ -25,6 +25,9 @@ export const OBSERVATION_LIMITS = {
   whole: 30,
 } as const;
 
+/** Runes of the reason a card gives for having failed. */
+const ERROR_RUNES = 160;
+
 // ---- kinds and refs ---------------------------------------------------------
 
 /** The kind as the model knows it (the names add_card takes). */
@@ -140,10 +143,14 @@ export function inSight(card: Rect, view: View, area: Size): boolean {
 
 // ---- a card as data ---------------------------------------------------------
 
+/** Runes of a card's text that are shown when nothing has to give: a shorter
+ * text is known whole from the canvas state. */
+export const TEXT_SHOWN = 400;
+
 type Cut = { long: number; short: number };
 /** How hard long texts are cut, from what the spec asks to the least. */
 const CUTS: Cut[] = [
-  { long: 400, short: 200 },
+  { long: TEXT_SHOWN, short: 200 },
   { long: 120, short: 80 },
   { long: 40, short: 40 },
 ];
@@ -221,7 +228,12 @@ function cardData(
     put(out, "prompt", card.prompt, cut.long);
     out.options = genOptions(card, input.ratio);
     out.results = genResults(card).length;
-    out.state = input.activity(card.id).state;
+    // How many videos or recordings there are, to speak of the newest one.
+    if (card.kind !== "imagegen" && out.results) out.versions = out.results;
+    const { state, error } = input.activity(card.id);
+    out.state = state;
+    // Why it failed, cut as the shorter texts are when there is too much.
+    put(out, "error", error, Math.min(ERROR_RUNES, cut.short));
     const inputs = inputRefs(input, card.id, refs);
     if (inputs.length) out.inputs = inputs;
     return out;
@@ -489,8 +501,8 @@ export function canvasSignature(input: {
       input.cards,
       input.links,
       input.cards.map((c) => {
-        const { state, clip, step } = input.activity(c.id);
-        return `${state}/${clip ?? ""}/${step ?? ""}`;
+        const { state, clip, step, error } = input.activity(c.id);
+        return `${state}/${clip ?? ""}/${step ?? ""}/${error ?? ""}`;
       }),
       input.dialog && [
         input.dialog.title,

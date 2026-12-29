@@ -14,6 +14,7 @@ import type {
   AssistSession,
   AssistSettings,
   AssistText,
+  AssistWorld,
 } from "./contract";
 import type { AssistPage } from "./page";
 import { createAssistSession } from "./session";
@@ -31,14 +32,23 @@ const NOT_YET: AssistSettings = {
   voice: "",
   speak: false,
   consent: false,
+  sees: false,
 };
 
 const words: AssistText = (key, params) => t(key as MessageKey, params);
 
-/** The Go side, telling when it may have learnt whether the line has speech. */
-function telling(backend: AssistBackend, learnt: () => void): AssistBackend {
+/** The Go side, telling the world which turns each step sends, and the page
+ * when it may have learnt whether the line has speech. */
+function telling(
+  backend: AssistBackend,
+  world: AssistWorld,
+  learnt: () => void,
+): AssistBackend {
   return {
-    step: (input, onDelta) => backend.step(input, onDelta),
+    step: (input, onDelta) => {
+      world.sending?.(input.turns);
+      return backend.step(input, onDelta);
+    },
     cancel: (id) => backend.cancel(id),
     speak: (id, text, voice) => backend.speak(id, text, voice).finally(learnt),
     transcribe: (id, wav) => backend.transcribe(id, wav).finally(learnt),
@@ -74,13 +84,23 @@ export function useAssistSession({
     if (faked) return;
     const made = createAssistSession({
       canvasID,
-      backend: telling(createAssistBackend(), () => learnt.current()),
+      backend: telling(createAssistBackend(), world, () => learnt.current()),
       world,
       voice: createVoice({ t: words }),
       t: words,
       settings: () =>
         qc.getQueryData<AssistSettings>(ASSIST_SETTINGS_KEY) ?? NOT_YET,
     });
+    // Another conversation has not read what this one read.
+    const { reset, restore } = made;
+    made.reset = () => {
+      world.forget?.();
+      reset();
+    };
+    made.restore = (items) => {
+      world.forget?.();
+      restore(items);
+    };
     setSession(made);
     return () => {
       made.dispose();

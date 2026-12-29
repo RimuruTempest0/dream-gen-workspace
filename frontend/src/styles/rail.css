@@ -51,7 +51,7 @@ h1 {
   white-space: nowrap;
 }
 /* 0.8.3: the mark is the 明 / 暗 switch (ThemeMark.tsx). The button is a
-   40px target around the 28px moon. */
+   40px target around the 28px sun or moon. */
 .rail-mark {
   flex: none;
   display: grid;
@@ -77,10 +77,23 @@ h1 {
   height: 28px;
   overflow: visible;
 }
-.rail-mark circle {
+.rail-mark circle,
+.rail-mark-ray {
   fill: none;
   stroke: var(--text);
   stroke-width: 1.5;
+}
+.rail-mark-ray {
+  stroke-linecap: round;
+}
+/* The glyph gives under the press. */
+@media (prefers-reduced-motion: no-preference) {
+  .rail-mark svg {
+    transition: scale var(--motion-instant) var(--ease-out);
+  }
+  .rail-mark:active svg {
+    scale: 0.94;
+  }
 }
 .rail-mark-lit {
   fill: var(--moonLit);
@@ -102,6 +115,16 @@ h1 {
     background-color, border-color, color, fill, stroke, box-shadow !important;
   transition-duration: var(--motion-layout) !important;
   transition-timing-function: var(--ease-out) !important;
+}
+/* Letting go of the mark is what starts the switch: its way back from the
+   press goes on beside the colours instead of being cut to them. */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-switching .rail-mark svg {
+    transition-property: color, fill, stroke, scale !important;
+    transition-duration:
+      var(--motion-layout), var(--motion-layout), var(--motion-layout),
+      var(--motion-instant) !important;
+  }
 }
 .rail-wordmark {
   flex: 1;
@@ -134,7 +157,7 @@ h1 {
 .rail-toggle:focus-visible {
   outline-offset: -2px;
 }
-/* Collapsed: the moon stays on top so 明 / 暗 is one click away, and the
+/* Collapsed: the mark stays on top so 明 / 暗 is one click away, and the
    expand button sits under it in the same icon column. */
 .is-collapsed .rail-brand {
   flex-direction: column;

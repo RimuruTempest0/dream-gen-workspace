@@ -916,6 +916,50 @@
   background: var(--text);
   transition: transform var(--motion-instant) var(--ease-out);
 }
+/* While a sound plays, the loudspeaker of 朗读 gives way to three bars in its
+   box and its colour. They stand at different heights, and move unless motion
+   is reduced. */
+.assist-reading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 16px;
+  height: 16px;
+}
+.assist-reading i {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(0.45);
+}
+.assist-reading i:nth-child(2) {
+  transform: scaleY(0.85);
+}
+.assist-reading i:nth-child(3) {
+  transform: scaleY(0.6);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .assist-reading i {
+    animation: assist-reading var(--motion-layout) var(--ease-out) infinite
+      alternate;
+  }
+  .assist-reading i:nth-child(2) {
+    animation-delay: calc(-1 * var(--motion-base));
+  }
+  .assist-reading i:nth-child(3) {
+    animation-delay: calc(-1 * var(--motion-instant));
+  }
+}
+@keyframes assist-reading {
+  from {
+    transform: scaleY(0.3);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
 .assist-stop {
   border: 1px solid var(--border);
   border-radius: 50%;
@@ -1022,6 +1066,7 @@
 /* Where an icon is the whole button it gives a little under the press. */
 @media (prefers-reduced-motion: no-preference) {
   .assist-icon:active:not(:disabled, [aria-disabled="true"]) > svg,
+  .assist-speak:active > .assist-reading,
   .assist-send:not([aria-disabled="true"]):active > svg {
     scale: 0.9;
   }
@@ -1213,9 +1258,9 @@
   }
 }
 
-/* ---- the line that says once that chats are now kept ----
-   It stays at the top of the list; pressed, it fades and keeps its place, so
-   that nothing under it moves. */
+/* ---- the lines that say once what changed since the person agreed ----
+   They stay at the top of the list; pressed, the box fades and keeps its place,
+   so that nothing under it moves. */
 .assist-told {
   position: sticky;
   z-index: 1;
@@ -1234,10 +1279,15 @@
     opacity var(--motion-base) var(--ease-out),
     visibility var(--motion-base);
 }
-.assist-told p {
+.assist-told > div {
   flex: 1;
   min-width: 0;
+}
+.assist-told p {
   margin: 0;
+}
+.assist-told p + p {
+  margin-top: 4px;
 }
 .assist-told.is-gone {
   opacity: 0;
@@ -1535,6 +1585,11 @@
   }
   .assist-send {
     border: 1px solid ButtonText;
+  }
+  /* (The bars are the button's whole picture, and a background.) */
+  .assist-reading i {
+    forced-color-adjust: none;
+    background: ButtonText;
   }
   .assist-ring,
   .assist-frame > i {

@@ -6,11 +6,37 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+// The page cuts a prompt at GEN_PROMPT_MAX (frontend/src/canvas/gen.ts) and the
+// program refuses it past these: the two are the same numbers.
+func TestCanvasPromptLimitsAreThePages(t *testing.T) {
+	source, e := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "canvas", "gen.ts"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, block, found := strings.Cut(string(source), "export const GEN_PROMPT_MAX")
+	block, _, ok := strings.Cut(block, "};")
+	if !found || !ok {
+		t.Fatal("GEN_PROMPT_MAX is not where it was")
+	}
+	got := map[string]int{}
+	for _, m := range regexp.MustCompile(`(\w+): (\d+),`).FindAllStringSubmatch(block, -1) {
+		got[m[1]], _ = strconv.Atoi(m[2])
+	}
+	want := map[string]int{cardImageGen: maxGenPromptRunes, cardVideoGen: maxVideoPromptRunes, cardAudioGen: maxAudioPromptRunes}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal("the page:", got, "the program:", want)
+	}
+}
 
 func genCard(id, kind string) CanvasCard {
 	return CanvasCard{ID: id, Kind: kind, X: 0, Y: 0, W: 320, H: 300}
@@ -71,7 +97,7 @@ func TestSaveCanvasGeneratingCardFields(t *testing.T) {
 	}
 	rules := []rule{
 		{"prompt of an 出图卡片", "imagegen", func(c *CanvasCard) { c.Prompt = long(2000) }, func(c *CanvasCard) { c.Prompt = long(2001) }, "canvas.gen.prompt", []any{"max", 2000}},
-		{"prompt of a 视频卡片", "videogen", func(c *CanvasCard) { c.Prompt = long(2000) }, func(c *CanvasCard) { c.Prompt = long(2001) }, "canvas.gen.prompt", []any{"max", 2000}},
+		{"prompt of a 视频卡片", "videogen", func(c *CanvasCard) { c.Prompt = long(6000) }, func(c *CanvasCard) { c.Prompt = long(6001) }, "canvas.gen.prompt", []any{"max", 6000}},
 		{"text of an 音频卡片", "audiogen", func(c *CanvasCard) { c.Prompt = long(3000) }, func(c *CanvasCard) { c.Prompt = long(3001) }, "canvas.gen.prompt", []any{"max", 3000}},
 		{"count", "imagegen", func(c *CanvasCard) { c.Count = 4 }, func(c *CanvasCard) { c.Count = 5 }, "canvas.imagegen.count", []any{"max", 4}},
 		{"count below nothing", "imagegen", func(c *CanvasCard) { c.Count = 1 }, func(c *CanvasCard) { c.Count = -1 }, "canvas.imagegen.count", []any{"max", 4}},

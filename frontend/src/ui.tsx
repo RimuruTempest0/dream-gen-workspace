@@ -220,6 +220,13 @@ export function ModelSelect({
   );
 }
 
+/** The class of the confirmations asked through useActions: the program's own
+ * questions about one action, apart from the ones that close it. */
+export const APP_CONFIRM = "app-action-confirm";
+/** Added to one whose action failed: it stays open and asks again, so it can
+ * still be taken back although the person pressed OK. */
+export const APP_CONFIRM_FAILED = "app-action-failed";
+
 export function useActions() {
   const { notification, modal } = AntApp.useApp();
   const qc = useQueryClient();
@@ -264,14 +271,28 @@ export function useActions() {
     okText?: string,
     cancelText?: string,
     okDisabled?: boolean,
-    afterClose?: () => void,
+    // withdrawn: the signal closed the question; nobody answered it.
+    afterClose?: (withdrawn: boolean) => void,
+    // Aborted while the question is open and not answered: it is taken back.
+    signal?: AbortSignal,
   ) {
-    // False: another question of this caller is still open, so this one is not asked.
-    if (dialogOpen.current) return false;
+    // False: another question of this caller is still open, so this one is not
+    // asked; nor one that is taken back already.
+    if (dialogOpen.current || signal?.aborted) return false;
     dialogOpen.current = true;
-    modal.confirm({
+    // The person's answer stands, whatever the signal says after it; a 确认
+    // whose action failed leaves the question open again.
+    let answered = false;
+    let withdrawn = false;
+    const withdraw = () => {
+      if (answered) return;
+      withdrawn = true;
+      dialog.destroy();
+    };
+    const dialog = modal.confirm({
       title,
       content,
+      className: APP_CONFIRM,
       okText: okText || t(danger ? "ui.confirm.danger" : "ui.confirm.ok"),
       cancelText: cancelText || t("ui.confirm.cancel"),
       // Only the person presses it: the 协作助手 is refused by this mark.
@@ -283,9 +304,17 @@ export function useActions() {
       autoFocusButton: "cancel",
       afterClose: () => {
         dialogOpen.current = false;
-        afterClose?.();
+        signal?.removeEventListener("abort", withdraw);
+        afterClose?.(withdrawn);
+      },
+      onCancel: () => {
+        answered = true;
       },
       onOk: async () => {
+        // A press that came as the window was being taken back is none.
+        if (withdrawn) return;
+        answered = true;
+        dialog.update({ className: APP_CONFIRM });
         try {
           await fn();
           markModelListsStale(qc);
@@ -298,10 +327,16 @@ export function useActions() {
             description: errorText(e),
             duration: 0,
           });
+          answered = false;
+          dialog.update({
+            className: `${APP_CONFIRM} ${APP_CONFIRM_FAILED}`,
+          });
+          if (signal?.aborted) withdraw();
           throw e;
         }
       },
     });
+    signal?.addEventListener("abort", withdraw, { once: true });
     return true;
   }
   return { run, busy, confirm };

@@ -7,6 +7,8 @@ package core
 // states are CanvasImageStates).
 
 import (
+	"fmt"
+	"hash/fnv"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +38,16 @@ type CardImagePlan struct {
 	Texts      []string        `json:"texts"`
 	Estimate   SuiteEstimate   `json:"estimate"`
 	Blocked    string          `json:"blocked,omitempty"`
+	// Repeat: the card's newest request was made of exactly this.
+	Repeat bool `json:"repeat"`
+}
+
+// cardImageToken says what a request of an 出图卡片 is made of: the line, the
+// shape, how many, the pictures in order and the prompt as sent.
+func cardImageToken(ratio string, in GenerateInput) string {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%s|%s|%s|%s|%d|%s\x00%q", in.ConnectionID, in.Model, ratio, in.Size, in.Count, strings.Join(in.References, ","), in.Prompts)
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 // imageGenCard is the 出图卡片 with this id on the canvas.
@@ -102,7 +114,9 @@ func (s *Service) cardImageLocked(c Canvas, card CanvasCard) (plan CardImagePlan
 	in = GenerateInput{
 		ConnectionID: line.ConnectionID, Model: line.Model, Prompts: []string{prompt}, Count: count,
 		References: assets, Size: line.Size, Quality: "auto", ProjectID: c.ProjectID,
+		canvasID: c.ID, cardID: card.ID,
 	}
+	in.planToken = cardImageToken(ratio, in)
 	return plan, in, nil
 }
 
@@ -128,8 +142,10 @@ func (s *Service) PlanCardImage(canvasID, cardID string) (CardImagePlan, error) 
 	}
 	if blocked != nil {
 		plan.Blocked = s.errText(blocked)
+		return plan, nil
 	}
-	return plan, nil
+	plan.Repeat, e = s.repeatLocked(cardImageRecords, c.ID, card.ID, in.planToken)
+	return plan, e
 }
 
 // ---- what an 出图卡片 reads from CanvasImageStates -------------------------------

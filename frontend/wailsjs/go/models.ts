@@ -839,6 +839,7 @@ export namespace core {
 	    voice: string;
 	    speak: boolean;
 	    consent: boolean;
+	    sees: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new AssistSettings(source);
@@ -855,6 +856,7 @@ export namespace core {
 	        this.voice = source["voice"];
 	        this.speak = source["speak"];
 	        this.consent = source["consent"];
+	        this.sees = source["sees"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1611,6 +1613,7 @@ export namespace core {
 	    voice: string;
 	    blocked: string;
 	    token: string;
+	    repeat: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CardAudioPlan(source);
@@ -1624,6 +1627,7 @@ export namespace core {
 	        this.voice = source["voice"];
 	        this.blocked = source["blocked"];
 	        this.token = source["token"];
+	        this.repeat = source["repeat"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1679,6 +1683,7 @@ export namespace core {
 	    trialLeft: number;
 	    blocked: string;
 	    token: string;
+	    repeat: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CardClipPlan(source);
@@ -1698,6 +1703,7 @@ export namespace core {
 	        this.trialLeft = source["trialLeft"];
 	        this.blocked = source["blocked"];
 	        this.token = source["token"];
+	        this.repeat = source["repeat"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1740,6 +1746,7 @@ export namespace core {
 	    texts: string[];
 	    estimate: SuiteEstimate;
 	    blocked?: string;
+	    repeat: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new CardImagePlan(source);
@@ -1754,6 +1761,7 @@ export namespace core {
 	        this.texts = source["texts"];
 	        this.estimate = this.convertValues(source["estimate"], SuiteEstimate);
 	        this.blocked = source["blocked"];
+	        this.repeat = source["repeat"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -3255,6 +3263,9 @@ export namespace core {
 	    origin?: string;
 	    scriptID?: string;
 	    planItemID?: string;
+	    canvasID?: string;
+	    cardID?: string;
+	    planToken?: string;
 	    refinedFrom?: string;
 	    refineInstruction?: string;
 	    refineMode?: string;
@@ -3321,6 +3332,9 @@ export namespace core {
 	        this.origin = source["origin"];
 	        this.scriptID = source["scriptID"];
 	        this.planItemID = source["planItemID"];
+	        this.canvasID = source["canvasID"];
+	        this.cardID = source["cardID"];
+	        this.planToken = source["planToken"];
 	        this.refinedFrom = source["refinedFrom"];
 	        this.refineInstruction = source["refineInstruction"];
 	        this.refineMode = source["refineMode"];

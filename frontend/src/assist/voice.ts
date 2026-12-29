@@ -27,6 +27,8 @@ export type AssistQA = {
   utter(input: number[] | string): boolean;
   /** What play() was given, oldest first. */
   sounds: AssistQASound[];
+  /** How long a sound lasts at most, for a test that acts while one plays. */
+  playMs?: number;
 };
 
 declare global {
@@ -45,8 +47,13 @@ export type AssistVoiceOptions = {
 };
 
 const CHUNK = 512;
-/** How long a QA "sound" lasts at most. */
+/** How long a QA "sound" lasts at most, unless a test says otherwise. */
 const QA_PLAY_MS = 300;
+/** How long a sound that is stopped takes to fade out. */
+const FADE_SECONDS = 0.12;
+/** What the loudspeaker and the room may still add to a sound that has ended,
+ * beside the delay the system reports. */
+const TAIL_SECONDS = 0.2;
 
 export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
   const win = options.window ?? window;
@@ -63,6 +70,10 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
   // Ends the sound that is playing (and lets its play() resolve).
   let stopPlaying: (() => void) | undefined;
   let playing = false;
+  // Until when (on the audio clock) a sound that was stopped is still fading
+  // out, or one that ended may still be coming from the loudspeaker: that must
+  // not count as the person speaking.
+  let fadeEnds = 0;
   // Every silence() starts a new one, for a sound still being decoded.
   let playRun = 0;
   let disposed = false;
@@ -183,7 +194,7 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
         numberOfOutputs: 0,
       });
       recorder.port.onmessage = ({ data }: MessageEvent<Float32Array>) => {
-        if (current()) feed(data, playing);
+        if (current()) feed(data, playing || ctx.currentTime < fadeEnds);
       };
       source = ctx.createMediaStreamSource(stream);
       source.connect(recorder);
@@ -222,22 +233,42 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
       throw new Error(t("assistSession.voice.blocked"));
     const node = ctx.createBufferSource();
     node.buffer = buffer;
-    node.connect(ctx.destination);
+    // Its own, so that the next sound starts at full while this one fades.
+    const level = ctx.createGain();
+    node.connect(level);
+    level.connect(ctx.destination);
     await new Promise<void>((resolve) => {
-      const end = () => {
-        signal.removeEventListener("abort", stop);
+      const release = () => {
         node.onended = null;
         node.disconnect();
+        level.disconnect();
+      };
+      let fadeEnd = 0;
+      const end = () => {
+        signal.removeEventListener("abort", stop);
+        if (stopPlaying === stop) stopPlaying = undefined;
         resolve();
       };
+      // Softly: whoever waited for this sound goes on at once, and the node is
+      // let go when it has faded.
       const stop = () => {
         playing = false;
-        node.stop();
+        const now = ctx.currentTime;
+        level.gain.setValueAtTime(1, now);
+        level.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
+        fadeEnds = fadeEnd = now + FADE_SECONDS;
+        node.onended = () => {
+          // (A newer fade keeps its own end.)
+          if (fadeEnds === fadeEnd) fadeEnds = 0;
+          release();
+        };
+        node.stop(now + FADE_SECONDS);
         end();
       };
       node.onended = () => {
         playing = false;
-        stopPlaying = undefined;
+        fadeEnds = ctx.currentTime + (ctx.outputLatency ?? 0) + TAIL_SECONDS;
+        release();
         end();
       };
       signal.addEventListener("abort", stop, { once: true });
@@ -268,7 +299,7 @@ export function createVoice(options: AssistVoiceOptions = {}): AssistVoice {
       };
       const timer = setTimeout(
         end,
-        Math.min(QA_PLAY_MS, Math.max(0, sound.seconds * 1000)),
+        Math.min(qa!.playMs ?? QA_PLAY_MS, Math.max(0, sound.seconds * 1000)),
       );
       signal.addEventListener("abort", stop, { once: true });
       stopPlaying = stop;

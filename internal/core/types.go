@@ -64,6 +64,9 @@ type GenerateInput struct {
 	// script is the 文字稿 card the images are drawn for (a shot's); it is set inside
 	// the program only and ends up in Task.ScriptID.
 	script string
+	// canvasID and cardID are the 出图卡片 the images are made for, planToken what
+	// that request is made of (Task.PlanToken); set inside the program only.
+	canvasID, cardID, planToken string
 	// checkOnly stops after every check, before anything is saved or sent; records
 	// are saved in one transaction with the tasks. Both are set inside the program
 	// only (the 外部工具连接, mcp_tasks.go).
@@ -96,6 +99,12 @@ type Task struct {
 	// the images of 生成图片): that card counts its own work by it.
 	ScriptID   string `json:"scriptID,omitempty"`
 	PlanItemID string `json:"planItemID,omitempty"`
+	// CanvasID and CardID are the 出图卡片 the image was asked for by, PlanToken
+	// what that request was made of (0.9.22): a plan of the same is told to be a
+	// repeat. Empty for other images and for those of earlier versions.
+	CanvasID  string `json:"canvasID,omitempty"`
+	CardID    string `json:"cardID,omitempty"`
+	PlanToken string `json:"planToken,omitempty"`
 	// RefinedFrom is the task whose image this attempt adjusts; RefineInstruction is the user's request.
 	RefinedFrom       string `json:"refinedFrom,omitempty"`
 	RefineInstruction string `json:"refineInstruction,omitempty"`

@@ -121,7 +121,13 @@ export type AssistComposerProps = {
   speak: boolean;
   /** Why reading aloud cannot be used ("": it can). */
   speakOff: string;
+  /** A sound is playing: the button's loudspeaker gives way to moving bars. */
+  reading: boolean;
   onSpeak: () => void;
+  /** The person writes: every change they make in the box, the start of an
+   * input method and every paste. What is being read, and what still waits
+   * for its sound, is then stale. */
+  onTyping: () => void;
 };
 
 export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
@@ -186,7 +192,15 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
           value={value}
           aria-label={t("assist.composer.label")}
           placeholder={placeholder}
-          onChange={(e) => props.onChange(clampMessage(e.target.value))}
+          onChange={(e) => {
+            // (Telling it again with nothing to drop does nothing.)
+            props.onTyping();
+            props.onChange(clampMessage(e.target.value));
+          }}
+          onCompositionStart={() => props.onTyping()}
+          onPaste={(e) => {
+            if (e.clipboardData.getData("text")) props.onTyping();
+          }}
           onKeyDown={(e) => {
             if (
               !sendsOnKey({
@@ -284,7 +298,15 @@ export const AssistComposer = forwardRef<TextAreaRef, AssistComposerProps>(
               }}
             >
               {speak && !speakOff ? (
-                <Volume2 size={16} aria-hidden="true" />
+                props.reading ? (
+                  <span className="assist-reading" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : (
+                  <Volume2 size={16} aria-hidden="true" />
+                )
               ) : (
                 <VolumeX size={16} aria-hidden="true" />
               )}

@@ -1,7 +1,9 @@
 // The assistant's conversation loop and its state (spec 0.9.18 §5.5): a message
-// of the person goes to the language model, the reply is shown and read aloud,
-// its tool calls run one after another, their results go back with a fresh look
-// at the canvas, until a reply calls nothing. Ported from the reference's
+// of the person goes to the language model, the reply is shown, its tool calls
+// run one after another, their results go back with a fresh look at the canvas,
+// until a reply calls nothing. Only what the person must hear is read aloud: the
+// start of a turn's first reply and of its result, what they have to answer or
+// click, and that a step failed. Ported from the reference's
 // assistSession.ts, adapted to tool turns. The conversation is in memory here;
 // what the panel shows of it is written down beside it for 历史对话 (chats.ts),
 // and restore() takes such a record up again. Pure: the canvas is the
@@ -10,7 +12,14 @@
 // A turn that is interrupted (a new message, pause, stop, the person speaking)
 // still writes a result for every tool call it was asked for, so the history
 // stays one the Go side accepts; the next turn waits for that.
-import { localCommand, plainWords } from "./commands";
+import {
+  asksForClick,
+  isFiller,
+  isNoise,
+  isYes,
+  localCommand,
+  plainWords,
+} from "./commands";
 import {
   ASSIST_LIMITS,
   type AssistCall,
@@ -28,7 +37,13 @@ import {
   type AssistTurn,
 } from "./contract";
 import { wordsOf } from "./kept";
-import { createSpeechQueue } from "./speechQueue";
+import {
+  createSpeechQueue,
+  cutSentences,
+  headline,
+  type SpeechItem,
+  weight,
+} from "./speechQueue";
 import {
   TOOL_RESULT_RUNES,
   clampRunes,
@@ -49,6 +64,11 @@ export type AssistSessionOptions = AssistSessionDeps & {
 
 const GRACE_MS = 1500;
 
+/** A sentence of hers that leads to a confirmation is read there only when it
+ * weighs no more (35 Chinese characters): the request for the click must not
+ * come long after the window. */
+const ASK_OWN_MAX = 70;
+
 type Why = "message" | "pause" | "stop" | "voice" | "end";
 
 const NOT_RUN: Record<Why, string> = {
@@ -59,21 +79,61 @@ const NOT_RUN: Record<Why, string> = {
   end: "not run",
 };
 const NOT_RUN_REPEAT = "not run: the same action kept giving the same result";
+/** A wait with nothing to wait for: it would only be waiting for the person. */
+const NOT_WAITED =
+  "not waited: nothing on the canvas is being made, and wait is only for that. If the next step is the person's, say which one and end your turn.";
 
 type Run = {
   abort: AbortController;
   why: Why;
   phase: "thinking" | "acting" | "waiting";
+  /** A call waits for something only the person can do (a confirmation of the
+   * app is open): for the person the turn is asking. */
+  confirming?: Confirmation;
   /** The request id of the step in flight. */
   stepID: string;
   /** The item of the reply that is arriving. */
   streamID: string;
+  /** The person has said something (their message, their answer to a question)
+   * that no reply with words has followed yet: the next such reply opens. */
+  unanswered: boolean;
   count: Count;
 };
 
-/** What the limits of one message count. A turn that goes on by itself after a
+/** What belongs to one message: what its limits count, and the newest words of
+ * a reply that may not have been heard. A turn that goes on by itself after a
  * noise keeps it; only a new message or the person's 继续 starts again. */
-type Count = { steps: number; seen: Map<string, number> };
+type Count = {
+  steps: number;
+  seen: Map<string, number>;
+  result?: { text: string; item?: SpeechItem };
+  /** By the card asked for: what the first reply that asked for its generation
+   * with words left to be read at its window (nothing, when those words were
+   * the opening and have been heard). */
+  asked: Map<string, string[]>;
+};
+
+/** A confirmation that is open. */
+type Confirmation = {
+  /** What asks for the click. */
+  words: string[];
+  /** The plain request: said by itself should words not be read. */
+  request: string;
+  /** Her own sentence among words, as it was given to speech. */
+  own?: SpeechItem;
+  /** The person was told that saying yes is no click. */
+  nudged: boolean;
+  /** words were said again after a noise. */
+  repeated: boolean;
+  /** The person did something since it opened: their click, most likely, which
+   * the window outlives while the request is sent. Nothing more is said of it. */
+  acted: boolean;
+};
+
+/** What a reply leaves for its calls: what of it is read, the sentence that
+ * asks for a click, held back until the window is there, and the cards it asks
+ * a generation for. */
+type Lead = { told?: SpeechItem; ask: string[]; cards: string[] };
 
 type Answer =
   | { kind: "answered"; text: string }
@@ -83,6 +143,9 @@ type Answer =
 type Pending = {
   id: string;
   purpose: "ask" | "approve";
+  text: string;
+  /** It was said again after a noise. */
+  repeated: boolean;
   options: string[];
   settle(answer: Answer): void;
 };
@@ -92,12 +155,23 @@ type Utterance = {
   id: string;
   /** The question that was open when the person began to say it. */
   about: string | undefined;
+  /** Likewise the confirmation, when no question was. */
+  confirming: Confirmation | undefined;
   done: boolean;
   text: string;
   failed: string;
 };
 
 type Question = Extract<AssistItem, { kind: "question" }>;
+
+/** What of one step's reply has been given to speech. */
+type Reading = {
+  /** The first reply after the person said something, while its first sentence
+   * is still to be taken from the stream: the text as far as it has arrived.
+   * Else null. */
+  opening: string | null;
+  item?: SpeechItem;
+};
 
 const ABORTED = Symbol("aborted");
 
@@ -182,7 +256,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let held = false;
   let pending: Pending | null = null;
   let steps = 0;
-  let count: Count = { steps: 0, seen: new Map() };
+  let count: Count = { steps: 0, seen: new Map(), asked: new Map() };
 
   let mic = false;
   let micRun = 0;
@@ -192,9 +266,12 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   let voiceEpoch = 0;
   let speakingEpoch = 0;
   let speakingAbout: string | undefined;
+  let speakingConfirming: Confirmation | undefined;
   let utterances: Utterance[] = [];
   let speakChoice: boolean | undefined;
   let speechError = "";
+  // A sound of the assistant's words is playing.
+  let reading = false;
   // Closed, nothing in sight would stop the voice: it is not used.
   let panelOpen = true;
   let toldPhase: AssistPhase = "ready";
@@ -212,13 +289,23 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     silence: () => voice?.silence(),
     newID,
     onError: (error) => speechFailed(errorWords(error)),
+    onSound: (on) => {
+      reading = on;
+      emit();
+    },
+    clock: {
+      now: () => performance.now(),
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    },
   });
 
   function snapshot(): AssistState {
-    const listening = !pending && (speaking || utterances.some((u) => !u.done));
+    // What waits for the person's answer or click: their words leave it be.
+    const asking = !!pending || !!run?.confirming;
+    const listening = !asking && (speaking || utterances.some((u) => !u.done));
     const phase: AssistPhase = listening
       ? "listening"
-      : pending
+      : asking
         ? "asking"
         : run
           ? run.phase
@@ -234,6 +321,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       transcribing: utterances.some((u) => !u.done),
       speak: speakOn(),
       speechError,
+      reading,
       steps,
       paused: paused && !run,
     };
@@ -314,6 +402,118 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     else push({ kind: "assistant", text });
   }
 
+  // ---- what is read aloud -----------------------------------------------------
+
+  /** (The line about a failure is best effort: its own sound may fail for the
+   * same reason, and that is no second failure to tell of.) */
+  const sayLine = (key: "problem" | "stopped") =>
+    speech.say([t(`assistSession.say.${key}`)], 2, key === "problem");
+
+  const asksToGenerate = (calls: { name: string }[]) =>
+    calls.some((call) => call.name === "request_generation");
+
+  /** What of a whole reply is read now. first: no reply with words has come
+   * since the person last said something. */
+  function readReply(
+    { item }: Reading,
+    first: boolean,
+    text: string,
+    calls: { name: string }[],
+  ): Omit<Lead, "cards"> {
+    if (!calls.length) {
+      // The result. As the opening, only its first sentence has been given.
+      const sentences = headline(text, true);
+      if (!item || item.lost) speech.say(sentences, 2);
+      else {
+        speech.keep(item);
+        if (sentences[1]) speech.follow(item, sentences[1]);
+      }
+      return { ask: [] };
+    }
+    // A reply in the middle of a turn is shown and not read. One that asks for
+    // a generation keeps its first sentence for when the window is there: it
+    // may be refused, and nobody is to be asked for a click then.
+    if (asksToGenerate(calls))
+      return {
+        told: item,
+        ask: item ? [] : headline(text, true).slice(0, 1),
+      };
+    if (item || !first) return { told: item, ask: [] };
+    return {
+      told: speech.say(headline(text, true).slice(0, 1), 1),
+      ask: [],
+    };
+  }
+
+  /** The turn ends without a word: the words that came before are read, when
+   * the person has not been given them. */
+  function sayResult({ result }: Count) {
+    if (!result) return;
+    const { text, item } = result;
+    if (item && (speech.told(item) || (item.started && !item.lost)))
+      speech.keep(item);
+    else speech.say(headline(text, true), 2);
+  }
+
+  /** The window of a call is there: the person is asked for their click. For a
+   * generation that is always said in so many words: by her own sentence when
+   * it asks, else by the request after it (the sentence may be about the card,
+   * and they may not be looking at the screen). left: what of her words is left
+   * for this window; only a short sentence of it is read here. */
+  function askForClick(tool: string, lead: Lead, left: string[]): Confirmation {
+    const generation = tool === "request_generation";
+    const line = t(
+      generation ? "assistSession.say.confirm" : "assistSession.say.decide",
+    );
+    // The request by itself, after a sentence of hers and after a noise.
+    const request = generation ? t("assistSession.say.confirmToo") : line;
+    const made = (words: string[], own?: SpeechItem): Confirmation => ({
+      words,
+      request,
+      own,
+      nudged: false,
+      repeated: false,
+      acted: false,
+    });
+    const opening = speech.told(lead.told) ? lead.told : undefined;
+    if (opening) {
+      // What is being read of the reply (a window she opened by a press is
+      // announced by it).
+      const said = opening.parts.map((part) => part.text).join(" ");
+      if (!generation || asksForClick(said)) speech.keep(opening, [line]);
+      else speech.after(opening, [request]);
+      return made([request]);
+    }
+    const own = left.filter((text) => weight(text) <= ASK_OWN_MAX);
+    if (!own.length) {
+      speech.say([line], 2);
+      return made([request]);
+    }
+    const asks = !generation || own.some(asksForClick);
+    // Should her sentence not be read, the request is said by itself.
+    const item = speech.say(asks ? own : [...own, request], 2);
+    speech.keep(item, [request]);
+    return asks ? made(own, item) : made([request]);
+  }
+
+  /** After a noise: what waits for the person was cut by it, and is said once
+   * more. */
+  function sayAgain(noises: Utterance[]) {
+    const open = run?.confirming;
+    if (pending) {
+      const { id, text, repeated } = pending;
+      if (repeated || !noises.some((u) => u.about === id)) return;
+      pending.repeated = true;
+      speech.say(cutSentences(text, true).pieces, 2);
+    } else if (open && !open.repeated && !open.acted) {
+      open.repeated = true;
+      // (A sentence whose sound could not be had is not tried again: the
+      // request stands for it, also should the repeat itself fail.)
+      const words = open.own?.lost ? [open.request] : open.words;
+      speech.keep(speech.say(words, 2), [open.request]);
+    }
+  }
+
   // ---- turns ------------------------------------------------------------------
 
   function interrupt(why: Why) {
@@ -344,7 +544,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   /** text: the person's new message; null goes on with the history as it is.
    * byItself: nobody asked for it, so the limits go on counting. */
   function start(text: string | null, byItself = false) {
-    if (!byItself) count = { steps: 0, seen: new Map() };
+    if (!byItself) count = { steps: 0, seen: new Map(), asked: new Map() };
     const turn: Run = {
       count,
       abort: new AbortController(),
@@ -352,6 +552,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       phase: "thinking",
       stepID: "",
       streamID: "",
+      unanswered: true,
     };
     run = turn;
     paused = held = false;
@@ -363,8 +564,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     last = loop(turn, before, text, born).catch((error) => {
       if (born !== generation) return;
       answerOpenCalls();
-      if (run === turn) run = null;
+      const failed = run === turn;
+      if (failed) run = null;
       note(errorWords(error), "error");
+      if (failed) sayLine("problem");
     });
     emit();
   }
@@ -387,14 +590,20 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         run = null;
         paused = true;
         note(t("assistSession.note.maxSteps"));
+        // She stopped by herself: the person may not be looking.
+        sayLine("stopped");
         return;
       }
       history = trimTurns(history);
       steps = ++count.steps;
       turn.phase = "thinking";
       emit();
-      const reply = await step(turn);
+      const opening = turn.unanswered;
+      const heard: Reading = { opening: opening ? "" : null };
+      const reply = await step(turn, heard);
       if (!reply) break;
+      // (A reply of tool calls only leaves the opening to the next one.)
+      if ((reply.text ?? "").trim()) turn.unanswered = false;
       // The model has what that step told it.
       world.heard?.();
       const blocks = reply.blocks ?? [];
@@ -402,13 +611,34 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       // part of the history.
       if (blocks.length) history.push({ role: "assistant", blocks });
       setReply(turn, reply.text ?? "");
-      speech.finish(reply.text ?? "");
       const uses = toolUses(blocks);
+      const words = reply.text ?? "";
+      const cards = uses.flatMap((use) =>
+        use.name === "request_generation" && typeof use.input.card === "string"
+          ? [use.input.card]
+          : [],
+      );
+      const lead: Lead = { ...readReply(heard, opening, words, uses), cards };
       if (!uses.length) {
         if (reply.stopReason === "max_tokens")
           note(t("assistSession.note.maxTokens"));
+        // A model often says how it went with its last call, and then nothing.
+        if (!words.trim()) sayResult(count);
         break;
       }
+      // A reply that asks again after a refusal speaks of the repair. So what
+      // the first one said of a card's generation is kept for its window.
+      if (lead.told || lead.ask.length) {
+        const mine = lead.told ? [] : lead.ask;
+        for (const card of cards)
+          if (!count.asked.has(card)) count.asked.set(card, mine);
+      }
+      // (The words of a reply that asks for a generation are about the click:
+      // over once it is made.)
+      if (words.trim())
+        count.result = asksToGenerate(uses)
+          ? undefined
+          : { text: words, item: lead.told };
       const results: AssistToolResult[] = [];
       let repeated = false;
       for (const use of uses) {
@@ -421,13 +651,18 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           });
           continue;
         }
-        const result = await runCall(turn, call, born);
+        // A wait that waited for what is being made.
+        let slept = false;
+        const result = await runCall(turn, call, born, {
+          lead,
+          said: words.trim().length > 0,
+          slept: () => (slept = true),
+        });
         if (born !== generation) return;
         results.push(result);
         // Waiting for a generation and pointing change nothing by their nature;
         // the limit of steps still bounds them.
-        if (signal.aborted || call.name === "wait" || call.name === "point_at")
-          continue;
+        if (signal.aborted || slept || call.name === "point_at") continue;
         const key = `${call.name} ${sameForm(call.input)} ${result.content} ${world.signature()}`;
         const times = (count.seen.get(key) ?? 0) + 1;
         count.seen.set(key, times);
@@ -436,6 +671,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       history.push({ role: "tool", results });
       if (repeated && !signal.aborted) {
         note(t("assistSession.note.repeat"));
+        sayLine("stopped");
         break;
       }
     }
@@ -449,11 +685,10 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   /** One request to the language model; null when it was stopped or failed. It
    * is never sent again by itself: the Go side already does the one retry. A
    * failure pauses the turn, so that 继续 sends the same history once more. */
-  async function step(turn: Run): Promise<AssistReply | null> {
+  async function step(turn: Run, heard: Reading): Promise<AssistReply | null> {
     const signal = turn.abort.signal;
     const id = newID();
     turn.stepID = id;
-    speech.newReply();
     const delta = (piece: string) => {
       if (signal.aborted || turn.stepID !== id || !piece) return;
       const item = items.find((i) => i.id === turn.streamID);
@@ -466,7 +701,15 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           turn.streamID,
         );
       }
-      speech.stream(piece);
+      if (heard.opening === null) return;
+      // The opening is read while the rest of the reply still arrives.
+      heard.opening += piece;
+      const sentence = headline(heard.opening, false);
+      if (!sentence.length) return;
+      heard.opening = null;
+      // One that asks for the click waits for the whole reply: that may ask
+      // for a generation that is refused, and then there is no window.
+      if (!sentence.some(asksForClick)) heard.item = speech.say(sentence, 1);
     };
     try {
       const reply = await unlessAborted(
@@ -483,7 +726,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       );
       return reply === ABORTED || signal.aborted ? null : reply;
     } catch (error) {
-      if (!signal.aborted)
+      if (!signal.aborted) {
         atOnce(() => {
           closeStream(turn);
           // (As one change: it is never "ready" on the way to paused.)
@@ -491,6 +734,8 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           paused = true;
           note(errorWords(error), "error");
         });
+        sayLine("problem");
+      }
       return null;
     } finally {
       turn.stepID = "";
@@ -523,13 +768,17 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       : t(`assistSession.tool.${tool}`);
   }
 
+  /** of: the reply that made the call. lead: what it leaves for it; said: it
+   * has words for the person. slept() is called by a wait that waits. */
   async function runCall(
     turn: Run,
     call: AssistCall,
     born: number,
+    of: { lead: Lead; said: boolean; slept(): void },
   ): Promise<AssistToolResult> {
-    if (call.name === "ask_user") return askUser(turn, call);
-    if (call.name === "wait") return waitTool(turn, call);
+    const { lead, said } = of;
+    if (call.name === "ask_user") return askUser(turn, call, lead);
+    if (call.name === "wait") return waitTool(turn, call, of.slept);
     turn.phase = "acting";
     const signal = turn.abort.signal;
     const itemID = push({
@@ -550,14 +799,42 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
             : signal.aborted
               ? "stopped"
               : "failed",
+        ...(outcome.plain ? { plain: true } : {}),
         cards: outcome.cards,
       });
+    };
+    let returned = false;
+    let waited = false;
+    // What of her words was left for the window of this call.
+    let left: string[] = [];
+    const waiting = (on: boolean) => {
+      // (A call of an ended turn may still say it: the new turn is left be.)
+      if (returned || run !== turn || !!turn.confirming === on) return;
+      if (on) {
+        waited = true;
+        // A generation reads what was first said of its own card.
+        const kept =
+          call.name === "request_generation" &&
+          !lead.told &&
+          typeof call.input.card === "string"
+            ? turn.count.asked.get(call.input.card)
+            : undefined;
+        left = kept ?? lead.ask;
+        turn.confirming = askForClick(call.name, lead, left);
+      } else {
+        turn.confirming = undefined;
+        // What asked for the click is stale once the click was made.
+        speech.clear();
+      }
+      emit();
     };
     const acting = Promise.resolve()
       .then(() =>
         world.run(call, {
           signal,
-          approve: (question) => approve(turn, question),
+          approve: (question) => approve(turn, question, lead),
+          waiting,
+          said,
         }),
       )
       .catch(
@@ -568,6 +845,26 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         }),
       );
     const outcome = await unlessAborted(acting, signal, graceMs);
+    returned = true;
+    turn.confirming = undefined;
+    // A call that opened no window leaves the reading alone.
+    if (waited) {
+      if (!signal.aborted) speech.clear();
+      // What was read at this window is read at no other, whichever reply asks
+      // for the cards that hold it; and the other cards of this reply get the
+      // fixed line, neither a repair nor the same sentence a second time.
+      for (const [card, words] of turn.count.asked)
+        if (words === left) turn.count.asked.set(card, []);
+      for (const card of lead.cards) turn.count.asked.set(card, []);
+      // What was said before their click is over: it asks for no other window
+      // and is not read at the end.
+      lead.told = undefined;
+      lead.ask = [];
+      turn.count.result = undefined;
+      // (Another asking for this card is a new one.)
+      if (call.name === "request_generation")
+        turn.count.asked.delete(String(call.input.card));
+    }
     if (outcome === ABORTED) {
       update(itemID, { state: "stopped" });
       void acting.then(show);
@@ -580,12 +877,15 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     return result(call, outcome.content, outcome.image);
   }
 
-  /** Puts a question card in the panel and waits for the person. */
+  /** Puts a question card in the panel and waits for the person. lead: what the
+   * reply that asks leaves to be read; the question is read after what was told
+   * of it, not over it. */
   async function question(
     turn: Run,
     purpose: "ask" | "approve",
     text: string,
     options: string[],
+    lead: Lead,
   ): Promise<Answer> {
     if (turn.abort.signal.aborted) return { kind: "aborted" };
     const id = nextID();
@@ -593,9 +893,27 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       pending = {
         id,
         purpose,
+        text,
+        repeated: false,
         options,
         settle(value) {
           pending = null;
+          // What she said before this card, or with it, is older than the
+          // person's answer (or their passing it by): none of it is read at a
+          // later window or at the end of the turn. An answer to her question
+          // may change what she makes, so what she says of a card after it is
+          // said anew. A yes or no to a deletion changes no clip: what she
+          // says next of a card she had asked for is about its repair, and
+          // its window gets the plain request. So do the cards this reply
+          // itself asks for.
+          turn.count.result = undefined;
+          if (purpose === "approve")
+            for (const card of turn.count.asked.keys())
+              turn.count.asked.set(card, []);
+          else turn.count.asked.clear();
+          for (const card of lead.cards) turn.count.asked.set(card, []);
+          lead.told = undefined;
+          lead.ask = [];
           const patch: Partial<Question> =
             value.kind === "answered"
               ? { state: "answered", answer: value.text }
@@ -608,19 +926,24 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         { kind: "question", question: text, options, purpose, state: "open" },
         id,
       );
-      speech.say(text);
+      speech.after(lead.told, cutSentences(text, true).pieces);
     });
   }
 
-  async function approve(turn: Run, text: string): Promise<boolean> {
+  async function approve(
+    turn: Run,
+    text: string,
+    lead: Lead,
+  ): Promise<boolean> {
     const options = [t("assistSession.allow"), t("assistSession.deny")];
-    const answer = await question(turn, "approve", text, options);
+    const answer = await question(turn, "approve", text, options, lead);
     return answer.kind === "answered" && answer.text === options[0];
   }
 
   async function askUser(
     turn: Run,
     call: AssistCall,
+    lead: Lead,
   ): Promise<AssistToolResult> {
     const { question: asked, options } = call.input;
     if (typeof asked !== "string" || !asked.trim())
@@ -633,9 +956,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         .filter((o): o is string => typeof o === "string" && !!o.trim())
         .slice(0, 6)
         .map((o) => clampRunes(o.trim(), 60)),
+      lead,
     );
-    if (answer.kind === "answered")
+    if (answer.kind === "answered") {
+      // What she says to the answer is an opening again.
+      turn.unanswered = true;
       return result(call, JSON.stringify({ answer: answer.text }));
+    }
     return result(
       call,
       answer.kind === "skipped"
@@ -647,10 +974,13 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   async function waitTool(
     turn: Run,
     call: AssistCall,
+    slept: () => void,
   ): Promise<AssistToolResult> {
     const seconds = call.input.seconds;
     if (typeof seconds !== "number" || !(seconds >= 1 && seconds <= 20))
       return wrong(call, "seconds must be a number from 1 to 20");
+    if (world.working && !world.working()) return result(call, NOT_WAITED);
+    slept();
     const reason =
       typeof call.input.reason === "string" ? call.input.reason.trim() : "";
     turn.phase = "waiting";
@@ -687,9 +1017,14 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
   /** Something of the person's words has not been acted on yet. */
   const wordsOpen = () => speaking || utterances.length > 0;
 
-  /** Words of the person, typed, spoken or a suggestion. about: the question
-   * that was open when spoken words were begun. */
-  function say(text: string, source: AssistSendSource, about?: string) {
+  /** Words of the person, typed, spoken or a suggestion. about, at: the question
+   * or the confirmation that was open when spoken words were begun. */
+  function say(
+    text: string,
+    source: AssistSendSource,
+    about?: string,
+    at?: Confirmation,
+  ) {
     if (disposed) return;
     const value = text.trim();
     if (!value) return;
@@ -711,6 +1046,20 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       else pause();
       return;
     }
+    // A spoken yes is no click: her window stays where their hand is going. One
+    // begun at a window was for that window, also when their click was quicker
+    // than the words were written down: it starts nothing.
+    const open = pending ? undefined : run?.confirming;
+    if (source === "spoken" && (at || open) && isYes(value)) {
+      show();
+      if (open && (!at || at === open) && !open.nudged && !open.acted) {
+        open.nudged = true;
+        const line = t("assistSession.say.click");
+        note(line);
+        speech.say([line], 2);
+      }
+      return;
+    }
     // Spoken words answer only the question they were spoken for, never one that
     // opened afterwards and that the person may not have seen.
     if (pending && (source !== "spoken" || pending.id === about)) {
@@ -723,6 +1072,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         overrule();
         show();
         speech.clear();
+        speech.begin();
         pending.settle({ kind: "answered", text: chosen });
         return;
       }
@@ -779,6 +1129,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
 
   function resume() {
     if (disposed || run || (!paused && !held)) return;
+    speech.clear();
     start(null);
   }
 
@@ -812,7 +1163,16 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     if (speaking || utterances.some((u) => !u.done)) return emit();
     const all = utterances;
     utterances = [];
-    const said = all.filter((u) => u.text);
+    // A cough or a breath is nothing said. An "um" is no message either, but it
+    // answers a question that was open when it began (not a yes or no, which it
+    // cannot be).
+    const said = all.filter(
+      (u) =>
+        u.text &&
+        !isNoise(u.text) &&
+        (!isFiller(u.text) ||
+          (pending?.purpose === "ask" && u.about === pending.id)),
+    );
     const text = said.map((u) => u.text).join(" ");
     const failed = all.find((u) => u.failed)?.failed;
     if (text) {
@@ -820,19 +1180,30 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       const about = said.every((u) => u.about === said[0].about)
         ? said[0].about
         : undefined;
-      say(clampRunes(text, ASSIST_LIMITS.message), "spoken", about);
+      // For a window only when all of it was begun at one.
+      const at = said.every((u) => u.confirming)
+        ? said[said.length - 1].confirming
+        : undefined;
+      say(clampRunes(text, ASSIST_LIMITS.message), "spoken", about, at);
+      // (A yes at her window starts nothing.)
+      if (held) goOn(!!failed);
       // A new turn clears the line: say again that part of the words was lost.
       if (failed) speechFailed(failed);
       return;
     }
-    if (held && failed) {
-      // Something was said and could not be written down: better not go on.
-      held = false;
-      paused = true;
-      return emit();
-    }
-    // Only a noise: the turn goes on by itself.
-    if (held) return start(null, true);
+    // Only a noise: what it cut that waits for the person is said again.
+    if (!failed) sayAgain(all);
+    if (held) return goOn(!!failed);
+    emit();
+  }
+
+  /** A turn that stopped as the person began to speak, when nothing they said
+   * ends it: it goes on by itself. Not when something they said could not be
+   * written down: better they decide. */
+  function goOn(lost: boolean) {
+    if (!lost) return start(null, true);
+    held = false;
+    paused = true;
     emit();
   }
 
@@ -844,9 +1215,11 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         speaking = true;
         speakingEpoch = voiceEpoch;
         speakingAbout = pending?.id;
+        speakingConfirming = pending ? undefined : run?.confirming;
         speech.clear();
-        // An open question waits for these words; anything else stops.
-        if (run && !pending) {
+        // An open question or confirmation waits for the person; anything else
+        // stops.
+        if (run && !pending && !run.confirming) {
           interrupt("voice");
           held = true;
         }
@@ -859,6 +1232,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
         const utterance: Utterance = {
           id: newID(),
           about: speakingAbout,
+          confirming: speakingConfirming,
           done: false,
           text: "",
           failed: "",
@@ -901,6 +1275,11 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
     pause();
     note(t("assistSession.note.takeover"));
   });
+  // What is being said was true before their act: it stops. Nothing else does.
+  const offAct = world.onAct(() => {
+    if (run?.confirming) run.confirming.acted = true;
+    speech.clear();
+  });
 
   return {
     getState() {
@@ -921,6 +1300,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       if (pending?.id !== questionID) return;
       voice?.unlock();
       speech.clear();
+      speech.begin();
       // What is still being said or written down was meant for this question.
       dropVoice();
       const value = text.trim();
@@ -937,6 +1317,9 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
           text: clampRunes(value, ASSIST_LIMITS.message),
         });
       else pending.settle({ kind: "skipped" });
+    },
+    personTyping() {
+      speech.clear();
     },
     stop,
     pause() {
@@ -1005,6 +1388,7 @@ export function createAssistSession(deps: AssistSessionOptions): AssistSession {
       interrupt("end");
       disposed = true;
       offTakeover();
+      offAct();
       micRun++;
       mic = false;
       dropVoice();
