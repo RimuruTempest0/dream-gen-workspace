@@ -3083,6 +3083,14 @@ test("a thinking row where the answer will land; what comes fades in, what was s
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   try {
+    // The page hears of it with its next frame, and Ant Design's motion going
+    // off then mounts the app anew: what is pushed before that is not new.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
     await push({ kind: "assistant", id: "a9", text: "好了。" });
     expect(await animation(fresh)).toBe("fade-in");
   } finally {
