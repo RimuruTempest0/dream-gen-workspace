@@ -75,7 +75,7 @@ import {
   isGenKind,
   withOptions,
 } from "./gen";
-import { generationProblem, openSlots } from "./generate";
+import { openSlots, stillGenerating } from "./generate";
 import {
   GAP,
   boundsOf,
@@ -1200,13 +1200,10 @@ function makePage(deps: () => AssistBridgeDeps, sees: () => boolean) {
     // for its picture.
     generating() {
       const d = deps();
-      return d.generations.current.some(
-        (g) =>
-          openSlots(g).length > 0 &&
-          !generationProblem(
-            d.images.get(g.id),
-            d.unsentGenerations.includes(g.id),
-          ),
+      return stillGenerating(
+        d.generations.current,
+        d.images,
+        d.unsentGenerations,
       );
     },
     checkVideoPrompt: (prompt, pictures, seconds) =>
