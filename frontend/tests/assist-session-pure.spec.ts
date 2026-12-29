@@ -1182,6 +1182,13 @@ function confirming(opens: () => boolean = () => true) {
   const windows: { click(): void }[] = [];
   const h = reading({
     run: (call, context) => {
+      // (A deletion asks on a card in the panel, not in a window.)
+      if (call.name === "delete_cards")
+        return context.approve("删除这两张卡片？").then((yes) => ({
+          ok: yes,
+          content: yes ? "ok" : "declined",
+          label: "x",
+        }));
       if (call.name !== "request_generation" && call.name !== "press")
         return Promise.resolve({ ok: true, content: "ok", label: "x" });
       if (!opens())
@@ -1574,6 +1581,127 @@ test("two generations asked in one reply: neither has a repair read at its windo
     ]);
     await click();
     expect(h.problems).toEqual([]);
+  }
+});
+
+test("both refused in one reply and mended one at a time: the sentence is read at one window only", async () => {
+  const open = [false, false, true, true];
+  const { h, click } = confirming(() => open.shift()!);
+  await h.send("make two");
+  await h.step().reply(uses("", ["add_card"]));
+  await h
+    .step()
+    .reply(
+      uses(
+        "两段都写好了。",
+        ["request_generation", { card: "g1" }],
+        ["request_generation", { card: "g2" }],
+      ),
+    );
+  for (const card of ["g1", "g2"]) {
+    await h
+      .step()
+      .reply(uses("改了格式再请求。", ["request_generation", { card }]));
+    await click();
+  }
+  expect(h.said()).toEqual([
+    "两段都写好了。",
+    "assistSession.say.confirmToo",
+    "assistSession.say.confirm",
+  ]);
+  expect(h.problems).toEqual([]);
+});
+
+test("a window reads what was said of its own card, not of the reply's first one", async () => {
+  // g1 was refused with its sentence; a later reply asks for both, and the
+  // first of the two is refused.
+  for (const [pair, heard] of [
+    // g2 is new: its window reads what this reply says.
+    [["g1", "g2"], "再加一段清晨的。"],
+    // g2 is new and refused: g1's window reads g1's own first sentence.
+    [["g2", "g1"], "港口夜景这段写好了。"],
+  ] as const) {
+    const open = [false, false, true];
+    const { h, click } = confirming(() => open.shift()!);
+    await h.send("make a video");
+    await h.step().reply(uses("", ["add_card"]));
+    await h
+      .step()
+      .reply(
+        uses("港口夜景这段写好了。", ["request_generation", { card: "g1" }]),
+      );
+    await h
+      .step()
+      .reply(
+        uses(
+          "再加一段清晨的。",
+          ["request_generation", { card: pair[0] }],
+          ["request_generation", { card: pair[1] }],
+        ),
+      );
+    expect(h.said(), pair[0]).toEqual([heard, "assistSession.say.confirmToo"]);
+    await click();
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("what she said with the request is over when they answer a card of the same reply", async () => {
+  for (const [words, tool, question, answer] of [
+    [
+      "请确认删除这两张旧卡片。",
+      "delete_cards",
+      "删除这两张卡片？",
+      "assistSession.allow",
+    ],
+    ["请确认一下：横屏还是竖屏？", "ask_user", "横屏还是竖屏？", "横屏"],
+  ] as const) {
+    const { h, click } = confirming();
+    await h.send("make a video");
+    h.step().delta(words);
+    await settle();
+    await h
+      .step()
+      .reply(
+        uses(
+          words,
+          [tool, { question }],
+          ["request_generation", { card: "v1" }],
+        ),
+      );
+    h.session.answer(h.of("question")[0].id, answer);
+    await settle();
+    // The window is asked for in so many words, not by what they have answered.
+    expect(h.said(), tool).toEqual([question, "assistSession.say.confirm"]);
+    await click();
+    expect(h.problems).toEqual([]);
+  }
+});
+
+test("after a noise a sentence that cannot be read does not leave the window silent", async () => {
+  const words = "写好了，请确认一下。";
+  const request = "assistSession.say.confirmToo";
+  // Her sentence asks for the click. Its sound fails from the start, or only
+  // when it is asked for again; "early": the cough is there before the sound
+  // of the request that stands for it.
+  for (const [from, heard] of [
+    ["start", [request, request]],
+    ["repeat", [words, request]],
+    ["early", [request]],
+  ] as const) {
+    const { h, click } = confirming();
+    if (from !== "repeat") h.voice.noSound = words;
+    h.voice.holdSpeech = from === "early";
+    await h.session.setMic(true);
+    await h.send("make a video");
+    await h.step().reply(uses(words, ["request_generation", { card: "v1" }]));
+    h.voice.noSound = words;
+    await speak(h, "嘶");
+    if (from === "early") {
+      h.synthesis.at(-1)!.ready();
+      await settle();
+    }
+    expect(h.played, from).toEqual(heard);
+    await click();
   }
 });
 
